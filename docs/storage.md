@@ -48,7 +48,7 @@ The schema test creates Products and Order Details in a new file, exercises tran
 
 ## Index maintenance
 
-Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(10), B smallint). A native table-direct scan checks ordered keys and row pointers after managed insert, delete and update. The schema test also checks that the original engine rejects duplicates in managed primary and unique indexes with native error 25016. Repacking tracks the head slot of each row and rebuilds the supported indexes on the statement snapshot before publication. Index splits remain unsupported.
+Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(10), B smallint). A native table-direct scan checks ordered keys and row pointers after managed insert, delete and update. The schema test also checks that the original engine rejects duplicates in managed primary and unique indexes with native error 25016. Repacking tracks the head slot of each row and rebuilds the supported indexes on the statement snapshot before publication. The writer splits a full root into linked leaves and a branch, and can collapse the branch on deletion. Deeper trees are pending.
 
 ## Password-protected files
 
@@ -56,4 +56,8 @@ Protected.sdf is a synthetic CE 4 database created by the original provider with
 
 ## Foreign keys
 
-Relations.sdf contains two native tables with bigint primary keys and a nullable foreign key from B.Ref to A.Id. The managed tests check error 25025 on restricted deletion and 25026 on orphan creation. For managed DDL, the Windows tests insert into a referenced table and verify ON DELETE CASCADE using the reference engine. Managed constraint checks operate on unpublished statement images, including changes in dependent tables. This implementation scans referenced tables during writes and currently requires supported single-leaf indexes.
+Relations.sdf contains two native tables with bigint primary keys and a nullable foreign key from B.Ref to A.Id. The managed tests check error 25025 on restricted deletion and 25026 on orphan creation. For managed DDL, the Windows tests insert into a referenced table and verify ON DELETE CASCADE using the reference engine. Managed constraint checks operate on unpublished statement images, including changes in dependent tables. This implementation scans referenced tables during writes and currently requires supported indexes.
+
+## Multi-page indexes
+
+Split.sdf contains 950 native bigint keys. The managed test changes a key, inserts the original key again and rolls back a delete that collapses the tree. The Windows test traverses all 951 entries and seeks keys near branch boundaries. The schema test also adds 16 tables to force a multi-page catalog. The catalog writer checks existing leaf keys against the current row pointers, including native prefix compression, and updates table root backlinks when rows move.

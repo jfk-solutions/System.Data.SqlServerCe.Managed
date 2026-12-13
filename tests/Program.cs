@@ -145,7 +145,7 @@ try
     }
     ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity), CONSTRAINT FK_Order FOREIGN KEY(Item_Id) REFERENCES Products(Id) ON DELETE CASCADE)";
     ddl.ExecuteNonQuery();
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 16; i++)
     {
         ddl.CommandText = $"CREATE TABLE Batch{i} (Id bigint PRIMARY KEY, Description nvarchar(32), Value1 smallint, Value2 int)";
         ddl.ExecuteNonQuery();
@@ -263,6 +263,29 @@ try
     Check(query.ExecuteNonQuery() == 1, "Unreferenced parent delete.");
 }
 finally { File.Delete(relational); }
+
+string split = path + ".split.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Split.sdf"), split);
+try
+{
+    using var db = new SqlCeConnection("Data Source=" + split);
+    db.Open();
+    using var query = new SqlCeCommand("UPDATE Items SET Id = -50 WHERE Id = 500", db);
+    Check(query.ExecuteNonQuery() == 1, "Rebuild native split index.");
+    query.CommandText = "INSERT INTO Items VALUES(500, 7)";
+    Check(query.ExecuteNonQuery() == 1, "Insert into split index.");
+    query.CommandText = "INSERT INTO Items VALUES(950, 1)";
+    try { query.ExecuteNonQuery(); throw new Exception("Duplicate in later leaf accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25016) { }
+    using var transaction = db.BeginTransaction();
+    query.Transaction = transaction;
+    query.CommandText = "DELETE FROM Items WHERE V = 3";
+    Check(query.ExecuteNonQuery() == 950, "Collapse split index.");
+    query.CommandText = "SELECT COUNT(*) FROM Items";
+    Check((int)query.ExecuteScalar()! == 1, "Collapsed index row count.");
+    transaction.Rollback();
+}
+finally { if (args.Length == 0) File.Delete(split); }
 
 string indexed = path + ".indexed.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Indexed.sdf"), indexed);

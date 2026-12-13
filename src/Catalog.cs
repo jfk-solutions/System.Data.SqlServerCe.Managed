@@ -28,22 +28,13 @@ internal sealed partial class Sdf
             }
 
         var index = pages[1028];
-        if (Int(index, 4) >> 20 != 6 || Int(index, 24) != catalog.Count ||
+        if (Int(index, 4) >> 20 != 6 || (Int(index, 16) & 4095) != 1027 ||
             catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
-            throw new NotSupportedException("Expected a single catalog index leaf.");
+            throw new NotSupportedException("Unsupported catalog index.");
 
         // Rebuilding an existing index is safe only when the current collation,
         // record positions and key encoding agree with our generated entries.
-        if (catalog.Count != 0)
-        {
-            var expected = new byte[Size];
-            WriteCatalogIndex(expected, catalogPointers);
-            int start = Size - 2 * (catalog.Count + 1);
-            int length = Short(expected, start) >> 4;
-            if (!expected.AsSpan(32, length).SequenceEqual(index.AsSpan(32, length)) ||
-                !expected.AsSpan(start).SequenceEqual(index.AsSpan(start)))
-                throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
-        }
+        ValidateCatalogIndex(index, CatalogEntries(catalogPointers));
 
         var root = AllocatePage(3, 0);
         int objectId = Int(pages[0], 24);
@@ -112,7 +103,7 @@ internal sealed partial class Sdf
         }
         catalogPointers.Clear();
         catalogPointers.AddRange(pointers);
-        WriteCatalogIndex(index, pointers);
+        WriteEntries(index, CatalogEntries(pointers), null);
         Store(index);
     }
 
@@ -160,7 +151,7 @@ internal sealed partial class Sdf
         return key.ToArray();
     }
 
-    void WriteCatalogIndex(byte[] index, List<int> pointers)
+    List<(int Pointer, byte[] Key)> CatalogEntries(List<int> pointers)
     {
         var entries = new List<(int Pointer, byte[] Key)>();
         for (int i = 0; i < catalog.Count; i++)
@@ -169,6 +160,6 @@ internal sealed partial class Sdf
             byte[] key = [0x45, 0, row[15], .. CatalogSortKey(Name(row, 0)), .. CatalogSortKey(Name(row, 1))];
             entries.Add((pointers[i], key));
         }
-        WriteEntries(index, entries, null);
+        return entries;
     }
 }

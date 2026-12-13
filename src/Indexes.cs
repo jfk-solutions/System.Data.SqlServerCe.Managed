@@ -104,7 +104,7 @@ internal sealed partial class Sdf
         }
         int page = Int(row, 55);
         if (!pages.TryGetValue(page, out var leaf) || Int(leaf, 4) >> 20 != 6 ||
-            Int(leaf, 16) != 0 || Int(leaf, 20) != 0 || Short(row, 59) > 1)
+            (Int(leaf, 16) & 4095) != 0 || Int(leaf, 20) != 0 || Short(row, 59) > 1)
             throw new NotSupportedException("Writing this index requires a different tree or null policy.");
         return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, parts.ToArray());
     }
@@ -149,25 +149,151 @@ internal sealed partial class Sdf
         }
     }
 
-    static void WriteEntries(byte[] index, List<(int Pointer, byte[] Key)> entries, TableIndex? definition)
+    List<byte[]> IndexLeaves(byte[] root)
+    {
+        int first = Int(root, 16) >>> 12;
+        if (first == 0) return [root];
+        var ids = new List<int> { first };
+        int count = Int(root, 24) & 4095;
+        if (count > 300) throw new InvalidDataException("Invalid branch count.");
+        for (int i = 0; i < count; i++)
+        {
+            int offset = 32 + (Short(root, Size - 2 - 2 * i) >> 4);
+            if (offset > Size - 12) throw new InvalidDataException("Invalid branch offset.");
+            ids.Add(Int(root, offset + 8));
+        }
+        var result = new List<byte[]>();
+        for (int i = 0; i < ids.Count; i++)
+        {
+            if (!pages.TryGetValue(ids[i], out var leaf) || Int(leaf, 4) >> 20 != 6 ||
+                Int(leaf, 16) != 0 || Int(leaf, 24) >>> 12 != (i == 0 ? 0 : ids[i - 1]) ||
+                Int(leaf, 20) >>> 12 != (i == ids.Count - 1 ? 0 : ids[i + 1]))
+                throw new NotSupportedException("Unsupported index depth or inconsistent leaf links.");
+            result.Add(leaf);
+        }
+        return result;
+    }
+
+    void ValidateCatalogIndex(byte[] index, List<(int Pointer, byte[] Key)> expected)
+    {
+        var byPointer = expected.ToDictionary(e => e.Pointer, e => e.Key);
+        foreach (var leaf in IndexLeaves(index))
+        {
+            byte[] previous = [];
+            int count = Int(leaf, 24) & 4095;
+            if (count > 677) throw new InvalidDataException("Invalid index count.");
+            for (int i = 0; i < count; i++)
+            {
+                int slot = Short(leaf, Size - 2 * (i + 1));
+                int start = 32 + (slot >> 4);
+                int end = 32 + (Short(leaf, Size - 2 * (i + 2)) >> 4);
+                int keyStart = start + 4;
+                if (end <= keyStart || end > Size - 2 * (count + 1))
+                    throw new InvalidDataException("Invalid index slot.");
+                int prefix = (slot & 1) == 0 ? 0 : leaf[keyStart++];
+                if (prefix > previous.Length || !byPointer.Remove(Int(leaf, start), out var key) ||
+                    key.Length != prefix + end - keyStart || !key.AsSpan(0, prefix).SequenceEqual(previous.AsSpan(0, prefix)) ||
+                    !key.AsSpan(prefix).SequenceEqual(leaf.AsSpan(keyStart, end - keyStart)))
+                    throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
+                previous = key;
+            }
+        }
+        if (byPointer.Count != 0) throw new InvalidDataException("Missing catalog index entries.");
+    }
+
+    void WriteEntries(byte[] index, List<(int Pointer, byte[] Key)> entries, TableIndex? definition)
     {
         entries.Sort((x, y) =>
         {
             int comparison = x.Key.AsSpan().SequenceCompareTo(y.Key);
             return comparison != 0 ? comparison : ((uint)x.Pointer).CompareTo((uint)y.Pointer);
         });
-        Array.Clear(index, 24, Size - 24);
-        WriteInt32LittleEndian(index.AsSpan(24), entries.Count);
-        int cursor = 32, slot = Size - 2;
+        var groups = new List<List<(int Pointer, byte[] Key)>> { new() };
+        int available = Size - 34;
         byte[]? previous = null;
         foreach (var entry in entries)
         {
             if (definition is { Unique: true } && previous != null && previous.AsSpan().SequenceEqual(entry.Key))
                 throw SqlCeException.Duplicate(definition.Table, definition.Name);
             previous = entry.Key;
+            int required = entry.Key.Length + 6;
+            if (required > available)
+            {
+                groups.Add(new());
+                available = Size - 34;
+            }
+            groups[^1].Add(entry);
+            available -= required;
+        }
+
+        var leaves = IndexLeaves(index);
+        if (leaves[0] == index)
+        {
+            if (groups.Count == 1)
+            {
+                PackIndex(index, entries, 0, 0);
+                return;
+            }
+            leaves.Clear();
+        }
+        // Keep the existing root ID so no catalog reference changes on split.
+        while (leaves.Count < groups.Count) leaves.Add(AllocatePage(6, 0));
+        int children = groups.Count > 1 ? groups.Count : 0;
+        while (leaves.Count > children)
+        {
+            int last = leaves.Count - 1;
+            ReleaseIndexLeaf(leaves[last]);
+            leaves.RemoveAt(last);
+        }
+        int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
+        int owner = Int(index, 16) & 4095;
+        if (groups.Count == 1)
+        {
+            WriteInt32LittleEndian(index.AsSpan(16), owner);
+            PackIndex(index, entries, 0, 0);
+            return;
+        }
+        var separators = new List<(int Pointer, byte[] Key)>();
+        for (int i = 0; i < groups.Count; i++)
+        {
+            PackIndex(leaves[i], groups[i], Id(i - 1), Id(i + 1));
+            Store(leaves[i]);
+            if (i == 0) continue;
+            var first = groups[i][0];
+            var key = new byte[first.Key.Length + 8];
+            WriteInt32LittleEndian(key, groups[i].Count);
+            WriteInt32LittleEndian(key.AsSpan(4), Id(i));
+            first.Key.CopyTo(key, 8);
+            separators.Add((first.Pointer, key));
+        }
+        WriteInt32LittleEndian(index.AsSpan(16), owner | Id(0) << 12);
+        PackIndex(index, separators, 0, 0);
+        WriteInt32LittleEndian(index.AsSpan(28), groups[0].Count);
+    }
+
+    void ReleaseIndexLeaf(byte[] leaf)
+    {
+        int id = Int(leaf, 4) & Mask;
+        if (id is < 1029 or >= 2554) throw new NotSupportedException("Unsupported index page map.");
+        var map = pages[2];
+        SetAddress(map, id - 1027, 0);
+        WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) - 1);
+        Store(map);
+        pages.Remove(id);
+        offsets.Remove(id);
+    }
+
+    static void PackIndex(byte[] index, List<(int Pointer, byte[] Key)> entries, int previous, int next)
+    {
+        Array.Clear(index, 20, Size - 20);
+        WriteInt32LittleEndian(index.AsSpan(20), next << 12);
+        WriteInt32LittleEndian(index.AsSpan(24), entries.Count | previous << 12);
+        int cursor = 32, slot = Size - 2;
+        foreach (var entry in entries)
+        {
             slot -= 2;
             if (cursor + 4 + entry.Key.Length > Size - 2 * (entries.Count + 1))
-                throw new NotSupportedException("Index requires a split.");
+                throw new NotSupportedException("Index requires an additional branch level.");
             WriteInt32LittleEndian(index.AsSpan(cursor), entry.Pointer);
             entry.Key.CopyTo(index, cursor + 4);
             cursor += 4 + entry.Key.Length;

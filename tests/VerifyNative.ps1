@@ -140,7 +140,7 @@ try {
     if (!$engine.Verify()) { throw "Verification of managed catalog failed." }
     $connection.Open()
     $command = $connection.CreateCommand()
-    foreach ($i in 0..5) {
+    foreach ($i in 0..15) {
         $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
         if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }
     }
@@ -230,4 +230,34 @@ foreach ($suffix in '.secure.sdf', '.newsecure.sdf') {
         $connection.Dispose()
         $engine.Dispose()
     }
+}
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.split.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Split index verification failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_NAME = 'Items'"
+    $index = $command.ExecuteScalar()
+    $command.CommandType = [System.Data.CommandType]::TableDirect
+    $command.CommandText = "Items"
+    $command.IndexName = $index
+    $reader = $command.ExecuteReader()
+    foreach ($id in @(-50) + (1..950)) {
+        if (!$reader.Read() -or $reader.GetInt64(0) -ne $id) { throw "Split scan mismatch at $id." }
+        if ($id -eq 500 -and $reader.GetInt32(1) -ne 7) { throw "Split pointer mismatch." }
+    }
+    if ($reader.Read()) { throw "Unexpected extra index entry." }
+    foreach ($id in -50, 269, 270, 271, 500, 540, 541, 811, 950) {
+        if (!$reader.Seek([System.Data.SqlServerCe.DbSeekOptions]::FirstEqual, [object[]]@([long]$id)) -or
+            !$reader.Read() -or $reader.GetInt64(0) -ne $id) { throw "Native index seek failed at $id." }
+    }
+    $reader.Dispose()
+    Write-Output "Managed split index passed native ordered scan."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
 }
