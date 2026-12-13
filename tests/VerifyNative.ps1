@@ -654,3 +654,8 @@ Add-Type -Path "$PSScriptRoot/CursorRefreshTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 [CursorRefreshTests]::Run([IO.Path]::Combine([IO.Path]::GetTempPath(), [guid]::NewGuid().ToString() + '.sdf'))
 Write-Output 'Native cursor refresh passed.'
+
+Add-Type -Path "$PSScriptRoot/AggregateTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[AggregateTests]::Run("Data Source=$Database")
+Write-Output 'Native grouped aggregates passed.'

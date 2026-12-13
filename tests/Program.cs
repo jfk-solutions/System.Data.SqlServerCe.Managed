@@ -107,6 +107,7 @@ try
     Check(before.SequenceEqual(File.ReadAllBytes(generated)), "Failed upgrade changed source.");
     engine.Upgrade();
     PredicateTests.Run(engine.LocalConnectionString);
+    AggregateTests.Run(engine.LocalConnectionString);
     using var db = new SqlCeConnection(engine.LocalConnectionString);
     db.Open();
     using var cmd = db.CreateCommand();

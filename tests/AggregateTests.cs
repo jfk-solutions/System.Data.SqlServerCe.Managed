@@ -1,0 +1,103 @@
+using System;
+using System.Data.SqlServerCe;
+
+// Compiled unchanged against both providers.
+public static class AggregateTests
+{
+    static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+    }
+
+    static void Error(SqlCeCommand command, string sql, int code)
+    {
+        command.CommandText = sql;
+        try { command.ExecuteScalar(); }
+        catch (SqlCeException e) { if (e.NativeError == code) return; throw; }
+        throw new Exception("Expected error " + code + " for " + sql);
+    }
+
+    public static void Run(string cs)
+    {
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            using (var q = db.CreateCommand())
+            {
+                q.Transaction = tx;
+                q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
+                    " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
+                q.ExecuteNonQuery();
+                foreach (int i in new[] { 1, 2, 2 })
+                {
+                    q.CommandText = "INSERT INTO Totals VALUES('a'," + i + "," + i + "," + i + "," + i +
+                        "," + i + "," + i + "," + i + "," + i + ",1," + i + "," + i + ")";
+                    q.ExecuteNonQuery();
+                }
+                q.CommandText = "INSERT INTO Totals (G,I) VALUES('b',NULL)";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Totals (G,I) VALUES(NULL,-7)";
+                q.ExecuteNonQuery();
+                q.CommandText = "SELECT SUM(T), AVG(S), SUM(B), AVG(B), SUM(N), AVG(N), AVG(M), SUM(R), AVG(F)," +
+                    " AVG(D), AVG(W), COUNT(*), COUNT(I), MIN(I), MAX(I) FROM Totals WHERE G IS NOT NULL";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.Read() && r.GetInt32(0) == 5 && r.GetInt32(1) == 1 && r.GetInt64(2) == 5 &&
+                        r.GetInt64(3) == 1 && r.GetDecimal(4) == 5m && r.GetDecimal(5) == 1.666666666666666667m &&
+                        r.GetDecimal(6) == 1.6666m && r.GetDouble(7) == 5 && Math.Abs(r.GetDouble(8) - 5.0 / 3) < 1e-15 &&
+                        r.GetDecimal(9) == 1.666666666666m && r.GetDecimal(10) == 1.666667m &&
+                        r.GetInt32(11) == 4 && r.GetInt32(12) == 3 && r.GetInt32(13) == 1 && r.GetInt32(14) == 2,
+                        "Aggregate result type or value.");
+                    var schema = r.GetSchemaTable();
+                    Check(Convert.ToInt32(schema.Rows[5]["NumericPrecision"]) == 38 &&
+                        Convert.ToInt32(schema.Rows[5]["NumericScale"]) == 18 &&
+                        Convert.ToInt32(schema.Rows[9]["NumericPrecision"]) == 33 &&
+                        Convert.ToInt32(schema.Rows[10]["NumericScale"]) == 6 &&
+                        r.GetName(0) == "Column1" && !r.Read(), "Aggregate schema.");
+                }
+                q.CommandText = "SELECT SUM(I),AVG(I),COUNT(1) FROM Totals WHERE I>99";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.IsDBNull(0) && r.IsDBNull(1) && r.GetInt32(2) == 0 && !r.Read(),
+                        "Empty input.");
+                q.CommandText = "SELECT x.G, COUNT(*) AS C, SUM(x.I) AS Total FROM Totals x GROUP BY x.G " +
+                    "HAVING (COUNT(*) >= @n OR MAX(x.I) IS NULL) ORDER BY C DESC";
+                q.Parameters.AddWithValue("@n", 2);
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetString(0) == "a" && r.GetInt32(1) == 3 && r.GetInt32(2) == 5 &&
+                        r.Read() && r.GetString(0) == "b" && r.GetInt32(1) == 1 && r.IsDBNull(2) && !r.Read(),
+                        "Grouped HAVING and alias order.");
+                q.Parameters.Clear();
+                q.CommandText = "SELECT G, SUM(I) AS Total FROM Totals GROUP BY G ORDER BY Total DESC";
+                using (var cursor = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+                    Check(cursor.Sensitivity == ResultSetSensitivity.Insensitive && cursor.ReadFirst() &&
+                        cursor.GetInt32(1) == 5 && cursor.ReadLast() && cursor.IsDBNull(1), "Grouped cursor.");
+                q.CommandText = "SELECT G,I FROM Totals GROUP BY G,I ORDER BY G,I";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.IsDBNull(0) && r.GetInt32(1) == -7 &&
+                        r.Read() && r.GetInt32(1) == 1 && r.Read() && r.GetInt32(1) == 2 &&
+                        r.Read() && r.IsDBNull(1) && !r.Read(), "Multiple grouping keys.");
+                q.CommandText = "SELECT COUNT(*) FROM Totals WHERE G IN " +
+                    "(SELECT G FROM Totals GROUP BY G HAVING SUM(I)>1)";
+                Check(object.Equals(q.ExecuteScalar(), 3), "Grouped IN query.");
+                q.CommandText = "SELECT COUNT(*) FROM Totals HAVING COUNT(*)>5";
+                Check(q.ExecuteScalar() == null, "Implicit group HAVING.");
+                q.CommandText = "SELECT TOP (1) G, SUM(2) AS Weight, AVG(-1), SUM(1.25), COUNT(NULL), MIN('abc')" +
+                    " FROM Totals GROUP BY G HAVING COUNT(*) >= SUM(1) ORDER BY Weight DESC";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetString(0) == "a" && r.GetInt32(1) == 6 && r.GetInt32(2) == -1 &&
+                        r.GetDecimal(3) == 3.75m && r.GetInt32(4) == 0 && r.GetString(5) == "abc" && !r.Read(),
+                        "Constant aggregate arguments and TOP.");
+                Error(q, "SELECT G,SUM(I) FROM Totals", 25515);
+                Error(q, "SELECT SUM(L) FROM Totals", 25922);
+                Error(q, "SELECT AVG(G) FROM Totals", 25922);
+                Error(q, "SELECT G FROM Totals GROUP BY G ORDER BY COUNT(*)", 25520);
+                q.CommandText = "UPDATE Totals SET I=2147483647";
+                q.ExecuteNonQuery();
+                Error(q, "SELECT SUM(I) FROM Totals", 25901);
+                Error(q, "SELECT AVG(I) FROM Totals", 25901);
+                tx.Rollback();
+            }
+        }
+    }
+}

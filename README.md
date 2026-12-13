@@ -78,7 +78,19 @@ Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updat
 
 ## Current limits
 
-The tested path covers plain and AES-128/SHA-256 protected CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Persist Security Info, Max Database Size, Enlist, Mode, Default Lock Timeout, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain and AES-128/SHA-256 protected CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Persist Security Info, Max Database Size, Enlist, Mode, Default Lock Timeout, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+
+Queries can project several aggregates together, group by multiple columns, filter groups with HAVING and order by aggregate aliases. For example, the following query returns the five categories with the largest totals among those with at least two recorded quantities.
+
+```sql
+SELECT TOP (5) Category, SUM(Quantity) AS Total, AVG(Quantity) AS MeanQuantity
+FROM Stock
+GROUP BY Category
+HAVING COUNT(Quantity) >= 2
+ORDER BY Total DESC
+```
+
+SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments currently support column references and scalar literals. General arithmetic expressions are still pending.
 
 WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries), LIKE, IS NULL and grouped NOT, AND and OR with SQL three-valued logic. LIKE accepts % and _ wildcards and a single ESCAPE character. Brackets are literal and trailing spaces count. Matching uses invariant case folding and does not yet reproduce every database collation.
 

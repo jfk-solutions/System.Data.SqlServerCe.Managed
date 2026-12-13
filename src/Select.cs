@@ -43,7 +43,7 @@ internal sealed partial class Statement
         if (position == tokens.Count) return null;
         string token = tokens[position];
         if (token.ToUpperInvariant() is "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
-            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "UNION") return null;
+            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "HAVING" or "UNION") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
@@ -101,7 +101,7 @@ internal sealed partial class Statement
         return row => test(row) == true;
     }
 
-    Test Expression(Sdf db, Field[] fields, int depth)
+    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -115,10 +115,10 @@ internal sealed partial class Statement
                 Test term;
                 if (Take("("))
                 {
-                    term = Expression(db, fields, depth + 1);
+                    term = Expression(db, fields, depth + 1, plan);
                     Require(")");
                 }
-                else term = Condition(db, fields, depth);
+                else term = Condition(db, fields, depth, plan);
                 terms.Add(invert ? row => !term(row) : term);
             } while (Take("AND"));
             alternatives.Add(terms);
@@ -255,8 +255,13 @@ internal sealed partial class Statement
         return query.Existence(source.Rows, predicate);
     }
 
-    Func<object[], object> Operand(Field[] fields, Column column)
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan)
     {
+        if (plan != null && IsAggregate)
+        {
+            int slot = plan.Bind(ReadProjection(false)).Index;
+            return row => row[slot];
+        }
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
@@ -310,7 +315,7 @@ internal sealed partial class Statement
         return next == mask.Length;
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth)
+    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan)
     {
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
@@ -323,8 +328,14 @@ internal sealed partial class Statement
             var right = Value(integer);
             return _ => left is DBNull || right is DBNull ? null : Equals(left, right);
         }
-        int i = Resolve(fields, ReadReference());
-        var column = fields[i].Column;
+        int i;
+        Column column;
+        if (plan != null && IsAggregate) (i, column) = plan.Bind(ReadProjection(false));
+        else
+        {
+            i = Resolve(fields, ReadReference());
+            column = fields[i].Column;
+        }
         if (Take("IS"))
         {
             bool invert = Take("NOT");
@@ -334,9 +345,9 @@ internal sealed partial class Statement
         bool negate = Take("NOT");
         if (Take("BETWEEN"))
         {
-            var lower = Operand(fields, column);
+            var lower = Operand(fields, column, plan);
             Require("AND");
-            var upper = Operand(fields, column);
+            var upper = Operand(fields, column, plan);
             return row =>
             {
                 if (row[i] is DBNull) return null;
@@ -349,8 +360,8 @@ internal sealed partial class Statement
         if (Take("LIKE"))
         {
             var text = new Column("", CeType.NVarChar, 4000, 0, true);
-            var pattern = Operand(fields, text);
-            var escape = Take("ESCAPE") ? Operand(fields, text) : null;
+            var pattern = Operand(fields, text, plan);
+            var escape = Take("ESCAPE") ? Operand(fields, text, plan) : null;
             return row => Like(row[i], pattern(row), escape?.Invoke(row)) ^ negate;
         }
         if (Take("IN"))
@@ -375,7 +386,7 @@ internal sealed partial class Statement
         string op = Next();
         if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
             throw Syntax();
-        var operand = Operand(fields, column);
+        var operand = Operand(fields, column, plan);
         return row =>
         {
             object right = operand(row);
@@ -400,24 +411,8 @@ internal sealed partial class Statement
             limit = Number(int.MaxValue);
             if (parens) Require(")");
         }
-        var projection = new List<(Reference Ref, string? Alias)>();
-        string? aggregate = position + 1 < tokens.Count && tokens[position + 1] == "(" &&
-            tokens[position].ToUpperInvariant() is "COUNT" or "MIN" or "MAX" ? Next().ToUpperInvariant() : null;
-        Reference argument = default;
-        string? label = null;
-        if (aggregate != null)
-        {
-            Require("(");
-            argument = ReadReference();
-            if (argument.Name == "*" && (argument.Source != null || aggregate != "COUNT")) throw Syntax();
-            Require(")");
-            label = Alias();
-        }
-        else do
-        {
-            var item = ReadReference();
-            projection.Add((item, item.Name == "*" ? null : Alias()));
-        } while (Take(","));
+        var projection = new List<Projection>();
+        do projection.Add(ReadProjection(true)); while (Take(","));
         Require("FROM");
         var source = From(db, depth);
         int localCount = source.Fields.Length;
@@ -441,50 +436,48 @@ internal sealed partial class Statement
         }
         else if (command.Range != null) throw IndexCursor.MissingIndex();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if (aggregate != null)
-        {
-            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
-            int index = argument.Name == "*" ? -1 : Resolve(source.Fields, argument);
-            var column = aggregate == "COUNT" ? new Column(label ?? "", CeType.Int, 4, 0, false)
-                : source.Fields[index].Column with { Name = label ?? "", Nullable = true };
-            result.Columns.Add(label ?? "", column.Type).ExtendedProperties["Column"] = column;
-            if (schemaOnly || limit == 0) return result;
-            IEnumerable<object> Aggregate()
-            {
-                if (aggregate == "COUNT")
-                {
-                    yield return index < 0 ? rows.Count() : rows.Count(r => r.Values[index] is not DBNull);
-                    yield break;
-                }
-                object best = DBNull.Value;
-                foreach (var row in rows)
-                {
-                    object value = row.Values[index];
-                    if (value is DBNull) continue;
-                    if (best is DBNull || (aggregate == "MAX" ? Compare(value, best) > 0 : Compare(value, best) < 0))
-                        best = value;
-                }
-                yield return best;
-            }
-            if (query != null) query.Choices = Aggregate();
-            else result.Rows.Add(Aggregate().Single());
-            return result;
-        }
         var indices = new List<int>();
-        void Add(int index, string? alias)
+        void Add(int index, Column c, string? alias)
         {
-            var c = source.Fields[index].Column;
             result.Columns.Add(alias ?? c.Name, c.Type).ExtendedProperties["Column"] = c;
             indices.Add(index);
         }
-        foreach (var (item, alias) in projection)
+        var keys = new List<int>();
+        if (Take("GROUP"))
         {
-            if (item.Name != "*") Add(Resolve(source.Fields, item), alias);
+            Require("BY");
+            do keys.Add(Resolve(source.Fields, ReadReference())); while (Take(","));
+        }
+        if (keys.Count > 0 || projection.Any(p => p.Function != null))
+        {
+            var plan = new GroupPlan(source.Fields, keys.ToArray());
+            foreach (var item in projection)
+            {
+                var (index, column) = plan.Bind(item);
+                Add(index, column, item.Alias);
+            }
+            rows = plan.Evaluate(rows);
+            if (Take("HAVING"))
+            {
+                var having = Expression(db, plan.Keys, depth, plan);
+                rows = rows.Where(row => having(row.Values) == true);
+            }
+            source = new(plan.Keys, rows, null);
+            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
+        }
+        else foreach (var (item, alias, _, _) in projection)
+        {
+            if (item.Name != "*")
+            {
+                int index = Resolve(source.Fields, item);
+                Add(index, source.Fields[index].Column, alias);
+            }
             else
             {
                 int before = indices.Count;
                 for (int i = 0; i < localCount; i++)
-                    if (item.Source == null || Same(item.Source, source.Fields[i].Source)) Add(i, null);
+                    if (item.Source == null || Same(item.Source, source.Fields[i].Source))
+                        Add(i, source.Fields[i].Column, null);
                 if (before == indices.Count) throw Syntax();
             }
         }
@@ -495,6 +488,8 @@ internal sealed partial class Statement
             IOrderedEnumerable<Row>? sorted = null;
             do
             {
+                if (IsAggregate) throw new SqlCeException(new SqlCeError(25520, -2147217900,
+                    "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
                 var item = ReadReference();
                 int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
                 int index = alias < 0 ? Resolve(source.Fields, item) : indices[alias];
@@ -522,7 +517,7 @@ internal sealed partial class Statement
             return result;
         }
         RowBinding? binding = null;
-        if (forResultSet && distinct)
+        if (forResultSet && distinct && source.Heap != null)
             result.ExtendedProperties["CursorShape"] = CursorShape.Distinct;
         else if (forResultSet && source.IsSchema)
             result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
