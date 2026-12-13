@@ -666,3 +666,33 @@ Add-Type -Path "$PSScriptRoot/ReferenceActionTests.cs" -ReferencedAssemblies @(
 [ReferenceActionTests]::Create("$Database.native-refs.sdf")
 [ReferenceActionTests]::Exercise("$Database.native-refs.sdf", 1)
 Write-Output 'Native foreign key actions passed.'
+
+Add-Type -Path "$PSScriptRoot/TrackingTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+$trackingCs = "Data Source=$Database.tracking.sdf"
+$trackingEngine = New-Object System.Data.SqlServerCe.SqlCeEngine $trackingCs
+try { $trackingEngine.CreateDatabase() } finally { $trackingEngine.Dispose() }
+[TrackingTests]::CheckPlain($trackingCs)
+$trackingConnection = New-Object System.Data.SqlServerCe.SqlCeConnection $trackingCs
+try {
+    $trackingConnection.Open()
+    $q = $trackingConnection.CreateCommand()
+    foreach ($sql in @('CREATE TABLE Records (Id int PRIMARY KEY, Payload int)',
+            'CREATE TABLE Plain (Id int)',
+            'CREATE TABLE KeysOnly (A bigint,B nvarchar(10),PRIMARY KEY(B,A))')) {
+        $q.CommandText = $sql
+        [void]$q.ExecuteNonQuery()
+    }
+    $tracker = New-Object System.Data.SqlServerCe.SqlCeChangeTracking $trackingConnection
+    $tracker.EnableTracking('Records', 'PrimaryKey', 'All')
+    $tracker.EnableTracking('KeysOnly', 'PrimaryKey', 'Delete')
+    $tx = $trackingConnection.BeginTransaction()
+    $q.Transaction = $tx
+    $q.CommandText = 'INSERT INTO Records (Id,Payload) VALUES(1,10)'
+    [void]$q.ExecuteNonQuery()
+    $tx.Commit([System.Data.SqlServerCe.CommitMode]::Immediate)
+    $tracker.Dispose()
+}
+finally { $trackingConnection.Dispose() }
+[TrackingTests]::CheckTracked($trackingCs)
+Write-Output 'Native change tracking metadata and tombstone keys passed.'

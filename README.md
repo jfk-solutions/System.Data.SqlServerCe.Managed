@@ -26,7 +26,11 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf`, `.repair.sdf`, `.refs.sdf`, `.native-refs.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf`, `.repair.sdf`, `.refs.sdf`, `.native-refs.sdf`, `.tracking.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+
+## Change tracking
+
+SqlCeChangeTracking reads CE 4 tracking options and the persisted commit sequence. PackTombstoneKey and UnpackTombstoneKey support primary keys in index order and GUID tracking keys. SqlCeTransaction.TrackingContext is scoped to the active transaction. Treat existing tracked files as read-only while write support is in development.
 
 ## Precompiled clients on .NET 10
 

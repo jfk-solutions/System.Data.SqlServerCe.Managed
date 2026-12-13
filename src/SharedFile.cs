@@ -32,6 +32,7 @@ public sealed partial class SqlCeConnection
         internal volatile FileVersion Version = new(Array.Empty<byte>());
         internal byte[] Image => Version.Image;
         internal int Users, Writers, SessionNumber;
+        internal long LastBsn;
         internal string? WriterMode;
         internal volatile bool Faulted;
     }

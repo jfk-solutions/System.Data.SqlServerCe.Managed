@@ -54,7 +54,7 @@ internal sealed partial class Sdf
             string name = Name(t, 1);
             if (view == "TABLES")
             {
-                rows.Add([n, n, name, "TABLE", n, n, n, n, n]);
+                rows.Add([n, n, name, (t[13] & 1) != 0 ? "SYSTEM TABLE" : "TABLE", n, n, n, n, n]);
                 continue;
             }
             var objects = catalog.Where(r => Short(r, 15) != 1 && Same(Name(r, 0), name)).ToArray();

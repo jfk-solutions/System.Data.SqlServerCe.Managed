@@ -183,7 +183,7 @@ internal sealed partial class Sdf
         {
             int descriptor = Int(row, i);
             int ordinal = descriptor & 0xfff;
-            if (ordinal >= columns.Length || descriptor >> 14 != (int)columns[ordinal].Code)
+            if (ordinal >= columns.Length || (descriptor & ~0x800000) >> 14 != (int)columns[ordinal].Code)
                 throw new NotSupportedException("Unsupported index column.");
             parts.Add(new(ordinal, (descriptor & 4096) != 0));
         }

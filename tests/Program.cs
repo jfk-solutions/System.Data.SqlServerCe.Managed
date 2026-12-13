@@ -34,6 +34,7 @@ if (args is ["--after-native", var nativePath])
 {
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
     LargeValueTests.AfterNative(nativePath);
     using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
     {
@@ -121,6 +122,7 @@ try
     engine.Upgrade();
     PredicateTests.Run(engine.LocalConnectionString);
     AggregateTests.Run(engine.LocalConnectionString);
+    TrackingTests.CheckPlain(engine.LocalConnectionString);
     using var db = new SqlCeConnection(engine.LocalConnectionString);
     db.Open();
     using var cmd = db.CreateCommand();

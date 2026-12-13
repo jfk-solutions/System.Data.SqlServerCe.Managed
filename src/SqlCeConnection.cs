@@ -13,6 +13,20 @@ public sealed partial class SqlCeConnection : DbConnection
     Sdf? database;
     SqlCeTransaction? transaction;
     Sdf? pending;
+    internal Sdf TrackingSnapshot(SqlCeTransaction? tx) => Snapshot(tx ?? transaction, false);
+    internal long CommittedCsn => database!.LastCsn;
+
+    internal long ReserveBsn()
+    {
+        RefreshCommitted();
+        if (!database!.HasTable(Sdf.TrackingTable)) return 0;
+        var shared = file!.Shared;
+        lock (shared)
+        {
+            shared.LastBsn = checked(Math.Max(shared.LastBsn, database.LastCsn) + 1);
+            return shared.LastBsn;
+        }
+    }
     object? deferredOwner;
     Sdf? deferred;
 
@@ -171,6 +185,8 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void EnsureWritable()
     {
+        if (database!.HasTable(Sdf.TrackingTable))
+            throw new NotSupportedException("Writing a change-tracked database requires tracking maintenance.");
         if (ReadOnly) throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
     }
 
@@ -392,8 +408,21 @@ public sealed class SqlCeTransaction : DbTransaction
     {
         this.owner = owner;
         IsolationLevel = isolationLevel;
+        CurrentTransactionBsn = owner.ReserveBsn();
     }
     SqlCeConnection? owner;
+    Guid context;
+    public long CurrentTransactionBsn { get; }
+    public Guid TrackingContext
+    {
+        get { EnsureActive(); return context; }
+        set { EnsureActive(); context = value; }
+    }
+
+    void EnsureActive()
+    {
+        if (owner == null) throw new InvalidOperationException("This SqlCeTransaction has completed; it is no longer usable.");
+    }
     internal void Detach() => owner = null;
     protected override DbConnection? DbConnection => owner;
     public override IsolationLevel IsolationLevel { get; }
