@@ -7,3 +7,38 @@ A fully managed implementation of SQL Server Compact for .NET, targeting Windows
 ## Reference material
 
 We study the [Go reader](https://github.com/jamestjat/sqlce/tree/c4362d519f8002d9b627f956f6b2fb60efedcbcc) and [C++ reader](https://github.com/boykopovar/sqlce/tree/b5bade934794a0763ffaa370512c03ab9ce5b60e) for file format information. The implementation is written in C#. Microsoft's SQL Server Compact 4.0 provider is the compatibility reference for Windows integration tests.
+
+## Run the interoperability tests
+
+With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the repository root.
+
+```sh
+dotnet run --project tests
+```
+
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output.
+
+## Example
+
+Reference `src/System.Data.SqlServerCe.csproj` and use a copy of `tests/Fixtures/Items.sdf` named `demo.sdf`.
+
+```csharp
+using System.Data.SqlServerCe;
+
+using var connection = new SqlCeConnection("Data Source=demo.sdf");
+connection.Open();
+using var command = connection.CreateCommand();
+command.CommandText = "UPDATE Items SET Qty = @qty WHERE Id = 42";
+command.Parameters.AddWithValue("@qty", 17);
+Console.WriteLine(command.ExecuteNonQuery());
+command.CommandText = "SELECT Name, Qty FROM Items WHERE Id = 42";
+using var reader = command.ExecuteReader();
+while (reader.Read())
+    Console.WriteLine($"{reader.GetString(0)} {reader.GetInt32(1)}");
+```
+
+## Current limits
+
+The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. Only Data Source is accepted. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+
+Writes require a single data page for the target table and a simple catalog. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Database creation, DDL, indexed writes, encryption and replication remain open.

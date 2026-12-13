@@ -1,0 +1,26 @@
+name: SDF interoperability
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  managed:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --configuration Release --project tests -- managed.sdf
+      - name: Verify managed changes with SQL Server Compact 4
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
+          $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
+          $native = "$package/NativeBinaries/x86"
+          Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" $native
+          & "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -File tests/VerifyNative.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -Database managed.sdf
