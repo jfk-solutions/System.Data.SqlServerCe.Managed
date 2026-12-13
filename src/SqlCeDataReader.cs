@@ -32,12 +32,39 @@ public class SqlCeDataReader : DbDataReader
     public override bool IsClosed => reader.IsClosed;
     public override object this[int ordinal] => reader[ordinal];
     public override object this[string name] => reader[name];
+    int pendingSeek = -1;
+    public bool Seek(DbSeekOptions options, params object[] index)
+    {
+        if (IsClosed) throw new InvalidOperationException();
+        var cursor = table.ExtendedProperties["Index"] as IndexCursor ?? throw IndexCursor.MissingIndex();
+        int target = cursor.Find(table, options, index);
+        if (target < 0 || target >= table.Rows.Count) return false;
+        BeforeMove();
+        ResetReader();
+        pendingSeek = target;
+        return true;
+    }
+
+    private protected void ResetReader()
+    {
+        reader.Close();
+        reader = table.CreateDataReader();
+        pendingSeek = -1;
+        OnReset();
+    }
+
+    private protected virtual void OnReset() { }
     private protected virtual void BeforeMove() { }
     private protected virtual void AfterRead(bool found) { }
 
     public override bool Read()
     {
         BeforeMove();
+        if (pendingSeek >= 0)
+        {
+            for (int i = 0; i < pendingSeek; i++) AfterRead(reader.Read());
+            pendingSeek = -1;
+        }
         bool found = reader.Read();
         AfterRead(found);
         return found;

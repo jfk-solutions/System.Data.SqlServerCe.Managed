@@ -195,6 +195,28 @@ try {
     catch {
         if ($_.Exception.GetBaseException().NativeError -ne 25025) { throw }
     }
+    $indexed = $connection.CreateCommand()
+    $indexed.CommandType = [System.Data.CommandType]::TableDirect
+    $indexed.CommandText = "Codes"
+    $indexed.IndexName = "PK_Codes"
+    $reader = $indexed.ExecuteReader()
+    $labels = @("aa","ab","ab","bbb","aa","zz")
+    $i = 0
+    foreach ($mode in 1,2,4,8,16,32) {
+        if (!$reader.Seek($mode, [object[]]@(3)) -or !$reader.Read() -or $reader.GetString(1) -cne $labels[$i]) {
+            throw "Native seek mismatch."
+        }
+        $i++
+    }
+    $reader.Dispose()
+    $indexed.SetRange(8, [object[]]@(3,"a"), $null)
+    $reader = $indexed.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetString(1) -cne "aa" -or !$reader.Read() -or
+        $reader.GetString(1) -cne "ab" -or $reader.GetInt32(2) -ne 15 -or $reader.Read()) {
+        throw "Native prefix range mismatch."
+    }
+    $reader.Dispose()
+    $indexed.Dispose()
     $command.CommandText = "SELECT MAX(Id) FROM Products"
     if ($command.ExecuteScalar() -ne 9000000000) { throw "Native maximum mismatch." }
     $command.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Scratch'"

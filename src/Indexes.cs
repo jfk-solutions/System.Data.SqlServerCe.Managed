@@ -87,7 +87,15 @@ internal sealed partial class Sdf
         objectId += 4;
     }
 
-    TableIndex ReadIndex(byte[] row, Column[] columns)
+    internal IndexCursor OpenIndex(Heap heap, string name, KeyRange? range)
+    {
+        var row = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) && Same(Name(r, 1), name))
+            ?? throw new SqlCeException(new SqlCeError(0, -2147217867,
+                $"The specified index does not exist. [ {name} ]", [name, "", ""]));
+        return new IndexCursor(ReadParts(row, heap.Columns), heap.Columns, range);
+    }
+
+    static IndexPart[] ReadParts(byte[] row, Column[] columns)
     {
         int start = 93 + (Short(row, 79) & 32767);
         int end = 93 + (Short(row, 81) & 32767);
@@ -102,14 +110,19 @@ internal sealed partial class Sdf
                 throw new NotSupportedException("Unsupported index column.");
             parts.Add(new(ordinal, (descriptor & 4096) != 0));
         }
+        return parts.ToArray();
+    }
+
+    TableIndex ReadIndex(byte[] row, Column[] columns)
+    {
         int page = Int(row, 55);
         if (!pages.TryGetValue(page, out var leaf) || Int(leaf, 4) >> 20 != 6 ||
             (Int(leaf, 16) & 4095) != 0 || Int(leaf, 20) != 0 || Short(row, 59) > 1)
             throw new NotSupportedException("Writing this index requires a different tree or null policy.");
-        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, parts.ToArray());
+        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, ReadParts(row, columns));
     }
 
-    static byte[] KeyPart(object value, Column column)
+    internal static byte[] KeyPart(object value, Column column)
     {
         if (value is DBNull) return [5];
         if (value is string text) return CatalogSortKey(text);

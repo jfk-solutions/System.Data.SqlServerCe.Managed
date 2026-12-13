@@ -94,7 +94,21 @@ The writer supports plain heaps with an inline directory or one page bitmap and 
 
 A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
 
-The provider materializes rows in memory. Sensitivity reports the selected cursor mode, but changes from other commands are not automatically reflected. Sorted and filtered projections do not automatically reapply their ordering or predicates after edits.
+For table-direct commands, set IndexName to order by a named index and use SetRange to restrict the rows. Seek positions the reader before the matching row. Call Read to access it.
+
+```csharp
+using var scan = new SqlCeCommand("Codes", db)
+{
+    CommandType = CommandType.TableDirect,
+    IndexName = "PK_Codes"
+};
+scan.SetRange(DbRangeOptions.Default, new object[] { 3 }, new object[] { 5 });
+using var reader = scan.ExecuteReader();
+if (reader.Seek(DbSeekOptions.FirstEqual, 3) && reader.Read())
+    Console.WriteLine(reader.GetString(1));
+```
+
+The provider materializes rows in memory. Indexed scans sort encoded keys in memory and seek by binary search. Reaching the selected position still advances a DataTableReader. Table-direct index edits reapply their range and ordering immediately. The next row after a key change can differ from CE 4. Sensitivity reports the selected cursor mode, but changes from other commands are not automatically reflected. Sorted and filtered SQL projections do not automatically reapply their ordering or predicates after edits.
 
 ## Upgrade an older file
 

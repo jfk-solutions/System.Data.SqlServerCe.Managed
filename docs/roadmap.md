@@ -57,7 +57,9 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.
 - [ ] Refresh sensitive cursors and preserve ordering and filters during changes.
-- [ ] Implement remaining transactions, result sets, updatable records, table-direct access, ranges and seeks.
+- [x] Compare six seek modes and a prefix range with native results for a composite key. Exercise insertion, key updates and boundary handling.
+- [ ] Read index trees directly for seeks and ranges and match cursor navigation after key changes.
+- [ ] Implement remaining transactions, result sets and updatable records.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
 

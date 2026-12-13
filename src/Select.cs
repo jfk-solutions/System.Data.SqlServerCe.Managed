@@ -263,6 +263,16 @@ internal sealed partial class Statement
             rows = rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
+        if (command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName))
+        {
+            var cursor = db.OpenIndex(source.Heap!, command.IndexName, command.Range);
+            result.ExtendedProperties["Index"] = cursor;
+            rows = rows.Select(row => (Row: row, Key: cursor.Key(row.Values)))
+                .Where(pair => cursor.Includes(pair.Key, pair.Row.Values))
+                .OrderBy(pair => pair.Key, Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y)))
+                .Select(pair => pair.Row);
+        }
+        else if (command.Range != null) throw IndexCursor.MissingIndex();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         if (aggregate != null)
         {

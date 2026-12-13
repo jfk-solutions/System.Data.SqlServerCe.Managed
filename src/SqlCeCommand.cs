@@ -14,6 +14,11 @@ public sealed class SqlCeCommand : DbCommand
         : this(text, connection) => Transaction = transaction;
 
     [AllowNull] public override string CommandText { get; set; } = "";
+    [AllowNull] public string IndexName { get; set; } = "";
+    internal KeyRange? Range { get; private set; }
+    public void SetRange(DbRangeOptions options, object[]? startData, object[]? endData) =>
+        Range = new(options, startData, endData);
+
     public override int CommandTimeout { get; set; }
     public override CommandType CommandType { get; set; } = CommandType.Text;
     public override bool DesignTimeVisible { get; set; }

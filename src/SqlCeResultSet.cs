@@ -140,6 +140,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     readonly SqlCeConnection connection;
     readonly SqlCeTransaction? transaction;
     readonly RowBinding binding;
+    IndexCursor? Index => table.ExtendedProperties["Index"] as IndexCursor;
     int position = -1;
     SqlCeUpdatableRecord? edit;
 
@@ -168,6 +169,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     public ResultSetSensitivity Sensitivity { get; }
 
+    private protected override void OnReset() => position = -1;
     private protected override void BeforeMove() => edit = null;
     private protected override void AfterRead(bool found) => position = found ? position + 1 : table.Rows.Count;
 
@@ -186,9 +188,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         if (IsClosed) throw new InvalidOperationException();
         BeforeMove();
-        reader.Close();
-        reader = table.CreateDataReader();
-        position = -1;
+        ResetReader();
         if (target < 0) return false;
         while (position < target)
             if (!Read()) return false;
@@ -260,12 +260,27 @@ public partial class SqlCeResultSet : SqlCeDataReader
         var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
         CopyFields(record, values);
         var bytes = heap.Encode(values);
+        object[] projected = Project(heap, bytes);
+        int target = Index?.InsertionPoint(table, projected) ?? table.Rows.Count;
+        bool select = options == DbInsertOptions.PositionOnInsertedRow;
+        if (target < 0 && select)
+            throw new SqlCeException(new SqlCeError(25001, -2147467259,
+                "Either the cursor is not on a row or there are no rows left.", ["", "", ""]));
         heap.Rows.Add(bytes);
         db.Save(heap);
         connection.Apply(db);
-        binding.Rows.Add(new(heap.Rows.Count - 1, bytes));
-        table.Rows.Add(Project(heap, bytes));
-        if (options == DbInsertOptions.PositionOnInsertedRow) Move(table.Rows.Count - 1);
+        if (target < 0) return;
+        var row = table.NewRow();
+        row.ItemArray = projected;
+        binding.Rows.Insert(target, new(heap.Rows.Count - 1, bytes));
+        table.Rows.InsertAt(row, target);
+        if (select) Move(target);
+        else if (position >= target)
+        {
+            var pending = edit;
+            Move(position + 1);
+            edit = pending;
+        }
     }
 
     Heap Target(Sdf db)
@@ -306,6 +321,14 @@ public partial class SqlCeResultSet : SqlCeDataReader
             CopyFields(edit!, values);
             heap.Rows[source.Index] = heap.Encode(values);
         }
+        object[]? projected = delete ? null : Project(heap, heap.Rows[source.Index]);
+        int target = position;
+        if (projected != null && Index is { } cursor &&
+            !cursor.Key(projected).AsSpan().SequenceEqual(cursor.Key(table.Rows[position].ItemArray!)))
+        {
+            target = cursor.InsertionPoint(table, projected);
+            if (target > position) target--;
+        }
         db.Save(heap, delete);
         connection.Apply(db);
         if (delete)
@@ -320,9 +343,24 @@ public partial class SqlCeResultSet : SqlCeDataReader
         }
         else
         {
-            table.Rows[position].ItemArray = Project(heap, heap.Rows[source.Index]);
             var saved = edit!;
             edit = null;
+            if (target != position)
+            {
+                binding.Rows.RemoveAt(position);
+                table.Rows.RemoveAt(position);
+                if (target < 0)
+                {
+                    Move(position - 1);
+                    return;
+                }
+                var replacement = table.NewRow();
+                replacement.ItemArray = projected!;
+                table.Rows.InsertAt(replacement, target);
+                binding.Rows.Insert(target, source);
+                Move(target);
+            }
+            else table.Rows[position].ItemArray = projected!;
             for (int i = 0; i < FieldCount; i++)
                 if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);
             binding.Rows[position] = new(source.Index, heap.Rows[source.Index]);

@@ -286,6 +286,7 @@ try
         Check(meta.ExecuteNonQuery() == 1, "Delete without a matching child.");
         tx.Rollback();
     }
+    IndexCursorTests.Run(db);
     ddl.CommandText = "CREATE TABLE Tree (Id bigint PRIMARY KEY, ParentId bigint, Title nvarchar(32), " +
         "CONSTRAINT FK_Tree FOREIGN KEY(ParentId) REFERENCES Tree(Id))";
     ddl.ExecuteNonQuery();
