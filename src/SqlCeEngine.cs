@@ -50,6 +50,45 @@ public sealed class SqlCeEngine : IDisposable
         }
     }
 
+    public void Upgrade() => Upgrade("");
+
+    public void Upgrade(string destinationConnectionString)
+    {
+        var source = Options();
+        bool replace = string.IsNullOrEmpty(destinationConnectionString);
+        var destination = replace ? source : new SqlCeConnectionStringBuilder(destinationConnectionString);
+        destination.ValidateStorageOptions();
+        string target = Path.GetFullPath(destination.DataSource);
+        if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+        using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);
+        if (input.Length > source.MaxDatabaseSize * 1024L * 1024)
+            throw new InvalidOperationException("Maximum database size exceeded.");
+        byte[] bytes = new byte[checked((int)input.Length)];
+        input.ReadExactly(bytes);
+        var old = new Sdf(bytes, source, upgrade: true);
+        byte[] image = old.Rebuild(destination);
+        if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
+            throw new InvalidOperationException("Maximum database size exceeded.");
+        _ = new Sdf(image, destination);
+        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File.GetUnixFileMode(input.Name);
+        using var output = new FileStream(temp, options);
+        try
+        {
+            output.Write(image);
+            output.Flush(true);
+            output.Dispose();
+            if (replace) input.Dispose();
+            File.Move(temp, target, replace);
+        }
+        finally
+        {
+            output.Dispose();
+            File.Delete(temp);
+        }
+    }
+
     public bool Verify()
     {
         var options = Options();

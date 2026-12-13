@@ -16,7 +16,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf` and `.wide.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf` `.wide.sdf`, `.payloads.sdf`, `.large.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Create a database
 
@@ -74,6 +74,17 @@ Queries support aliases, qualified projections, INNER JOIN, comma joins, DISTINC
 CREATE TABLE currently supports simple column declarations with explicit nullability, ASCII letters, digits, spaces and underscores in identifiers, and multi-page catalogs. Inline and table-level PRIMARY KEY and UNIQUE constraints support integer and limited text keys with up to one branch level above the leaves. Table-level foreign keys support NO ACTION and ON DELETE CASCADE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Required columns can only be appended to empty tables. Self references, update cascades, identity and default expressions remain open. Catalog sort weights have been tested with US English and German defaults.
 
 The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. IMAGE and NTEXT use inline, direct and indirect long-value storage. The tests include an encrypted 7 MB image. Writes currently support one ownership bitmap group per table. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Other DDL, deeper index trees, legacy encryption modes and replication remain open.
+
+## Upgrade an older file
+
+Opening the tested CE 3.5 SP2 format raises SqlCeException with NativeError 25138. Use a separate destination to retain the original. The parameterless Upgrade method replaces the source on success. A CE 4 file returns error 25169.
+
+```csharp
+using var engine = new System.Data.SqlServerCe.SqlCeEngine("Data Source=legacy.sdf");
+engine.Upgrade("Data Source=converted.sdf");
+```
+
+The [migration tests](docs/storage.md#legacy-upgrade) cover an unencrypted CE 3.5 source with simple primary and foreign keys. Generated columns, standalone indexes, advanced collations and other legacy formats remain outside this tested path. Back up files before conversion.
 
 ## Measure API coverage
 

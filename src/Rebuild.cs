@@ -1,0 +1,65 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Sdf
+{
+    // Reconstruct supported tables in dependency order. Never silently omit a
+    // standalone index, generated column or constraint from the destination.
+    internal byte[] Rebuild(SqlCeConnectionStringBuilder options)
+    {
+        if (catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
+            throw new NotSupportedException("Unsupported catalog object.");
+        int locale = options.InitialLcid == -1 ? Int(pages[0], 40) : options.InitialLcid;
+        if (locale <= 0 || locale is 127 or 4096) throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
+        var result = new Sdf(Empty(locale, options.Password), options);
+        var pending = catalog.Where(r => Short(r, 15) == 1).Select(r => Name(r, 1))
+            .ToDictionary(name => name, name => Table(name, true), StringComparer.OrdinalIgnoreCase);
+        var constraints = catalog.Where(r => Short(r, 15) == 8).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
+        while (pending.Count != 0)
+        {
+            string table = pending.Keys.FirstOrDefault(name => constraints[name].All(r =>
+                Int(r, 61) != 2 || !pending.ContainsKey(Name(r, 7)))) ??
+                throw new NotSupportedException("Cyclic foreign keys cannot be rebuilt.");
+            var source = pending[table];
+            var keys = new List<KeyDefinition>();
+            var references = new List<ForeignKeyDefinition>();
+            foreach (var r in constraints[table])
+            {
+                if (Int(r, 61) != 2)
+                {
+                    var ix = source.Indexes.Single(i => Same(i.Name, Name(r, 5)));
+                    if (!ix.Unique || ix.Primary != (Int(r, 61) == 0) || ix.Parts.Any(p => p.Descending))
+                        throw new NotSupportedException("Unsupported constraint index.");
+                    keys.Add(new(ix.Name, ix.Primary, ix.Parts.Select(p => source.Columns[p.Ordinal].Name).ToList()));
+                    continue;
+                }
+                if (Int(r, 65) is not (0 or 1) || Int(r, 69) != 0)
+                    throw new NotSupportedException("Unsupported referential action.");
+                var parent = result.Table(Name(r, 7), true);
+                var index = parent.Indexes.Single(i => Same(i.Name, Name(r, 6)));
+                int start = 93 + (Short(r, 89) & 32767);
+                if (start + index.Parts.Length * 20 != r.Length)
+                    throw new InvalidDataException("Foreign key descriptor length mismatch.");
+                var columns = Enumerable.Range(0, index.Parts.Length)
+                    .Select(i => source.Columns[Int(r, start + 20 * i) & 4095].Name).ToList();
+                references.Add(new(Name(r, 1), columns, Name(r, 7),
+                    index.Parts.Select(p => parent.Columns[p.Ordinal].Name).ToList(), Int(r, 65) == 1));
+            }
+            if (source.Indexes.Length != keys.Count)
+                throw new NotSupportedException("Standalone indexes cannot be rebuilt.");
+            result.CreateTable(table, source.Columns.ToList(), keys, references);
+            var target = result.Table(table, true);
+            foreach (var row in source.Rows)
+            {
+                var values = source.Decode(row);
+                var encoded = target.Encode(values);
+                var decoded = target.Decode(encoded);
+                if (!Collections.StructuralComparisons.StructuralEqualityComparer.Equals(values, decoded))
+                    throw new InvalidDataException("A column value changed during conversion.");
+                target.Rows.Add(encoded);
+            }
+            result.Save(target);
+            pending.Remove(table);
+        }
+        return result.Image;
+    }
+}

@@ -316,3 +316,23 @@ foreach ($large in $false, $true) {
         $engine.Dispose()
     }
 }
+
+$connectionString = "Data Source=$Database.upgrade.sdf"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Native verification of upgraded database failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT g.Title FROM Groups g INNER JOIN Entries e ON g.Id = e.GroupId WHERE e.Active = 1"
+    if ($command.ExecuteScalar() -cne "first") { throw "Native read after upgrade failed." }
+    $command.CommandText = "DELETE FROM Groups WHERE Id = 42"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Native delete after upgrade failed." }
+    $command.CommandText = "SELECT COUNT(*) FROM Entries"
+    if ($command.ExecuteScalar() -ne 0) { throw "Native cascade after upgrade failed." }
+    Write-Output "Upgraded CE 3.5 tables passed native verification, join and cascade."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

@@ -44,14 +44,23 @@ internal sealed partial class Sdf
         return image;
     }
 
-    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options)
+    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false)
     {
         Image = image;
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
         var header = Load(0, 0, 0);
-        if (Int(header, 16) != 0x003d0900 || Int(header, 48) != 4)
-            throw new NotSupportedException("Expected a SQL CE 4.0 database.");
+        bool legacy = Int(header, 16) == 3_505_053 && Int(header, 48) == 0x50003;
+        if (legacy && !upgrade)
+            throw new SqlCeException(new SqlCeError(25138, -2147467259,
+                "The database file has been created by an earlier version of SQL Server Compact. " +
+                "Please upgrade using SqlCeEngine.Upgrade() method.", ["", "", ""]));
+        if (!legacy && (Int(header, 16) != 4_000_000 || Int(header, 48) != 4))
+            throw new NotSupportedException("Unsupported SQL CE version.");
+        if (upgrade && !legacy)
+            throw new SqlCeException(new SqlCeError(25169, -2147467259,
+                "Database upgrade is not required, the database is already in a compatible format. " +
+                $"[ Db name = {options.DataSource} ]", [options.DataSource, "", ""]));
         cipher = PageCipher.Open(header, options);
 
         var root = Load(1, Int(header, 44) & Mask, 1);

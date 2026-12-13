@@ -19,6 +19,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Read and write inline, direct and mapped IMAGE and NTEXT values, grow secondary maps and verify encrypted 7 MB payloads natively.
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
 - [x] Verify managed and native reads and writes of password-protected CE 4 AES-128/SHA-256 files, including managed creation and invalid password errors.
+- [x] Upgrade a CE 3.5 SP2 database in place and to an encrypted destination. Check native cascade behavior and source preservation on rejected schemas.
 - [ ] Support other encryption modes, format variants and legacy upgrade paths.
 
 ## 2. Writes and recovery

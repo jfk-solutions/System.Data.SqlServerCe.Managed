@@ -67,3 +67,23 @@ Split.sdf contains 950 native bigint keys. The managed test changes a key, inser
 Payloads.sdf and Indirect.sdf contain synthetic binary and Unicode values written by the original CE 4 provider. The managed tests check lengths 0, 1, 247, 248, 249, 4079, 4080, 4081, 12345, 380000, 380001 and 500000. A descriptor starts with the byte length. Values through 248 bytes fit inline. External data pages carry 4080 payload bytes each. A row can point to 93 data pages directly. Beyond that limit, type 9 pages hold up to 1527 packed addresses each. The table root tracks both data and map pages in a separate directory at offset 208.
 
 The writer checks ownership before mutation and releases obsolete pages in the statement image. Writes currently require one bitmap group. The Windows interoperability test compares SHA-256 hashes for a 379441-byte image and an encrypted 7000000-byte image, replaces NTEXT using the native provider, then reads the result through the managed provider. Test outputs use the suffixes `.payloads.sdf` and `.large.sdf`.
+
+## Legacy upgrade
+
+The Legacy.sdf fixture was generated using the [Microsoft SQL Server Compact 3.5 SP2 runtime](https://www.microsoft.com/en-us/download/details.aspx?id=5783) for x86 with LCID 1033. Its header contains 3505053 at offset 16 and 0x50003 at offset 48. The active maps, record layout and catalog descriptors for this example can be read using the shared page reader.
+
+```sql
+CREATE TABLE Groups (Id bigint PRIMARY KEY, Title nvarchar(32))
+CREATE TABLE Entries (Id int PRIMARY KEY, GroupId bigint, Active bit,
+    CONSTRAINT FK_Entries FOREIGN KEY(GroupId) REFERENCES Groups(Id) ON DELETE CASCADE)
+INSERT INTO Groups VALUES (42, 'first')
+INSERT INTO Entries VALUES (1,42,1)
+```
+
+Upgrade rebuilds the destination in dependency order, checks converted values, recreates keys and publishes a new image. The test verifies an encrypted copy and an in-place conversion. The CE 4 reference provider joins both tables and deletes the parent. The managed provider then checks the cascade after reopening.
+
+LegacyGenerated.sdf exercises failure before publication. It was generated with the same runtime and locale using the statement below. Until generated values are supported, conversion must reject this schema and preserve the original bytes.
+
+```sql
+CREATE TABLE Sample (Id int IDENTITY (1,1) PRIMARY KEY, Flag bit DEFAULT 1, N nvarchar(10) DEFAULT 'test')
+```

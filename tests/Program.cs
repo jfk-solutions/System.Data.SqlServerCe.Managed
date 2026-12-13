@@ -27,6 +27,10 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 if (args is ["--after-native", var nativePath])
 {
     LargeValueTests.AfterNative(nativePath);
+    using var upgraded = new SqlCeConnection("Data Source=" + nativePath + ".upgrade.sdf");
+    upgraded.Open();
+    using var migrated = new SqlCeCommand("SELECT COUNT(*) FROM Entries", upgraded);
+    Check((int)migrated.ExecuteScalar()! == 0, "Native cascade after migration.");
     foreach (string suffix in new[] { ".secure.sdf", ".newsecure.sdf" })
     {
         using var secureDb = new SqlCeConnection("Data Source=" + nativePath + suffix + ";Password=RoundTrip123");
@@ -63,6 +67,48 @@ if (args is ["--after-native", var nativePath])
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
+
+string unsupported = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), unsupported);
+try
+{
+    var before = File.ReadAllBytes(unsupported);
+    using var engine = new SqlCeEngine("Data Source=" + unsupported);
+    try { engine.Upgrade(); throw new Exception("Discarded generated columns during migration."); }
+    catch (NotSupportedException) { }
+    Check(before.SequenceEqual(File.ReadAllBytes(unsupported)), "Failed upgrade changed source.");
+}
+finally { File.Delete(unsupported); }
+
+string legacy = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".upgrade.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Legacy.sdf"), legacy);
+try
+{
+    var original = File.ReadAllBytes(legacy);
+    using var old = new SqlCeConnection("Data Source=" + legacy);
+    try { old.Open(); throw new Exception("Legacy database opened without migration."); }
+    catch (SqlCeException e) when (e.NativeError == 25138) { }
+    using var engine = new SqlCeEngine(old.ConnectionString);
+    string encrypted = "Data Source=" + legacy + ".copy;Password=RoundTrip123";
+    engine.Upgrade(encrypted);
+    try
+    {
+        using var copy = new SqlCeConnection(encrypted);
+        copy.Open();
+        using var query = new SqlCeCommand("SELECT Title FROM Groups WHERE Id = 42", copy);
+        Check((string)query.ExecuteScalar()! == "first", "Encrypted upgrade destination.");
+        Check(original.SequenceEqual(File.ReadAllBytes(legacy)), "Upgrade changed source.");
+    }
+    finally { File.Delete(legacy + ".copy"); }
+    engine.Upgrade();
+    Check(engine.Verify(), "Upgrade verification.");
+    try { engine.Upgrade(); throw new Exception("Repeated upgrade accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25169) { }
+    old.Open();
+    using var cmd = new SqlCeCommand("SELECT Active FROM Entries WHERE GroupId = 42", old);
+    Check((bool)cmd.ExecuteScalar()!, "Legacy child row.");
+}
+finally { if (args.Length == 0) File.Delete(legacy); }
 
 string created = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".empty.sdf";
 builder.DataSource = created;
