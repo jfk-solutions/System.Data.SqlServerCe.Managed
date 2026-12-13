@@ -39,7 +39,9 @@ public sealed class SqlCeCommand : DbCommand
         using var reader = ExecuteReader();
         return reader.Read() ? reader[0] : null;
     }
-    public SqlCeResultSet ExecuteResultSet(ResultSetOptions options)
+    public SqlCeResultSet ExecuteResultSet(ResultSetOptions options) => ExecuteResultSet(options, null);
+
+    public SqlCeResultSet ExecuteResultSet(ResultSetOptions options, SqlCeResultSet? resultSet)
     {
         if ((options & ~(ResultSetOptions.Updatable | ResultSetOptions.Scrollable |
             ResultSetOptions.Sensitive | ResultSetOptions.Insensitive)) != 0)
@@ -57,9 +59,12 @@ public sealed class SqlCeCommand : DbCommand
                 throw new SqlCeException(error);
             }
         }
+        resultSet?.FlushBeforeReuse();
         var statement = new Statement(this);
         var result = statement.Run(forResultSet: true);
-        return new SqlCeResultSet(this, result.Result, options);
+        if (resultSet == null) return new SqlCeResultSet(this, result.Result, options);
+        resultSet.Rebind(this, result.Result, options);
+        return resultSet;
     }
 
     public new SqlCeDataReader ExecuteReader() => ExecuteReader(CommandBehavior.Default);

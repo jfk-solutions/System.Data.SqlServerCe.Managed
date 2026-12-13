@@ -34,6 +34,12 @@ public sealed partial class SqlCeConnection : DbConnection
         }
     }
 
+    public override event StateChangeEventHandler? StateChange
+    {
+        add => base.StateChange += value;
+        remove => base.StateChange -= value;
+    }
+
     public override string DataSource => path;
     public override string Database => path;
     public override int ConnectionTimeout => 0;
@@ -338,6 +344,7 @@ public sealed class SqlCeTransaction : DbTransaction
     SqlCeConnection? owner;
     protected override DbConnection? DbConnection => owner;
     public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+    public new void Dispose() => base.Dispose();
     public override void Commit() => Finish(true);
     public void Commit(CommitMode mode)
     {
@@ -360,7 +367,7 @@ public sealed class SqlCeTransaction : DbTransaction
 public sealed class SqlCeProviderFactory : DbProviderFactory
 {
     public static readonly SqlCeProviderFactory Instance = new();
-    private SqlCeProviderFactory() { }
+    public SqlCeProviderFactory() { }
     public override DbConnection CreateConnection() => new SqlCeConnection();
     public override DbDataAdapter CreateDataAdapter() => new SqlCeDataAdapter();
     public override DbCommandBuilder CreateCommandBuilder() => new SqlCeCommandBuilder();

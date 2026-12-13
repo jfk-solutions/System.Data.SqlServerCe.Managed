@@ -137,41 +137,58 @@ public partial class SqlCeUpdatableRecord : IDataRecord
 
 public partial class SqlCeResultSet : SqlCeDataReader
 {
-    readonly SqlCeConnection connection;
-    readonly SqlCeTransaction? transaction;
-    readonly RowBinding binding;
-    readonly object? batchOwner;
+    SqlCeConnection connection;
+    SqlCeTransaction? transaction;
+    RowBinding binding;
+    object? batchOwner;
     IndexCursor? Index => table.ExtendedProperties["Index"] as IndexCursor;
     int position = -1;
     SqlCeUpdatableRecord? edit;
 
     internal SqlCeResultSet(SqlCeCommand command, DataTable data, ResultSetOptions options)
-        : base(data, -1, null)
+        : base(data, -1, null) => Bind(command, data, options);
+
+    internal void FlushBeforeReuse()
     {
+        if (batchOwner != null) connection.FlushDeferred(batchOwner);
+    }
+
+    internal void Rebind(SqlCeCommand command, DataTable data, ResultSetOptions options)
+    {
+        Bind(command, data, options);
+        edit = null;
+        table = data;
+        ResetReader();
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(connection), nameof(binding))]
+    void Bind(SqlCeCommand command, DataTable data, ResultSetOptions options)
+    {
+        binding = data.ExtendedProperties["Binding"] as RowBinding ??
+            (options.HasFlag(ResultSetOptions.Updatable)
+                ? throw new NotSupportedException("Updates require a single table projection.")
+                : new RowBinding([], []));
         connection = command.Connection!;
         transaction = command.Transaction;
+        batchOwner = null;
         if (transaction == null && AppContext.TryGetSwitch(
             "System.Data.SqlServerCe.Managed.BatchResultSetInserts", out bool batch) && batch)
             batchOwner = new object();
         Sensitivity = options.HasFlag(ResultSetOptions.Insensitive)
             ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
-        binding = data.ExtendedProperties["Binding"] as RowBinding ??
-            (options.HasFlag(ResultSetOptions.Updatable)
-                ? throw new NotSupportedException("Updates require a single table projection.")
-                : new RowBinding([], []));
         Updatable = options.HasFlag(ResultSetOptions.Updatable);
         Scrollable = options.HasFlag(ResultSetOptions.Scrollable);
     }
 
-    public bool Updatable { get; }
-    public bool Scrollable { get; }
+    public bool Updatable { get; private set; }
+    public bool Scrollable { get; private set; }
 
     void EnsureWritable()
     {
         if (IsClosed || !Updatable) throw new InvalidOperationException("The result set is not writable.");
     }
 
-    public ResultSetSensitivity Sensitivity { get; }
+    public ResultSetSensitivity Sensitivity { get; private set; }
 
     private protected override void OnReset() => position = -1;
     private protected override void BeforeMove()

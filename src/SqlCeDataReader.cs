@@ -16,7 +16,7 @@ public class SqlCeDataReader : DbDataReader
 {
     private protected DataTableReader reader;
     readonly SqlCeConnection? close;
-    private protected readonly DataTable table;
+    private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
     {
         this.table = table;
@@ -24,6 +24,9 @@ public class SqlCeDataReader : DbDataReader
         RecordsAffected = affected;
         this.close = close;
     }
+
+    public new void Dispose() => base.Dispose();
+    public int HiddenFieldCount => 0;
 
     public override int RecordsAffected { get; }
     public override int Depth => reader.Depth;

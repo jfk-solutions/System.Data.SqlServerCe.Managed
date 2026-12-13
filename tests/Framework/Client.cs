@@ -21,7 +21,11 @@ static class Client
 
         string connectionString = "Data Source=" + args[1] + ";Password=ExampleOnly;Max Database Size=512";
         using (var engine = new SqlCeEngine(connectionString)) engine.CreateDatabase();
-        var db = new SqlCeConnection(connectionString);
+        var db = (SqlCeConnection)new SqlCeProviderFactory().CreateConnection();
+        db.ConnectionString = connectionString;
+        int transitions = 0;
+        StateChangeEventHandler handler = delegate { transitions++; };
+        db.StateChange += handler;
         try
         {
             db.Open();
@@ -52,7 +56,18 @@ static class Client
                     rs.SetValue(0, "second");
                     rs.Update();
                 }
+                var cursor = cmd.ExecuteResultSet(ResultSetOptions.Scrollable, null);
+                if (!cursor.Read() || cursor.GetString(0) != "second") throw new Exception("Initial cursor.");
+                cmd.CommandText = "SELECT Id, Title FROM Books";
+                var rebound = cmd.ExecuteResultSet(ResultSetOptions.Updatable, cursor);
+                if (!Object.ReferenceEquals(cursor, rebound) || !cursor.Read() || cursor.GetInt64(0) != 7L ||
+                    cursor.Scrollable || !cursor.Updatable) throw new Exception("Cursor reuse.");
+                cursor.Dispose();
+                var reader = cmd.ExecuteReader();
+                if (reader.HiddenFieldCount != 0) throw new Exception("Hidden fields.");
+                reader.Dispose();
                 tx.Commit(CommitMode.Immediate);
+                tx.Dispose();
             }
             using (var adapter = new SqlCeDataAdapter("SELECT Title, Cover FROM Books", db))
             {
@@ -62,6 +77,8 @@ static class Client
             }
         }
         finally { db.Dispose(); }
+        db.StateChange -= handler;
+        if (transitions != 2) throw new Exception("State notifications.");
         Console.WriteLine("Framework client passed on .NET " + Environment.Version + " with " +
             typeof(SqlCeConnection).Assembly.FullName);
         return 0;
