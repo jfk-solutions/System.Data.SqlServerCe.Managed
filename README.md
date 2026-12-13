@@ -18,6 +18,21 @@ dotnet run --project tests
 
 The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
+## Create a database
+
+```csharp
+var options = new System.Data.SqlServerCe.SqlCeConnectionStringBuilder
+{
+    DataSource = "new.sdf",
+    InitialLcid = 1033
+};
+using var engine = new System.Data.SqlServerCe.SqlCeEngine(options.ConnectionString);
+engine.CreateDatabase();
+Console.WriteLine(engine.Verify());
+```
+
+Creation initializes a plain SQL CE 4.0 file and refuses to overwrite an existing file. Verify checks mapped pages and catalog structure. Full logical integrity checking is pending. The Windows test also uses the original provider to create a table in the managed output file (the test path plus `.empty.sdf`).
+
 ## Example
 
 Reference `src/System.Data.SqlServerCe.csproj` and use a copy of `tests/Fixtures/Items.sdf` named `demo.sdf`.
@@ -39,9 +54,9 @@ while (reader.Read())
 
 ## Current limits
 
-The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. Only Data Source is accepted. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source and Locale Identifier and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
-Writes require a single data page for the target table and a simple catalog. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Database creation, DDL, indexed writes, encryption and replication remain open.
+Writes require a single data page for the target table and a simple catalog. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
 
 ## Measure API coverage
 

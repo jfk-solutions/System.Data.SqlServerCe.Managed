@@ -12,6 +12,32 @@ internal sealed class Sdf
     readonly List<byte[]> catalog = new();
     internal readonly byte[] Image;
 
+    internal static byte[] Empty(int locale)
+    {
+        // CE 4 starts with one 64 KiB extent. Pages 5 through 15 are free.
+        var image = new byte[16 * Size];
+        void Initialize(int physical, int logical, int kind, params (int Offset, int Value)[] fields)
+        {
+            var page = new byte[Size];
+            WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
+            foreach (var (offset, value) in fields)
+                WriteInt32LittleEndian(page.AsSpan(offset), value);
+            WriteUInt32LittleEndian(page, Checksum(page));
+            page.CopyTo(image, physical * Size);
+        }
+
+        // Format version, initial counters, locale, root address and CE 4 defaults.
+        Initialize(0, 0, 0, (0x10, 4_000_000), (0x14, 1), (0x18, 1), (0x20, 1),
+            (0x28, locale), (0x2c, 1), (0x30, 4), (0x34, 0x122ac),
+            (0x40, 0x3f), (0x44, 0x24a), (0x48, 0x040a000f),
+            (0xac, 0x60502), (0xb0, 1), (0xc0, 1), (0x224, 1));
+        Initialize(1, 1, 1, (16, 2), (4088, 1));
+        Initialize(2, 2, 2, (16, 3 | (4 << 20)), (4088, 2));
+        Initialize(3, 1027, 3); // __SysObjects table
+        Initialize(4, 1028, 6, (16, 1027)); // catalog index
+        return image;
+    }
+
     internal Sdf(byte[] image)
     {
         Image = image;

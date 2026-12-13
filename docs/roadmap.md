@@ -14,7 +14,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 ## 2. Writes and recovery
 - [x] Round-trip INSERT, UPDATE and DELETE on the single-page Items heap through native verification.
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
-- [ ] Implement database creation, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.
+- [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
+- [ ] Implement remaining creation options, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [ ] Match SqlCeEngine verification, compact, repair, shrink and upgrade operations.

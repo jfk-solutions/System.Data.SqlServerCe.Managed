@@ -37,3 +37,24 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+# Open a file initialized entirely by managed code and populate its empty catalog.
+$connectionString = "Data Source=$( (Resolve-Path "$Database.empty.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Native verification of new database failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "CREATE TABLE Created (Id int NOT NULL, Label nvarchar(60))"
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = "INSERT INTO Created VALUES(17, 'native')"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Failed to write to new database." }
+    $connection.Close()
+    if (!$engine.Verify()) { throw "Verification after native DDL failed." }
+    Write-Output "Managed database creation and native DDL passed."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

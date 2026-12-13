@@ -32,8 +32,39 @@ if (args is ["--after-native", var nativePath])
     using var result = query.ExecuteReader();
     Check(result.Read() && result.GetString(0) == "native" && result.GetInt32(1) == 5 &&
         result.IsDBNull(2) && !result.Read(), "Native insert was not visible.");
-    Console.WriteLine("Managed reopen after native changes passed.");
+    using var createdConnection = new SqlCeConnection("Data Source=" + nativePath + ".empty.sdf");
+    createdConnection.Open();
+    using var checkDdl = new SqlCeCommand("SELECT Label FROM Created WHERE Id = 17", createdConnection);
+    Check((string)checkDdl.ExecuteScalar()! == "native", "Native DDL on managed database failed.");
+    Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
+}
+
+string created = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".empty.sdf";
+builder.DataSource = created;
+builder.InitialLcid = 1033;
+using (var engine = new SqlCeEngine(builder.ConnectionString))
+{
+    engine.CreateDatabase();
+    try
+    {
+        Check(engine.Verify(), "New SDF failed verification.");
+        var bytes = File.ReadAllBytes(created);
+        Check(bytes.Length == 65536 && BitConverter.ToInt32(bytes, 40) == 1033, "Initial extent or locale.");
+        try { engine.CreateDatabase(); throw new Exception("Overwrote an existing database."); }
+        catch (IOException) { }
+        Check(bytes.SequenceEqual(File.ReadAllBytes(created)), "Changed existing database.");
+        using var empty = new SqlCeConnection(builder.ConnectionString);
+        empty.Open();
+        empty.Close();
+        if (args.Length == 0)
+        {
+            bytes[3 * 4096 + 100] ^= 1;
+            File.WriteAllBytes(created, bytes);
+            Check(!engine.Verify(), "Accepted corrupt catalog.");
+        }
+    }
+    finally { if (args.Length == 0) File.Delete(created); }
 }
 
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
