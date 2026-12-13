@@ -25,6 +25,7 @@ public sealed class SqlCeCommand : DbCommand
     public override UpdateRowSource UpdatedRowSource { get; set; } = UpdateRowSource.Both;
     public new SqlCeConnection? Connection { get; set; }
     public new SqlCeTransaction? Transaction { get; set; }
+    internal SqlCeTransaction? EffectiveTransaction => Transaction ?? Connection?.EnlistedTransaction;
     public new SqlCeParameterCollection Parameters { get; } = new();
     public new SqlCeParameter CreateParameter() => new();
     protected override DbConnection? DbConnection { get => Connection; set => Connection = (SqlCeConnection?)value; }
@@ -60,11 +61,14 @@ public sealed class SqlCeCommand : DbCommand
             }
         }
         resultSet?.FlushBeforeReuse();
-        var statement = new Statement(this);
-        var result = statement.Run(forResultSet: true);
-        if (resultSet == null) return new SqlCeResultSet(this, result.Result, options);
-        resultSet.Rebind(this, result.Result, options);
-        return resultSet;
+        var connection = Connection ?? throw new InvalidOperationException();
+        lock (connection.TransactionGate)
+        {
+            var result = new Statement(this).Run(forResultSet: true);
+            if (resultSet == null) return new SqlCeResultSet(this, result.Result, options);
+            resultSet.Rebind(this, result.Result, options);
+            return resultSet;
+        }
     }
 
     public new SqlCeDataReader ExecuteReader() => ExecuteReader(CommandBehavior.Default);
@@ -309,8 +313,8 @@ internal sealed partial class Statement
         if (!alter) Require(")");
         Take(";");
         if (position != tokens.Count) throw Syntax();
-        using var ddlWrite = connection.BeginWrite(command.Transaction, table);
-        var db = connection.Snapshot(command.Transaction, true);
+        using var ddlWrite = connection.BeginWrite(command.EffectiveTransaction, table);
+        var db = connection.Snapshot(command.EffectiveTransaction, true);
         if (alter)
         {
             if (keys.Count != 0 || references.Count != 0) throw Syntax();
@@ -323,6 +327,11 @@ internal sealed partial class Statement
     internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
         var connection = command.Connection ?? throw new InvalidOperationException();
+        lock (connection.TransactionGate) return Execute(connection, behavior, forResultSet);
+    }
+
+    (DataTable Result, int Affected) Execute(SqlCeConnection connection, CommandBehavior behavior, bool forResultSet)
+    {
         string verb = Next().ToUpperInvariant();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         if ((schemaOnly || forResultSet) && verb != "SELECT") throw new NotSupportedException();
@@ -337,7 +346,7 @@ internal sealed partial class Statement
                 if (!enabled) Require("OFF");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
-                connection.SetIdentityInsert(command.Transaction, target, enabled);
+                connection.SetIdentityInsert(command.EffectiveTransaction, target, enabled);
                 return (new DataTable(), -1);
             case "CREATE":
             {
@@ -362,8 +371,8 @@ internal sealed partial class Statement
                 Require(")");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
-                using var createWrite = connection.BeginWrite(command.Transaction, owner);
-                var indexed = connection.Snapshot(command.Transaction, true);
+                using var createWrite = connection.BeginWrite(command.EffectiveTransaction, owner);
+                var indexed = connection.Snapshot(command.EffectiveTransaction, true);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
                 connection.Apply(indexed);
                 return (new DataTable(), -1);
@@ -384,15 +393,15 @@ internal sealed partial class Statement
                 }
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
-                using var dropWrite = connection.BeginWrite(command.Transaction, dropped);
-                var snapshot = connection.Snapshot(command.Transaction, true);
+                using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped);
+                var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);
                 return (new DataTable(), -1);
             }
             case "SELECT" when Take("@@IDENTITY"):
-                connection.Snapshot(command.Transaction, false);
+                connection.Snapshot(command.EffectiveTransaction, false);
                 string label = Take("AS") ? Identifier() : "";
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
@@ -406,7 +415,7 @@ internal sealed partial class Statement
                 {
                     try
                     {
-                        var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
+                        var query = Select(connection.Snapshot(command.EffectiveTransaction, false), behavior, forResultSet);
                         Take(";");
                         if (position != tokens.Count) throw Syntax();
                         return (query, -1);
@@ -423,10 +432,10 @@ internal sealed partial class Statement
             default: throw Syntax();
         }
         string tableName = Identifier();
-        using var write = connection.BeginWrite(command.Transaction, tableName,
+        using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT", delete: verb == "DELETE");
-        bool batch = verb == "INSERT" && command.Transaction != null;
-        var db = batch ? connection.ForInsert(command.Transaction) : connection.Snapshot(command.Transaction, true);
+        bool batch = verb == "INSERT" && command.EffectiveTransaction != null;
+        var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
         // A null marker requests evaluation per row. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();

@@ -638,3 +638,9 @@ try {
     Write-Output 'Native damaged record repair policies passed.'
 }
 finally { [IO.File]::Delete($broken) }
+
+# Exercise the exact same transaction code as the precompiled .NET 10 client.
+Add-Type -Path "$PSScriptRoot/Framework/Client.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll', 'System.Transactions.dll')
+[Client]::CheckScopes("Data Source=$Database")
+Write-Output 'Native transaction scopes and explicit enlistment passed.'

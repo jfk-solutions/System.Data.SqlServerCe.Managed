@@ -3,8 +3,48 @@ using System.Data;
 using System.Data.SqlServerCe;
 
 // Compiled with the .NET Framework compiler and the original CE 4 reference only.
-static class Client
+public static class Client
 {
+    // Run unchanged against both the native provider and the managed assembly.
+    public static void CheckScopes(string cs)
+    {
+        using (var setup = new SqlCeConnection(cs))
+        {
+            setup.Open();
+            using (var create = new SqlCeCommand("CREATE TABLE ScopeWrites (Id int PRIMARY KEY)", setup))
+                create.ExecuteNonQuery();
+        }
+        foreach (bool complete in new[] { false, true })
+        {
+            using (var scope = new System.Transactions.TransactionScope())
+            {
+                using (var enlisted = new SqlCeConnection(cs))
+                {
+                    enlisted.Open();
+                    enlisted.EnlistTransaction(System.Transactions.Transaction.Current);
+                    using (var insert = new SqlCeCommand("INSERT INTO ScopeWrites VALUES(5)", enlisted))
+                    {
+                        if (insert.Transaction != null || insert.ExecuteNonQuery() != 1)
+                            throw new Exception("Scope insert failed.");
+                    }
+                }
+                if (complete) scope.Complete();
+            }
+        }
+        foreach (bool enlist in new[] { true, false })
+        using (var explicitTx = new System.Transactions.CommittableTransaction())
+        using (var independent = new SqlCeConnection(cs + ";Enlist=" + enlist))
+        {
+            independent.Open();
+            independent.EnlistTransaction(explicitTx);
+            using (var insert = new SqlCeCommand("INSERT INTO ScopeWrites VALUES(6)", independent))
+                insert.ExecuteNonQuery();
+            explicitTx.Rollback();
+            using (var count = new SqlCeCommand("SELECT COUNT(*) FROM ScopeWrites", independent))
+                if ((int)count.ExecuteScalar() != (enlist ? 1 : 2)) throw new Exception("Scope completion mismatch.");
+        }
+    }
+
     static int Main(string[] args)
     {
         if (Environment.Version.Major != 10) throw new Exception("Expected .NET 10.");
@@ -86,6 +126,7 @@ static class Client
         finally { db.Dispose(); }
         db.StateChange -= handler;
         if (transitions != 2) throw new Exception("State notifications.");
+        CheckScopes(connectionString);
         Console.WriteLine("Framework client passed on .NET " + Environment.Version + " with " +
             typeof(SqlCeConnection).Assembly.FullName);
         return 0;

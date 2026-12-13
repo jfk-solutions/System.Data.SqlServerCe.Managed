@@ -14,6 +14,7 @@ ParameterTests.Run();
 FileAccessTests.Run();
 SharedFileTests.Run();
 IsolationTests.Run();
+EnlistmentTests.Run().GetAwaiter().GetResult();
 
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");
 Check(builder.DataSource == "a;b" && builder.InitialLcid == 1033 && !builder.Encrypt, "Connection aliases.");

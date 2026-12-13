@@ -112,7 +112,7 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
             if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size"
-                or "Mode" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
+                or "Enlist" or "Mode" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }

@@ -169,7 +169,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 ? throw new NotSupportedException("Updates require a single table projection.")
                 : new RowBinding([], []));
         connection = command.Connection!;
-        transaction = command.Transaction;
+        transaction = command.EffectiveTransaction;
         batchOwner = null;
         if (transaction == null && AppContext.TryGetSwitch(
             "System.Data.SqlServerCe.Managed.BatchResultSetInserts", out bool batch) && batch)
@@ -277,6 +277,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     public void Insert(SqlCeUpdatableRecord record, DbInsertOptions options)
     {
+        lock (connection.TransactionGate) InsertRow(record, options);
+    }
+
+    void InsertRow(SqlCeUpdatableRecord record, DbInsertOptions options)
+    {
         EnsureWritable();
         if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
             throw new ArgumentException("Invalid insert record or option.");
@@ -344,6 +349,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public void Delete() => SaveRow(true);
 
     void SaveRow(bool delete)
+    {
+        lock (connection.TransactionGate) SaveCurrentRow(delete);
+    }
+
+    void SaveCurrentRow(bool delete)
     {
         EnsureWritable();
         if (position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");

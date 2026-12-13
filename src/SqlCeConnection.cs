@@ -94,9 +94,12 @@ public sealed partial class SqlCeConnection : DbConnection
                 connectionString = visible.ConnectionString;
             }
             file = session;
+            if (settings.Enlist && System.Transactions.Transaction.Current is { } scope)
+                EnlistTransaction(scope);
         }
         catch
         {
+            file = null;
             session.Dispose();
             database = null;
             DatabaseIdentifier = null;
@@ -107,11 +110,20 @@ public sealed partial class SqlCeConnection : DbConnection
 
     public override void Close()
     {
+        lock (TransactionGate) CloseSession();
+    }
+
+    void CloseSession()
+    {
         if (file == null) return;
         try
         {
-            transaction?.Rollback();
-            FlushDeferred();
+            if (enlistment != null) enlistment.Detach();
+            else
+            {
+                transaction?.Rollback();
+                FlushDeferred();
+            }
         }
         finally
         {

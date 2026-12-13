@@ -22,7 +22,7 @@ The test copies a [native fixture](docs/storage.md) to a temporary file. To keep
 
 The assembly uses the name System.Data.SqlServerCe and version 4.0.0.0. It is unsigned and has a different public key token from the Microsoft assembly. A .NET 10 host can resolve the managed DLL by simple name in the tested setup. This does not establish compatibility with strong-name enforcement, the .NET Framework runtime or every assembly loading policy.
 
-On Windows, run the following in PowerShell 7 with .NET 10 installed. The [test client](tests/Framework/Client.cs) is compiled with the .NET Framework compiler against Microsoft SQL CE 4. The test then launches the resulting executable with only the managed provider in its directory. It exercises exception handling, migration, encrypted database creation, a parameterized update, transaction commit and adapter reads.
+On Windows, run the following in PowerShell 7 with .NET 10 installed. The [test client](tests/Framework/Client.cs) is compiled with the .NET Framework compiler against Microsoft SQL CE 4. The test then launches the resulting executable with only the managed provider in its directory. It exercises exception handling, migration, encrypted database creation, parameterized updates, cursor reuse, data binding, local transactions, TransactionScope and adapter reads.
 
 ```powershell
 dotnet build -c Release
@@ -78,7 +78,7 @@ Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updat
 
 ## Current limits
 
-The tested path covers plain and AES-128/SHA-256 protected CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Persist Security Info, Max Database Size, Mode, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain and AES-128/SHA-256 protected CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Persist Security Info, Max Database Size, Enlist, Mode, Default Lock Timeout, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
 Use named parameters such as `@id` or positional `?` markers in a single command. Named parameters can be reused. Size limits the bound text or binary value while retaining the original Value. Only input parameters are supported.
 
@@ -101,6 +101,14 @@ The writer supports plain heaps with an inline directory or one page bitmap and 
 Independent Read Write connections in one process share a database identifier and the last committed image for the same absolute path. Each connection verifies its own credentials. Readers see committed changes on the next statement. An open cursor can retain an earlier snapshot. Use a separate connection for each concurrent operation.
 
 BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest committed data. RepeatableRead protects queried tables against updates and deletes until transaction completion while permitting inserts. Serializable also prevents inserts into those tables. These locks cover the entire table even for a filtered query. This can block updates to rows outside the filter. ReadUncommitted, Snapshot and Chaos are rejected.
+
+### TransactionScope
+
+Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection call EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
+
+Use one enlisted connection per transaction. Distributed promotion and simultaneous local transactions on an enlisted connection are unsupported. Ambient Serializable and RepeatableRead map to the corresponding managed isolation levels. Other ambient levels use ReadCommitted.
+
+### File access and locking
 
 Writes serialize per file. A transaction holds the writer slot from its first staged write through commit or rollback. Opt-in cursor batches hold it until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 

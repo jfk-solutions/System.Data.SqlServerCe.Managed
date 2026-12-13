@@ -46,6 +46,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.
 - [x] Share committed images across local connections, serialize writers per file and test lock timeouts, rollback and concurrent encrypted inserts.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
+- [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.
 - [ ] Match native lock granularity, commit modes, cross-process access and overlapping transactions on a single connection.
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
