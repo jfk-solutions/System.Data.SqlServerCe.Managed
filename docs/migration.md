@@ -1,6 +1,6 @@
 # Migrating a SQL CE 4 client
 
-This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.1 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
+This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.2 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
 
 ## Build a local package
 
@@ -10,7 +10,7 @@ From the repository root, run the following command with a .NET 8 or newer SDK.
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.0.1.0-preview.1.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=0.1.0-preview.2` and update the consumer's version accordingly.
+The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.0.1.0-preview.2.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=0.1.0-preview.3` and update the consumer's version accordingly.
 
 ## Replace the dependency
 
@@ -20,7 +20,7 @@ The local feed directory is `src/bin/Release`. The output is `System.Data.SqlSer
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.1]" />
+  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.2]" />
 </ItemGroup>
 ```
 

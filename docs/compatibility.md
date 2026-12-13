@@ -1,6 +1,8 @@
 # Compatibility matrix
 
-## 0.1.0-preview.1
+## 0.1.0-preview.2
+
+This preview adds CE 4 primary-key and GUID change tracking. The API comparison covers 662 of 849 reference entries, with 187 missing and no extra entries. Preview 1 covered 626 entries. The counts measure public signatures, not behavioral equivalence.
 
 Reference provider: Microsoft SQL Server Compact 4.0.8876.1. Package asset: `lib/net8.0/System.Data.SqlServerCe.dll`. Assembly identity: System.Data.SqlServerCe, Version=4.0.0.0, Culture=neutral, PublicKeyToken=null.
 
@@ -14,11 +16,12 @@ Reference provider: Microsoft SQL Server Compact 4.0.8876.1. Package asset: `lib
 | macOS | .NET 8 and 10 | CI job configured | Pending |
 | .NET Framework runtime | Managed provider | Outside the package target | Unsupported |
 
-The isolated client covers encrypted creation, transactional DDL, parameterized insert and update, immediate commit, verification and readback. A passing row covers only the indicated test suite. See the [migration guide](migration.md) for reproduction steps and the [main README](../README.md) for native comparison commands.
+The isolated client covers encrypted creation, transactional DDL, parameterized insert and update, immediate commit, verification, readback and tracked deletion. A passing row covers only the indicated test suite. See the [migration guide](migration.md) for reproduction steps and the [main README](../README.md) for native comparison commands.
 
 | Area | Tested subset | Remaining gaps |
 | --- | --- | --- |
-| API contract | 626 of 849 reference entries, no extra entries | Replication, remote access, tracking and related transaction APIs. Attributes and binary loading require additional checks. |
+| API contract | 662 of 849 reference entries, no extra entries | Replication, remote access, UpgradePublicTracking and SqlCeTransactionInProgressException. Attributes and binary loading require additional checks. |
+| Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits and retention cleanup | Tracking upgrades, compaction of tracked schemas, schema changes after enabling tracking |
 | Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations, deeper indexes and damaged catalogs |
 | Writes | SQL and cursor writes, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |
 | Queries | Parameters, filters, selected joins and subqueries, grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |

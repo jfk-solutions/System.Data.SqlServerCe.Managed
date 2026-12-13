@@ -44,6 +44,19 @@ try
     reopened.Open();
     using var query = new SqlCeCommand("SELECT Title FROM Notes WHERE Id=1", reopened);
     if (query.ExecuteScalar() is not "Updated café") throw new Exception("Readback failed.");
+    using var tracking = new SqlCeChangeTracking(reopened);
+    tracking.EnableTracking("Notes", TrackingKeyType.PrimaryKey, TrackingOptions.All);
+    using (var deletion = reopened.BeginTransaction())
+    {
+        query.Transaction = deletion;
+        query.CommandText = "DELETE FROM Notes WHERE Id=1";
+        if (query.ExecuteNonQuery() != 1) throw new Exception("Tracked delete failed.");
+        deletion.Commit(CommitMode.Immediate);
+    }
+    query.Transaction = null;
+    query.CommandText = "SELECT __sysRK FROM __sysOCSDeletedRows WHERE __sysTName='Notes'";
+    if (query.ExecuteScalar() is not byte[] key || tracking.UnpackTombstoneKey("Notes", key)[0] is not 1)
+        throw new Exception("Deleted key mismatch.");
     Console.WriteLine($"Package client passed on {RuntimeInformation.ProcessArchitecture} .NET {Environment.Version} with {assembly.FullName}");
 }
 finally
