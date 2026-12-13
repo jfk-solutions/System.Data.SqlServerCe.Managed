@@ -78,7 +78,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Bind scrollable result sets through IListSource, IBindingList and ITypedList. Exercise row edits, cancellation, insertion, deletion and stale view rejection.
 - [x] Compare 80 cursor option cases across aggregates, schema views and DISTINCT projections. Update a composite key through a forward-only DISTINCT cursor.
 - [x] Keep cursor bookmarks stable across committed deletes and reject stale edits on identical replacement rows.
-- [ ] Refresh sensitive cursors and preserve ordering and filters during changes.
+- [x] Compare refresh of sensitive scrollable queries, insensitive snapshots, filtered forward scans and table-direct cursors across local sessions. Verify updates, insert visibility and deletion.
+- [ ] Match plan-dependent refresh for ordered forward scans, joins, reused record slots and subquery inputs. Compare key movement in indexed cursors.
 - [x] Compare six seek modes and a prefix range with native results for a composite key. Exercise insertion, key updates and boundary handling.
 - [ ] Read index trees directly for seeks and ranges and match cursor navigation after key changes.
 - [ ] Implement remaining transactions, result sets and updatable records.

@@ -649,3 +649,8 @@ Add-Type -Path "$PSScriptRoot/PredicateTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 [PredicateTests]::Run("Data Source=$Database")
 Write-Output 'Native predicate comparisons passed.'
+
+Add-Type -Path "$PSScriptRoot/CursorRefreshTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[CursorRefreshTests]::Run([IO.Path]::Combine([IO.Path]::GetTempPath(), [guid]::NewGuid().ToString() + '.sdf'))
+Write-Output 'Native cursor refresh passed.'

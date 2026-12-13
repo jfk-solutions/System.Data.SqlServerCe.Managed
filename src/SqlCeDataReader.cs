@@ -40,6 +40,7 @@ public class SqlCeDataReader : DbDataReader
     {
         if (IsClosed) throw new InvalidOperationException();
         var cursor = table.ExtendedProperties["Index"] as IndexCursor ?? throw IndexCursor.MissingIndex();
+        RefreshRows();
         int target = cursor.Find(table, options, index);
         if (target < 0 || target >= table.Rows.Count) return false;
         BeforeMove();
@@ -57,12 +58,19 @@ public class SqlCeDataReader : DbDataReader
     }
 
     private protected virtual void OnReset() { }
+    private protected virtual void RefreshRows() { }
     private protected virtual void BeforeMove() { }
     private protected virtual void AfterRead(bool found) { }
 
     public override bool Read()
     {
         BeforeMove();
+        if (pendingSeek < 0) RefreshRows();
+        return Advance();
+    }
+
+    private protected bool Advance()
+    {
         if (pendingSeek >= 0)
         {
             for (int i = 0; i < pendingSeek; i++) AfterRead(reader.Read());

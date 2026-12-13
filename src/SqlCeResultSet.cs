@@ -20,6 +20,8 @@ internal sealed record SourceRow(long Id, byte[] Bytes);
 
 internal sealed class RowBinding(int[] ordinals, Column[] columns, int generation = 0)
 {
+    internal object? Revision;
+    internal Func<object[], bool>? Scan;
     internal readonly List<SourceRow> Rows = [];
     internal int[] Ordinals => ordinals;
     internal Column[] Columns => columns;
@@ -174,6 +176,8 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         bool scroll = options.HasFlag(ResultSetOptions.Scrollable);
         bool insensitive = options.HasFlag(ResultSetOptions.Insensitive);
+        if (insensitive && command.CommandType == CommandType.TableDirect)
+            throw new InvalidOperationException("Base Table cursors can never be insensitive.");
         if (data.ExtendedProperties["CursorShape"] is CursorShape shape)
         {
             // A forward-only DISTINCT projection of exactly one unique index
@@ -187,6 +191,8 @@ public partial class SqlCeResultSet : SqlCeDataReader
             (options.HasFlag(ResultSetOptions.Updatable)
                 ? throw new NotSupportedException("Updates require a single table projection.")
                 : new RowBinding([], []));
+        dynamicScan = command.CommandType == CommandType.TableDirect || !scroll && binding.Scan != null;
+        if (!dynamicScan && options == ResultSetOptions.None) binding.Revision = null;
         connection = command.Connection!;
         transaction = command.EffectiveTransaction;
         batchOwner = null;
@@ -251,13 +257,14 @@ public partial class SqlCeResultSet : SqlCeDataReader
         ResetReader();
         if (target < 0) return false;
         while (position < target)
-            if (!Read()) return false;
+            if (!Advance()) return false;
         return true;
     }
 
     public bool ReadAbsolute(int index)
     {
         if (!Scrollable) throw new InvalidOperationException();
+        RefreshRows();
         return Move(index < 0 ? table.Rows.Count + index : index);
     }
 
@@ -266,6 +273,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public bool ReadRelative(int offset)
     {
         if (!Scrollable) throw new InvalidOperationException();
+        RefreshRows();
         return Move(position + offset);
     }
     public bool ReadPrevious() => ReadRelative(-1);

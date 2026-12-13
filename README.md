@@ -142,7 +142,11 @@ adapter.Update(products);
 
 Pass a result set as the second argument to ExecuteResultSet to reuse the cursor instance. Rebinding resets pending edits, navigation and metadata. Obtain a fresh view after rebinding.
 
-For aggregate queries, DISTINCT projections and INFORMATION_SCHEMA views, requesting Scrollable alone returns an insensitive cursor. Requests for sensitive or writable cursors can fail with a SqlCeException. A forward-only DISTINCT projection of exactly the columns in a unique index can remain writable, including composite keys projected in reverse order. Writable joins and refresh of externally modified rows remain incomplete.
+For aggregate queries, DISTINCT projections and INFORMATION_SCHEMA views, requesting Scrollable alone returns an insensitive cursor. Requests for sensitive or writable cursors can fail with a SqlCeException. A forward-only DISTINCT projection of exactly the columns in a unique index can remain writable, including composite keys projected in reverse order. Writable joins remain incomplete.
+
+Sensitive, scrollable single-table queries keep their original result order and membership across changes from another local connection. Moving the cursor refreshes values and skips deleted records. The current row stays buffered until navigation. Table-direct cursors also pick up inserts and reapply their index range. Unordered forward scans without TOP or DISTINCT reapply the predicate to new and changed records. Insensitive cursors retain their materialized snapshot. Table-direct commands reject Insensitive.
+
+Bookmarks exist in memory while the database is open. They survive managed heap repacking and distinguish duplicate records. The provider does not reproduce physical slot reuse after a delete. Query-plan-dependent behavior, including ordered forward scans, and live changes to joined results or subquery inputs remain incomplete.
 
 Scrollable result sets implement IListSource. ResultSetView exposes an IBindingList and ITypedList with selectable Columns and Ordinals. On writable cursors, edit RowView.UpdatableRecord through IEditableObject, use AddNew to insert a row and RemoveAt to delete one. Each view takes its own list of rows. Changes outside the view may require a new view. Sorting and searching through IBindingList are unsupported.
 

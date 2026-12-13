@@ -423,9 +423,10 @@ internal sealed partial class Statement
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
+        Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
-            var predicate = Predicate(db, source.Fields, depth);
+            predicate = Predicate(db, source.Fields, depth);
             rows = rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
@@ -487,7 +488,8 @@ internal sealed partial class Statement
                 if (before == indices.Count) throw Syntax();
             }
         }
-        if (Take("ORDER"))
+        bool ordered = Take("ORDER");
+        if (ordered)
         {
             Require("BY");
             IOrderedEnumerable<Row>? sorted = null;
@@ -527,6 +529,9 @@ internal sealed partial class Statement
         if (forResultSet && source.Heap != null && (!distinct || db.ProjectsUniqueIndex(source.Heap, indices)))
         {
             binding = new(indices.ToArray(), source.Heap.Columns, db.Bookmarks(result.TableName).Generation);
+            binding.Revision = db.Revision;
+            if (!ordered && !distinct && limit == int.MaxValue)
+                binding.Scan = predicate ?? (_ => true);
             result.ExtendedProperties["Binding"] = binding;
         }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
