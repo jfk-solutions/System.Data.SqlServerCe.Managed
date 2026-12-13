@@ -325,9 +325,10 @@ internal sealed partial class Statement
             case "DELETE": Require("FROM"); break;
             default: throw Syntax();
         }
-        var db = connection.Snapshot(command.Transaction, true);
         string tableName = Identifier();
-        var heap = db.Table(tableName, true);
+        bool batch = verb == "INSERT" && command.Transaction != null;
+        var db = batch ? connection.ForInsert(command.Transaction) : connection.Snapshot(command.Transaction, true);
+        var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
         var changes = new Dictionary<int, object>();
         if (verb == "INSERT")
         {
@@ -362,8 +363,11 @@ internal sealed partial class Statement
         {
             var row = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
             foreach (var (index, value) in changes) row[index] = value;
-            heap.Rows.Add(heap.Encode(row));
-            affected++;
+            using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
+            var encoded = heap.Encode(row);
+            connection.Insert(db, heap, encoded, batch ? heap.Decode(encoded) : row);
+            allocations?.Accept();
+            return (new DataTable(), 1);
         }
         else
         {

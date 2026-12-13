@@ -342,6 +342,14 @@ foreach ($suffix in '.secure.sdf', '.newsecure.sdf') {
         if (!$engine.Verify()) { throw "Encrypted verification failed." }
         $connection.Open()
         $command = $connection.CreateCommand()
+        if ($suffix -eq ".newsecure.sdf") {
+            $command.CommandText = "SELECT COUNT(*) FROM Entries"
+            if ($command.ExecuteScalar() -ne 5000) { throw "Native batch count mismatch." }
+            $command.CommandText = "SELECT Payload FROM Entries WHERE Id = 5000"
+            if ($command.ExecuteScalar().Length -ne 9500) { throw "Native batch payload mismatch." }
+            $command.CommandText = "SELECT COUNT(*) FROM Entries WHERE OwnerId = 2"
+            if ($command.ExecuteScalar() -ne 1) { throw "Native parent key mismatch." }
+        }
         $command.CommandText = "SELECT Name FROM Items WHERE Id = 77"
         if ($command.ExecuteScalar() -cne "encrypted text") { throw "Encrypted read failed." }
         $command.CommandText = "UPDATE Items SET Qty = 55 WHERE Id = 77"

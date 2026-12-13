@@ -12,7 +12,7 @@ public sealed class SqlCeConnection : DbConnection
     FileStream? file;
     Sdf? database;
     SqlCeTransaction? transaction;
-    byte[]? pending;
+    Sdf? pending;
 
     public SqlCeConnection() { }
     public SqlCeConnection(string? connectionString) => ConnectionString = connectionString;
@@ -97,12 +97,39 @@ public sealed class SqlCeConnection : DbConnection
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => BeginTransaction(isolationLevel);
 
+    void CheckTransaction(SqlCeTransaction? tx)
+    {
+        if (file == null || database == null || transaction != tx)
+            throw new InvalidOperationException("Check connection and transaction.");
+    }
+
+    internal Sdf ForInsert(SqlCeTransaction? tx)
+    {
+        CheckTransaction(tx);
+        if (tx == null) return Snapshot(null, true);
+        return pending ??= new Sdf((byte[])database!.Image.Clone(), settings);
+    }
+
     internal Sdf Snapshot(SqlCeTransaction? tx, bool write)
     {
-        if (file == null || database == null || transaction != tx) throw new InvalidOperationException("Check connection and transaction.");
-        var bytes = pending ?? database.Image;
-        if (write) return new Sdf((byte[])bytes.Clone(), settings);
-        return pending == null ? database : new Sdf(bytes, settings);
+        CheckTransaction(tx);
+        var current = pending ?? database!;
+        if (!write) return current;
+        current.FlushInserts();
+        return new Sdf((byte[])current.Image.Clone(), settings);
+    }
+
+    internal void Insert(Sdf db, Heap heap, byte[] row, object[] values)
+    {
+        CheckSize(db.Image.Length);
+        if (transaction != null)
+        {
+            db.StageInsert(heap, row, values);
+            return;
+        }
+        heap.Rows.Add(row);
+        db.Save(heap);
+        Apply(db);
     }
 
     void CheckSize(long length)
@@ -115,14 +142,19 @@ public sealed class SqlCeConnection : DbConnection
     {
         CheckSize(next.Image.Length);
         if (transaction == null) Publish(next);
-        else pending = next.Image;
+        else pending = next;
     }
 
     internal void Finish(SqlCeTransaction tx, bool commit)
     {
         if (transaction != tx) throw new InvalidOperationException();
         if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
-        if (commit && pending != null) Publish(new Sdf(pending, settings));
+        if (commit && pending != null)
+        {
+            pending.FlushInserts();
+            CheckSize(pending.Image.Length);
+            Publish(new Sdf(pending.Image, settings));
+        }
         pending = null;
         transaction = null;
     }

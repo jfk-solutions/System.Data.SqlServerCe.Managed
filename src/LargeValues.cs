@@ -54,6 +54,26 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Large value references disagree with the table directory.");
         }
 
+        // Allocations made while encoding a rejected insert must not remain in
+        // a transaction that later commits other statements.
+        internal sealed class AllocationScope(LargeValues owner) : IDisposable
+        {
+            internal readonly List<int> Pages = [];
+            internal void Accept() => Pages.Clear();
+            public void Dispose()
+            {
+                owner.scope = null;
+                foreach (int id in Pages)
+                {
+                    owner.owned.Remove(id);
+                    owner.db.ReleasePage(id);
+                }
+            }
+        }
+
+        AllocationScope? scope;
+        internal AllocationScope BeginInsert() => scope = new(this);
+
         static int PackedBytes(int count) => (count + 2) / 3 * 8;
 
         static void SetSlot(Span<byte> descriptor, int i, int id)
@@ -66,6 +86,7 @@ internal sealed partial class Sdf
         {
             page = db.AllocatePage(type, 0);
             int id = Int(page, 4) & Mask;
+            scope?.Pages.Add(id);
             if (id >= (Size - 32) * 8)
                 throw new NotSupportedException("Large value requires another bitmap group.");
             owned.Add(id);

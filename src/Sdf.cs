@@ -177,6 +177,7 @@ internal sealed partial class Sdf
 
     internal Heap Table(string name, bool write)
     {
+        if (batches.TryGetValue(name, out var batch)) return batch.Heap;
         bool Matches(string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
         var table = catalog.Single(r => Short(r, 15) == 1 && Matches(Name(r, 1)));
         int owner = Int(table, 31);

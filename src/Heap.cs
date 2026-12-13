@@ -207,7 +207,7 @@ internal sealed class Heap
 
     internal byte[] Encode(object[] values)
     {
-        var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Size))];
+        var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Long ? 256 : c.Size))];
         WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
         row.AsSpan(8, bitStart - 8).Fill(255);
         int end = payload;

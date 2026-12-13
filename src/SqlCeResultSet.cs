@@ -255,20 +255,21 @@ public partial class SqlCeResultSet : SqlCeDataReader
         EnsureWritable();
         if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
             throw new ArgumentException("Invalid insert record or option.");
-        var db = connection.Snapshot(transaction, true);
-        var heap = Target(db);
+        var db = connection.ForInsert(transaction);
+        var heap = Target(db, transaction != null);
         var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
         CopyFields(record, values);
+        using var allocations = transaction == null ? null : heap.LongValues?.BeginInsert();
         var bytes = heap.Encode(values);
-        object[] projected = Project(heap, bytes);
+        var stored = heap.Decode(bytes);
+        object[] projected = binding.Ordinals.Select(i => stored[i]).ToArray();
         int target = Index?.InsertionPoint(table, projected) ?? table.Rows.Count;
         bool select = options == DbInsertOptions.PositionOnInsertedRow;
         if (target < 0 && select)
             throw new SqlCeException(new SqlCeError(25001, -2147467259,
                 "Either the cursor is not on a row or there are no rows left.", ["", "", ""]));
-        heap.Rows.Add(bytes);
-        db.Save(heap);
-        connection.Apply(db);
+        connection.Insert(db, heap, bytes, stored);
+        allocations?.Accept();
         if (target < 0) return;
         var row = table.NewRow();
         row.ItemArray = projected;
@@ -283,9 +284,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
         }
     }
 
-    Heap Target(Sdf db)
+    Heap Target(Sdf db, bool batch = false)
     {
-        var heap = db.Table(table.TableName, true);
+        var heap = batch ? db.InsertTable(table.TableName) : db.Table(table.TableName, true);
         if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
         return heap;
     }
