@@ -20,6 +20,30 @@ public static class PredicateTests
         throw new Exception("Invalid escape accepted.");
     }
 
+    static void CheckCursor(SqlCeCommand command, string sql, int forwardError, int scrollError)
+    {
+        command.CommandText = sql;
+        foreach (int flags in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10 })
+        {
+            bool scroll = (flags & 2) != 0;
+            int code = (flags & 5) == 0 ? 0 : scroll ? scrollError : forwardError;
+            var sensitivity = scroll || (flags & 8) != 0
+                ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
+            try
+            {
+                using (var cursor = command.ExecuteResultSet((ResultSetOptions)flags))
+                    if (code != 0 || cursor.Sensitivity != sensitivity || cursor.Updatable != ((flags & 1) != 0)
+                        || cursor.Scrollable != scroll || !cursor.Read())
+                        throw new Exception("Unexpected cursor for " + sql + " flags " + flags);
+            }
+            catch (SqlCeException e)
+            {
+                if (code == 0 || e.NativeError != code || e.HResult != -2147217900 ||
+                    e.Errors[0].NumericErrorParameters[0] != flags) throw;
+            }
+        }
+    }
+
     public static void Run(string connectionString)
     {
         using (var db = new SqlCeConnection(connectionString))
@@ -29,14 +53,40 @@ public static class PredicateTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
-                q.CommandText = "CREATE TABLE Matches (Id int, V nvarchar(20), P nvarchar(20))";
+                q.CommandText = "CREATE TABLE Matches (Id int PRIMARY KEY, V nvarchar(20), P nvarchar(20))";
                 q.ExecuteNonQuery();
+                q.CommandText = "CREATE TABLE Pairs (Id int, Seq int, Payload int, PRIMARY KEY(Id,Seq))";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Pairs VALUES(1,1,7)";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Pairs VALUES(1,2,8)";
+                q.ExecuteNonQuery();
+                CheckCursor(q, "SELECT DISTINCT Id FROM Pairs", 25586, 25595);
+                CheckCursor(q, "SELECT DISTINCT Seq,Id FROM Pairs", 0, 25595);
+                using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
+                {
+                    while (cursor.Read())
+                    {
+                        if (cursor.GetInt32(0) != 2) continue;
+                        cursor.SetInt32(0, 3);
+                        cursor.Update();
+                        break;
+                    }
+                }
+                q.CommandText = "SELECT Payload FROM Pairs WHERE Id=1 AND Seq=3";
+                if (!object.Equals(q.ExecuteScalar(), 8)) throw new Exception("Distinct key update.");
                 int id = 0;
                 foreach (string value in new[] { "'abc'", "'ABC '", "'a_c'", "'a%c'", "'[ab]'", "''", "NULL", "'a!c'" })
                 {
                     q.CommandText = "INSERT INTO Matches VALUES (" + (++id) + "," + value + ",'a%')";
                     q.ExecuteNonQuery();
                 }
+                CheckCursor(q, "SELECT COUNT(*) FROM Matches", 25600, 25596);
+                CheckCursor(q, "SELECT MAX(Id) FROM Matches", 25600, 25596);
+                CheckCursor(q, "SELECT DISTINCT V FROM Matches", 25586, 25595);
+                CheckCursor(q, "SELECT DISTINCT Id FROM Matches", 0, 25595);
+                CheckCursor(q, "SELECT DISTINCT V,Id FROM Matches", 25586, 25595);
+                CheckCursor(q, "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES", 25612, 25612);
                 Check(q, "V LIKE 'A_C'", "1,3,4,8,");
                 Check(q, "V LIKE '[ab]%'", "5,");
                 Check(q, "V LIKE '% '", "2,");

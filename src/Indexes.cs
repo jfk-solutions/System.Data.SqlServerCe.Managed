@@ -134,6 +134,17 @@ internal sealed partial class Sdf
         objectId += 4;
     }
 
+    internal bool ProjectsUniqueIndex(Heap heap, List<int> projection)
+    {
+        foreach (var row in catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!)))
+        {
+            if ((row[13] & 128) == 0) continue;
+            var parts = ReadParts(row, heap.Columns);
+            if (parts.Length == projection.Count && parts.All(p => projection.Contains(p.Ordinal))) return true;
+        }
+        return false;
+    }
+
     internal void DescribeKeys(Heap heap, DataTable result, List<int> projection)
     {
         var primary = new HashSet<int>();

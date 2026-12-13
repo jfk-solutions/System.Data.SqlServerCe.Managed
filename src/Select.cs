@@ -7,7 +7,7 @@ internal sealed partial class Statement
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index);
-    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap);
+    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false);
 
     static Field[] Fields(string source, Column[] columns) =>
         columns.Select(c => new Field(source, c)).ToArray();
@@ -56,7 +56,7 @@ internal sealed partial class Statement
         {
             string view = Identifier();
             var (columns, rows) = db.SchemaView(view);
-            return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null);
+            return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null, IsSchema: true);
         }
         if (!command.Connection!.ProtectRead(table)) throw new RefreshQueryException();
         var heap = db.Table(table, false);
@@ -442,6 +442,7 @@ internal sealed partial class Statement
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         if (aggregate != null)
         {
+            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
             int index = argument.Name == "*" ? -1 : Resolve(source.Fields, argument);
             var column = aggregate == "COUNT" ? new Column(label ?? "", CeType.Int, 4, 0, false)
                 : source.Fields[index].Column with { Name = label ?? "", Nullable = true };
@@ -519,7 +520,11 @@ internal sealed partial class Statement
             return result;
         }
         RowBinding? binding = null;
-        if (forResultSet && source.Heap != null && !distinct)
+        if (forResultSet && distinct)
+            result.ExtendedProperties["CursorShape"] = CursorShape.Distinct;
+        else if (forResultSet && source.IsSchema)
+            result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
+        if (forResultSet && source.Heap != null && (!distinct || db.ProjectsUniqueIndex(source.Heap, indices)))
         {
             binding = new(indices.ToArray(), source.Heap.Columns);
             result.ExtendedProperties["Binding"] = binding;

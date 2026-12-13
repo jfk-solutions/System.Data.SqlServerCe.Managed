@@ -14,6 +14,8 @@ public enum DbInsertOptions
     KeepCurrentPosition = 1, PositionOnInsertedRow = 2
 }
 
+internal enum CursorShape { Aggregate, Distinct, Schema }
+
 internal sealed record SourceRow(int Index, byte[] Bytes);
 
 internal sealed class RowBinding(int[] ordinals, Column[] columns)
@@ -164,6 +166,17 @@ public partial class SqlCeResultSet : SqlCeDataReader
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(connection), nameof(binding))]
     void Bind(SqlCeCommand command, DataTable data, ResultSetOptions options)
     {
+        bool scroll = options.HasFlag(ResultSetOptions.Scrollable);
+        bool insensitive = options.HasFlag(ResultSetOptions.Insensitive);
+        if (data.ExtendedProperties["CursorShape"] is CursorShape shape)
+        {
+            // A forward-only DISTINCT projection of exactly one unique index
+            // still identifies the base row. A keyset cursor cannot use it.
+            bool needsRows = (options & (ResultSetOptions.Updatable | ResultSetOptions.Sensitive)) != 0;
+            if (needsRows && (scroll || data.ExtendedProperties["Binding"] == null))
+                throw CursorError(shape, options, scroll);
+            insensitive |= scroll;
+        }
         binding = data.ExtendedProperties["Binding"] as RowBinding ??
             (options.HasFlag(ResultSetOptions.Updatable)
                 ? throw new NotSupportedException("Updates require a single table projection.")
@@ -174,10 +187,26 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (transaction == null && AppContext.TryGetSwitch(
             "System.Data.SqlServerCe.Managed.BatchResultSetInserts", out bool batch) && batch)
             batchOwner = new object();
-        Sensitivity = options.HasFlag(ResultSetOptions.Insensitive)
+        Sensitivity = insensitive
             ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
         Updatable = options.HasFlag(ResultSetOptions.Updatable);
-        Scrollable = options.HasFlag(ResultSetOptions.Scrollable);
+        Scrollable = scroll;
+    }
+
+    static SqlCeException CursorError(CursorShape shape, ResultSetOptions options, bool scroll)
+    {
+        var (code, reason) = shape switch
+        {
+            CursorShape.Aggregate => (scroll ? 25596 : 25600, "an explicit or implicit GROUP BY operator"),
+            CursorShape.Distinct => (scroll ? 25595 : 25586, "a DISTINCT operator"),
+            _ => (25612, "no updatable column")
+        };
+        string kind = scroll && shape != CursorShape.Schema ? "a keyset" : "an updatable";
+        var error = new SqlCeError(code, -2147217900,
+            $"Cannot generate {kind} cursor for the query because there is {reason}. [ Cursor Option = {(int)options} ]",
+            ["", "", ""]);
+        error.NumericErrorParameters[0] = (int)options;
+        return new SqlCeException(error);
     }
 
     public bool Updatable { get; private set; }

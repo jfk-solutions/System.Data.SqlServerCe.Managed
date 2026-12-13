@@ -142,6 +142,8 @@ adapter.Update(products);
 
 Pass a result set as the second argument to ExecuteResultSet to reuse the cursor instance. Rebinding resets pending edits, navigation and metadata. Obtain a fresh view after rebinding.
 
+For aggregate queries, DISTINCT projections and INFORMATION_SCHEMA views, requesting Scrollable alone returns an insensitive cursor. Requests for sensitive or writable cursors can fail with a SqlCeException. A forward-only DISTINCT projection of exactly the columns in a unique index can remain writable, including composite keys projected in reverse order. Writable joins and refresh of externally modified rows remain incomplete.
+
 Scrollable result sets implement IListSource. ResultSetView exposes an IBindingList and ITypedList with selectable Columns and Ordinals. On writable cursors, edit RowView.UpdatableRecord through IEditableObject, use AddNew to insert a row and RemoveAt to delete one. Each view takes its own list of rows. Changes outside the view may require a new view. Sorting and searching through IBindingList are unsupported.
 
 A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. Unset fields on insert and SetDefault use the column default, or NULL when no default is declared. Use DBNull.Value for an explicit NULL.
