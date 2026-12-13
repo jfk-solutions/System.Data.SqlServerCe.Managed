@@ -94,6 +94,26 @@ try
 }
 finally { File.Delete(chainedCopy); }
 
+string wide = path + ".wide.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Wide.sdf"), wide);
+try
+{
+    using var wideDb = new SqlCeConnection("Data Source=" + wide);
+    wideDb.Open();
+    using var query = new SqlCeCommand("SELECT Name FROM Items", wideDb);
+    Check((string)query.ExecuteScalar()! == new string('東', 3000), "Read native wide row.");
+    query.CommandText = "INSERT INTO Items VALUES(2, @wide, 42, 'tail')";
+    query.Parameters.AddWithValue("@wide", new string('界', 3500));
+    Check(query.ExecuteNonQuery() == 1, "Write spanning row.");
+    wideDb.Close();
+    wideDb.Open();
+    query.CommandText = "SELECT Name, Extra FROM Items WHERE Id = 2";
+    using var row = query.ExecuteReader();
+    Check(row.Read() && row.GetString(0) == new string('界', 3500) && row.GetString(1) == "tail",
+        "Reopen spanning row.");
+}
+finally { if (args.Length == 0) File.Delete(wide); }
+
 string expanded = path + ".growth.sdf";
 File.Copy(fixture, expanded);
 try

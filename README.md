@@ -16,7 +16,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf` and `.wide.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Create a database
 
@@ -56,7 +56,7 @@ while (reader.Read())
 
 The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source and Locale Identifier and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
-The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. Each encoded row must fit one page. The reader also reassembles chained records. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
+The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. Separate large-object storage is still pending. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
 
 ## Measure API coverage
 

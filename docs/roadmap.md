@@ -8,6 +8,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Expand native fixtures to multiple collations, versions, indexed schemas, large tables and encrypted files.
 - [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.
 - [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
+- [x] Reassemble native rows split across pages and write a 3,500-character Unicode field verified by the native reader.
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
 - [ ] Support encrypted and password-protected databases, format variants and legacy upgrade paths.
 

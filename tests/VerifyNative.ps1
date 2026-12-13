@@ -80,3 +80,24 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.wide.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Verification of wide records failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT Name, Extra FROM Items WHERE Id = 2"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetString(0) -cne ([string][char]0x754c * 3500) -or
+        $reader.GetString(1) -cne 'tail') { throw "Native read of wide record failed." }
+    $reader.Dispose()
+    $command.CommandText = "SELECT COUNT(*) FROM Items WHERE Id = 1"
+    if ($command.ExecuteScalar() -ne 2) { throw "Original wide rows missing." }
+    Write-Output "Managed spanning record passed native verification."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

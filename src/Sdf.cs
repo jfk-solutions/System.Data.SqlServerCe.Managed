@@ -257,42 +257,72 @@ internal sealed class Sdf
         var leaves = Leaves(owner).ToList();
         var bitmap = DirectoryBitmap(root, leaves);
 
-        int row = 0;
-        for (int i = 0; row < heap.Rows.Count || i < leaves.Count; i++)
+        byte[] GetPage(int index)
         {
-            if (i == leaves.Count)
+            if (index == leaves.Count)
             {
                 var page = AllocatePage(4, owner);
                 leaves.Add(page);
-                if (bitmap == null && i < 32) SetAddress(root, 3 + i, Int(page, 4) & Mask);
+                if (bitmap == null && index < 32) SetAddress(root, 3 + index, Int(page, 4) & Mask);
             }
-            int first = row, remaining = Size - 24;
-            while (row < heap.Rows.Count && heap.Rows[row].Length + 4 <= remaining)
-                remaining -= heap.Rows[row++].Length + 4;
-            if (first == row && row < heap.Rows.Count)
-                throw new NotSupportedException("Writing a row larger than one page requires fragmentation.");
-            Pack(leaves[i], heap.Rows.GetRange(first, row - first));
+            return leaves[index];
         }
+
+        // Every continuation starts at slot zero of the next page. Keep ordinary
+        // records together when possible so small rows remain independently readable.
+        int index = 0, used = 0, slots = 0;
+        byte[] StartPage()
+        {
+            var page = GetPage(index);
+            Array.Clear(page, 20, Size - 20);
+            used = slots = 0;
+            return page;
+        }
+
+        void EndPage(byte[] page)
+        {
+            WriteInt32LittleEndian(page.AsSpan(20), used << 12 | slots);
+            Store(page);
+            index++;
+        }
+
+        byte[]? current = null;
+        foreach (var record in heap.Rows)
+        {
+            if (current != null && used + record.Length + (slots + 1) * 4 > Size - 24)
+            {
+                EndPage(current);
+                current = null;
+            }
+            current ??= StartPage();
+            int cursor = 4;
+            do
+            {
+                int available = Size - 24 - used - (slots + 1) * 4;
+                int length = Math.Min(record.Length - cursor + 4, available);
+                int flags = cursor == 4 ? 2 : 0;
+                int next = cursor + length - 4 < record.Length
+                    ? (Int(GetPage(index + 1), 4) & Mask) << 12 : 0;
+                WriteInt32LittleEndian(current.AsSpan(24 + used), next);
+                record.AsSpan(cursor, length - 4).CopyTo(current.AsSpan(28 + used));
+                slots++;
+                WriteInt32LittleEndian(current.AsSpan(Size - slots * 4), flags << 24 | length << 12 | used);
+                used += length;
+                cursor += length - 4;
+                if (next != 0)
+                {
+                    EndPage(current);
+                    current = StartPage();
+                }
+            } while (cursor < record.Length);
+        }
+        if (current != null) EndPage(current);
+        while (index < leaves.Count) EndPage(StartPage());
         SaveDirectory(root, leaves, bitmap);
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
         WriteInt32LittleEndian(root.AsSpan(0x184), heap.Rows.Count);
         Store(root);
-    }
-
-    void Pack(byte[] page, List<byte[]> rows)
-    {
-        Array.Clear(page, 24, Size - 24);
-        int used = 0, slot = Size;
-        foreach (var record in rows)
-        {
-            record.CopyTo(page, 24 + used);
-            slot -= 4;
-            WriteInt32LittleEndian(page.AsSpan(slot), 2 << 24 | record.Length << 12 | used);
-            used += record.Length;
-        }
-        WriteInt32LittleEndian(page.AsSpan(20), used << 12 | rows.Count);
-        Store(page);
     }
 }
