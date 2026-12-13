@@ -460,6 +460,7 @@ try
     using (var rows = ordered.ExecuteReader())
         foreach (int id in new[] { 3, 2, 4, 1 })
             Check(rows.Read() && rows.GetInt32(0) == id, "Mixed index order after rollback.");
+    BindingTests.Run(ddl.Connection!);
     ExecuteDdlOrDml("CREATE TABLE Tickets (Id int IDENTITY(17,3) PRIMARY KEY, Payload int)");
     ExecuteDdlOrDml("CREATE TABLE Countdown (Payload int, Id bigint IDENTITY(5000000000,-2))");
     object? Scalar(string sql)

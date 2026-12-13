@@ -58,6 +58,13 @@ static class Client
                 }
                 var cursor = cmd.ExecuteResultSet(ResultSetOptions.Scrollable, null);
                 if (!cursor.Read() || cursor.GetString(0) != "second") throw new Exception("Initial cursor.");
+                using (var view = cursor.ResultSetView)
+                {
+                    var list = (System.ComponentModel.IBindingList)view;
+                    var row = (RowView)list[0];
+                    if (list.Count != 1 || list.AllowEdit || row.UpdatableRecord.GetString(0) != "second")
+                        throw new Exception("View binding.");
+                }
                 cmd.CommandText = "SELECT Id, Title FROM Books";
                 var rebound = cmd.ExecuteResultSet(ResultSetOptions.Updatable, cursor);
                 if (!Object.ReferenceEquals(cursor, rebound) || !cursor.Read() || cursor.GetInt64(0) != 7L ||

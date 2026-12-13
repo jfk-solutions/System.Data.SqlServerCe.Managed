@@ -67,6 +67,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.
+- [x] Reuse result sets across projections and check the overload from a precompiled Framework client.
+- [x] Bind scrollable result sets through IListSource, IBindingList and ITypedList. Exercise row edits, cancellation, insertion, deletion and stale view rejection.
 - [ ] Refresh sensitive cursors and preserve ordering and filters during changes.
 - [x] Compare six seek modes and a prefix range with native results for a composite key. Exercise insertion, key updates and boundary handling.
 - [ ] Read index trees directly for seeks and ranges and match cursor navigation after key changes.
