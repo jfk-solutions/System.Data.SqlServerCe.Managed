@@ -14,6 +14,10 @@ internal sealed partial class Sdf
     internal byte[] Image { get; private set; }
 
     readonly PageCipher? cipher;
+    readonly RepairOption? repair;
+    readonly HashSet<int> damaged = [];
+    bool PartialRecovery => repair is RepairOption.RecoverAllPossibleRows or RepairOption.DeleteCorruptedRows;
+    bool DiscardPage(int id) => repair == RepairOption.DeleteCorruptedRows && damaged.Contains(id);
 
     internal static byte[] Empty(int locale, string password)
     {
@@ -44,8 +48,10 @@ internal sealed partial class Sdf
         return image;
     }
 
-    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false)
+    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false,
+        RepairOption? repair = null)
     {
+        this.repair = repair;
         Image = image;
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
@@ -75,9 +81,25 @@ internal sealed partial class Sdf
                 if (physical != 0) Load(1027 + i * 1527 + j, physical);
             }
         }
+        if (repair != null)
+        {
+            if (!pages.TryGetValue(1027, out var catalogRoot) || Int(catalogRoot, 4) >> 20 != 3)
+                throw new InvalidDataException("Missing catalog root.");
+            DirectoryBitmap(catalogRoot, Leaves(1027).ToList());
+        }
         catalog.AddRange(Records(1027, catalogPointers));
         if (catalog.Any(r => r.Length < 93 || Int(r, 4) != 38))
             throw new NotSupportedException("Unsupported catalog layout.");
+        if (repair != null)
+        {
+            if (catalog.Count != Int(pages[1027], 388))
+                throw new InvalidDataException("Catalog row count mismatch.");
+            if (Leaves(1027).Any(p => damaged.Contains(Int(p, 4) & Mask)))
+            {
+                if (damaged.Contains(1028)) throw new InvalidDataException("Catalog and catalog index are damaged.");
+                ValidateCatalog();
+            }
+        }
     }
 
     static int Address(byte[] map, int slot) =>
@@ -91,9 +113,17 @@ internal sealed partial class Sdf
         byte[] page = Image.AsSpan(offset, Size).ToArray();
         int tag = Int(page, 4);
         if (tag >> 20 > 2) cipher?.Page(Image.AsSpan(offset, Size), page, false);
-        if ((tag & Mask) != id || (type.HasValue && tag >> 20 != type) ||
-            ReadUInt32LittleEndian(page) != Checksum(page))
+        int kind = tag >> 20;
+        if ((tag & Mask) != id || (type.HasValue && kind != type))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
+        if (ReadUInt32LittleEndian(page) != Checksum(page))
+        {
+            // Index contents can be rebuilt entirely from the catalog and heap.
+            // Never guess the mapping of a damaged header or allocation map.
+            if (repair == null || kind != 6 && (!PartialRecovery || kind is not (3 or 4 or 5 or 9)))
+                throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
+            damaged.Add(id);
+        }
         offsets.Add(id, offset);
         pages.Add(id, page);
         return page;
@@ -119,13 +149,19 @@ internal sealed partial class Sdf
     List<byte[]> Records(int owner, List<int>? pointers = null)
     {
         // A record pointer uses the logical page ID above the 12-bit slot number.
+        bool salvage = owner != 1027 && PartialRecovery;
         var heads = new List<byte[]>();
         var fragments = new Dictionary<int, byte[]>();
         foreach (var page in Leaves(owner))
         {
+            if (salvage && DiscardPage(Int(page, 4) & Mask)) continue;
             int count = Int(page, 20) & 4095;
             int limit = Size - count * 4;
-            if (limit < 24) throw new InvalidDataException("Invalid slot count.");
+            if (limit < 24)
+            {
+                if (salvage) continue;
+                throw new InvalidDataException("Invalid slot count.");
+            }
             for (int i = 0; i < count; i++)
             {
                 int slot = Int(page, Size - 4 * (i + 1));
@@ -134,7 +170,10 @@ internal sealed partial class Sdf
                 int start = 24 + (slot & 4095);
                 int length = slot >> 12 & 4095;
                 if (length < 4 || start + length > limit)
+                {
+                    if (salvage) continue;
                     throw new InvalidDataException("Invalid record bounds.");
+                }
                 byte[] chunk = page[start..(start + length)];
                 if (flags == 2)
                 {
@@ -142,7 +181,8 @@ internal sealed partial class Sdf
                     pointers?.Add((Int(page, 4) & Mask) << 12 | i);
                 }
                 else if (flags == 0) fragments.Add(Int(page, 4) << 12 | i, chunk);
-                else throw new NotSupportedException("Unsupported record flags.");
+                else if (!salvage || !damaged.Contains(Int(page, 4) & Mask))
+                    throw new NotSupportedException("Unsupported record flags.");
             }
         }
 
@@ -155,14 +195,23 @@ internal sealed partial class Sdf
             do
             {
                 if (!fragments.Remove(next, out var chunk) || row.Length + chunk.Length - 4 > 65536)
+                {
+                    if (salvage) break;
                     throw new InvalidDataException("Broken or cyclic record chain.");
+                }
                 row.Write(chunk.AsSpan(4));
                 next = Int(chunk, 0);
             } while (next != 0);
+            if (next != 0)
+            {
+                heads[i] = [];
+                continue;
+            }
             heads[i] = row.ToArray();
             Array.Clear(heads[i], 0, 4);
         }
-        if (fragments.Count != 0) throw new InvalidDataException("Unreferenced record fragment.");
+        if (salvage) heads.RemoveAll(r => r.Length == 0);
+        else if (fragments.Count != 0) throw new InvalidDataException("Unreferenced record fragment.");
         return heads;
     }
 
@@ -193,7 +242,13 @@ internal sealed partial class Sdf
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
         if (!write) return heap;
-        heap.LongValues?.ValidateOwnership(heap);
+        if (repair != null)
+        {
+            DirectoryBitmap(root, Leaves(owner).ToList());
+            if (!PartialRecovery && heap.Rows.Count != Int(root, 388))
+                throw new InvalidDataException("Table row count mismatch.");
+        }
+        if (!PartialRecovery) heap.LongValues?.ValidateOwnership(heap);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
                 Short(r, 15) == 4 && Short(r, 51) != 1000 && Identity.Read(r, root) == null) ||

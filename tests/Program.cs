@@ -31,6 +31,12 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 if (args is ["--after-native", var nativePath])
 {
     LargeValueTests.AfterNative(nativePath);
+    using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
+    {
+        repaired.Open();
+        using var probe = new SqlCeCommand("SELECT COUNT(*) FROM Samples WHERE Id=3", repaired);
+        Check(probe.ExecuteScalar() is 1, "Native insert after repair.");
+    }
     using (var copy = new SqlCeConnection("Data Source=" + nativePath + ".schema.sdf.compact.sdf;Password=RoundTrip123"))
     {
         copy.Open();
@@ -583,6 +589,7 @@ finally { if (args.Length == 0) File.Delete(schema); }
 
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
+RepairTests.Run(path, args.Length == 0);
 LargeValueTests.Write(path, args.Length == 0);
 var source = File.ReadAllBytes(fixture);
 var chainedFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Chained.sdf");

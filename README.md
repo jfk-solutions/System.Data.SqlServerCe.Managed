@@ -16,7 +16,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf`, `.repair.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Precompiled clients on .NET 10
 
@@ -165,6 +165,21 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It does not check every index or relationship.
 
 `Compact(destinationConnectionString)` rebuilds supported tables and constraints. Use a new destination path to keep the source. A missing path selects in-place replacement. **Pass null to preserve the source settings. An empty string or a destination without a password removes encryption.** Unsupported default expressions and index types can prevent compaction. The engine validates the new image before replacing the file.
+
+### Repair a damaged file
+
+Work on a copy. Use a new destination so that the original remains available for comparison. Supply the destination password explicitly for encrypted output.
+
+```csharp
+using var engine = new System.Data.SqlServerCe.SqlCeEngine("Data Source=damaged.sdf");
+engine.Repair("Data Source=recovered.sdf", System.Data.SqlServerCe.RepairOption.RecoverAllOrFail);
+```
+
+- RecoverAllOrFail can reconstruct damaged indexes from intact tables. Detected data page corruption raises error 25142 before publication.
+- RecoverAllPossibleRows attempts to decode individual records on damaged pages. Values that still decode may have changed. Check recovered data against a trusted copy.
+- DeleteCorruptedRows drops records from damaged data pages and records referencing damaged large-value pages.
+
+All modes require readable page maps and a reconstructible catalog. Invalid relationships, unsupported schemas and ambiguous structural damage can prevent recovery. A null destination replaces the input on success using its current settings. An empty destination string replaces it without encryption.
 
 ## Upgrade an older file
 

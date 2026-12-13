@@ -51,7 +51,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.
-- [ ] Extend logical verification to indexes and relationships, implement repair and expand schema coverage for compact and upgrade.
+- [x] Compare all three repair policies on a corrupt record, isolate a damaged IMAGE and rebuild a damaged index to an encrypted destination. Check native verification and subsequent writes.
+- [ ] Extend logical verification to indexes and relationships. Expand repair coverage for damaged maps, constraints and additional catalog layouts. Expand schema coverage for compact and upgrade.
 
 ## 3. Provider and query engine
 - [x] Expose ten schema collections, verify restrictions, transaction visibility and database identifiers.

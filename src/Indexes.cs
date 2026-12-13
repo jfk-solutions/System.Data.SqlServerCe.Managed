@@ -183,7 +183,7 @@ internal sealed partial class Sdf
     {
         int page = Int(row, 55);
         if (!pages.TryGetValue(page, out var leaf) || Int(leaf, 4) >> 20 != 6 ||
-            (Int(leaf, 16) & 4095) != 0 || Int(leaf, 20) != 0 || Short(row, 59) > 1)
+            Short(row, 59) > 1 || !damaged.Contains(page) && ((Int(leaf, 16) & 4095) != 0 || Int(leaf, 20) != 0))
             throw new NotSupportedException("Writing this index requires a different tree or null policy.");
         return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, ReadParts(row, columns));
     }

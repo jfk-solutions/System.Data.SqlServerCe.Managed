@@ -34,7 +34,7 @@ internal sealed partial class Sdf
         return Image;
     }
 
-    // Reconstruct supported tables in dependency order. Never silently omit a
+    // Reconstruct supported tables in dependency order. Never silently omit an
     // index, generated column or constraint from the destination.
     internal byte[] Rebuild(SqlCeConnectionStringBuilder options)
     {
@@ -88,7 +88,10 @@ internal sealed partial class Sdf
                 Identity.SetNext(target.Root!, Identity.Next(source.Root!));
             foreach (var row in source.Rows)
             {
-                var values = source.Decode(row);
+                object[] values;
+                try { values = source.Decode(row); }
+                catch (InvalidDataException) when (PartialRecovery) { continue; }
+                catch (SqlTypes.SqlTypeException) when (PartialRecovery) { continue; }
                 var encoded = target.Encode(values);
                 var decoded = target.Decode(encoded);
                 if (!Collections.StructuralComparisons.StructuralEqualityComparer.Equals(values, decoded))

@@ -2,6 +2,15 @@ using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
+public enum RepairOption
+{
+    DeleteCorruptedRows = 0,
+    [Obsolete("Use RecoverAllPossibleRows instead.")]
+    RecoverCorruptedRows = 1,
+    RecoverAllPossibleRows = 1,
+    RecoverAllOrFail = 2
+}
+
 public enum VerifyOption { Default, Enhanced }
 
 public sealed class SqlCeEngine : IDisposable
@@ -68,7 +77,19 @@ public sealed class SqlCeEngine : IDisposable
 
     public void Shrink() => Rewrite(null, shrink: true);
 
-    void Rewrite(string? connectionString, bool upgrade = false, bool shrink = false)
+    public void Repair(string? destinationConnectionString, RepairOption repairOption)
+    {
+        if (!Enum.IsDefined(repairOption)) throw new ArgumentOutOfRangeException(nameof(repairOption));
+        try { Rewrite(destinationConnectionString, repair: repairOption); }
+        catch (InvalidDataException) when (repairOption == RepairOption.RecoverAllOrFail)
+        {
+            throw new SqlCeException(new SqlCeError(25142, -2147467259,
+                "The repair of the source database results in potential data loss. Full recovery is not possible.",
+                ["", "", ""]));
+        }
+    }
+
+    void Rewrite(string? connectionString, bool upgrade = false, bool shrink = false, RepairOption? repair = null)
     {
         var source = Options();
         var destination = connectionString == null ? source : new SqlCeConnectionStringBuilder(connectionString);
@@ -79,17 +100,21 @@ public sealed class SqlCeEngine : IDisposable
         bool replace = string.Equals(target, Path.GetFullPath(source.DataSource),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         if (replace) CheckWritable(source);
+        else if (repair != null && File.Exists(target))
+            throw new SqlCeException(new SqlCeError(25114, -2147217897,
+                $"File already exists. Try using a different database name. [ File name = {target} ]", [target, "", ""]));
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
         using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);
         if (input.Length > source.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
         byte[] bytes = new byte[checked((int)input.Length)];
         input.ReadExactly(bytes);
-        var old = new Sdf(bytes, source, upgrade);
+        var old = new Sdf(bytes, source, upgrade, repair);
         byte[] image = shrink ? old.PackPages() : old.Rebuild(destination);
         if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
-        _ = new Sdf(image, destination);
+        var validated = new Sdf(image, destination);
+        if (repair != null) validated.VerifyRows();
         string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File.GetUnixFileMode(input.Name);

@@ -168,7 +168,7 @@ internal sealed partial class Sdf
 
         byte[] Resolve(int id, int kind, HashSet<int> visited)
         {
-            if (!owned.Contains(id) || !visited.Add(id) || Int(db.pages[id], 4) >> 20 != kind)
+            if (db.DiscardPage(id) || !owned.Contains(id) || !visited.Add(id) || Int(db.pages[id], 4) >> 20 != kind)
                 throw new InvalidDataException("Invalid or duplicate large value page.");
             return db.pages[id];
         }

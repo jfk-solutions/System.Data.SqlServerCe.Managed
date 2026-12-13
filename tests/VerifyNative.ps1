@@ -576,3 +576,65 @@ try {
     Write-Output 'Native defaults and identity after upgrade passed.'
 }
 finally { $connection.Dispose() }
+
+$connectionString = "Data Source=$Database.repair.sdf;Password=RoundTrip123"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify('Enhanced')) { throw 'Native verification of repaired database failed.' }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_NAME='Samples'"
+    $index = $command.ExecuteScalar()
+    $command.CommandType = [System.Data.CommandType]::TableDirect
+    $command.CommandText = 'Samples'
+    $command.IndexName = $index
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetInt32(0) -ne 1 -or $reader.GetValue(1).Length -ne 6000 -or
+        !$reader.Read() -or $reader.GetInt32(0) -ne 2 -or !$reader.IsDBNull(1) -or $reader.Read()) {
+        throw 'Repaired index or payload mismatch.'
+    }
+    $reader.Dispose()
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'INSERT INTO Samples(Id) VALUES(2)'
+    try { [void]$command.ExecuteNonQuery(); throw 'Duplicate in repaired index.' }
+    catch { if ($_.Exception.GetBaseException().NativeError -ne 25016) { throw } }
+    $command.CommandText = 'INSERT INTO Samples(Id) VALUES(3)'
+    [void]$command.ExecuteNonQuery()
+    Write-Output 'Native verification, index traversal and insert after repair passed.'
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}
+
+# Exercise the reference repair policies on the same damaged native fixture.
+$broken = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.sdf')
+$fixture = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'Fixtures/Items.sdf'))
+$fixture[9 * 4096 + 28] = $fixture[9 * 4096 + 28] -bxor 1
+try {
+    foreach ($mode in 'RecoverAllOrFail','RecoverAllPossibleRows','DeleteCorruptedRows') {
+        [IO.File]::WriteAllBytes($broken, $fixture)
+        $engine = New-Object System.Data.SqlServerCe.SqlCeEngine "Data Source=$broken"
+        try {
+            try { $engine.Repair("Data Source=$broken", [System.Data.SqlServerCe.RepairOption]$mode) }
+            catch {
+                if ($mode -eq 'RecoverAllOrFail' -and $_.Exception.GetBaseException().NativeError -eq 25142) { continue }
+                throw
+            }
+            if ($mode -eq 'RecoverAllOrFail') { throw 'Strict native repair accepted a damaged record.' }
+            $connection = New-Object System.Data.SqlServerCe.SqlCeConnection "Data Source=$broken"
+            try {
+                $connection.Open()
+                $command = $connection.CreateCommand()
+                $command.CommandText = 'SELECT COUNT(*) FROM Items'
+                $expected = if ($mode -eq 'RecoverAllPossibleRows') { 1 } else { 0 }
+                if ($command.ExecuteScalar() -ne $expected) { throw "Unexpected native repair result for $mode" }
+            }
+            finally { $connection.Dispose() }
+        }
+        finally { $engine.Dispose() }
+    }
+    Write-Output 'Native damaged record repair policies passed.'
+}
+finally { [IO.File]::Delete($broken) }
