@@ -1,0 +1,178 @@
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+
+namespace System.Data.SqlServerCe;
+
+public sealed class SqlCeConnection : DbConnection
+{
+    string connectionString = "";
+    string path = "";
+    string target = "";
+    FileStream? file;
+    Sdf? database;
+    SqlCeTransaction? transaction;
+    byte[]? pending;
+
+    public SqlCeConnection() { }
+    public SqlCeConnection(string? connectionString) => ConnectionString = connectionString;
+
+    [AllowNull]
+    public override string ConnectionString
+    {
+        get => connectionString;
+        set
+        {
+            if (file != null) throw new InvalidOperationException("Connection already open.");
+            var options = new DbConnectionStringBuilder { ConnectionString = value ?? "" };
+            foreach (string key in options.Keys)
+                if (!key.Equals("Data Source", StringComparison.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"Unsupported connection option '{key}'.");
+            path = options.TryGetValue("Data Source", out var source) ? (string)source : "";
+            connectionString = value ?? "";
+        }
+    }
+
+    public override string DataSource => path;
+    public override string Database => Path.GetFileNameWithoutExtension(path);
+    public override string ServerVersion => "4.0.8876.1";
+    public override ConnectionState State => file == null ? ConnectionState.Closed : ConnectionState.Open;
+    public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+    public new SqlCeCommand CreateCommand() => new("", this);
+    protected override DbCommand CreateDbCommand() => CreateCommand();
+    protected override DbProviderFactory DbProviderFactory => SqlCeProviderFactory.Instance;
+
+    public override void Open()
+    {
+        if (file != null || path == "") throw new InvalidOperationException();
+        var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            var bytes = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(bytes);
+            database = new Sdf(bytes);
+            target = stream.Name;
+            file = stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+        OnStateChange(new(ConnectionState.Closed, ConnectionState.Open));
+    }
+
+    public override void Close()
+    {
+        if (file == null) return;
+        transaction?.Rollback();
+        file.Dispose();
+        file = null;
+        database = null;
+        OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Close();
+        base.Dispose(disposing);
+    }
+
+    public new SqlCeTransaction BeginTransaction() => BeginTransaction(IsolationLevel.ReadCommitted);
+    public new SqlCeTransaction BeginTransaction(IsolationLevel isolationLevel)
+    {
+        if (file == null || transaction != null) throw new InvalidOperationException();
+        if (isolationLevel != IsolationLevel.ReadCommitted) throw new NotSupportedException();
+        return transaction = new SqlCeTransaction(this);
+    }
+
+    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => BeginTransaction(isolationLevel);
+
+    internal Sdf Snapshot(SqlCeTransaction? tx, bool write)
+    {
+        if (database == null || transaction != tx) throw new InvalidOperationException("Check connection and transaction.");
+        var bytes = pending ?? database.Image;
+        if (write) return new Sdf((byte[])bytes.Clone());
+        return pending == null ? database : new Sdf(bytes);
+    }
+
+    internal void Apply(Sdf next)
+    {
+        if (transaction == null) Publish(next);
+        else pending = next.Image;
+    }
+
+    internal void Finish(SqlCeTransaction tx, bool commit)
+    {
+        if (transaction != tx) throw new InvalidOperationException();
+        if (commit && pending != null) Publish(new Sdf(pending));
+        pending = null;
+        transaction = null;
+    }
+
+    void Publish(Sdf next)
+    {
+        var original = file!;
+
+        if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File.GetUnixFileMode(target);
+        using (var replacement = new FileStream(temp, options))
+        {
+            try
+            {
+                replacement.Write(next.Image);
+                replacement.Flush(true);
+            }
+            catch
+            {
+                replacement.Dispose();
+                File.Delete(temp);
+                throw;
+            }
+        }
+
+        // Windows requires closing the target handle before replacing the file.
+        original.Dispose();
+        file = null;
+        try
+        {
+            File.Move(temp, target, true);
+            database = next;
+        }
+        finally
+        {
+            File.Delete(temp);
+            file = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+    }
+}
+
+public sealed class SqlCeTransaction : DbTransaction
+{
+    internal SqlCeTransaction(SqlCeConnection owner) => Connection = owner;
+    public new SqlCeConnection? Connection { get; private set; }
+    protected override DbConnection? DbConnection => Connection;
+    public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+    public override void Commit() => Finish(true);
+    public override void Rollback() => Finish(false);
+    void Finish(bool commit)
+    {
+        (Connection ?? throw new InvalidOperationException()).Finish(this, commit);
+        Connection = null;
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && Connection != null) Rollback();
+        base.Dispose(disposing);
+    }
+}
+
+public sealed class SqlCeProviderFactory : DbProviderFactory
+{
+    public static readonly SqlCeProviderFactory Instance = new();
+    private SqlCeProviderFactory() { }
+    public override DbConnection CreateConnection() => new SqlCeConnection();
+    public override DbCommand CreateCommand() => new SqlCeCommand();
+    public override DbParameter CreateParameter() => new SqlCeParameter();
+}
