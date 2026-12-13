@@ -140,6 +140,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     readonly SqlCeConnection connection;
     readonly SqlCeTransaction? transaction;
     readonly RowBinding binding;
+    readonly object? batchOwner;
     IndexCursor? Index => table.ExtendedProperties["Index"] as IndexCursor;
     int position = -1;
     SqlCeUpdatableRecord? edit;
@@ -149,6 +150,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         connection = command.Connection!;
         transaction = command.Transaction;
+        if (transaction == null && AppContext.TryGetSwitch(
+            "System.Data.SqlServerCe.Managed.BatchResultSetInserts", out bool batch) && batch)
+            batchOwner = new object();
         Sensitivity = options.HasFlag(ResultSetOptions.Insensitive)
             ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
         binding = data.ExtendedProperties["Binding"] as RowBinding ??
@@ -170,7 +174,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public ResultSetSensitivity Sensitivity { get; }
 
     private protected override void OnReset() => position = -1;
-    private protected override void BeforeMove() => edit = null;
+    private protected override void BeforeMove()
+    {
+        if (batchOwner != null) connection.FlushDeferred(batchOwner);
+        edit = null;
+    }
     private protected override void AfterRead(bool found) => position = found ? position + 1 : table.Rows.Count;
 
     public override IEnumerator GetEnumerator() => new ResultSetEnumerator(this);
@@ -255,11 +263,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
         EnsureWritable();
         if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
             throw new ArgumentException("Invalid insert record or option.");
-        var db = connection.ForInsert(transaction);
-        var heap = Target(db, transaction != null);
+        var db = connection.ForInsert(transaction, batchOwner);
+        bool batch = transaction != null || batchOwner != null;
+        var heap = Target(db, batch);
         var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
         CopyFields(record, values);
-        using var allocations = transaction == null ? null : heap.LongValues?.BeginInsert();
+        using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
         var bytes = heap.Encode(values);
         var stored = heap.Decode(bytes);
         object[] projected = binding.Ordinals.Select(i => stored[i]).ToArray();

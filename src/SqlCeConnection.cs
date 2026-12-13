@@ -13,6 +13,8 @@ public sealed class SqlCeConnection : DbConnection
     Sdf? database;
     SqlCeTransaction? transaction;
     Sdf? pending;
+    object? deferredOwner;
+    Sdf? deferred;
 
     public SqlCeConnection() { }
     public SqlCeConnection(string? connectionString) => ConnectionString = connectionString;
@@ -105,11 +107,18 @@ public sealed class SqlCeConnection : DbConnection
     public override void Close()
     {
         if (file == null) return;
-        transaction?.Rollback();
-        file.Dispose();
-        file = null;
-        database = null;
-        OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
+        try
+        {
+            transaction?.Rollback();
+            FlushDeferred();
+        }
+        finally
+        {
+            file?.Dispose();
+            file = null;
+            database = null;
+            OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
+        }
     }
 
     public new void Dispose() => base.Dispose();
@@ -125,6 +134,7 @@ public sealed class SqlCeConnection : DbConnection
     {
         if (file == null || transaction != null) throw new InvalidOperationException();
         if (isolationLevel != IsolationLevel.ReadCommitted) throw new NotSupportedException();
+        FlushDeferred();
         return transaction = new SqlCeTransaction(this);
     }
 
@@ -141,17 +151,38 @@ public sealed class SqlCeConnection : DbConnection
         if (ReadOnly) throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
     }
 
-    internal Sdf ForInsert(SqlCeTransaction? tx)
+    // Optional cursor batching has no public transaction. Its image is private
+    // to the inserting cursor until a read, command or close publishes it.
+    internal void FlushDeferred(object? owner = null)
+    {
+        if (deferred == null || owner != null && deferredOwner != owner) return;
+        var image = deferred;
+        deferred = null;
+        deferredOwner = null;
+        image.FlushInserts();
+        CheckSize(image.Image.Length);
+        Publish(new Sdf(image.Image, settings));
+    }
+
+    internal Sdf ForInsert(SqlCeTransaction? tx, object? owner = null)
     {
         CheckTransaction(tx);
         EnsureWritable();
-        if (tx == null) return Snapshot(null, true);
-        return pending ??= new Sdf((byte[])database!.Image.Clone(), settings);
+        if (tx != null) return pending ??= new Sdf((byte[])database!.Image.Clone(), settings);
+        if (owner == null) return Snapshot(null, true);
+        if (deferredOwner != owner)
+        {
+            FlushDeferred();
+            deferred = new Sdf((byte[])database!.Image.Clone(), settings);
+            deferredOwner = owner;
+        }
+        return deferred!;
     }
 
     internal Sdf Snapshot(SqlCeTransaction? tx, bool write)
     {
         CheckTransaction(tx);
+        FlushDeferred();
         var current = pending ?? database!;
         if (!write) return current;
         EnsureWritable();
@@ -162,7 +193,7 @@ public sealed class SqlCeConnection : DbConnection
     internal void Insert(Sdf db, Heap heap, byte[] row, object[] values)
     {
         CheckSize(db.Image.Length);
-        if (transaction != null)
+        if (transaction != null || db == deferred)
         {
             db.StageInsert(heap, row, values);
             return;

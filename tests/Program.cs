@@ -468,7 +468,11 @@ foreach (bool create in new[] { false, true })
         db.Open();
         query.CommandText = "SELECT Name FROM Items WHERE Id = 77";
         Check((string)query.ExecuteScalar()! == "encrypted text", "Encrypted reopen.");
-        if (create) InsertBatchTests.Run(db);
+        if (create)
+        {
+            InsertBatchTests.Run(db);
+            DeferredInsertTests.Run(db);
+        }
     }
     finally { if (args.Length == 0) File.Delete(secure); }
 }

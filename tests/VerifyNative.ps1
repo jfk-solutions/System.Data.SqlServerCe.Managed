@@ -343,6 +343,10 @@ foreach ($suffix in '.secure.sdf', '.newsecure.sdf') {
         $connection.Open()
         $command = $connection.CreateCommand()
         if ($suffix -eq ".newsecure.sdf") {
+            $command.CommandText = "SELECT COUNT(*) FROM DeferredRows"
+            if ($command.ExecuteScalar() -ne 5004) { throw "Native deferred count mismatch." }
+            $command.CommandText = "SELECT Payload FROM DeferredRows WHERE Id = 5003"
+            if ([BitConverter]::ToInt64($command.ExecuteScalar(), 0) -ne 5003) { throw "Deferred payload mismatch." }
             $command.CommandText = "SELECT COUNT(*) FROM Entries"
             if ($command.ExecuteScalar() -ne 5000) { throw "Native batch count mismatch." }
             $command.CommandText = "SELECT Payload FROM Entries WHERE Id = 5000"

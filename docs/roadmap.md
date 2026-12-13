@@ -39,6 +39,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Add multiple columns to populated tables transactionally, including indexed and encrypted tables. Verify native reads and writes after the layout change.
 - [ ] Implement remaining creation options, DDL, self-referencing cascades, update cascades, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
+- [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [x] Check read-only enforcement, Windows copy access, second writer rejection and retry after a transient sharing violation.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.

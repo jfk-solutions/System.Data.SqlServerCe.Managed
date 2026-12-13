@@ -69,7 +69,11 @@ public class SqlCeDataReader : DbDataReader
         AfterRead(found);
         return found;
     }
-    public override bool NextResult() => reader.NextResult();
+    public override bool NextResult()
+    {
+        BeforeMove();
+        return reader.NextResult();
+    }
     public override void Close()
     {
         if (reader.IsClosed) return;

@@ -124,6 +124,16 @@ if (reader.Seek(DbSeekOptions.FirstEqual, 3) && reader.Read())
 
 The provider materializes rows in memory. Indexed scans sort encoded keys in memory and seek by binary search. Reaching the selected position still advances a DataTableReader. Table-direct index edits reapply their range and ordering immediately. The next row after a key change can differ from CE 4. Sensitivity reports the selected cursor mode, but changes from other commands are not automatically reflected. Sorted and filtered SQL projections do not automatically reapply their ordering or predicates after edits.
 
+## Optional batching for isolated working copies
+
+If a precompiled client repeatedly calls SqlCeResultSet.Insert without a transaction, the host can enable cursor batching before opening the result set.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.BatchResultSetInserts", true);
+```
+
+This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor before copying the file and handle errors from disposal. The last batch can be lost on process termination or a failed flush. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
+
 ## Upgrade an older file
 
 Opening the tested CE 3.5 SP2 format raises SqlCeException with NativeError 25138. Use a separate destination to retain the original. The parameterless Upgrade method replaces the source on success. A CE 4 file returns error 25169.
