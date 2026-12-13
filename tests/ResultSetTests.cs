@@ -29,6 +29,26 @@ static class ResultSetTests
         using var r = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable);
         Check(r.Sensitivity == ResultSetSensitivity.Sensitive && r.ReadFirst(), "First row.");
         var d = r.CreateRecord();
+        long[] lengths = [1, 2, 4, 8, 4, 8, 16, 20, 1, 8, 8, 8, 9, 9, 10];
+        for (int i = 0; i < lengths.Length; i++)
+        {
+            var field = r.GetSqlMetaData(i);
+            var recordField = d.GetSqlMetaData(i);
+            Check(field.MaxLength == lengths[i] && field.Name == r.GetName(i) &&
+                field.SqlDbType == recordField.SqlDbType && recordField.MaxLength == lengths[i],
+                "Cursor field metadata.");
+        }
+        var numeric = d.GetSqlMetaData(13);
+        Check(numeric.Precision == 14 && numeric.Scale == 3 && numeric.TypeName == "decimal" &&
+            numeric.Adjust(1.2346m) == 1.235m && numeric.Adjust(SqlDecimal.Null).IsNull, "Decimal metadata.");
+        Check(r.GetSqlMetaData(11).Adjust("Hi") == "Hi      " &&
+            r.GetSqlMetaData(14).Adjust("0123456789extra") == "0123456789" &&
+            r.GetSqlMetaData(12).Adjust(new byte[] { 1, 2 })!.Length == 9, "Metadata sizing.");
+        Check(new SqlMetaData("n", System.Data.SqlDbType.Decimal, 29, 4).MaxLength == 17 &&
+            new SqlMetaData("v", System.Data.SqlDbType.NVarChar, SqlMetaData.Max).MaxLength == -1,
+            "Explicit field metadata.");
+        try { numeric.Adjust(1L); throw new Exception("Mismatched metadata type."); }
+        catch (ArgumentException) { }
         Check(d[0] == null && d.IsDBNull(0) && !d.IsSetAsDefault(0) && d.GetSqlByte(0).IsNull, "Unset field.");
         d.SetValue(2, "123");
         Check(d.GetInt32(2) == 123, "Immediate type conversion.");

@@ -130,6 +130,14 @@ try {
     $cursor = $command.ExecuteResultSet([System.Data.SqlServerCe.ResultSetOptions]3)
     try {
         $record = $cursor.CreateRecord()
+        $sizes = @(1, 2, 4, 8, 4, 8, 16, 20, 1, 8, 8, 8, 9, 9, 10)
+        foreach ($i in 0..14) {
+            if ($cursor.GetSqlMetaData($i).MaxLength -ne $sizes[$i] -or
+                $record.GetSqlMetaData($i).MaxLength -ne $sizes[$i]) { throw "Cursor metadata mismatch." }
+        }
+        if ($record.GetSqlMetaData(13).Adjust([decimal]1.2346) -ne [decimal]1.235) {
+            throw "Decimal adjustment mismatch."
+        }
         if (!$record.IsDBNull(2) -or $record.IsSetAsDefault(2)) { throw "New record mismatch." }
         $record.SetValue(2, "123")
         if ($record.GetInt32(2) -ne 123) { throw "Record conversion mismatch." }

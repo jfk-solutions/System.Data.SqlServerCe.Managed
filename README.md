@@ -90,7 +90,7 @@ The writer supports plain heaps with an inline directory or one page bitmap and 
 
 ## Work with result sets
 
-A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
+A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
 
 The provider materializes rows in memory. Sensitivity reports the selected cursor mode, but changes from other commands are not automatically reflected. Sorted and filtered projections do not automatically reapply their ordering or predicates after edits.
 

@@ -72,6 +72,8 @@ internal static class RecordValues
 
 public partial class SqlCeUpdatableRecord
 {
+    public SqlMetaData GetSqlMetaData(int ordinal) => SqlMetaData.From(Table.Columns[ordinal]);
+
     public void SetBytes(int ordinal, long offset, byte[] buffer, int index, int length)
     {
         var original = IsDBNull(ordinal) ? null : (byte[])RecordValues.Unwrap(GetValue(ordinal))!;
@@ -115,6 +117,8 @@ public partial class SqlCeUpdatableRecord
 
 public partial class SqlCeResultSet
 {
+    public SqlMetaData GetSqlMetaData(int ordinal) => SqlMetaData.From(table.Columns[ordinal]);
+
     // A pending default is a write instruction. Its value is only available after refetch.
     SqlCeUpdatableRecord? Pending(int ordinal)
     {
