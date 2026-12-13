@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column, int Scope = 0);
+    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap);
@@ -32,7 +32,9 @@ internal sealed partial class Statement
             if (found >= 0) throw new InvalidOperationException($"Ambiguous column {reference.Name}.");
             found = i;
         }
-        return found >= 0 ? found : throw new InvalidOperationException($"Unknown column {reference.Name}.");
+        if (found < 0) throw new InvalidOperationException($"Unknown column {reference.Name}.");
+        fields[found].OnResolve?.Invoke();
+        return found;
     }
 
     string? Alias()
@@ -166,6 +168,70 @@ internal sealed partial class Statement
         return source;
     }
 
+    // Each subquery owns its bindings. A reference to a grandparent also marks
+    // the intervening scope as correlated, so its results cannot be cached.
+    sealed class Subquery(Field[] outer)
+    {
+        bool correlated;
+        object[] current = [];
+        internal IEnumerable<object> Choices = [];
+
+        internal Source Bind(Source source)
+        {
+            var positions = Enumerable.Range(0, outer.Length)
+                .Where(i => !source.Fields.Any(local => Same(outer[i].Source, local.Source))).ToArray();
+            var fields = positions.Select(i => outer[i] with
+            {
+                Scope = outer[i].Scope + 1,
+                OnResolve = () =>
+                {
+                    correlated = true;
+                    outer[i].OnResolve?.Invoke();
+                }
+            });
+            // Freeze the source before a surrounding UPDATE or DELETE changes it.
+            var snapshot = source.Rows.ToArray();
+            IEnumerable<Row> Rows()
+            {
+                foreach (var row in snapshot)
+                {
+                    if (!correlated) { yield return row; continue; }
+                    var values = new object[source.Fields.Length + positions.Length];
+                    row.Values.CopyTo(values, 0);
+                    for (int i = 0; i < positions.Length; i++)
+                        values[source.Fields.Length + i] = current[positions[i]];
+                    yield return new(values, row.Index);
+                }
+            }
+            return new([.. source.Fields, .. fields], Rows(), null);
+        }
+
+        internal Test Existence(IEnumerable<Row> candidates, Func<object[], bool> predicate)
+        {
+            return row =>
+            {
+                current = row;
+                return candidates.Any(candidate => predicate(candidate.Values));
+            };
+        }
+
+        internal Test Membership(int index, bool negate)
+        {
+            if (!correlated) Choices = Choices.ToArray();
+            return row =>
+            {
+                current = row;
+                bool? result = negate;
+                foreach (object choice in Choices)
+                {
+                    if (row[index] is DBNull || choice is DBNull) result = null;
+                    else if (Compare(row[index], choice) == 0) return !negate;
+                }
+                return result;
+            };
+        }
+    }
+
     Test Exists(Sdf db, Field[] outer, int depth)
     {
         if (depth > 64) throw Syntax();
@@ -178,29 +244,15 @@ internal sealed partial class Statement
             if (!Take("1")) projection.Add(ReadReference());
         } while (Take(","));
         Require("FROM");
-        var source = From(db, depth);
-        // Bind the inner scope first. Snapshot candidates before UPDATE or DELETE
-        // changes any rows that this subquery also reads.
-        var outerFields = outer.Where(f => !source.Fields.Any(local => Same(f.Source, local.Source)));
-        var positions = outerFields.Select(f => Array.IndexOf(outer, f)).ToArray();
-        Field[] fields = [.. source.Fields, .. outerFields.Select(f => f with { Scope = f.Scope + 1 })];
+        var query = new Subquery(outer);
+        var source = query.Bind(From(db, depth));
+        var fields = source.Fields;
         foreach (var item in projection)
             if (item.Name != "*") Resolve(fields, item);
             else if (item.Source != null && !fields.Any(f => Same(f.Source, item.Source))) throw Syntax();
         Func<object[], bool> predicate = Take("WHERE") ? Predicate(db, fields, depth) : _ => true;
         Require(")");
-        var candidates = source.Rows.ToArray();
-        return row =>
-        {
-            var values = new object[fields.Length];
-            for (int i = 0; i < positions.Length; i++) values[source.Fields.Length + i] = row[positions[i]];
-            foreach (var candidate in candidates)
-            {
-                candidate.Values.CopyTo(values, 0);
-                if (predicate(values)) return true;
-            }
-            return false;
-        };
+        return query.Existence(source.Rows, predicate);
     }
 
     Func<object[], object> Operand(Field[] fields, Column column)
@@ -304,23 +356,20 @@ internal sealed partial class Statement
         if (Take("IN"))
         {
             Require("(");
-            var choices = new List<object>();
+            var query = new Subquery(fields);
             if (Take("SELECT"))
             {
-                var result = Select(db, CommandBehavior.Default, false, depth + 1);
+                var result = Select(db, CommandBehavior.Default, false, depth + 1, query);
                 if (result.Columns.Count != 1) throw Syntax();
-                foreach (DataRow item in result.Rows) choices.Add(item[0]);
             }
-            else do choices.Add(Value(column)); while (Take(","));
-            Require(")");
-            bool hasNull = choices.RemoveAll(v => v is DBNull) > 0;
-            if (choices.Count == 0 && !hasNull) return _ => negate;
-            return row =>
+            else
             {
-                if (row[i] is DBNull) return null;
-                if (choices.Any(v => Compare(row[i], v) == 0)) return !negate;
-                return hasNull ? null : negate;
-            };
+                var choices = new List<object>();
+                do choices.Add(Value(column)); while (Take(","));
+                query.Choices = choices;
+            }
+            Require(")");
+            return query.Membership(i, negate);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -340,7 +389,7 @@ internal sealed partial class Statement
         };
     }
 
-    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0)
+    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null)
     {
         if (depth > 64) throw Syntax();
         bool distinct = Take("DISTINCT");
@@ -371,6 +420,8 @@ internal sealed partial class Statement
         } while (Take(","));
         Require("FROM");
         var source = From(db, depth);
+        int localCount = source.Fields.Length;
+        if (query != null) source = query.Bind(source);
         var rows = source.Rows;
         if (Take("WHERE"))
         {
@@ -396,10 +447,13 @@ internal sealed partial class Statement
                 : source.Fields[index].Column with { Name = label ?? "", Nullable = true };
             result.Columns.Add(label ?? "", column.Type).ExtendedProperties["Column"] = column;
             if (schemaOnly || limit == 0) return result;
-            if (aggregate == "COUNT")
-                result.Rows.Add(index < 0 ? rows.Count() : rows.Count(r => r.Values[index] is not DBNull));
-            else
+            IEnumerable<object> Aggregate()
             {
+                if (aggregate == "COUNT")
+                {
+                    yield return index < 0 ? rows.Count() : rows.Count(r => r.Values[index] is not DBNull);
+                    yield break;
+                }
                 object best = DBNull.Value;
                 foreach (var row in rows)
                 {
@@ -408,8 +462,10 @@ internal sealed partial class Statement
                     if (best is DBNull || (aggregate == "MAX" ? Compare(value, best) > 0 : Compare(value, best) < 0))
                         best = value;
                 }
-                result.Rows.Add(best);
+                yield return best;
             }
+            if (query != null) query.Choices = Aggregate();
+            else result.Rows.Add(Aggregate().Single());
             return result;
         }
         var indices = new List<int>();
@@ -425,7 +481,7 @@ internal sealed partial class Statement
             else
             {
                 int before = indices.Count;
-                for (int i = 0; i < source.Fields.Length; i++)
+                for (int i = 0; i < localCount; i++)
                     if (item.Source == null || Same(item.Source, source.Fields[i].Source)) Add(i, null);
                 if (before == indices.Count) throw Syntax();
             }
@@ -454,6 +510,14 @@ internal sealed partial class Statement
                 db.DescribeKeys(source.Heap, result, indices);
         }
         if (schemaOnly) return result;
+        if (query != null)
+        {
+            if (indices.Count != 1) throw Syntax();
+            var projected = rows.Select(row => new[] { row.Values[indices[0]] });
+            if (distinct) projected = projected.Distinct(new ValueComparer());
+            query.Choices = projected.Take(limit).Select(values => values[0]);
+            return result;
+        }
         RowBinding? binding = null;
         if (forResultSet && source.Heap != null && !distinct)
         {

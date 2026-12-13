@@ -48,6 +48,12 @@ public static class PredicateTests
                 Check(q, "NOT (Id BETWEEN 2 AND 7 AND V IS NOT NULL)", "1,7,8,");
                 Check(q, "NOT (V IN ('abc', NULL))", "");
                 Check(q, "V NOT IN (SELECT V FROM Matches WHERE Id=10)", "1,2,3,4,5,6,7,8,");
+                Check(q, "Id IN (SELECT b.Id FROM Matches b WHERE b.V=Matches.V)", "1,2,3,4,5,6,8,");
+                Check(q, "Id NOT IN (SELECT b.Id FROM Matches b WHERE b.Id<Matches.Id)", "1,2,3,4,5,6,7,8,");
+                Check(q, "Id IN (SELECT b.Id FROM Matches b WHERE b.Id IN " +
+                    "(SELECT c.Id FROM Matches c WHERE c.Id=Matches.Id AND c.Id BETWEEN 4 AND 6))", "4,5,6,");
+                Check(q, "V NOT IN (SELECT b.V FROM Matches b WHERE b.Id=7 AND Matches.Id<5)", "5,6,7,8,");
+                Check(q, "Id IN (SELECT MAX(b.Id) FROM Matches b WHERE b.V=Matches.V)", "2,3,4,5,6,8,");
                 q.Parameters.AddWithValue("@mask", "a!_c");
                 Check(q, "V LIKE @mask ESCAPE '!'", "3,");
                 q.Parameters.Clear();

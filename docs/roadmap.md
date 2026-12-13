@@ -67,7 +67,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Test compound predicates for UPDATE and DELETE, qualified projections, aliases, DISTINCT and ORDER BY.
 - [x] Compare LIKE patterns and escapes, BETWEEN, grouped negation and NULL membership with native SELECT, UPDATE and DELETE.
 - [x] Compare correlated NOT EXISTS and LEFT OUTER JOIN on the same parent and child tables. Use EXISTS predicates in managed DML.
-- [ ] Extend metadata to generated columns and advanced indexes, support correlated IN and compare collation behavior.
+- [x] Compare correlated IN and NOT IN against native CE with nested scopes, NULLs, empty results and MAX.
+- [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
