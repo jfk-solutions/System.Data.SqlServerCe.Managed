@@ -80,6 +80,23 @@ try
 }
 finally { File.Delete(unsupported); }
 
+string compressed = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Compressed.sdf"), compressed);
+try
+{
+    using var db = new SqlCeConnection("Data Source=" + compressed);
+    db.Open();
+    using var cmd = new SqlCeCommand("CREATE TABLE Scratch (Id int)", db);
+    cmd.ExecuteNonQuery();
+    cmd.CommandText = "DROP TABLE Scratch";
+    cmd.ExecuteNonQuery();
+    db.Close();
+    db.Open();
+    cmd.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS";
+    Check((int)cmd.ExecuteScalar()! == 25, "Two-byte catalog prefixes.");
+}
+finally { File.Delete(compressed); }
+
 string legacy = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".upgrade.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Legacy.sdf"), legacy);
 try
@@ -283,6 +300,51 @@ try
     ddl.CommandText = "UPDATE Tree SET ParentId = 99 WHERE Id = 2";
     try { ddl.ExecuteNonQuery(); throw new Exception("Orphan self reference accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25026) { }
+    ddl.CommandText = "SELECT MAX(p.Id) FROM Products AS p";
+    Check(await ddl.ExecuteScalarAsync() is 9000000000L, "Async bigint maximum.");
+    ddl.CommandText = "SELECT MIN(ParentId) FROM Tree";
+    Check(await ddl.ExecuteScalarAsync() is 1L, "Minimum skips NULL.");
+    ddl.CommandText = "SELECT COUNT(ParentId) FROM Tree";
+    Check(await ddl.ExecuteScalarAsync() is 1, "Count non-null keys.");
+    ddl.CommandText = "CREATE TABLE Tags (Id bigint, Name nvarchar(1024), Data image, PRIMARY KEY(Id,Name))";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "SELECT MAX(Id) FROM Tags";
+    Check(await ddl.ExecuteScalarAsync() is DBNull, "Empty maximum.");
+    ddl.CommandText = "INSERT INTO Tags VALUES(8, @label, NULL)";
+    var label = ddl.Parameters.Add("@label", SqlDbType.NVarChar);
+    foreach (string value in new[] { "Zone1.Group[3].Item", "Site:Main/Unit-4", "A_B+7", "a#2", "Field(2)" })
+    {
+        label.Value = value;
+        ddl.ExecuteNonQuery();
+    }
+    ddl.Parameters.Clear();
+    using (var tx = db.BeginTransaction(IsolationLevel.ReadCommitted))
+    {
+        ddl.Transaction = tx;
+        ddl.CommandText = "CREATE TABLE Scratch (Id bigint PRIMARY KEY, Payload image)";
+        ddl.ExecuteNonQuery();
+        ddl.CommandText = "INSERT INTO Scratch VALUES (1,@payload)";
+        ddl.Parameters.AddWithValue("@payload", new byte[10000]);
+        ddl.ExecuteNonQuery();
+        ddl.Parameters.Clear();
+        ddl.CommandText = "DROP TABLE Scratch";
+        ddl.ExecuteNonQuery();
+        tx.Commit(CommitMode.Immediate);
+    }
+    ddl.Transaction = null;
+    ddl.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Scratch'";
+    Check((int)ddl.ExecuteScalar()! == 0, "Committed drop.");
+    ddl.CommandText = "DROP TABLE Products";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Dropped referenced table."); }
+    catch (InvalidOperationException) { }
+    using (var tx = db.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        ddl.CommandText = "DROP TABLE Tags";
+        ddl.ExecuteNonQuery();
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
     ddl.CommandText = "CREATE TABLE Journal (Id bigint PRIMARY KEY, Started datetime, Title nvarchar(4000), " +
         "Note nvarchar(4000), Summary nvarchar(3200))";
     ddl.ExecuteNonQuery();

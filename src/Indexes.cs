@@ -191,6 +191,11 @@ internal sealed partial class Sdf
                 if (end <= keyStart || end > Size - 2 * (count + 1))
                     throw new InvalidDataException("Invalid index slot.");
                 int prefix = (slot & 1) == 0 ? 0 : leaf[keyStart++];
+                if ((prefix & 128) != 0)
+                {
+                    if (keyStart >= end) throw new InvalidDataException("Truncated index prefix.");
+                    prefix = ((prefix & 127) << 8) | leaf[keyStart++];
+                }
                 if (prefix > previous.Length || !byPointer.Remove(Int(leaf, start), out var key) ||
                     key.Length != prefix + end - keyStart || !key.AsSpan(0, prefix).SequenceEqual(previous.AsSpan(0, prefix)) ||
                     !key.AsSpan(prefix).SequenceEqual(leaf.AsSpan(keyStart, end - keyStart)))

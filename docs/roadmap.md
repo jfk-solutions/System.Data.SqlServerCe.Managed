@@ -29,6 +29,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Round-trip INSERT, UPDATE and DELETE on the single-page Items heap through native verification.
 - [x] Grow an unindexed heap across extents and convert its inline page list into a bitmap. Verify all 1,102 rows by count and read the last value natively.
 - [x] Repack multi-page catalogs, split a root into linked leaves, check native ordered scans and seek across page boundaries.
+- [x] Read two-byte catalog prefix lengths and verify indexed punctuation keys with native queries and uniqueness checks.
+- [x] Drop tables with owned pages, verify rollback and reject drops that would break references.
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.
@@ -48,6 +50,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Test compound predicates for UPDATE and DELETE, qualified projections, aliases, DISTINCT and ORDER BY.
 - [x] Compare correlated NOT EXISTS and LEFT OUTER JOIN on the same parent and child tables. Use EXISTS predicates in managed DML.
 - [ ] Extend metadata to generated columns and advanced indexes, support correlated IN and compare collation behavior.
+- [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.

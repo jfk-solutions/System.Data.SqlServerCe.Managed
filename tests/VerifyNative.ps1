@@ -187,6 +187,22 @@ try {
     catch {
         if ($_.Exception.GetBaseException().NativeError -ne 25025) { throw }
     }
+    $command.CommandText = "SELECT MAX(Id) FROM Products"
+    if ($command.ExecuteScalar() -ne 9000000000) { throw "Native maximum mismatch." }
+    $command.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Scratch'"
+    if ($command.ExecuteScalar() -ne 0) { throw "Native drop mismatch." }
+    foreach ($value in 'Zone1.Group[3].Item', 'Site:Main/Unit-4', 'A_B+7', 'a#2', 'Field(2)') {
+        $command.CommandText = "SELECT Name FROM Tags WHERE Id = 8 AND Name = '$value'"
+        if ($command.ExecuteScalar() -cne $value) { throw "Native punctuation key lookup failed." }
+        $command.CommandText = "INSERT INTO Tags VALUES (8, '$value', NULL)"
+        try {
+            $command.ExecuteNonQuery()
+            throw "Duplicate punctuation key accepted."
+        }
+        catch {
+            if ($_.Exception.GetBaseException().NativeError -ne 25016) { throw }
+        }
+    }
     $command.CommandText = "SELECT Started, Title, Note FROM Journal WHERE Id = 2"
     $reader = $command.ExecuteReader()
     if (!$reader.Read() -or $reader.IsDBNull(0) -or $reader.GetString(1) -cne ('x' * 4000) -or

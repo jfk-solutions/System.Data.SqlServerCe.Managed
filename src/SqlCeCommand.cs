@@ -287,6 +287,15 @@ internal sealed partial class Statement
             case "ALTER":
                 DefineTable(connection, verb == "ALTER");
                 return (new DataTable(), -1);
+            case "DROP":
+                Require("TABLE");
+                string dropped = Identifier();
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                var snapshot = connection.Snapshot(command.Transaction, true);
+                snapshot.DropTable(dropped);
+                connection.Apply(snapshot);
+                return (new DataTable(), -1);
             case "SELECT":
                 var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
                 Take(";");

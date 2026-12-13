@@ -91,3 +91,9 @@ CREATE TABLE Sample (Id int IDENTITY (1,1) PRIMARY KEY, Flag bit DEFAULT 1, N nv
 ## Cursor-written large values
 
 CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result set. It contains zero-filled IMAGE values of length 0, 1, 16, 248, 249 and 5000, inserted with CreateRecord, SetValue and Insert. Their descriptors repeat the byte length in both 32-bit words. Parameterized INSERT can leave the second word zero. Both layouts use the same eight-byte prefix before inline bytes or packed page addresses.
+
+## Catalog compression and text keys
+
+Compressed.sdf was created with CE 4 on Windows. The table name consists of Example followed by 94 lowercase t characters. Its 25 nullable int columns are named Field1 through Field25. Consecutive index entries share more than 127 leading bytes. When the prefix length has its high bit set, use its remaining seven bits as the high part and consume one more byte for the low part.
+
+To measure printable ASCII weights, insert each character between two letters into an indexed NVARCHAR column with a leading integer key identifying the character code. The tests check lookup and duplicate rejection in a native composite index after managed writes. Other character sets and locale-specific comparisons still need separate testing.

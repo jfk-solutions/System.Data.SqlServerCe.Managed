@@ -237,12 +237,17 @@ internal sealed partial class Statement
             if (parens) Require(")");
         }
         var projection = new List<(Reference Ref, string? Alias)>();
-        bool count = Take("COUNT");
-        string? countName = null;
-        if (count)
+        string? aggregate = position + 1 < tokens.Count && tokens[position + 1] == "(" &&
+            tokens[position].ToUpperInvariant() is "COUNT" or "MIN" or "MAX" ? Next().ToUpperInvariant() : null;
+        Reference argument = default;
+        string? label = null;
+        if (aggregate != null)
         {
-            Require("("); Require("*"); Require(")");
-            countName = Alias();
+            Require("(");
+            argument = ReadReference();
+            if (argument.Name == "*" && (argument.Source != null || aggregate != "COUNT")) throw Syntax();
+            Require(")");
+            label = Alias();
         }
         else do
         {
@@ -259,11 +264,27 @@ internal sealed partial class Statement
         }
         var result = new DataTable();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if (count)
+        if (aggregate != null)
         {
-            result.Columns.Add(countName ?? "", typeof(int)).ExtendedProperties["Column"] =
-                new Column(countName ?? "", CeType.Int, 4, 0, false);
-            if (!schemaOnly && limit > 0) result.Rows.Add(rows.Count());
+            int index = argument.Name == "*" ? -1 : Resolve(source.Fields, argument);
+            var column = aggregate == "COUNT" ? new Column(label ?? "", CeType.Int, 4, 0, false)
+                : source.Fields[index].Column with { Name = label ?? "", Nullable = true };
+            result.Columns.Add(label ?? "", column.Type).ExtendedProperties["Column"] = column;
+            if (schemaOnly || limit == 0) return result;
+            if (aggregate == "COUNT")
+                result.Rows.Add(index < 0 ? rows.Count() : rows.Count(r => r.Values[index] is not DBNull));
+            else
+            {
+                object best = DBNull.Value;
+                foreach (var row in rows)
+                {
+                    object value = row.Values[index];
+                    if (value is DBNull) continue;
+                    if (best is DBNull || (aggregate == "MAX" ? Compare(value, best) > 0 : Compare(value, best) < 0))
+                        best = value;
+                }
+                result.Rows.Add(best);
+            }
             return result;
         }
         var indices = new List<int>();
