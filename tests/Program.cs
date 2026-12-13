@@ -12,6 +12,7 @@ if (args is ["--contract"]) return;
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 FileAccessTests.Run();
+SharedFileTests.Run();
 
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");
 Check(builder.DataSource == "a;b" && builder.InitialLcid == 1033 && !builder.Encrypt, "Connection aliases.");

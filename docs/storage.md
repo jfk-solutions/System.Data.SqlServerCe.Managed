@@ -12,7 +12,7 @@ The active root map lives at the physical address in header offset 44. Each map 
 
 For the observed heap layout, the low 12 bits at offset 20 hold the slot count. Four-byte slots grow backwards from the page end. Records begin at offset 24 and contain a chain pointer, column count, null bitmap, fixed values and a variable-length directory. Each directory entry stores a payload-relative start and a compression flag. Uncompressed text uses little-endian UTF-16.
 
-The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. It cannot maintain indexes, handle concurrent users or guarantee recovery. All tests must work on copies.
+The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. The provider rebuilds supported indexes and serializes writers in the same process. Crash recovery remains unverified. All tests must work on copies.
 
 ## Multi-page tests
 

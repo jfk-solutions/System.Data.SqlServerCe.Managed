@@ -309,6 +309,7 @@ internal sealed partial class Statement
         if (!alter) Require(")");
         Take(";");
         if (position != tokens.Count) throw Syntax();
+        using var ddlWrite = connection.BeginWrite(command.Transaction, table);
         var db = connection.Snapshot(command.Transaction, true);
         if (alter)
         {
@@ -339,6 +340,7 @@ internal sealed partial class Statement
                 connection.SetIdentityInsert(command.Transaction, target, enabled);
                 return (new DataTable(), -1);
             case "CREATE":
+            {
                 bool unique = Take("UNIQUE");
                 if (!unique && !Take("INDEX"))
                 {
@@ -360,14 +362,17 @@ internal sealed partial class Statement
                 Require(")");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
+                using var createWrite = connection.BeginWrite(command.Transaction, owner);
                 var indexed = connection.Snapshot(command.Transaction, true);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
                 connection.Apply(indexed);
                 return (new DataTable(), -1);
+            }
             case "ALTER":
                 DefineTable(connection, true);
                 return (new DataTable(), -1);
             case "DROP":
+            {
                 bool dropIndex = Take("INDEX");
                 if (!dropIndex) Require("TABLE");
                 string dropped = Identifier();
@@ -379,11 +384,13 @@ internal sealed partial class Statement
                 }
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
+                using var dropWrite = connection.BeginWrite(command.Transaction, dropped);
                 var snapshot = connection.Snapshot(command.Transaction, true);
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);
                 return (new DataTable(), -1);
+            }
             case "SELECT" when Take("@@IDENTITY"):
                 connection.Snapshot(command.Transaction, false);
                 string label = Take("AS") ? Identifier() : "";
@@ -405,6 +412,7 @@ internal sealed partial class Statement
             default: throw Syntax();
         }
         string tableName = Identifier();
+        using var write = connection.BeginWrite(command.Transaction, tableName);
         bool batch = verb == "INSERT" && command.Transaction != null;
         var db = batch ? connection.ForInsert(command.Transaction) : connection.Snapshot(command.Transaction, true);
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);

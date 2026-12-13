@@ -36,8 +36,8 @@ static class FileAccessTests
             writer.Open();
             File.Copy(file, copy);
             if (!before.SequenceEqual(File.ReadAllBytes(copy))) throw new Exception("Open database copy mismatch.");
-            using var conflict = new SqlCeConnection(cs);
-            try { conflict.Open(); throw new Exception("Second writer accepted."); }
+            using var conflict = new SqlCeConnection(cs + ";Mode=Exclusive");
+            try { conflict.Open(); throw new Exception("Exclusive connection accepted while open."); }
             catch (SqlCeException e) when (e.NativeError == 25035) { }
             using var blockingCopy = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var release = Task.Run(async () => { await Task.Delay(100); blockingCopy.Dispose(); });

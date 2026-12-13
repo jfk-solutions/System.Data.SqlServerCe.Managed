@@ -37,6 +37,7 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         ["LCID"] = "Locale Identifier",
         ["Initial LCID"] = "Locale Identifier",
         ["File Mode"] = "Mode",
+        ["SSCE:Default Lock Timeout"] = "Default Lock Timeout",
         ["Encrypt"] = "Encrypt Database"
     };
 
@@ -88,6 +89,8 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
                     "EXCLUSIVE" => "Exclusive", "SHARED READ" => "Shared Read",
                     _ => throw new ArgumentException("Invalid Mode value.")
                 };
+            if (key == "Default Lock Timeout" && (int)converted < 0)
+                throw new ArgumentException("Default Lock Timeout must be non-negative.");
             if (key == "File Access Retry Timeout" && (int)converted is < 0 or > 30)
                 throw new ArgumentException("File Access Retry Timeout must be between 0 and 30 seconds.");
             base[key] = converted;
@@ -109,7 +112,7 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
             if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size"
-                or "Mode" or "File Access Retry Timeout" or "Temp File Directory") &&
+                or "Mode" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }

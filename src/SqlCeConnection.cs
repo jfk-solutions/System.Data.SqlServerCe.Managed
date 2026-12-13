@@ -9,7 +9,7 @@ public sealed partial class SqlCeConnection : DbConnection
     string path = "";
     SqlCeConnectionStringBuilder settings = new();
     string target = "";
-    FileStream? file;
+    Session? file;
     Sdf? database;
     SqlCeTransaction? transaction;
     Sdf? pending;
@@ -71,9 +71,7 @@ public sealed partial class SqlCeConnection : DbConnection
             catch (IOException e) when (SharingViolation(e))
             {
                 if (Environment.TickCount64 >= deadline)
-                    throw new SqlCeException(new SqlCeError(25035, -2147467259,
-                        $"There is a file sharing violation. A different process might be using the file. [ {filename} ]",
-                        [filename, "", ""]));
+                    throw SharingError(filename);
                 Thread.Sleep(25);
             }
         }
@@ -86,26 +84,22 @@ public sealed partial class SqlCeConnection : DbConnection
             throw new SqlCeException(new SqlCeError(25120, -2147467259,
                 $"Opening a database as read-only requires a temp path to be specified. [ Db name = {path} ]",
                 [path, "", ""]));
-        var stream = OpenFile(path);
+        var session = Attach();
         try
         {
-            CheckSize(stream.Length);
-            var bytes = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytes);
-            database = new Sdf(bytes, settings);
             if (!settings.PersistSecurityInfo && settings.Password.Length != 0)
             {
                 var visible = new SqlCeConnectionStringBuilder(connectionString);
                 visible.Remove("Password");
                 connectionString = visible.ConnectionString;
             }
-            target = stream.Name;
-            file = stream;
-            DatabaseIdentifier = Guid.NewGuid().ToString();
+            file = session;
         }
         catch
         {
-            stream.Dispose();
+            session.Dispose();
+            database = null;
+            DatabaseIdentifier = null;
             throw;
         }
         OnStateChange(new(ConnectionState.Closed, ConnectionState.Open));
@@ -123,6 +117,11 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             file?.Dispose();
             file = null;
+            // Do not carry private writes into a later Open after a failed flush.
+            transaction?.Detach();
+            ResetTransaction();
+            deferred = null;
+            deferredOwner = null;
             database = null;
             sessionIdentity = null;
             sessionTarget = null;
@@ -169,9 +168,13 @@ public sealed partial class SqlCeConnection : DbConnection
         var image = deferred;
         deferred = null;
         deferredOwner = null;
-        image.FlushInserts();
-        CheckSize(image.Image.Length);
-        Publish(new Sdf(image.Image, settings));
+        try
+        {
+            image.FlushInserts();
+            CheckSize(image.Image.Length);
+            Publish(new Sdf(image.Image, settings));
+        }
+        finally { file?.Release(); }
     }
 
     internal Sdf ForInsert(SqlCeTransaction? tx, object? owner = null)
@@ -193,6 +196,7 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         CheckTransaction(tx);
         FlushDeferred();
+        if (pending == null) RefreshCommitted();
         var current = pending ?? database!;
         if (!write) return current;
         EnsureWritable();
@@ -241,11 +245,17 @@ public sealed partial class SqlCeConnection : DbConnection
             var restored = new Sdf((byte[])database!.Image.Clone(), settings);
             if (restored.RestoreCounters(reserved)) Publish(restored);
         }
+        ResetTransaction();
+    }
+
+    void ResetTransaction()
+    {
         reserved.Clear();
         transactionIdentity = null;
         transactionTarget = null;
         pending = null;
         transaction = null;
+        file?.Release();
     }
 
     static bool MatchesImage(FileStream stream, byte[] image)
@@ -262,7 +272,15 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void Publish(Sdf next)
     {
-        var original = file!;
+        var session = file!;
+        if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
+        lock (session.Shared) PublishLocked(session.Shared, next);
+    }
+
+    void PublishLocked(SharedFile shared, Sdf next)
+    {
+        if (shared.Faulted || shared.Image != database!.Image)
+            throw new DBConcurrencyException("Database changed during write.");
 
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
         string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -284,8 +302,7 @@ public sealed partial class SqlCeConnection : DbConnection
         }
 
         // Windows requires closing the target handle before replacing the file.
-        original.Dispose();
-        file = null;
+        shared.Stream!.Dispose();
         try
         {
             long deadline = Environment.TickCount64 + Math.Max(500, settings.FileAccessRetryTimeout * 1000);
@@ -293,12 +310,9 @@ public sealed partial class SqlCeConnection : DbConnection
             {
                 try
                 {
-                    if (attempt > 0)
-                    {
-                        using var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, database!.Image))
+                    using (var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, shared.Image))
                             throw new DBConcurrencyException("Database changed during replacement.");
-                    }
                     File.Move(temp, target, true);
                     break;
                 }
@@ -310,6 +324,7 @@ public sealed partial class SqlCeConnection : DbConnection
                 }
             }
             database = next;
+            shared.Image = next.Image;
         }
         finally
         {
@@ -322,13 +337,12 @@ public sealed partial class SqlCeConnection : DbConnection
                     reopened = OpenFile(target);
                     if (!MatchesImage(reopened, database!.Image))
                         throw new DBConcurrencyException("Database changed during replacement.");
-                    file = reopened;
+                    shared.Stream = reopened;
                 }
                 catch
                 {
                     reopened?.Dispose();
-                    transaction?.Rollback();
-                    database = null;
+                    shared.Faulted = true;
                     throw;
                 }
             }
@@ -342,6 +356,7 @@ public sealed class SqlCeTransaction : DbTransaction
 {
     internal SqlCeTransaction(SqlCeConnection owner) => this.owner = owner;
     SqlCeConnection? owner;
+    internal void Detach() => owner = null;
     protected override DbConnection? DbConnection => owner;
     public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
     public new void Dispose() => base.Dispose();
