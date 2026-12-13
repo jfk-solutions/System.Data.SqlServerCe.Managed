@@ -15,6 +15,11 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: dotnet run --configuration Release --project tests -- managed.sdf
+      - name: Install .NET 10 for the precompiled client
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
       - name: Verify managed changes with SQL Server Compact 4
         if: runner.os == 'Windows'
         shell: pwsh
@@ -23,6 +28,7 @@ jobs:
           $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
           $native = "$package/NativeBinaries/x86"
           Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" $native
+          & tests/Framework/Verify.ps1 -Provider "$native/System.Data.SqlServerCe.dll"
           & "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -File tests/VerifyNative.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -Database managed.sdf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --configuration Release --project tests -- --after-native managed.sdf

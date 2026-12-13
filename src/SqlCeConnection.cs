@@ -79,6 +79,8 @@ public sealed class SqlCeConnection : DbConnection
         OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
     }
 
+    public new void Dispose() => base.Dispose();
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) Close();

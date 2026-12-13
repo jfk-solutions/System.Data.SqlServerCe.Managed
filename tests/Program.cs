@@ -87,7 +87,7 @@ try
     var original = File.ReadAllBytes(legacy);
     using var old = new SqlCeConnection("Data Source=" + legacy);
     try { old.Open(); throw new Exception("Legacy database opened without migration."); }
-    catch (SqlCeException e) when (e.NativeError == 25138) { }
+    catch (SqlCeInvalidDatabaseFormatException e) when (e.NativeError == 25138) { }
     using var engine = new SqlCeEngine(old.ConnectionString);
     string encrypted = "Data Source=" + legacy + ".copy;Password=RoundTrip123";
     engine.Upgrade(encrypted);

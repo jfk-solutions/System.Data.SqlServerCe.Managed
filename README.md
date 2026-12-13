@@ -18,6 +18,17 @@ dotnet run --project tests
 
 The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf` `.wide.sdf`, `.payloads.sdf`, `.large.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
+## Precompiled clients on .NET 10
+
+The assembly uses the name System.Data.SqlServerCe and version 4.0.0.0. It is unsigned and has a different public key token from the Microsoft assembly. A .NET 10 host can resolve the managed DLL by simple name in the tested setup. This does not establish compatibility with strong-name enforcement, the .NET Framework runtime or every assembly loading policy.
+
+On Windows, run the following in PowerShell 7 with .NET 10 installed. The [test client](tests/Framework/Client.cs) is compiled with the .NET Framework compiler against Microsoft SQL CE 4. The test then launches the resulting executable with only the managed provider in its directory. It exercises exception handling, migration, encrypted database creation, a parameterized update, transaction commit and adapter reads.
+
+```powershell
+dotnet build -c Release
+./tests/Framework/Verify.ps1 -Provider path/to/original/System.Data.SqlServerCe.dll
+```
+
 ## Create a database
 
 ```csharp

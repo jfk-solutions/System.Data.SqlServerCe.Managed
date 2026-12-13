@@ -10,6 +10,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 4. Compare schema migration, upgrade, joins and filtered updates with the reference engine.
 
 ## 1. Reference and storage
+- [x] Compile a .NET Framework client against CE 4 and run the unchanged executable on .NET 10 with the unsigned managed provider.
+- [ ] Verify additional binary references, assembly loading policies and public type layouts.
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
 - [ ] Expand native fixtures to multiple collations, versions, indexed schemas, large tables and encrypted files.

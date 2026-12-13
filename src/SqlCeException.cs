@@ -1,13 +1,29 @@
 using System.Collections;
+using System.Runtime.Serialization;
 using System.Data.Common;
 
 namespace System.Data.SqlServerCe;
 
+[Serializable]
 public class SqlCeException : DbException
 {
     internal SqlCeException(SqlCeError error) : base(error.Message, error.HResult)
     {
         Errors = new SqlCeErrorCollection([error]);
+    }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    protected SqlCeException(SerializationInfo info, StreamingContext context) : base(info, context)
+    {
+        Errors = (SqlCeErrorCollection?)info.GetValue(nameof(Errors), typeof(SqlCeErrorCollection))
+            ?? throw new SerializationException("Missing error collection.");
+    }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    public override void GetObjectData(SerializationInfo info, StreamingContext context)
+    {
+        base.GetObjectData(info, context);
+        info.AddValue(nameof(Errors), Errors);
     }
 
     public SqlCeErrorCollection Errors { get; }
@@ -21,6 +37,21 @@ public class SqlCeException : DbException
         $"[ Table name = {table},Constraint name = {index} ]", [table, index, ""]));
 }
 
+[Serializable]
+public class SqlCeInvalidDatabaseFormatException : SqlCeException
+{
+    internal SqlCeInvalidDatabaseFormatException(SqlCeError error) : base(error) { }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    protected SqlCeInvalidDatabaseFormatException(SerializationInfo info, StreamingContext context)
+        : base(info, context) { }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    public override void GetObjectData(SerializationInfo info, StreamingContext context) =>
+        base.GetObjectData(info, context);
+}
+
+[Serializable]
 public sealed class SqlCeError
 {
     internal SqlCeError(int code, int result, string message, string[] parameters)
@@ -40,6 +71,7 @@ public sealed class SqlCeError
     public override string ToString() => Message;
 }
 
+[Serializable]
 public sealed class SqlCeErrorCollection : ICollection
 {
     readonly SqlCeError[] errors;
