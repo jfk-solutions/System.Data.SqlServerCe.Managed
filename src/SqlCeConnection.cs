@@ -97,7 +97,7 @@ public sealed class SqlCeConnection : DbConnection
 
     internal Sdf Snapshot(SqlCeTransaction? tx, bool write)
     {
-        if (database == null || transaction != tx) throw new InvalidOperationException("Check connection and transaction.");
+        if (file == null || database == null || transaction != tx) throw new InvalidOperationException("Check connection and transaction.");
         var bytes = pending ?? database.Image;
         if (write) return new Sdf((byte[])bytes.Clone(), settings);
         return pending == null ? database : new Sdf(bytes, settings);
@@ -119,9 +119,22 @@ public sealed class SqlCeConnection : DbConnection
     internal void Finish(SqlCeTransaction tx, bool commit)
     {
         if (transaction != tx) throw new InvalidOperationException();
+        if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
         if (commit && pending != null) Publish(new Sdf(pending, settings));
         pending = null;
         transaction = null;
+    }
+
+    static bool MatchesImage(FileStream stream, byte[] image)
+    {
+        if (stream.Length != image.Length) return false;
+        Span<byte> block = stackalloc byte[4096];
+        for (int offset = 0; offset < image.Length; offset += block.Length)
+        {
+            stream.ReadExactly(block);
+            if (!block.SequenceEqual(image.AsSpan(offset, block.Length))) return false;
+        }
+        return true;
     }
 
     void Publish(Sdf next)
@@ -152,13 +165,46 @@ public sealed class SqlCeConnection : DbConnection
         file = null;
         try
         {
-            File.Move(temp, target, true);
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(temp, target, true);
+                    break;
+                }
+                catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && attempt < 5)
+                {
+                    // A rename can transiently fail immediately after closing the old handle.
+                    // Reject changes observed before retrying. This is not a cross-process lock.
+                    Thread.Sleep(10 << attempt);
+                    using var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None);
+                    if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, database!.Image))
+                        throw new DBConcurrencyException("Database changed during replacement.");
+                }
+            }
             database = next;
         }
         finally
         {
-            File.Delete(temp);
-            file = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            try { File.Delete(temp); }
+            finally
+            {
+                FileStream? reopened = null;
+                try
+                {
+                    reopened = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    if (!MatchesImage(reopened, database!.Image))
+                        throw new DBConcurrencyException("Database changed during replacement.");
+                    file = reopened;
+                }
+                catch
+                {
+                    reopened?.Dispose();
+                    transaction?.Rollback();
+                    database = null;
+                    throw;
+                }
+            }
         }
     }
 }

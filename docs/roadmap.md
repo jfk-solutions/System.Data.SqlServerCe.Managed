@@ -51,4 +51,4 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Ship a managed-only NuGet package, migration guide, tested examples and versioned compatibility matrix. Document any remaining limitations before release.
 
 ## Open reliability issues
-- [ ] Investigate an intermittent Windows access denied error when replacing the database on consecutive commits. Verify recovery and concurrent access before production use.
+- [ ] Stress-test file replacement under contention. Windows access denied retries now check the file contents before retrying. The close/rename/reopen sequence still has a race window.
