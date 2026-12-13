@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column);
+    sealed record Field(string Source, Column Column, int Scope = 0);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap);
@@ -28,6 +28,7 @@ internal sealed partial class Statement
         {
             if (reference.Source != null && !Same(reference.Source, fields[i].Source)) continue;
             if (!Same(reference.Name, fields[i].Column.Name)) continue;
+            if (found >= 0 && fields[i].Scope > fields[found].Scope) break;
             if (found >= 0) throw new InvalidOperationException($"Ambiguous column {reference.Name}.");
             found = i;
         }
@@ -58,15 +59,22 @@ internal sealed partial class Statement
             heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
     }
 
-    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on)
+    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad)
     {
         var inner = right.ToArray();
         foreach (var a in left)
+        {
+            bool matched = false;
             foreach (var b in inner)
             {
                 object[] values = [.. a.Values, .. b.Values];
-                if (on(values)) yield return new(values, -1);
+                if (!on(values)) continue;
+                matched = true;
+                yield return new(values, -1);
             }
+            if (!matched && pad.HasValue)
+                yield return new([.. a.Values, .. Enumerable.Repeat<object>(DBNull.Value, pad.Value)], -1);
+        }
     }
 
     static int Compare(object a, object b)
@@ -100,8 +108,75 @@ internal sealed partial class Statement
         return row => alternatives.Any(group => group.All(term => term(row)));
     }
 
+    Source From(Sdf db, int depth)
+    {
+        var source = ReadSource(db);
+        while (true)
+        {
+            bool comma = Take(",");
+            bool left = Take("LEFT");
+            if (left)
+            {
+                if (comma) throw Syntax();
+                Take("OUTER");
+                Require("JOIN");
+            }
+            else if (!comma)
+            {
+                if (Take("INNER")) Require("JOIN");
+                else if (!Take("JOIN")) break;
+            }
+            var right = ReadSource(db);
+            Field[] fields = [.. source.Fields, .. right.Fields];
+            Func<object[], bool> on = _ => true;
+            if (!comma) { Require("ON"); on = Predicate(db, fields, depth); }
+            source = new(fields, Join(source.Rows, right.Rows, on, left ? right.Fields.Length : null), null);
+        }
+        return source;
+    }
+
+    Func<object[], bool> Exists(Sdf db, Field[] outer, int depth, bool negate)
+    {
+        if (depth > 64) throw Syntax();
+        Require("(");
+        Require("SELECT");
+        Take("DISTINCT");
+        var projection = new List<Reference>();
+        do
+        {
+            if (!Take("1")) projection.Add(ReadReference());
+        } while (Take(","));
+        Require("FROM");
+        var source = From(db, depth);
+        // Bind the inner scope first. Snapshot candidates before UPDATE or DELETE
+        // changes any rows that this subquery also reads.
+        var outerFields = outer.Where(f => !source.Fields.Any(local => Same(f.Source, local.Source)));
+        var positions = outerFields.Select(f => Array.IndexOf(outer, f)).ToArray();
+        Field[] fields = [.. source.Fields, .. outerFields.Select(f => f with { Scope = f.Scope + 1 })];
+        foreach (var item in projection)
+            if (item.Name != "*") Resolve(fields, item);
+            else if (item.Source != null && !fields.Any(f => Same(f.Source, item.Source))) throw Syntax();
+        Func<object[], bool> predicate = Take("WHERE") ? Predicate(db, fields, depth) : _ => true;
+        Require(")");
+        var candidates = source.Rows.ToArray();
+        return row =>
+        {
+            var values = new object[fields.Length];
+            for (int i = 0; i < positions.Length; i++) values[source.Fields.Length + i] = row[positions[i]];
+            foreach (var candidate in candidates)
+            {
+                candidate.Values.CopyTo(values, 0);
+                if (predicate(values)) return !negate;
+            }
+            return negate;
+        };
+    }
+
     Func<object[], bool> Condition(Sdf db, Field[] fields, int depth)
     {
+        bool not = Take("NOT");
+        if (Take("EXISTS")) return Exists(db, fields, depth + 1, not);
+        if (not) throw Syntax();
         int i = Resolve(fields, ReadReference());
         var column = fields[i].Column;
         if (Take("IS"))
@@ -175,21 +250,7 @@ internal sealed partial class Statement
             projection.Add((item, item.Name == "*" ? null : Alias()));
         } while (Take(","));
         Require("FROM");
-        var source = ReadSource(db);
-        while (true)
-        {
-            bool comma = Take(",");
-            if (!comma)
-            {
-                if (Take("INNER")) Require("JOIN");
-                else if (!Take("JOIN")) break;
-            }
-            var right = ReadSource(db);
-            Field[] fields = [.. source.Fields, .. right.Fields];
-            Func<object[], bool> on = _ => true;
-            if (!comma) { Require("ON"); on = Predicate(db, fields, depth); }
-            source = new(fields, Join(source.Rows, right.Rows, on), null);
-        }
+        var source = From(db, depth);
         var rows = source.Rows;
         if (Take("WHERE"))
         {

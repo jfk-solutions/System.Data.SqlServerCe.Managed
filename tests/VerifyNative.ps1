@@ -165,6 +165,10 @@ try {
     $reader.Dispose()
     $command.CommandText = "SELECT Title FROM Products WHERE Id = 9000000000 AND Price = 20.25"
     if ($command.ExecuteScalar() -cne "changed") { throw "Native result set verification failed." }
+    $command.CommandText = "SELECT p.Id FROM Products p WHERE NOT EXISTS (SELECT 1 FROM [Order Details] d WHERE d.Item_Id = p.Id)"
+    if ($command.ExecuteScalar() -ne 9000000000) { throw "Native correlated subquery mismatch." }
+    $command.CommandText = "SELECT p.Id FROM Products p LEFT OUTER JOIN [Order Details] d ON p.Id = d.Item_Id WHERE d.Item_Id IS NULL"
+    if ($command.ExecuteScalar() -ne 9000000000) { throw "Native outer join mismatch." }
     $command.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1"
     if ($command.ExecuteScalar() -ne 0.75) { throw "Second native table read failed." }
     $command.CommandText = "INSERT INTO Products VALUES(2, 'native', 5.25, 0)"

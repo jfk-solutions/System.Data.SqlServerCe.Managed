@@ -248,12 +248,24 @@ try
         meta.CommandText = "SELECT TOP (1) p.Id AS Code FROM Products p INNER JOIN [Order Details] d " +
             "ON p.Id = d.Item_Id WHERE d.Quantity IN (5,25) ORDER BY Code DESC";
         Check((long)meta.ExecuteScalar()! == 1, "Joined filter.");
+        meta.CommandText = "SELECT p.Id FROM Products p WHERE NOT EXISTS " +
+            "(SELECT 1 FROM [Order Details] d WHERE d.Item_Id = p.Id)";
+        Check((long)meta.ExecuteScalar()! == 9000000000, "Correlated absence.");
+        meta.CommandText = "SELECT p.Id FROM Products p LEFT OUTER JOIN [Order Details] d " +
+            "ON p.Id = d.Item_Id WHERE d.Item_Id IS NULL";
+        Check((long)meta.ExecuteScalar()! == 9000000000, "Outer join null extension.");
+        meta.CommandText = "SELECT p.Id FROM Products p WHERE EXISTS " +
+            "(SELECT * FROM [Order Details] d WHERE d.Item_Id = p.Id AND Quantity = 25)";
+        Check((long)meta.ExecuteScalar()! == 1, "Correlated match.");
         using var tx = db.BeginTransaction();
         meta.Transaction = tx;
         meta.CommandText = "UPDATE Products SET Available = 0 WHERE (Id = 1 OR Id = 9000000000) AND Price < 2";
         Check(meta.ExecuteNonQuery() == 1, "Compound update predicate.");
         meta.CommandText = "DELETE FROM Products WHERE Id = 1 AND Title IS NULL OR Price > 100";
         Check(meta.ExecuteNonQuery() == 0, "Delete predicate precedence.");
+        meta.CommandText = "DELETE FROM Products WHERE NOT EXISTS " +
+            "(SELECT d.Item_Id FROM [Order Details] d WHERE d.Item_Id = Products.Id)";
+        Check(meta.ExecuteNonQuery() == 1, "Delete without a matching child.");
         tx.Rollback();
     }
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(3, 5, 0.25)";
