@@ -111,6 +111,7 @@ public static class TrackingTests
             using (var q = c.CreateCommand())
             using (var tracker = new SqlCeChangeTracking(c))
             {
+                CommitOverlap(c, cs, "INSERT INTO ByGuid(Id) VALUES(5)", "INSERT INTO ByGuid(Id) VALUES(6)");
                 long before = tracker.GetLastCommittedCsn();
                 foreach (bool commit in new[] { false, true })
                 using (var tx = c.BeginTransaction())
@@ -150,27 +151,65 @@ public static class TrackingTests
         }
     }
 
-    public static void CheckOverlap(string cs)
+    public static void Compact(string cs)
     {
+        long before;
         using (var c = new SqlCeConnection(cs))
-        using (var second = new SqlCeConnection(cs))
         {
             c.Open();
-            second.Open();
+            using (var tracker = new SqlCeChangeTracking(c)) before = tracker.GetLastCommittedCsn();
+        }
+        using (var engine = new SqlCeEngine(cs)) engine.Compact(null);
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
             using (var tracker = new SqlCeChangeTracking(c))
+            using (var q = c.CreateCommand())
+            {
+                Check(before > 0 && tracker.GetLastCommittedCsn() == before, "Compact changed the commit sequence.");
+                TrackingOptions options;
+                Check(tracker.GetTrackingOptions("ByGuid", out options) && options == TrackingOptions.All,
+                    "Compact lost GUID tracking.");
+                q.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='SYSTEM TABLE'";
+                Check(object.Equals(q.ExecuteScalar(), 3), "Compact changed system table metadata.");
+                q.CommandText = "DELETE FROM __sysTxCommitSequence";
+                try { q.ExecuteNonQuery(); throw new Exception("Compact made tracking metadata writable."); }
+                catch (SqlCeException e) { Check(e.NativeError == 25544, "System delete error."); }
+            }
+        }
+    }
+
+    static long CommitOverlap(SqlCeConnection c, string cs, string earlySql, string lateSql)
+    {
+        using (var second = new SqlCeConnection(cs))
+        {
+            second.Open();
             using (var first = c.BeginTransaction())
             {
                 long firstBsn = first.CurrentTransactionBsn;
                 using (var later = second.BeginTransaction())
-                using (var insert = new SqlCeCommand("INSERT INTO Records(Id,Payload) VALUES(3,30)", second, later))
+                using (var insert = new SqlCeCommand(lateSql, second, later))
                 {
                     Check(later.CurrentTransactionBsn > firstBsn, "Duplicate BSN.");
                     insert.ExecuteNonQuery();
                     later.Commit(CommitMode.Immediate);
                 }
-                using (var insert = new SqlCeCommand("INSERT INTO Records(Id,Payload) VALUES(4,40)", c, first))
-                    insert.ExecuteNonQuery();
+                using (var insert = new SqlCeCommand(earlySql, c, first)) insert.ExecuteNonQuery();
                 first.Commit(CommitMode.Immediate);
+                return firstBsn;
+            }
+        }
+    }
+
+    public static void CheckOverlap(string cs)
+    {
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            {
+                long firstBsn = CommitOverlap(c, cs, "INSERT INTO Records(Id,Payload) VALUES(4,40)",
+                    "INSERT INTO Records(Id,Payload) VALUES(3,30)");
                 long csn = tracker.GetLastCommittedCsn();
                 Check(csn > firstBsn, "Out-of-order CSN.");
                 using (var q = c.CreateCommand())
@@ -221,6 +260,11 @@ public static class TrackingTests
             using (var q = c.CreateCommand())
             {
                 long last = tracker.GetLastCommittedCsn();
+                q.CommandText = "SELECT __sysInsertTxBsn FROM ByGuid WHERE Id=5";
+                long mapped = (long)(q.ExecuteScalar() ?? 0L);
+                q.CommandText = "SELECT __sysTxCsn FROM __sysTxCommitSequence WHERE __sysTxBsn=" + mapped;
+                long committed = (long)(q.ExecuteScalar() ?? 0L);
+                Check(mapped > 0 && committed > mapped && committed < last, "Commit mapping lost during rebuild.");
                 long inserted;
                 q.CommandText = "SELECT Id,Payload,__sysChangeTxBsn,__sysInsertTxBsn,__sysTrackingContext FROM Records";
                 using (var r = q.ExecuteReader())

@@ -43,6 +43,11 @@ internal sealed partial class Sdf
         int locale = options.InitialLcid == -1 ? Int(pages[0], 40) : options.InitialLcid;
         if (locale <= 0 || locale is 127 or 4096) throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
         var result = new Sdf(Empty(locale, options.Password), options);
+        var systemTables = catalog.Where(r => Short(r, 15) == 1 && (r[13] & 1) != 0)
+            .Select(r => Name(r, 1)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (systemTables.Any(name => name is not (TrackingTable or SequenceTable or DeletedRows)) ||
+            systemTables.Count is not (0 or 3))
+            throw new NotSupportedException("Unsupported or incomplete system schema.");
         var pending = catalog.Where(r => Short(r, 15) == 1).Select(r => Name(r, 1))
             .ToDictionary(name => name, name => Table(name, true), StringComparer.OrdinalIgnoreCase);
         var constraints = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) != 3).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
@@ -83,7 +88,7 @@ internal sealed partial class Sdf
                 keys.Add(new(ix.Name, false, ix.Parts.Select(p => source.Columns[p.Ordinal].Name).ToList(),
                     ix.Unique, ix.Parts.Select(p => p.Descending).ToList(), Constraint: false));
             }
-            result.CreateTable(table, source.Columns.ToList(), keys, references);
+            result.CreateTable(table, source.Columns.ToList(), keys, references, systemTables.Contains(table));
             var target = result.Table(table, true);
             if (source.Columns.Any(c => c.Identity != null))
                 Identity.SetNext(target.Root!, Identity.Next(source.Root!));
@@ -101,6 +106,13 @@ internal sealed partial class Sdf
             }
             result.Save(target);
             pending.Remove(table);
+        }
+        if (systemTables.Contains(SequenceTable))
+        {
+            // Rebuilding tables is not a user transaction. Retain the source's
+            // next CSN so the next writer cannot reuse a committed sequence.
+            pages[0].AsSpan(176, sizeof(long)).CopyTo(result.pages[0].AsSpan(176));
+            result.Store(result.pages[0]);
         }
         return result.Image;
     }

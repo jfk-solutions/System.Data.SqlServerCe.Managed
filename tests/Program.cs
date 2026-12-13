@@ -37,6 +37,7 @@ if (args is ["--after-native", var nativePath])
     TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.Write("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking.sdf");
+    TrackingTests.Compact("Data Source=" + nativePath + ".tracking-native.sdf");
     TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking-native.sdf");
     LargeValueTests.AfterNative(nativePath);
     using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
@@ -109,6 +110,7 @@ try
     TrackingTests.Create(cs);
     TrackingTests.CheckTracked(cs);
     TrackingTests.Write(cs);
+    TrackingTests.Compact(cs);
     if (args.Length == 0) TrackingTests.VerifyChanges(cs);
 }
 finally { if (args.Length == 0) File.Delete(trackingFile); }

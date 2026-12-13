@@ -115,7 +115,7 @@ internal sealed partial class Sdf
             r[10] = 0x40;
             r[11] = r[12] = 0xff;
             r[13] = (byte)(0x20 | (c.Nullable ? 16 : 0) | (c.Variable ? 0 : 8));
-            if (system) r[13] |= 1;
+            if (system || c.SystemColumn) r[13] |= 1;
             r[15] = 4;
             WriteInt64BigEndian(r.AsSpan(17), checked(objectId + 1));
             objectId = checked(objectId + 2);
