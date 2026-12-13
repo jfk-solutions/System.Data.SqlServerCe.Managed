@@ -17,13 +17,20 @@ builder.Remove("Initial LCID");
 builder.Password = "p;ass";
 var parsed = new SqlCeConnectionStringBuilder(builder.ConnectionString);
 Check(parsed.Password == "p;ass" && parsed.DataSource == "a;b" && parsed.InitialLcid == -1, "Option round trip.");
-try { using var unsafeConnection = new SqlCeConnection(parsed.ConnectionString); throw new Exception("Password ignored."); }
-catch (NotSupportedException) { }
+try { using var invalid = new SqlCeConnection("Encrypt=true"); throw new Exception("Missing password accepted."); }
+catch (ArgumentException) { }
 builder.Clear();
 Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.");
 
 if (args is ["--after-native", var nativePath])
 {
+    foreach (string suffix in new[] { ".secure.sdf", ".newsecure.sdf" })
+    {
+        using var secureDb = new SqlCeConnection("Data Source=" + nativePath + suffix + ";Password=RoundTrip123");
+        secureDb.Open();
+        using var verify = new SqlCeCommand("SELECT Qty FROM Items WHERE Id = 77", secureDb);
+        Check((int)verify.ExecuteScalar()! == 55, "Native encrypted update.");
+    }
     using var reopened = new SqlCeConnection("Data Source=" + nativePath);
     reopened.Open();
     using var query = new SqlCeCommand("SELECT COUNT(*) FROM Items", reopened);
@@ -172,6 +179,49 @@ try
     Check(total == 160, "Expected 160 native rows including two spanning pages.");
 }
 finally { File.Delete(chainedCopy); }
+
+foreach (bool create in new[] { false, true })
+{
+    string secure = path + (create ? ".newsecure.sdf" : ".secure.sdf");
+    string settings = "Data Source=" + secure + ";Password=RoundTrip123;Max Database Size=1024";
+    using var engine = new SqlCeEngine(settings);
+    if (create) engine.CreateDatabase();
+    else File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Protected.sdf"), secure);
+    try
+    {
+        Check(engine.Verify(), "Encrypted verification.");
+        foreach (string supplied in new[] { "", "wrong" })
+        {
+            using var invalid = new SqlCeConnection("Data Source=" + secure + ";Password=" + supplied);
+            try { invalid.Open(); throw new Exception("Invalid password accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25028) { }
+        }
+        using var db = new SqlCeConnection(settings);
+        db.Open();
+        Check(!db.ConnectionString.Contains("RoundTrip123"), "Password visible after open.");
+        using var query = db.CreateCommand();
+        if (create)
+        {
+            query.CommandText = "CREATE TABLE Items (Id int PRIMARY KEY, Name nvarchar(60), Qty int, Extra nvarchar(10))";
+            query.ExecuteNonQuery();
+        }
+        using (var tx = db.BeginTransaction())
+        {
+            query.Transaction = tx;
+            query.CommandText = "INSERT INTO Items VALUES(77, 'encrypted text', 45, NULL)";
+            query.ExecuteNonQuery();
+            tx.Commit();
+        }
+        query.Transaction = null;
+        db.Close();
+        Check(File.ReadAllBytes(secure).AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes("encrypted text")) < 0,
+            "Unencrypted payload.");
+        db.Open();
+        query.CommandText = "SELECT Name FROM Items WHERE Id = 77";
+        Check((string)query.ExecuteScalar()! == "encrypted text", "Encrypted reopen.");
+    }
+    finally { if (args.Length == 0) File.Delete(secure); }
+}
 
 string indexed = path + ".indexed.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Indexed.sdf"), indexed);

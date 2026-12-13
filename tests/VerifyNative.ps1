@@ -198,3 +198,25 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+foreach ($suffix in '.secure.sdf', '.newsecure.sdf') {
+    $connectionString = "Data Source=$( (Resolve-Path "$Database$suffix").Path );Password=RoundTrip123"
+    $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+    $connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+    try {
+        if (!$engine.Verify()) { throw "Encrypted verification failed." }
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        $command.CommandText = "SELECT Name FROM Items WHERE Id = 77"
+        if ($command.ExecuteScalar() -cne "encrypted text") { throw "Encrypted read failed." }
+        $command.CommandText = "UPDATE Items SET Qty = 55 WHERE Id = 77"
+        if ($command.ExecuteNonQuery() -ne 1) { throw "Encrypted update failed." }
+        $connection.Close()
+        if (!$engine.Verify()) { throw "Encrypted update verification failed." }
+        Write-Output "Encrypted file passed native read and update."
+    }
+    finally {
+        $connection.Dispose()
+        $engine.Dispose()
+    }
+}

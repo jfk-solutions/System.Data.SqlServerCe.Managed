@@ -12,18 +12,23 @@ internal sealed partial class Sdf
     readonly List<byte[]> catalog = new();
     internal byte[] Image { get; private set; }
 
-    internal static byte[] Empty(int locale)
+    readonly PageCipher? cipher;
+
+    internal static byte[] Empty(int locale, string password)
     {
         // CE 4 starts with one 64 KiB extent. Pages 5 through 15 are free.
         var image = new byte[16 * Size];
+        var cipher = password.Length == 0 ? null : new PageCipher(password);
         void Initialize(int physical, int logical, int kind, params (int Offset, int Value)[] fields)
         {
             var page = new byte[Size];
             WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
             foreach (var (offset, value) in fields)
                 WriteInt32LittleEndian(page.AsSpan(offset), value);
+            if (kind == 0) cipher?.Initialize(page);
             WriteUInt32LittleEndian(page, Checksum(page));
             page.CopyTo(image, physical * Size);
+            if (kind > 2) cipher?.Page(page, image.AsSpan(physical * Size, Size), true);
         }
 
         // Format version, initial counters, locale, root address and CE 4 defaults.
@@ -38,14 +43,15 @@ internal sealed partial class Sdf
         return image;
     }
 
-    internal Sdf(byte[] image)
+    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options)
     {
         Image = image;
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
         var header = Load(0, 0, 0);
         if (Int(header, 16) != 0x003d0900 || Int(header, 48) != 4)
-            throw new NotSupportedException("Expected a plain SQL CE 4.0 database.");
+            throw new NotSupportedException("Expected a SQL CE 4.0 database.");
+        cipher = PageCipher.Open(header, options);
 
         var root = Load(1, Int(header, 44) & Mask, 1);
         for (int i = 0; i < 1025; i++)
@@ -74,6 +80,7 @@ internal sealed partial class Sdf
         int offset = physical * Size;
         byte[] page = Image.AsSpan(offset, Size).ToArray();
         int tag = Int(page, 4);
+        if (tag >> 20 > 2) cipher?.Page(Image.AsSpan(offset, Size), page, false);
         if ((tag & Mask) != id || (type.HasValue && tag >> 20 != type) ||
             ReadUInt32LittleEndian(page) != Checksum(page))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
@@ -191,7 +198,9 @@ internal sealed partial class Sdf
     void Store(byte[] page)
     {
         WriteUInt32LittleEndian(page, Checksum(page));
-        page.CopyTo(Image, offsets[Int(page, 4) & Mask]);
+        int offset = offsets[Int(page, 4) & Mask];
+        page.CopyTo(Image, offset);
+        if (Int(page, 4) >> 20 > 2) cipher?.Page(page, Image.AsSpan(offset, Size), true);
     }
 
     byte[] AllocatePage(int kind, int owner)

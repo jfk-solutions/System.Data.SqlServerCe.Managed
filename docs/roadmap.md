@@ -17,7 +17,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
 - [x] Reassemble native rows split across pages and write a 3,500-character Unicode field verified by the native reader.
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
-- [ ] Support encrypted and password-protected databases, format variants and legacy upgrade paths.
+- [x] Verify managed and native reads and writes of password-protected CE 4 AES-128/SHA-256 files, including managed creation and invalid password errors.
+- [ ] Support other encryption modes, format variants and legacy upgrade paths.
 
 ## 2. Writes and recovery
 - [x] Round-trip INSERT, UPDATE and DELETE on the single-page Items heap through native verification.
@@ -36,7 +37,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
-- [ ] Implement transactions, result sets, updatable records, table-direct access, ranges and seeks.
+- [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
+- [ ] Implement remaining transactions, result sets, updatable records, table-direct access, ranges and seeks.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
 

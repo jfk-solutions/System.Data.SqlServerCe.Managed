@@ -49,3 +49,7 @@ The schema test creates Products and Order Details in a new file, exercises tran
 ## Index maintenance
 
 Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(10), B smallint). A native table-direct scan checks ordered keys and row pointers after managed insert, delete and update. The schema test also checks that the original engine rejects duplicates in managed primary and unique indexes with native error 25016. Repacking tracks the head slot of each row and rebuilds the supported indexes on the statement snapshot before publication. Index splits remain unsupported.
+
+## Password-protected files
+
+Protected.sdf is a synthetic CE 4 database created by the original provider with the public test password RoundTrip123. The tests use companion files ending in `.secure.sdf` and `.newsecure.sdf`. They exercise native and managed creation, wrong-password rejection and read/write interoperability. The managed writer encrypts the page payload before storing it in the file image, including images used for transaction snapshots and temporary output. CE 4 compatibility currently covers mode 3 with AES-128 and SHA-256. Other modes are rejected.

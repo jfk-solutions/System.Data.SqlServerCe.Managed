@@ -7,6 +7,7 @@ public sealed class SqlCeConnection : DbConnection
 {
     string connectionString = "";
     string path = "";
+    SqlCeConnectionStringBuilder settings = new();
     string target = "";
     FileStream? file;
     Sdf? database;
@@ -25,6 +26,7 @@ public sealed class SqlCeConnection : DbConnection
             if (file != null) throw new InvalidOperationException("Connection already open.");
             var options = new SqlCeConnectionStringBuilder(value ?? "");
             options.ValidateStorageOptions();
+            settings = options;
             path = options.DataSource;
             connectionString = value ?? "";
         }
@@ -46,9 +48,16 @@ public sealed class SqlCeConnection : DbConnection
         var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         try
         {
+            CheckSize(stream.Length);
             var bytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
-            database = new Sdf(bytes);
+            database = new Sdf(bytes, settings);
+            if (!settings.PersistSecurityInfo && settings.Password.Length != 0)
+            {
+                var visible = new SqlCeConnectionStringBuilder(connectionString);
+                visible.Remove("Password");
+                connectionString = visible.ConnectionString;
+            }
             target = stream.Name;
             file = stream;
         }
@@ -90,12 +99,19 @@ public sealed class SqlCeConnection : DbConnection
     {
         if (database == null || transaction != tx) throw new InvalidOperationException("Check connection and transaction.");
         var bytes = pending ?? database.Image;
-        if (write) return new Sdf((byte[])bytes.Clone());
-        return pending == null ? database : new Sdf(bytes);
+        if (write) return new Sdf((byte[])bytes.Clone(), settings);
+        return pending == null ? database : new Sdf(bytes, settings);
+    }
+
+    void CheckSize(long length)
+    {
+        if (length > settings.MaxDatabaseSize * 1024L * 1024)
+            throw new InvalidOperationException("Maximum database size exceeded.");
     }
 
     internal void Apply(Sdf next)
     {
+        CheckSize(next.Image.Length);
         if (transaction == null) Publish(next);
         else pending = next.Image;
     }
@@ -103,7 +119,7 @@ public sealed class SqlCeConnection : DbConnection
     internal void Finish(SqlCeTransaction tx, bool commit)
     {
         if (transaction != tx) throw new InvalidOperationException();
-        if (commit && pending != null) Publish(new Sdf(pending));
+        if (commit && pending != null) Publish(new Sdf(pending, settings));
         pending = null;
         transaction = null;
     }

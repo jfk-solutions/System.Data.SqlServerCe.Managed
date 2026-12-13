@@ -32,7 +32,7 @@ public sealed class SqlCeEngine : IDisposable
         }
         else if (locale <= 0 || locale is 127 or 4096)
             throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
-        var image = Sdf.Empty(locale);
+        var image = Sdf.Empty(locale, options.Password);
         string target = Path.GetFullPath(options.DataSource);
         string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         using var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -55,7 +55,7 @@ public sealed class SqlCeEngine : IDisposable
         var options = Options();
         try
         {
-            _ = new Sdf(File.ReadAllBytes(options.DataSource));
+            _ = new Sdf(File.ReadAllBytes(options.DataSource), options);
             return true;
         }
         catch (InvalidDataException) { return false; }

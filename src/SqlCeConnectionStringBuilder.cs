@@ -94,8 +94,11 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
 
     internal void ValidateStorageOptions()
     {
+        if (Password.Length > 40 || Password.Contains('\0')) throw new ArgumentException("Invalid password length or character.");
+        if (Encrypt && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
+        if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
-            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier") &&
+            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }
