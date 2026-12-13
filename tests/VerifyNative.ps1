@@ -164,14 +164,28 @@ try {
     $command = $connection.CreateCommand()
     $command.CommandText = Get-Content -Raw "$PSScriptRoot/Relationships.sql"
     $reader = $command.ExecuteReader()
-    if (!$reader.Read() -or $reader.GetString(0) -cne "Order Details" -or $reader.GetString(1) -cne "Item_Id" -or
-        $reader.GetString(2) -cne "Products" -or $reader.GetString(3) -cne "CASCADE" -or $reader.Read()) {
+    $relations = @()
+    while ($reader.Read()) {
+        $relations += ($reader.GetString(0), $reader.GetString(1), $reader.GetString(2), $reader.GetString(3) -join '|')
+    }
+    if ($relations.Count -ne 2 -or $relations -cnotcontains "Order Details|Item_Id|Products|CASCADE" -or
+        $relations -cnotcontains "Tree|ParentId|Tree|NO ACTION") {
         throw "Native relationship discovery failed."
     }
     $reader.Dispose()
     foreach ($i in 0..15) {
         $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
         if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }
+    }
+    $command.CommandText = "SELECT p.Title FROM Tree c INNER JOIN Tree p ON p.Id = c.ParentId WHERE c.Id = 2"
+    if ($command.ExecuteScalar() -cne "updated") { throw "Native self reference mismatch." }
+    $command.CommandText = "DELETE FROM Tree WHERE Id = 1"
+    try {
+        $command.ExecuteNonQuery()
+        throw "Native engine deleted a referenced row."
+    }
+    catch {
+        if ($_.Exception.GetBaseException().NativeError -ne 25025) { throw }
     }
     $command.CommandText = "SELECT Started, Title, Note FROM Journal WHERE Id = 2"
     $reader = $command.ExecuteReader()

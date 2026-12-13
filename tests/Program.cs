@@ -268,6 +268,21 @@ try
         Check(meta.ExecuteNonQuery() == 1, "Delete without a matching child.");
         tx.Rollback();
     }
+    ddl.CommandText = "CREATE TABLE Tree (Id bigint PRIMARY KEY, ParentId bigint, Title nvarchar(32), " +
+        "CONSTRAINT FK_Tree FOREIGN KEY(ParentId) REFERENCES Tree(Id))";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO Tree VALUES(1, NULL, 'root')";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO Tree VALUES(2, 1, 'child')";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "UPDATE Tree SET Title = 'updated' WHERE Id = 1";
+    Check(ddl.ExecuteNonQuery() == 1, "Self reference title update.");
+    ddl.CommandText = "DELETE FROM Tree WHERE Id = 1";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Deleted a referenced row."); }
+    catch (SqlCeException e) when (e.NativeError == 25025) { }
+    ddl.CommandText = "UPDATE Tree SET ParentId = 99 WHERE Id = 2";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Orphan self reference accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25026) { }
     ddl.CommandText = "CREATE TABLE Journal (Id bigint PRIMARY KEY, Started datetime, Title nvarchar(4000), " +
         "Note nvarchar(4000), Summary nvarchar(3200))";
     ddl.ExecuteNonQuery();

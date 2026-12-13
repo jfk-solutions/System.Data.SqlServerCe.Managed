@@ -17,7 +17,7 @@ internal sealed partial class Sdf
         while (pending.Count != 0)
         {
             string table = pending.Keys.FirstOrDefault(name => constraints[name].All(r =>
-                Int(r, 61) != 2 || !pending.ContainsKey(Name(r, 7)))) ??
+                Int(r, 61) != 2 || Same(name, Name(r, 7)) || !pending.ContainsKey(Name(r, 7)))) ??
                 throw new NotSupportedException("Cyclic foreign keys cannot be rebuilt.");
             var source = pending[table];
             var keys = new List<KeyDefinition>();
@@ -34,7 +34,7 @@ internal sealed partial class Sdf
                 }
                 if (Int(r, 65) is not (0 or 1) || Int(r, 69) != 0)
                     throw new NotSupportedException("Unsupported referential action.");
-                var parent = result.Table(Name(r, 7), true);
+                var parent = Same(table, Name(r, 7)) ? source : result.Table(Name(r, 7), true);
                 var index = parent.Indexes.Single(i => Same(i.Name, Name(r, 6)));
                 int start = 93 + (Short(r, 89) & 32767);
                 if (start + index.Parts.Length * 20 != r.Length)

@@ -12,14 +12,20 @@ internal sealed partial class Sdf
 
     void AddForeignKey(string table, List<Column> columns, ForeignKeyDefinition key, ref int objectId)
     {
-        if (Same(table, key.Parent)) throw new NotSupportedException("Self references are not supported.");
+        bool self = Same(table, key.Parent);
+        if (self && key.Cascade) throw new NotSupportedException("Self-referencing cascades are not supported.");
         if (key.Columns.Count != key.Targets.Count || key.Columns.Count is < 1 or > 16)
             throw new ArgumentException("Foreign key column count mismatch.");
         string name = key.Name ?? $"FK__{table}__{++objectId:X16}";
         if (name.Length > 128 || catalog.Any(r => Short(r, 15) == 8 && Same(Name(r, 1), name)))
             throw new ArgumentException("Invalid or duplicate constraint name.");
 
-        var parent = Table(key.Parent, true);
+        // The new table root is not published yet, so resolve a self reference
+        // from the key descriptors just added to the private catalog.
+        var parent = self ? new Heap(columns.ToArray(), [], null) : Table(key.Parent, true);
+        if (self)
+            parent.Indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), table))
+                .Select(r => ReadIndex(r, parent.Columns)).ToArray();
         var target = key.Targets.Select(parent.Index).ToArray();
         var index = parent.Indexes.FirstOrDefault(ix => ix.Unique &&
             ix.Parts.Select(p => p.Ordinal).SequenceEqual(target)) ??
@@ -83,10 +89,10 @@ internal sealed partial class Sdf
             string childName = Name(fk, 0), parentName = Name(fk, 7);
             bool parentChanged = Same(changed, parentName);
             if (!parentChanged && !Same(changed, childName)) continue;
-            if (Int(fk, 65) is not (0 or 1) || Int(fk, 69) != 0 || Same(childName, parentName))
+            if (Int(fk, 65) is not (0 or 1) || Int(fk, 69) != 0 || (Same(childName, parentName) && Int(fk, 65) != 0))
                 throw new NotSupportedException("Unsupported referential action.");
             var parent = Table(parentName, true);
-            var child = Table(childName, true);
+            var child = Same(childName, parentName) ? parent : Table(childName, true);
             var index = parent.Indexes.Single(ix => ix.Unique && Same(ix.Name, Name(fk, 6)));
             var target = index.Parts.Select(p => p.Ordinal).ToArray();
             int parts = 93 + (Short(fk, 89) & 32767);
@@ -99,7 +105,7 @@ internal sealed partial class Sdf
                 var key = ReferenceKey(child, source, r);
                 if (key == null || valid.Contains(key)) return false;
                 if (parentChanged && deleting && Int(fk, 65) == 1) return true;
-                throw ReferenceError(Name(fk, 1), parentChanged);
+                throw ReferenceError(Name(fk, 1), parentChanged && (deleting || child != parent));
             });
             if (removed > 0) Save(child, true, path);
         }
