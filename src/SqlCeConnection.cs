@@ -150,20 +150,20 @@ public sealed class SqlCeConnection : DbConnection
 
 public sealed class SqlCeTransaction : DbTransaction
 {
-    internal SqlCeTransaction(SqlCeConnection owner) => Connection = owner;
-    public new SqlCeConnection? Connection { get; private set; }
-    protected override DbConnection? DbConnection => Connection;
+    internal SqlCeTransaction(SqlCeConnection owner) => this.owner = owner;
+    SqlCeConnection? owner;
+    protected override DbConnection? DbConnection => owner;
     public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
     public override void Commit() => Finish(true);
     public override void Rollback() => Finish(false);
     void Finish(bool commit)
     {
-        (Connection ?? throw new InvalidOperationException()).Finish(this, commit);
-        Connection = null;
+        (owner ?? throw new InvalidOperationException()).Finish(this, commit);
+        owner = null;
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing && Connection != null) Rollback();
+        if (disposing && owner != null) Rollback();
         base.Dispose(disposing);
     }
 }

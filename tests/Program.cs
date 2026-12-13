@@ -6,6 +6,9 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+Contract.Compare(args is ["--contract"]);
+if (args is ["--contract"]) return;
+
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
 File.Copy(fixture, path);

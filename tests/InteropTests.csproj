@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <None Update="SqlCe4.contract" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/*.sdf" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\src\System.Data.SqlServerCe.csproj" />
   </ItemGroup>
@@ -13,4 +14,3 @@
   </PropertyGroup>
 
 </Project>
-

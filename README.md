@@ -42,3 +42,9 @@ while (reader.Read())
 The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. Only Data Source is accepted. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
 Writes require a single data page for the target table and a simple catalog. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Database creation, DDL, indexed writes, encryption and replication remain open.
+
+## Measure API coverage
+
+Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run also prints a summary.
+
+The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/System.Data.SqlServerCe.dll` in Windows PowerShell against the Microsoft 4.0.8876.1 package. It includes 58 exported types with base classes, declared public methods (including property and event accessors), constructors, fields and constant values. The report is informational. Matching entries do not establish matching behavior, interface lists, attributes, assembly identity, parameter names or default values.
