@@ -36,6 +36,10 @@ if (args is ["--after-native", var nativePath])
         insert.ExecuteNonQuery();
         insert.CommandText = "SELECT @@IDENTITY";
         Check(insert.ExecuteScalar() is 29m, "Identity after native insert.");
+        insert.CommandText = "INSERT INTO Settings(Id) VALUES(5)";
+        insert.ExecuteNonQuery();
+        insert.CommandText = "SELECT NativeValue FROM Settings WHERE Id=5";
+        Check(insert.ExecuteScalar() is 19, "Default added by native provider.");
     }
     using var upgraded = new SqlCeConnection("Data Source=" + nativePath + ".upgrade.sdf");
     upgraded.Open();
@@ -82,17 +86,27 @@ if (args is ["--after-native", var nativePath])
     return;
 }
 
-string unsupported = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
-File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), unsupported);
+string generated = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".generated.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), generated);
 try
 {
-    var before = File.ReadAllBytes(unsupported);
-    using var engine = new SqlCeEngine("Data Source=" + unsupported);
-    try { engine.Upgrade(); throw new Exception("Discarded generated columns during migration."); }
-    catch (NotSupportedException) { }
-    Check(before.SequenceEqual(File.ReadAllBytes(unsupported)), "Failed upgrade changed source.");
+    var before = File.ReadAllBytes(generated);
+    using var engine = new SqlCeEngine("Data Source=" + generated);
+    try { engine.Upgrade("LCID=127"); throw new Exception("Invalid destination locale accepted."); }
+    catch (ArgumentOutOfRangeException) { }
+    Check(before.SequenceEqual(File.ReadAllBytes(generated)), "Failed upgrade changed source.");
+    engine.Upgrade();
+    using var db = new SqlCeConnection(engine.LocalConnectionString);
+    db.Open();
+    using var cmd = db.CreateCommand();
+    cmd.CommandText = "INSERT INTO Sample(Flag) VALUES(DEFAULT)";
+    cmd.ExecuteNonQuery();
+    cmd.CommandText = "SELECT Id, Flag, N FROM Sample";
+    using var reader = cmd.ExecuteReader();
+    Check(reader.Read() && reader.GetInt32(0) == 1 && reader.GetBoolean(1) && reader.GetString(2) == "test",
+        "Upgrade lost generated values.");
 }
-finally { File.Delete(unsupported); }
+finally { if (args.Length == 0) File.Delete(generated); }
 
 string compressed = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Compressed.sdf"), compressed);
@@ -190,7 +204,7 @@ try
     ddl.CommandText = "CREATE TABLE Rejected (Q int, q bigint)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Duplicate column allowed."); }
     catch (ArgumentException) { }
-    ddl.CommandText = "CREATE TABLE Unsupported (Id int DEFAULT 5)";
+    ddl.CommandText = "CREATE TABLE Unsupported (Id int DEFAULT UnknownFunction())";
     try { ddl.ExecuteNonQuery(); throw new Exception("Discarded a constraint."); }
     catch (NotSupportedException) { }
     ddl.CommandText = "INSERT INTO Products VALUES (1, N'茶', 1.2345, 1)";
@@ -489,6 +503,33 @@ try
     Check(Scalar("SELECT @@IDENTITY") is 4999999998m, "Failed statement identity.");
     try { ExecuteDdlOrDml("UPDATE Countdown SET Id=9"); throw new Exception("Identity update accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25546) { }
+    ExecuteDdlOrDml("CREATE TABLE Settings (Id int PRIMARY KEY, V int CONSTRAINT D_V DEFAULT (12), " +
+        "Label nvarchar(20) DEFAULT N'茶''s', Stamp datetime DEFAULT GETDATE(), Token uniqueidentifier DEFAULT NEWID())");
+    ExecuteDdlOrDml("INSERT INTO Settings(Id,V) VALUES(1, NULL)");
+    Check(Scalar("SELECT V FROM Settings WHERE Id=1") is DBNull, "Explicit NULL replaced by default.");
+    ExecuteDdlOrDml("ALTER TABLE Settings ADD Enabled bit NOT NULL DEFAULT 1");
+    Check(Scalar("SELECT Enabled FROM Settings WHERE Id=1") is true, "Missing default on existing row.");
+    ExecuteDdlOrDml("UPDATE Settings SET V=DEFAULT WHERE Id=1");
+    Check(Scalar("SELECT V FROM Settings WHERE Id=1") is 12, "UPDATE DEFAULT failed.");
+    Check(Scalar("SELECT COLUMN_DEFAULT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='Settings' AND COLUMN_NAME='V'")
+        is "(12)", "Default expression metadata.");
+    ddl.CommandText = "SELECT Id,V FROM Settings";
+    using (var cursor = ddl.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+    {
+        var record = cursor.CreateRecord();
+        record.SetInt32(0, 2);
+        cursor.Insert(record, DbInsertOptions.PositionOnInsertedRow);
+        Check(cursor.GetInt32(1) == 12, "Unset field default.");
+        record.SetInt32(0, 3);
+        record.SetValue(1, DBNull.Value);
+        cursor.Insert(record, DbInsertOptions.PositionOnInsertedRow);
+        Check(cursor.IsDBNull(1), "Explicit cursor NULL.");
+        cursor.SetDefault(1);
+        cursor.Update();
+    }
+    Check(Scalar("SELECT COUNT(*) FROM Settings WHERE V=12 AND Label=N'茶''s'") is 3, "Projected cursor defaults.");
+    Check(Scalar("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS WHERE TABLE_NAME='Settings'") is 1,
+        "Default leaked into constraint metadata.");
     ddl.Connection!.Close();
     string compact = schema + ".compact.sdf";
     string protectedCopy = "Data Source=" + compact + ";Password=RoundTrip123";

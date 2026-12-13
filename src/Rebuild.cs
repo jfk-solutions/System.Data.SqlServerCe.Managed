@@ -45,7 +45,7 @@ internal sealed partial class Sdf
         var result = new Sdf(Empty(locale, options.Password), options);
         var pending = catalog.Where(r => Short(r, 15) == 1).Select(r => Name(r, 1))
             .ToDictionary(name => name, name => Table(name, true), StringComparer.OrdinalIgnoreCase);
-        var constraints = catalog.Where(r => Short(r, 15) == 8).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
+        var constraints = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) != 3).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
         while (pending.Count != 0)
         {
             string table = pending.Keys.FirstOrDefault(name => constraints[name].All(r =>

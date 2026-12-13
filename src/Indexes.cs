@@ -38,7 +38,7 @@ internal sealed partial class Sdf
         var row = catalog.Single(r => Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), name));
         if (row[14] != 0 || index.Primary || catalog.Any(r => Short(r, 15) == 8 &&
             (Int(r, 61) == 2 ? Same(Name(r, 7), table) && Same(Name(r, 6), name)
-                             : Same(Name(r, 0), table) && Same(Name(r, 5), name))))
+                             : Int(r, 61) is 0 or 1 && Same(Name(r, 0), table) && Same(Name(r, 5), name))))
             throw new InvalidOperationException("The index is required by a constraint.");
         ReleaseIndex(index);
         catalog.Remove(row);

@@ -186,7 +186,7 @@ internal sealed partial class Sdf
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 29))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root))).ToArray();
+                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r))).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name,
@@ -197,11 +197,11 @@ internal sealed partial class Sdf
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
                 Short(r, 15) == 4 && Short(r, 51) != 1000 && Identity.Read(r, root) == null) ||
-            catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2)))
+            catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2 or 3)))
             throw new NotSupportedException("Unsupported constraint or generated column.");
         heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();
         if (heap.Indexes.Length != Int(root, 308) ||
-            objects.Where(r => Short(r, 15) == 8 && Int(r, 61) != 2).Any(r =>
+            objects.Where(r => Short(r, 15) == 8 && Int(r, 61) is 0 or 1).Any(r =>
                 !heap.Indexes.Any(ix => ix.Unique && ix.Name == Name(r, 1))))
             throw new NotSupportedException("Incomplete index or constraint metadata.");
         return heap;

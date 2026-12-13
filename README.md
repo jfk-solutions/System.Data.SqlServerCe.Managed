@@ -16,7 +16,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Precompiled clients on .NET 10
 
@@ -84,9 +84,11 @@ Use named parameters such as `@id` or positional `?` markers in a single command
 
 GETDATE() supplies a statement-local timestamp for datetime inserts, updates and filters. Variable columns can declare a combined maximum above the row limit. The writer compresses Latin-1 NVARCHAR values and enforces the 8,060-byte budget on the stored row.
 
-Queries support aliases, qualified projections, INNER JOIN, LEFT OUTER JOIN, comma joins, DISTINCT, TOP, ORDER BY single-column IN subqueries and correlated EXISTS / NOT EXISTS predicates. The [relationship query](tests/Relationships.sql) demonstrates discovery through INFORMATION_SCHEMA. TABLES, COLUMNS, INDEXES, KEY_COLUMN_USAGE, TABLE_CONSTRAINTS and REFERENTIAL_CONSTRAINTS expose the supported catalog layouts. Generated columns, defaults and advanced index options still need metadata support. Joins use nested loops and string comparisons use ordinal case-insensitive ordering with trailing spaces ignored. Database-specific collation, implicit conversions between columns and duplicate output labels remain open.
+Queries support aliases, qualified projections, INNER JOIN, LEFT OUTER JOIN, comma joins, DISTINCT, TOP, ORDER BY single-column IN subqueries and correlated EXISTS / NOT EXISTS predicates. The [relationship query](tests/Relationships.sql) demonstrates discovery through INFORMATION_SCHEMA. TABLES, COLUMNS, INDEXES, KEY_COLUMN_USAGE, TABLE_CONSTRAINTS and REFERENTIAL_CONSTRAINTS expose the supported catalog layouts. COLUMNS includes identity counters and default expressions. Advanced index options still need metadata support. Joins use nested loops and string comparisons use ordinal case-insensitive ordering with trailing spaces ignored. Database-specific collation, implicit conversions between columns and duplicate output labels remain open.
 
-CREATE TABLE currently supports simple column declarations with explicit nullability, printable ASCII identifiers, and multi-page catalogs. Inline and table-level PRIMARY KEY and UNIQUE constraints support integer and limited text keys with up to one branch level above the leaves. Standalone indexes support the same key types and per-column ASC and DESC ordering. Use `CREATE INDEX IX_Order ON Items (Qty DESC, Id ASC)`, `CREATE UNIQUE INDEX UX_Id ON Items (Id)` or `DROP INDEX Items.IX_Order`. Compact preserves supported standalone indexes. Table-level foreign keys support NO ACTION and ON DELETE CASCADE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Required columns can only be appended to empty tables. Self references support NO ACTION. Self-referencing cascades, update cascades and default expressions remain open.
+CREATE TABLE currently supports simple column declarations with explicit nullability, printable ASCII identifiers, and multi-page catalogs. Inline and table-level PRIMARY KEY and UNIQUE constraints support integer and limited text keys with up to one branch level above the leaves. Standalone indexes support the same key types and per-column ASC and DESC ordering. Use `CREATE INDEX IX_Order ON Items (Qty DESC, Id ASC)`, `CREATE UNIQUE INDEX UX_Id ON Items (Id)` or `DROP INDEX Items.IX_Order`. Compact preserves supported standalone indexes. Table-level foreign keys support NO ACTION and ON DELETE CASCADE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Adding a required column to a populated table requires a non-null default. Self references support NO ACTION. Self-referencing cascades and update cascades remain open.
+
+Column defaults support numeric and string literals, NULL, GETDATE() and NEWID(). SQL INSERT uses defaults for omitted columns. Use DEFAULT in a VALUES list or an UPDATE assignment to request the declared value. Explicit NULL remains NULL. ALTER TABLE ADD applies the declared default to existing rows. Arbitrary SQL expressions are unsupported.
 
 Use `Id int IDENTITY(1,1) PRIMARY KEY` or `bigint IDENTITY` with an optional seed and nonzero increment. Omit the identity column from the INSERT column list. `SELECT @@IDENTITY` returns the last generated value in the current transaction or session as a decimal. Rolled back inserts consume numbers. Adding an identity to an existing table and SET IDENTITY_INSERT are unsupported.
 
@@ -114,7 +116,7 @@ adapter.Update(products);
 
 ## Work with result sets
 
-A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
+A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. Unset fields on insert and SetDefault use the column default, or NULL when no default is declared. Use DBNull.Value for an explicit NULL.
 
 For table-direct commands, set IndexName to order by a named index and use SetRange to restrict the rows. Seek positions the reader before the matching row. Call Read to access it.
 
@@ -146,7 +148,7 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It does not check every index or relationship.
 
-`Compact(destinationConnectionString)` rebuilds supported tables and constraints. Use a new destination path to keep the source. A missing path selects in-place replacement. **Pass null to preserve the source settings. An empty string or a destination without a password removes encryption.** Default expressions and unsupported index types can prevent compaction. The engine validates the new image before replacing the file.
+`Compact(destinationConnectionString)` rebuilds supported tables and constraints. Use a new destination path to keep the source. A missing path selects in-place replacement. **Pass null to preserve the source settings. An empty string or a destination without a password removes encryption.** Unsupported default expressions and index types can prevent compaction. The engine validates the new image before replacing the file.
 
 ## Upgrade an older file
 
@@ -157,7 +159,7 @@ using var engine = new System.Data.SqlServerCe.SqlCeEngine("Data Source=legacy.s
 engine.Upgrade("Data Source=converted.sdf");
 ```
 
-The [migration tests](docs/storage.md#legacy-upgrade) cover an unencrypted CE 3.5 source with simple primary and foreign keys. Generated columns, standalone indexes, advanced collations and other legacy formats remain outside this tested path. Back up files before conversion.
+The [migration tests](docs/storage.md#legacy-upgrade) cover unencrypted CE 3.5 sources with simple primary and foreign keys, an identity and literal defaults. Standalone indexes, advanced collations and other legacy formats remain outside this tested path. Back up files before conversion.
 
 ## Measure API coverage
 

@@ -134,6 +134,13 @@ internal sealed partial class Statement
     object Value(Column column)
     {
         if (Take("NULL")) return DBNull.Value;
+        if (Take("NEWID"))
+        {
+            Require("(");
+            Require(")");
+            if (column.Code != CeType.UniqueIdentifier) throw Syntax();
+            return Guid.NewGuid();
+        }
         if (Take("GETDATE"))
         {
             Require("(");
@@ -282,15 +289,17 @@ internal sealed partial class Statement
                     Require(")");
                 }
             }
+            string? expression = ColumnDefault();
             bool nullable = !Take("NOT");
             if (nullable) Take("NULL"); else Require("NULL");
+            expression ??= ColumnDefault();
             if (identity != null) nullable = false;
             if (Key(name) is { } inline) keys.Add(inline);
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
             else { offset = fixedBytes; fixedBytes += size; }
-            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity));
+            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity, expression));
         } while (Take(","));
         if (!alter) Require(")");
         Take(";");
@@ -385,7 +394,8 @@ internal sealed partial class Statement
         bool batch = verb == "INSERT" && command.Transaction != null;
         var db = batch ? connection.ForInsert(command.Transaction) : connection.Snapshot(command.Transaction, true);
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
-        var changes = new Dictionary<int, object>();
+        // A null marker requests evaluation per row. SQL NULL is DBNull.Value.
+        var changes = new Dictionary<int, object?>();
         if (verb == "INSERT")
         {
             if (Take("(")) { names = Names(); Require(")"); }
@@ -394,7 +404,7 @@ internal sealed partial class Statement
             foreach (int i in names?.Select(heap.Index) ?? Enumerable.Range(0, heap.Columns.Length))
             {
                 if (changes.Count > 0) Require(",");
-                changes.Add(i, Value(heap.Columns[i]));
+                changes.Add(i, Take("DEFAULT") ? null : Value(heap.Columns[i]));
             }
             Require(")");
         }
@@ -406,7 +416,7 @@ internal sealed partial class Statement
                 int i = heap.Index(Identifier());
                 if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
-                changes.Add(i, Value(heap.Columns[i]));
+                changes.Add(i, Take("DEFAULT") ? null : Value(heap.Columns[i]));
             } while (Take(","));
         }
         Func<object[], bool> matches = _ => true;
@@ -418,8 +428,9 @@ internal sealed partial class Statement
         int affected = 0;
         if (verb == "INSERT")
         {
-            var row = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
-            foreach (var (index, value) in changes) row[index] = value;
+            var row = new object[heap.Columns.Length];
+            for (int i = 0; i < row.Length; i++)
+                row[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
             using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
             using var reservation = connection.GenerateIdentity(db, heap, row);
             foreach (int i in changes.Keys)
@@ -439,7 +450,8 @@ internal sealed partial class Statement
                 if (verb == "DELETE") heap.Rows.RemoveAt(i);
                 else
                 {
-                    foreach (var (index, value) in changes) row[index] = value;
+                    foreach (var (index, value) in changes)
+                        row[index] = value ?? DefaultValue(heap.Columns[index]);
                     heap.Rows[i] = heap.Encode(row);
                 }
                 affected++;

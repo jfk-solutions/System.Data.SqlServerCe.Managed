@@ -512,9 +512,34 @@ try {
     $command.CommandText = 'SELECT @@IDENTITY'
     if ($command.ExecuteScalar() -ne 4999999996) { throw 'Descending identity mismatch.' }
     Write-Output 'Native int and bigint identity generation passed.'
+    $command.CommandText = 'INSERT INTO Settings(Id) VALUES(4)'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'SELECT V,Label,Stamp,Token,Enabled FROM Settings WHERE Id=4'
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetInt32(0) -ne 12 -or
+        $reader.GetString(1) -cne "$([char]0x8336)'s" -or $reader.IsDBNull(2) -or
+        $reader.GetGuid(3) -eq [guid]::Empty -or !$reader.GetBoolean(4)) {
+        throw 'Compacted default expressions failed.'
+    }
+    $reader.Dispose()
+    $command.CommandText = "ALTER TABLE Settings ADD NativeValue int DEFAULT 19"
+    [void]$command.ExecuteNonQuery()
+    Write-Output 'Native default expressions after compact passed.'
     Write-Output 'Native verification, standalone indexes and cascade after compact and shrink passed.'
 }
 finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection "Data Source=$Database.generated.sdf"
+try {
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'INSERT INTO Sample(Flag) VALUES(DEFAULT)'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = "SELECT COUNT(*) FROM Sample WHERE Flag=1 AND N='test' AND Id=2"
+    if ($command.ExecuteScalar() -ne 1) { throw 'Generated values lost during upgrade.' }
+    Write-Output 'Native defaults and identity after upgrade passed.'
+}
+finally { $connection.Dispose() }

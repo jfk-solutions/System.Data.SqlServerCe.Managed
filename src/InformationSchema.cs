@@ -69,6 +69,7 @@ internal sealed partial class Sdf
             {
                 string key = Name(r, 1);
                 int kind = Int(r, 61);
+                if (view != "INDEXES" && kind == 3) continue;
                 if (view == "TABLE_CONSTRAINTS")
                 {
                     string type = kind switch { 0 => "PRIMARY KEY", 1 => "UNIQUE", 2 => "FOREIGN KEY",
@@ -145,7 +146,8 @@ internal sealed partial class Sdf
         }
         var identity = Identity.Read(r, root);
         if (identity != null) flags = 18;
-        return [n, n, table, Name(r, 1), n, n, (int)Short(r, 29), false, n, flags, nullable ? "YES" : "NO",
+        string? expression = ReadDefault(r);
+        return [n, n, table, Name(r, 1), n, n, (int)Short(r, 29), expression != null, (object?)expression ?? n, flags, nullable ? "YES" : "NO",
             type.ToString().ToLowerInvariant(), n, length, bytes, precision, scale, date,
             n, n, n, n, n, n, n, n, n, n,
             identity == null ? n : type == CeType.Int ? int.MinValue : long.MinValue,

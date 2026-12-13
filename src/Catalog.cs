@@ -70,7 +70,7 @@ internal sealed partial class Sdf
             if (column.Identity != null) throw new NotSupportedException("Cannot append an identity column.");
             if (column.Name.Length is 0 or > 128 || columns.Any(c => Same(c.Name, column.Name)))
                 throw new ArgumentException("Invalid or duplicate column name.");
-            if (!column.Nullable && original.Rows.Count != 0)
+            if (!column.Nullable && column.Default == null && original.Rows.Count != 0)
                 throw new NoNullAllowedException(column.Name);
             int position = column.Bit ? bits : column.Variable ? variables : bytes;
             columns.Add(column with { Position = position + column.Position });
@@ -83,7 +83,16 @@ internal sealed partial class Sdf
             Indexes = original.Indexes,
             LongValues = original.LongValues
         };
-        foreach (var row in original.Rows) expanded.Rows.Add(expanded.Expand(original, row));
+        bool fill = additions.Any(c => c.Default != null);
+        foreach (var row in original.Rows)
+        {
+            if (fill)
+            {
+                object[] values = [.. original.Decode(row), .. additions.Select(Statement.DefaultValue)];
+                expanded.Rows.Add(expanded.Encode(values));
+            }
+            else expanded.Rows.Add(expanded.Expand(original, row));
+        }
 
         int objectId = Int(pages[0], 24);
         AddColumns(name, columns, original.Columns.Length, ref objectId);
@@ -128,6 +137,7 @@ internal sealed partial class Sdf
             if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), 1000);
             else r[13] = 8;
             WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
+            if (c.Default != null) AddDefault(name, c, ref r, ref objectId);
             catalog.Add(r);
         }
     }

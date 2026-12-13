@@ -82,7 +82,9 @@ INSERT INTO Entries VALUES (1,42,1)
 
 Upgrade rebuilds the destination in dependency order, checks converted values, recreates keys and publishes a new image. The test verifies an encrypted copy and an in-place conversion. The CE 4 reference provider joins both tables and deletes the parent. The managed provider then checks the cascade after reopening.
 
-LegacyGenerated.sdf exercises failure before publication. It was generated with the same runtime and locale using the statement below. Until generated values are supported, conversion must reject this schema and preserve the original bytes.
+LegacyGenerated.sdf was generated with the same runtime and locale using the statement below. The test checks that an invalid destination locale leaves the source unchanged. After a successful in-place upgrade, the managed and native providers each insert a row and check the identity, bit and text defaults.
+
+The third variable field of a column descriptor contains its default expression, including quotes and a terminating zero. Bit 6 at byte 10 is clear when this field is present. A separate constraint of kind 3 references the column by name. These constraints do not appear in TABLE_CONSTRAINTS or KEY_COLUMN_USAGE.
 
 ```sql
 CREATE TABLE Sample (Id int IDENTITY (1,1) PRIMARY KEY, Flag bit DEFAULT 1, N nvarchar(10) DEFAULT 'test')

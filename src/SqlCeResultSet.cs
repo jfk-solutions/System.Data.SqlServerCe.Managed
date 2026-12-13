@@ -266,8 +266,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
         var db = connection.ForInsert(transaction, batchOwner);
         bool batch = transaction != null || batchOwner != null;
         var heap = Target(db, batch);
-        var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
+        var values = new object[heap.Columns.Length];
         CopyFields(record, values);
+        for (int i = 0; i < values.Length; i++) values[i] ??= Statement.DefaultValue(heap.Columns[i]);
         for (int i = 0; i < values.Length; i++)
             if (heap.Columns[i].Identity != null && values[i] is not DBNull)
                 throw Identity.ReadOnly(heap.Columns[i], false);
@@ -313,7 +314,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     void CopyFields(SqlCeUpdatableRecord row, object[] values)
     {
-        for (int i = 0; i < FieldCount; i++) values[binding.Ordinals[i]] = row.Stored(i);
+        for (int i = 0; i < FieldCount; i++)
+        {
+            int ordinal = binding.Ordinals[i];
+            values[ordinal] = row.IsSetAsDefault(i) || row.GetValue(i) == null
+                ? Statement.DefaultValue(binding.Columns[ordinal]) : row.Stored(i);
+        }
     }
 
     public void Update() => SaveRow(false);
