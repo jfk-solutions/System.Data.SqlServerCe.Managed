@@ -3,7 +3,7 @@ using System.Text;
 
 namespace System.Data.SqlServerCe;
 
-internal sealed class Sdf
+internal sealed partial class Sdf
 {
     const int Size = 4096;
     const int Mask = 0xfffff;

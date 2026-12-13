@@ -106,6 +106,74 @@ internal sealed class Statement
         return Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
     }
 
+    int Number(int max)
+    {
+        if (!int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int n) || n > max)
+            throw Syntax();
+        return n;
+    }
+
+    void CreateTable(SqlCeConnection connection)
+    {
+        Require("TABLE");
+        string table = Identifier();
+        Require("(");
+        var columns = new List<Column>();
+        int bits = 0, variables = 0, fixedBytes = 0;
+        do
+        {
+            string name = Identifier();
+            string type = Next().ToUpperInvariant();
+            if (type == "INTEGER") type = "INT";
+            if (type == "DECIMAL") type = "NUMERIC";
+            if (!char.IsLetter(type[0]) || !Enum.TryParse<CeType>(type, true, out var code)) throw Syntax();
+            byte precision = 0, scale = 0;
+            int size;
+            if (code is CeType.NChar or CeType.NVarChar or CeType.Binary or CeType.VarBinary)
+            {
+                Require("(");
+                bool text = code is CeType.NChar or CeType.NVarChar;
+                size = Number(text ? 4000 : 8000) * (text ? 2 : 1);
+                if (size == 0) throw Syntax();
+                Require(")");
+            }
+            else if (code == CeType.Numeric)
+            {
+                precision = 18;
+                if (Take("("))
+                {
+                    precision = (byte)Number(38);
+                    if (precision == 0) throw Syntax();
+                    if (Take(",")) scale = (byte)Number(precision);
+                    Require(")");
+                }
+                size = 19;
+            }
+            else size = code switch
+            {
+                CeType.TinyInt => 1,
+                CeType.SmallInt or CeType.Bit => 2,
+                CeType.Int or CeType.Real => 4,
+                CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime => 8,
+                CeType.UniqueIdentifier => 16,
+                _ => throw Syntax()
+            };
+            bool nullable = !Take("NOT");
+            if (nullable) Take("NULL"); else Require("NULL");
+            int offset;
+            if (code == CeType.Bit) offset = bits++;
+            else if (code is CeType.NVarChar or CeType.VarBinary) offset = variables++;
+            else { offset = fixedBytes; fixedBytes += size; }
+            columns.Add(new Column(name, code, size, offset, nullable, precision, scale));
+        } while (Take(","));
+        Require(")");
+        Take(";");
+        if (position != tokens.Count || columns.Sum(c => c.Size) > 8000) throw Syntax();
+        var db = connection.Snapshot(command.Transaction, true);
+        db.CreateTable(table, columns);
+        connection.Apply(db);
+    }
+
     internal (DataTable Result, int Affected) Run()
     {
         var connection = command.Connection ?? throw new InvalidOperationException();
@@ -114,6 +182,9 @@ internal sealed class Statement
         bool count = false;
         switch (verb)
         {
+            case "CREATE":
+                CreateTable(connection);
+                return (new DataTable(), -1);
             case "SELECT":
                 if (Take("COUNT")) { Require("("); Require("*"); Require(")"); count = true; }
                 else if (!Take("*")) names = Names();

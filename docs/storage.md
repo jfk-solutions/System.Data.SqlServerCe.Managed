@@ -39,3 +39,9 @@ CREATE TABLE Mixed (A tinyint, B smallint, C int, D bigint, E real, F float,
 ```
 
 The catalog stores the precise SQL type at row offset 45. The storage code at offset 27 is ambiguous for several pairs of types. Packed bit values follow the null bitmap. A row with all variable columns null can omit its variable directory. The test changes a smallint, bit and numeric field and checks the other values through the native provider.
+
+## Creating tables
+
+The catalog heap belongs to logical page 1027. Its type 6 index at 1028 contains row pointers and sorted keys for object type, owner and name. The index directory stores cumulative offsets shifted left by four bits. The writer emits primary sort weights measured from native CE 4 catalogs. Before extending a nonempty catalog it recomputes existing entries and compares their encoded keys, pointers and directory with the stored index. Unsupported layouts fail before publication.
+
+The schema test creates Products and Order Details in a new file, exercises transactional DDL rollback, then uses the Microsoft provider to query both tables, insert into Products and create NativeExtension. The managed provider reopens the result and checks both changes.

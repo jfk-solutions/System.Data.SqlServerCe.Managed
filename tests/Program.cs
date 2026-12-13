@@ -40,6 +40,12 @@ if (args is ["--after-native", var nativePath])
     growth.Open();
     using var countRows = new SqlCeCommand("SELECT COUNT(*) FROM Items", growth);
     Check((int)countRows.ExecuteScalar()! == 1103, "Native insert after heap growth.");
+    using var schemaDb = new SqlCeConnection("Data Source=" + nativePath + ".schema.sdf");
+    schemaDb.Open();
+    using var schemaQuery = new SqlCeCommand("SELECT Title FROM Products WHERE Id = 2", schemaDb);
+    Check((string)schemaQuery.ExecuteScalar()! == "native", "Native write to managed table.");
+    schemaQuery.CommandText = "SELECT KeyId FROM NativeExtension";
+    Check((int)schemaQuery.ExecuteScalar()! == 12345, "Native extension of managed catalog.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
@@ -70,6 +76,46 @@ using (var engine = new SqlCeEngine(builder.ConnectionString))
     }
     finally { if (args.Length == 0) File.Delete(created); }
 }
+
+string schema = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".schema.sdf";
+builder.DataSource = schema;
+using (var engine = new SqlCeEngine(builder.ConnectionString)) engine.CreateDatabase();
+try
+{
+    using var db = new SqlCeConnection(builder.ConnectionString);
+    db.Open();
+    using var ddl = db.CreateCommand();
+    ddl.CommandText = "CREATE TABLE Products (Id int NOT NULL, Title nvarchar(60), Price money, Available bit)";
+    using (var tx = db.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        Check(ddl.ExecuteNonQuery() == -1, "DDL result.");
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
+    ddl.ExecuteNonQuery();
+    try { ddl.ExecuteNonQuery(); throw new Exception("Duplicate table allowed."); }
+    catch (InvalidOperationException) { }
+    ddl.CommandText = "CREATE TABLE Rejected (Q int, q bigint)";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Duplicate column allowed."); }
+    catch (ArgumentException) { }
+    ddl.CommandText = "CREATE TABLE Unsupported (Id int PRIMARY KEY)";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Discarded a constraint."); }
+    catch (NotSupportedException) { }
+    ddl.CommandText = "INSERT INTO Products VALUES (1, N'茶', 1.2345, 1)";
+    Check(ddl.ExecuteNonQuery() == 1, "Insert into new table.");
+    ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id int, Quantity smallint, Discount numeric(10,2))";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
+    ddl.ExecuteNonQuery();
+    db.Close();
+    db.Open();
+    ddl.CommandText = "SELECT Title FROM Products WHERE Id = 1";
+    Check((string)ddl.ExecuteScalar()! == "茶", "Lost managed schema after reopen.");
+    ddl.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1";
+    Check((decimal)ddl.ExecuteScalar()! == 0.75m, "Second managed table.");
+}
+finally { if (args.Length == 0) File.Delete(schema); }
 
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
@@ -144,6 +190,8 @@ try
 {
     using var growth = new SqlCeConnection("Data Source=" + expanded);
     growth.Open();
+    using (var addTable = new SqlCeCommand("CREATE TABLE NewItems (Code int)", growth))
+        addTable.ExecuteNonQuery();
     using var tx = growth.BeginTransaction();
     using var insert = new SqlCeCommand("INSERT INTO Items (Id, Name) VALUES (@id, @value)", growth, tx);
     var id = insert.Parameters.Add("@id", SqlDbType.Int);

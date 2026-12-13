@@ -16,7 +16,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf` and `.wide.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.mixed.sdf` and `.wide.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Create a database
 
@@ -29,6 +29,15 @@ var options = new System.Data.SqlServerCe.SqlCeConnectionStringBuilder
 using var engine = new System.Data.SqlServerCe.SqlCeEngine(options.ConnectionString);
 engine.CreateDatabase();
 Console.WriteLine(engine.Verify());
+
+using var db = new System.Data.SqlServerCe.SqlCeConnection(options.ConnectionString);
+db.Open();
+using var command = db.CreateCommand();
+command.CommandText = "CREATE TABLE Products (Id int NOT NULL, Title nvarchar(60), Price money, Available bit)";
+command.ExecuteNonQuery();
+command.CommandText = "INSERT INTO Products VALUES (1, @title, 1.2345, 1)";
+command.Parameters.AddWithValue("@title", "Tea");
+command.ExecuteNonQuery();
 ```
 
 Creation initializes a plain SQL CE 4.0 file and refuses to overwrite an existing file. Verify checks mapped pages and catalog structure. Full logical integrity checking is pending. The Windows test also uses the original provider to create a table in the managed output file (the test path plus `.empty.sdf`).
@@ -54,9 +63,11 @@ while (reader.Read())
 
 ## Current limits
 
-The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source and Locale Identifier and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source and Locale Identifier and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
-The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. Separate large-object storage is still pending. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
+CREATE TABLE currently supports simple column declarations with explicit nullability, ASCII letters, digits, spaces and underscores in identifiers, and a single catalog data page and index leaf. Constraints, identity and default expressions remain open. Catalog sort weights have been tested with US English and German defaults.
+
+The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. Separate large-object storage is still pending. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Other DDL, indexed writes, encryption and replication remain open.
 
 ## Measure API coverage
 

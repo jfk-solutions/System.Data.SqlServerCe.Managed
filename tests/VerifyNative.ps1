@@ -126,3 +126,32 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.schema.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Verification of managed catalog failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT Title, Price, Available FROM Products WHERE Id = 1"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetString(0) -cne [string][char]0x8336 -or
+        $reader.GetDecimal(1) -ne 1.2345 -or !$reader.GetBoolean(2)) { throw "Native schema read failed." }
+    $reader.Dispose()
+    $command.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1"
+    if ($command.ExecuteScalar() -ne 0.75) { throw "Second native table read failed." }
+    $command.CommandText = "INSERT INTO Products VALUES(2, 'native', 5.25, 0)"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Native write to managed schema failed." }
+    $command.CommandText = "CREATE TABLE NativeExtension (KeyId int NOT NULL)"
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = "INSERT INTO NativeExtension VALUES(12345)"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Native catalog extension failed." }
+    $connection.Close()
+    if (!$engine.Verify()) { throw "Verification after native write failed." }
+    Write-Output "Managed CREATE TABLE passed native reads, writes and verification."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}
