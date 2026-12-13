@@ -10,7 +10,7 @@ internal sealed class Sdf
     readonly Dictionary<int, byte[]> pages = new();
     readonly Dictionary<int, int> offsets = new();
     readonly List<byte[]> catalog = new();
-    internal readonly byte[] Image;
+    internal byte[] Image { get; private set; }
 
     internal static byte[] Empty(int locale)
     {
@@ -59,8 +59,7 @@ internal sealed class Sdf
                 if (physical != 0) Load(1027 + i * 1527 + j, physical);
             }
         }
-        foreach (var page in Leaves(1027))
-            catalog.AddRange(Records(page));
+        catalog.AddRange(Records(1027));
         if (catalog.Any(r => r.Length < 93 || Int(r, 4) != 38))
             throw new NotSupportedException("Unsupported catalog layout.");
     }
@@ -100,25 +99,50 @@ internal sealed class Sdf
     IEnumerable<byte[]> Leaves(int owner) =>
         pages.Values.Where(p => Int(p, 4) >> 20 == 4 && Int(p, 16) == owner);
 
-    static List<byte[]> Records(byte[] page)
+    List<byte[]> Records(int owner)
     {
-        int count = Int(page, 20) & 4095;
-        int limit = Size - count * 4;
-        if (limit < 24) throw new InvalidDataException("Invalid slot count.");
-        var rows = new List<byte[]>();
-        for (int i = 0; i < count; i++)
+        // A record pointer uses the logical page ID above the 12-bit slot number.
+        var heads = new List<byte[]>();
+        var fragments = new Dictionary<int, byte[]>();
+        foreach (var page in Leaves(owner))
         {
-            int slot = Int(page, Size - 4 * (i + 1));
-            if ((slot >> 24 & 1) != 0) continue;
-            int start = 24 + (slot & 4095);
-            int length = slot >> 12 & 4095;
-            if (length < 8 || start + length > limit)
-                throw new InvalidDataException("Invalid record bounds.");
-            if (slot >> 24 != 2 || Int(page, start) != 0)
-                throw new NotSupportedException("Chained records are not supported.");
-            rows.Add(page[start..(start + length)]);
+            int count = Int(page, 20) & 4095;
+            int limit = Size - count * 4;
+            if (limit < 24) throw new InvalidDataException("Invalid slot count.");
+            for (int i = 0; i < count; i++)
+            {
+                int slot = Int(page, Size - 4 * (i + 1));
+                int flags = slot >> 24;
+                if ((flags & 1) != 0) continue;
+                int start = 24 + (slot & 4095);
+                int length = slot >> 12 & 4095;
+                if (length < 4 || start + length > limit)
+                    throw new InvalidDataException("Invalid record bounds.");
+                byte[] chunk = page[start..(start + length)];
+                if (flags == 2) heads.Add(chunk);
+                else if (flags == 0) fragments.Add(Int(page, 4) << 12 | i, chunk);
+                else throw new NotSupportedException("Unsupported record flags.");
+            }
         }
-        return rows;
+
+        for (int i = 0; i < heads.Count; i++)
+        {
+            int next = Int(heads[i], 0);
+            if (next == 0) continue;
+            using var row = new MemoryStream();
+            row.Write(heads[i]);
+            do
+            {
+                if (!fragments.Remove(next, out var chunk) || row.Length + chunk.Length - 4 > 65536)
+                    throw new InvalidDataException("Broken or cyclic record chain.");
+                row.Write(chunk.AsSpan(4));
+                next = Int(chunk, 0);
+            } while (next != 0);
+            heads[i] = row.ToArray();
+            Array.Clear(heads[i], 0, 4);
+        }
+        if (fragments.Count != 0) throw new InvalidDataException("Unreferenced record fragment.");
+        return heads;
     }
 
     static string Name(byte[] r, int index)
@@ -139,30 +163,102 @@ internal sealed class Sdf
             .OrderBy(r => Short(r, 29))
             .Select(r => new Column(Name(r, 1), Short(r, 27), Short(r, 47), Short(r, 53),
                 (r[13] & 16) != 0)).ToArray();
-        var leaves = Leaves(owner).ToArray();
-        if (write && (leaves.Length != 1 || catalog.Any(r => Short(r, 15) is not (1 or 4)
-            || Short(r, 15) == 4 && Short(r, 51) != 1000)))
-            throw new NotSupportedException("Writes require a single-page heap and a plain catalog without indexes or constraints.");
-        return new Heap(columns, leaves.SelectMany(Records).ToList(), write ? leaves.Single() : null);
+        if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
+            throw new InvalidDataException("Invalid table root.");
+        if (write && catalog.Any(r => Short(r, 15) is not (1 or 4)
+            || Short(r, 15) == 4 && Short(r, 51) != 1000))
+            throw new NotSupportedException("Writes require a plain catalog without indexes or constraints.");
+        return new Heap(columns, Records(owner), write ? root : null);
+    }
+
+    static void SetAddress(byte[] page, int slot, int address)
+    {
+        var field = page.AsSpan(16 + slot / 3 * 8);
+        int shift = slot % 3 * 20;
+        ulong value = ReadUInt64LittleEndian(field) & ~((ulong)Mask << shift);
+        WriteUInt64LittleEndian(field, value | ((ulong)address << shift));
+    }
+
+    void Store(byte[] page)
+    {
+        WriteUInt32LittleEndian(page, Checksum(page));
+        page.CopyTo(Image, offsets[Int(page, 4) & Mask]);
+    }
+
+    byte[] AllocateLeaf(int owner)
+    {
+        // Grow inside the first secondary map. Leave old physical page copies untouched.
+        var map = pages[2];
+        int slot = 0;
+        while (slot < 1527 && Address(map, slot) != 0) slot++;
+        if (slot == 1527) throw new NotSupportedException("A new map is required.");
+        int logical = 1027 + slot;
+        int offset = offsets.Values.Max() + Size;
+        if (offset >= Image.Length)
+        {
+            var larger = Image;
+            Array.Resize(ref larger, checked(larger.Length + 16 * Size));
+            Image = larger;
+        }
+        if (offset / Size > Mask) throw new NotSupportedException("SDF page limit reached.");
+        var page = new byte[Size];
+        WriteInt32LittleEndian(page.AsSpan(4), 4 << 20 | logical);
+        WriteInt32LittleEndian(page.AsSpan(16), owner);
+        pages.Add(logical, page);
+        offsets.Add(logical, offset);
+        SetAddress(map, slot, offset / Size);
+        WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
+        Store(map);
+        return page;
     }
 
     internal void Save(Heap heap)
     {
-        var page = heap.Page ?? throw new InvalidOperationException();
-        int end = Size - 4 * heap.Rows.Count;
-        if (24 + heap.Rows.Sum(r => r.Length) > end)
-            throw new NotSupportedException("The update requires page allocation.");
+        byte[] root = heap.Root ?? throw new InvalidOperationException();
+        int owner = Int(root, 4) & Mask;
+        var leaves = Leaves(owner).ToList();
+        if (leaves.Count > 32 || Int(root, 16) != leaves.Count ||
+            !leaves.Select(p => Int(p, 4) & Mask).ToHashSet().SetEquals(
+                Enumerable.Range(0, leaves.Count).Select(i => Address(root, 3 + i))))
+            throw new NotSupportedException("Unsupported heap page directory.");
+
+        int row = 0;
+        for (int i = 0; row < heap.Rows.Count || i < leaves.Count; i++)
+        {
+            if (i >= 32) throw new NotSupportedException("Extended heap directories are not supported.");
+            if (i == leaves.Count)
+            {
+                var page = AllocateLeaf(owner);
+                leaves.Add(page);
+                SetAddress(root, 3 + i, Int(page, 4) & Mask);
+            }
+            int first = row, remaining = Size - 24;
+            while (row < heap.Rows.Count && heap.Rows[row].Length + 4 <= remaining)
+                remaining -= heap.Rows[row++].Length + 4;
+            if (first == row && row < heap.Rows.Count)
+                throw new NotSupportedException("Writing a row larger than one page requires fragmentation.");
+            Pack(leaves[i], heap.Rows.GetRange(first, row - first));
+        }
+        WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
+        WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
+        Array.Clear(root, 120, 88);
+        if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
+        WriteInt32LittleEndian(root.AsSpan(0x184), heap.Rows.Count);
+        Store(root);
+    }
+
+    void Pack(byte[] page, List<byte[]> rows)
+    {
         Array.Clear(page, 24, Size - 24);
         int used = 0, slot = Size;
-        foreach (var record in heap.Rows)
+        foreach (var record in rows)
         {
             record.CopyTo(page, 24 + used);
             slot -= 4;
             WriteInt32LittleEndian(page.AsSpan(slot), 2 << 24 | record.Length << 12 | used);
             used += record.Length;
         }
-        WriteInt32LittleEndian(page.AsSpan(20), used << 12 | heap.Rows.Count);
-        WriteUInt32LittleEndian(page, Checksum(page));
-        page.CopyTo(Image, offsets[Int(page, 4) & Mask]);
+        WriteInt32LittleEndian(page.AsSpan(20), used << 12 | rows.Count);
+        Store(page);
     }
 }

@@ -36,6 +36,10 @@ if (args is ["--after-native", var nativePath])
     createdConnection.Open();
     using var checkDdl = new SqlCeCommand("SELECT Label FROM Created WHERE Id = 17", createdConnection);
     Check((string)checkDdl.ExecuteScalar()! == "native", "Native DDL on managed database failed.");
+    using var growth = new SqlCeConnection("Data Source=" + nativePath + ".growth.sdf");
+    growth.Open();
+    using var countRows = new SqlCeCommand("SELECT COUNT(*) FROM Items", growth);
+    Check((int)countRows.ExecuteScalar()! == 403, "Native insert after heap growth.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
@@ -70,6 +74,52 @@ using (var engine = new SqlCeEngine(builder.ConnectionString))
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
 var source = File.ReadAllBytes(fixture);
+var chainedFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Chained.sdf");
+string chainedCopy = path + ".chained.sdf";
+File.Copy(chainedFixture, chainedCopy);
+try
+{
+    using var chained = new SqlCeConnection("Data Source=" + chainedCopy);
+    chained.Open();
+    using var read = new SqlCeCommand("SELECT Id, Name, Qty FROM Items", chained);
+    using var rows = read.ExecuteReader();
+    int total = 0;
+    while (rows.Read())
+    {
+        Check(rows.GetInt32(0) == 1 && rows.GetString(1) == new string('a', 60) &&
+            rows.GetInt32(2) == 10, "Chained row reconstruction.");
+        total++;
+    }
+    Check(total == 160, "Expected 160 native rows including two spanning pages.");
+}
+finally { File.Delete(chainedCopy); }
+
+string expanded = path + ".growth.sdf";
+File.Copy(fixture, expanded);
+try
+{
+    using var growth = new SqlCeConnection("Data Source=" + expanded);
+    growth.Open();
+    using var tx = growth.BeginTransaction();
+    using var insert = new SqlCeCommand("INSERT INTO Items (Id, Name) VALUES (@id, @value)", growth, tx);
+    var id = insert.Parameters.Add("@id", SqlDbType.Int);
+    insert.Parameters.AddWithValue("@value", new string('x', 60));
+    for (int i = 0; i < 400; i++)
+    {
+        id.Value = 1000 + i;
+        insert.ExecuteNonQuery();
+    }
+    tx.Commit();
+    growth.Close();
+    Check(new FileInfo(expanded).Length > source.Length, "Expected extent growth.");
+    growth.Open();
+    using var count = new SqlCeCommand("SELECT COUNT(*) FROM Items", growth);
+    Check((int)count.ExecuteScalar()! == 402, "Rows missing after growth.");
+    count.CommandText = "SELECT Name FROM Items WHERE Id=1399";
+    Check((string)count.ExecuteScalar()! == new string('x', 60), "Last allocated page.");
+}
+finally { if (args.Length == 0) File.Delete(expanded); }
+
 File.Copy(fixture, path);
 try
 {
@@ -130,7 +180,7 @@ try
         int inserted = 0;
         try
         {
-            for (; inserted < 100; inserted++) cmd.ExecuteNonQuery();
+            for (; inserted < 1100; inserted++) cmd.ExecuteNonQuery();
             throw new Exception("Expected page capacity failure.");
         }
         catch (NotSupportedException) when (inserted > 0) { }

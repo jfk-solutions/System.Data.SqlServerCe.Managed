@@ -43,14 +43,14 @@ internal sealed class Heap
 {
     internal readonly Column[] Columns;
     internal readonly List<byte[]> Rows;
-    internal readonly byte[]? Page;
+    internal readonly byte[]? Root;
     readonly int fixedStart, directory, payload;
 
-    internal Heap(Column[] columns, List<byte[]> rows, byte[]? page)
+    internal Heap(Column[] columns, List<byte[]> rows, byte[]? root)
     {
         Columns = columns;
         Rows = rows;
-        Page = page;
+        Root = root;
         fixedStart = 8 + (columns.Length + 7) / 8;
         directory = fixedStart;
         int variables = 0;

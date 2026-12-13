@@ -12,4 +12,10 @@ The active root map lives at the physical address in header offset 44. Each map 
 
 For the observed heap layout, the low 12 bits at offset 20 hold the slot count. Four-byte slots grow backwards from the page end. Records begin at offset 24 and contain a chain pointer, column count, null bitmap, fixed values and a variable-length directory. Each directory entry stores a payload-relative start and a compression flag. Uncompressed text uses little-endian UTF-16.
 
-The writer currently repacks one data page and recomputes its checksum. It cannot allocate pages, maintain indexes, handle concurrent users or guarantee recovery. All tests must work on copies.
+The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. It cannot maintain indexes, handle concurrent users or guarantee recovery. All tests must work on copies.
+
+## Multi-page tests
+
+Chained.sdf contains the same Items schema with 160 copies of (1, REPLICATE('a',60), 10, NULL) inserted by the original provider. It includes records split across pages. Each chunk begins with a 32-bit pointer to the next chunk. The high 20 bits select the logical page and the low 12 bits select the slot. The reader rejects missing, reused and cyclic links.
+
+The managed growth test begins with Items.sdf and inserts 400 rows in a transaction. The native test checks the row count and final value, inserts a row and verifies the file before returning it to the managed reader.

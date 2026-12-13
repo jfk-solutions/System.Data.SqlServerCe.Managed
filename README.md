@@ -56,7 +56,7 @@ while (reader.Read())
 
 The tested path covers plain CE 4.0 files with small, unindexed heap records, integer and nvarchar values, nulls, simple projections, COUNT(*), equality filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source and Locale Identifier and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
-Writes require a single data page for the target table and a simple catalog. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
+The writer supports plain heaps with an inline page directory and a simple catalog. Each encoded row must fit one page. The reader also reassembles chained records. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. DDL, indexed writes, encryption and replication remain open.
 
 ## Measure API coverage
 

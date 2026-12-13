@@ -58,3 +58,25 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.growth.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Native verification after managed heap growth failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT COUNT(*) FROM Items"
+    if ($command.ExecuteScalar() -ne 402) { throw "Native row count after growth failed." }
+    $command.CommandText = "SELECT Name FROM Items WHERE Id = 1399"
+    if ($command.ExecuteScalar() -ne ('x' * 60)) { throw "Native last page failed." }
+    $command.CommandText = "INSERT INTO Items VALUES(2000, 'native', 5, NULL)"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Native insert after managed growth failed." }
+    $connection.Close()
+    if (!$engine.Verify()) { throw "Verification after growth and native insert failed." }
+    Write-Output "Managed heap growth and native insert passed."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}
