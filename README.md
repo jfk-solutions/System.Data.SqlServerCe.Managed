@@ -4,6 +4,16 @@ A fully managed implementation of SQL Server Compact for .NET, targeting Windows
 
 **Experimental.** Compatibility is in development. Use disposable copies of databases. See the [implementation plan](docs/roadmap.md) for release criteria.
 
+## Local NuGet preview
+
+Build the experimental package from the repository root with a .NET 8 or later SDK.
+
+```sh
+dotnet pack src/System.Data.SqlServerCe.csproj -c Release
+```
+
+Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.1`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
+
 ## Reference material
 
 We study the [Go reader](https://github.com/jamestjat/sqlce/tree/c4362d519f8002d9b627f956f6b2fb60efedcbcc) and [C++ reader](https://github.com/boykopovar/sqlce/tree/b5bade934794a0763ffaa370512c03ab9ce5b60e) for file format information. The implementation is written in C#. Microsoft's SQL Server Compact 4.0 provider is the compatibility reference for Windows integration tests.
@@ -16,7 +26,7 @@ With a .NET 8 SDK or newer and the .NET 8 runtime, run the following from the re
 dotnet run --project tests
 ```
 
-The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf`, `.repair.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
+The test copies a [native fixture](docs/storage.md) to a temporary file. To keep the result for native verification, pass a new path with `dotnet run --project tests -- managed.sdf`. The test also writes companion files ending in `.empty.sdf`, `.growth.sdf`, `.schema.sdf`, `.indexed.sdf`, `.split.sdf`, `.mixed.sdf`, `.secure.sdf`, `.newsecure.sdf`, `.wide.sdf`, `.payloads.sdf`, `.large.sdf`, `.schema.sdf.compact.sdf`, `.generated.sdf`, `.repair.sdf`, `.refs.sdf`, `.native-refs.sdf` and `.upgrade.sdf`. Use a fresh path for each run. The Windows CI job runs [VerifyNative.ps1](tests/VerifyNative.ps1) against that output using the original x86 provider. The script adds a row, so only use it on disposable test output. Run `dotnet run --project tests -- --after-native managed.sdf` to validate that row through the managed provider.
 
 ## Precompiled clients on .NET 10
 

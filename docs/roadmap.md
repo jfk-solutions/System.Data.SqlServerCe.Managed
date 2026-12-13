@@ -92,7 +92,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Compile unchanged consumer projects and compare public contracts, binary identity requirements and exceptions.
 - [ ] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
 - [ ] Run managed tests on Windows, Linux and macOS across x64 and Arm64. Include randomized, malformed-input and performance regression tests.
-- [ ] Ship a managed-only NuGet package, migration guide, tested examples and versioned compatibility matrix. Document any remaining limitations before release.
+- [x] Build a managed-only NuGet preview. Verify isolated .NET 8 and 10 package clients under Windows ARM64 and x64. Provide a [migration guide](migration.md) and [versioned compatibility matrix](compatibility.md).
+- [ ] Qualify the package on all target platforms, review remaining compatibility limitations and ship the release.
 
 ## Open reliability issues
 - [ ] Stress-test file replacement under contention. Windows access denied retries now check the file contents before retrying. The close/rename/reopen sequence still has a race window.

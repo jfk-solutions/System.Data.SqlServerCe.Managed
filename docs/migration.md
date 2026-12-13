@@ -1,0 +1,51 @@
+# Migrating a SQL CE 4 client
+
+This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.1 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
+
+## Build a local package
+
+From the repository root, run the following command with a .NET 8 or newer SDK.
+
+```sh
+dotnet pack src/System.Data.SqlServerCe.csproj -c Release
+```
+
+The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.0.1.0-preview.1.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=0.1.0-preview.2` and update the consumer's version accordingly.
+
+## Replace the dependency
+
+1. Close all database connections. Preserve the original application binaries and make a backup of each SDF file. Test on copies in a separate directory.
+2. Remove the reference to Microsoft.SqlServer.Compact or the direct reference to the original System.Data.SqlServerCe.dll from the test application. Check transitive dependencies and output-copy steps for a second copy of that assembly.
+3. Add the absolute path of the local feed to the application's package sources alongside any existing feeds. Add the following reference to the application project.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.1]" />
+</ItemGroup>
+```
+
+4. Restore and rebuild into a clean output directory. Keep `using System.Data.SqlServerCe;` and existing provider types. There is no native SQL CE installation step. For factory-based applications that resolve providers by name, register the invariant name used by the application at startup.
+
+```csharp
+System.Data.Common.DbProviderFactories.RegisterFactory(
+    "System.Data.SqlServerCe.4.0", System.Data.SqlServerCe.SqlCeProviderFactory.Instance);
+```
+
+5. Open an existing CE 4 copy with its connection string. Only call `SqlCeEngine.CreateDatabase()` for a new file. Check [supported options and SQL features](../README.md) before changing connection strings. Avoid logging credentials. Use the engine's Upgrade operation on a separate working copy for supported CE 3.5 SP2 files.
+6. Verify schema discovery, representative queries, transaction rollback, committed writes, close and reopen. Check row counts, generated keys, relationships and binary values. On Windows, reopen the output with the original provider in a separate process to verify interchange in both directions.
+
+## Test the packaged assembly
+
+The [sample project](../samples/PackageClient/PackageClient.csproj) has only a PackageReference. With PowerShell 7, a .NET 10 or later SDK, and the .NET 8 and 10 targeting packs and runtimes installed, run the following from the repository root.
+
+```powershell
+./tests/VerifyPackage.ps1
+```
+
+The test packs the project, inspects the archive and assembly metadata, copies the sample to a temporary directory, restores from the isolated feed and compares the SHA-256 digest of each deployed provider with the packaged DLL. The [client](../samples/PackageClient/Program.cs) creates a disposable encrypted database and verifies a committed update after reopening it. To repeat both runs with another installed architecture, pass `-AdditionalHost` with the full path of its dotnet executable.
+
+## Existing binaries and rollback
+
+The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. A .NET 10 host has run the [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
+
+To roll back, close the test application, restore the original dependencies and deploy the original binaries with the untouched database backup. Preserve any changed test files separately for comparison. Replacing the assembly does not reverse database changes.
