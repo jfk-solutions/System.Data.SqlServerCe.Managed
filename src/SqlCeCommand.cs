@@ -323,7 +323,7 @@ internal sealed partial class Statement
         if (!alter) Require(")");
         Take(";");
         if (position != tokens.Count) throw Syntax();
-        using var ddlWrite = connection.BeginWrite(command.EffectiveTransaction, table);
+        using var ddlWrite = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
         var db = connection.Snapshot(command.EffectiveTransaction, true);
         if (alter)
         {
@@ -381,7 +381,7 @@ internal sealed partial class Statement
                 Require(")");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
-                using var createWrite = connection.BeginWrite(command.EffectiveTransaction, owner);
+                using var createWrite = connection.BeginWrite(command.EffectiveTransaction, owner, ddl: true);
                 var indexed = connection.Snapshot(command.EffectiveTransaction, true);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
                 connection.Apply(indexed);
@@ -403,7 +403,7 @@ internal sealed partial class Statement
                 }
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
-                using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped);
+                using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped, ddl: true);
                 var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
@@ -467,7 +467,7 @@ internal sealed partial class Statement
             do
             {
                 int i = heap.Index(Identifier());
-                if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], true);
+                if (heap.Columns[i].Identity != null || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
                 changes.Add(i, Take("DEFAULT") ? null : Value(heap.Columns[i]));
             } while (Take(","));
@@ -489,6 +489,7 @@ internal sealed partial class Statement
             if (reservation != null)
                 foreach (int i in changes.Keys)
                     if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
+            db.Stamp(heap, row, true);
             var encoded = heap.Encode(row);
             connection.Insert(db, heap, encoded, batch ? heap.Decode(encoded) : row);
             reservation?.Accept();
@@ -507,6 +508,7 @@ internal sealed partial class Statement
                 {
                     foreach (var (index, value) in changes)
                         row[index] = value ?? DefaultValue(heap.Columns[index]);
+                    db.Stamp(heap, row, false);
                     heap.Rows[i] = heap.Encode(row);
                 }
                 affected++;

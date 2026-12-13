@@ -9,9 +9,9 @@ internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Co
 internal sealed partial class Sdf
 {
     internal void CreateTable(string name, List<Column> columns, List<KeyDefinition> keys,
-        List<ForeignKeyDefinition> references)
+        List<ForeignKeyDefinition> references, bool system = false)
     {
-        if (name.StartsWith("__", StringComparison.Ordinal) || name.Length is 0 or > 128 ||
+        if ((!system && name.StartsWith("__", StringComparison.Ordinal)) || name.Length is 0 or > 128 ||
             columns.Any(c => c.Name.Length is 0 or > 128) ||
             columns.Select(c => c.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Count)
             throw new ArgumentException("Invalid or duplicate identifier.");
@@ -35,6 +35,7 @@ internal sealed partial class Sdf
         var table = CatalogRecord("__SysObjects", name);
         table[9] = 0xe0;
         table[10] = table[11] = table[12] = 0xff;
+        if (system) table[13] |= 1;
         table[15] = 1;
         table[25] = table[26] = 0xff;
         WriteInt32LittleEndian(table.AsSpan(31), Int(root, 4) & Mask);
@@ -44,9 +45,9 @@ internal sealed partial class Sdf
             throw new ArgumentException("Only one identity column is allowed.");
         if (columns.Find(c => c.Identity != null) is { } generated)
             generated.Identity!.Initialize(root, generated.Code);
-        AddColumns(name, columns, 0, ref objectId);
+        AddColumns(name, columns, 0, ref objectId, system);
         for (int i = 0; i < keys.Count; i++)
-            AddKey(name, columns, keys[i], i, ref objectId);
+            AddKey(name, columns, keys[i], i, ref objectId, system);
         WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
         foreach (var reference in references)
             AddForeignKey(name, columns, reference, ref objectId);
@@ -55,7 +56,7 @@ internal sealed partial class Sdf
         SaveCatalog(objectId);
     }
 
-    internal void AppendColumns(string name, List<Column> additions)
+    internal void AppendColumns(string name, List<Column> additions, bool system = false)
     {
         ValidateCatalog();
         var table = catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), name));
@@ -95,12 +96,12 @@ internal sealed partial class Sdf
         }
 
         int objectId = Int(pages[0], 24);
-        AddColumns(name, columns, original.Columns.Length, ref objectId);
+        AddColumns(name, columns, original.Columns.Length, ref objectId, system);
         Save(expanded);
         SaveCatalog(objectId);
     }
 
-    void AddColumns(string name, List<Column> columns, int start, ref int objectId)
+    void AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system)
     {
         for (int i = start; i < columns.Count; i++)
         {
@@ -111,6 +112,7 @@ internal sealed partial class Sdf
             r[10] = 0x40;
             r[11] = r[12] = 0xff;
             r[13] = (byte)(0x20 | (c.Nullable ? 16 : 0) | (c.Variable ? 0 : 8));
+            if (system) r[13] |= 1;
             r[15] = 4;
             WriteInt64BigEndian(r.AsSpan(17), checked(objectId + 1));
             objectId = checked(objectId + 2);
@@ -154,6 +156,7 @@ internal sealed partial class Sdf
         var leaves = Leaves(rootId).ToList();
         var bitmap = DirectoryBitmap(heap.Root!, leaves);
         // Release long-value pages through the same ownership checks used by DELETE.
+        if (Tracking(name) != null) ClearTracking(name);
         ForgetTable(name);
         heap.Rows.Clear();
         heap.LongValues?.Save(heap);

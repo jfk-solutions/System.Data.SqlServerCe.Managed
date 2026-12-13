@@ -185,8 +185,6 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void EnsureWritable()
     {
-        if (database!.HasTable(Sdf.TrackingTable))
-            throw new NotSupportedException("Writing a change-tracked database requires tracking maintenance.");
         if (ReadOnly) throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
     }
 
@@ -202,7 +200,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             image.FlushInserts();
             CheckSize(image.Image.Length);
-            Publish(new Sdf(image.Version, settings));
+            Publish(image.CommitImage(settings));
         }
         finally { file?.Release(); }
     }
@@ -211,12 +209,17 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         CheckTransaction(tx);
         EnsureWritable();
-        if (tx != null) return pending ??= database!.CopyForWrite(settings);
+        if (tx != null)
+        {
+            pending ??= WritableCopy(database!);
+            pending.WriteContext = tx.TrackingContext;
+            return pending;
+        }
         if (owner == null) return Snapshot(null, true);
         if (deferredOwner != owner)
         {
             FlushDeferred();
-            deferred = database!.CopyForWrite(settings);
+            deferred = WritableCopy(database!);
             deferredOwner = owner;
         }
         return deferred!;
@@ -231,7 +234,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (!write) return current;
         EnsureWritable();
         current.FlushInserts();
-        return current.CopyForWrite(settings);
+        return WritableCopy(current);
     }
 
     internal void Insert(Sdf db, Heap heap, byte[] row, object[] values)
@@ -240,9 +243,11 @@ public sealed partial class SqlCeConnection : DbConnection
         if (transaction != null || db == deferred)
         {
             db.StageInsert(heap, row, values);
+            db.AcceptTrackedInsert(heap);
             return;
         }
         heap.Rows.Add(row);
+        db.AcceptTrackedInsert(heap);
         db.Save(heap);
         Apply(db);
     }
@@ -256,7 +261,7 @@ public sealed partial class SqlCeConnection : DbConnection
     internal void Apply(Sdf next)
     {
         CheckSize(next.Image.Length);
-        if (transaction == null) Publish(next);
+        if (transaction == null) Publish(next.CommitImage(settings));
         else pending = next;
     }
 
@@ -268,7 +273,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             pending.FlushInserts();
             CheckSize(pending.Image.Length);
-            Publish(new Sdf(pending.Version, settings));
+            Publish(pending.CommitImage(settings));
         }
         if (!commit && reserved.Count != 0 && file != null)
         {
@@ -328,6 +333,8 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void Publish(Sdf next)
     {
+        CheckSize(next.Image.Length);
+        next = new Sdf(next.Version, settings);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;

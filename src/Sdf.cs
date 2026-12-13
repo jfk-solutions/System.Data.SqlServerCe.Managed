@@ -235,7 +235,7 @@ internal sealed partial class Sdf
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 29))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r))).ToArray();
+                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0)).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name,

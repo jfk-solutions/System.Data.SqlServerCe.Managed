@@ -13,7 +13,7 @@ internal enum CeType
 }
 
 internal sealed record Column(string Name, CeType Code, int Size, int Position, bool Nullable,
-    byte Precision = 0, byte Scale = 0, Identity? Identity = null, string? Default = null)
+    byte Precision = 0, byte Scale = 0, Identity? Identity = null, string? Default = null, bool SystemColumn = false)
 {
     internal bool Long => Code is CeType.Image or CeType.NText;
     internal bool Variable => Long || Code is CeType.NVarChar or CeType.VarBinary;

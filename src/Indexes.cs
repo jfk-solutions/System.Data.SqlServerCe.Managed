@@ -49,7 +49,7 @@ internal sealed partial class Sdf
         SaveCatalog(Int(pages[0], 24));
     }
 
-    void AddKey(string table, List<Column> columns, KeyDefinition key, int ordinal, ref int objectId)
+    void AddKey(string table, List<Column> columns, KeyDefinition key, int ordinal, ref int objectId, bool system = false)
     {
         var prefix = key.Primary ? "PK" : "UQ";
         string name = key.Name ?? $"{prefix}__{table}__{++objectId:X16}";
@@ -79,7 +79,7 @@ internal sealed partial class Sdf
                 int kind = c.Code switch
                 {
                     CeType.Int => 0, CeType.TinyInt => 1, CeType.SmallInt => 2,
-                    CeType.BigInt => 3, CeType.NVarChar => 7,
+                    CeType.BigInt => 3, CeType.NVarChar => 7, CeType.VarBinary => 15,
                     _ => throw new NotSupportedException($"Unsupported key type {c.Code}.")
                 };
                 WriteInt32LittleEndian(stats.AsSpan(52), kind);
@@ -87,6 +87,16 @@ internal sealed partial class Sdf
             }
         }
 
+        if (system)
+        {
+            stats = [];
+            for (int i = 0; i < key.Columns.Count; i++)
+            {
+                parts[20 * i + 2] |= 128;
+                WriteInt32LittleEndian(parts.AsSpan(20 * i + 8),
+                    columns[ReadInt32LittleEndian(parts.AsSpan(20 * i)) & 4095].Code == CeType.NVarChar ? 1 : 0);
+            }
+        }
         var leaf = AllocatePage(6, 0);
         Store(leaf);
         var record = CatalogRecord(table, name);
@@ -94,7 +104,7 @@ internal sealed partial class Sdf
         Array.Resize(ref record, start + parts.Length + stats.Length);
         record[8] = 128;
         record[9] = record[10] = record[12] = 255;
-        record[11] = 192;
+        record[11] = system ? (byte)224 : (byte)192;
         record[13] = key.Unique ? (byte)128 : (byte)0;
         record[14] = key.Constraint ? (byte)1 : (byte)0;
         record[15] = 2;
@@ -203,6 +213,22 @@ internal sealed partial class Sdf
     {
         if (value is DBNull) return [5];
         if (value is string text) return CatalogSortKey(text);
+        if (value is byte[] data && column.Code == CeType.VarBinary)
+        {
+            if (data.Length == 0) return [0x45, 0x70];
+            // Each eight-byte block ends with 9 for continuation or the
+            // number of significant bytes in the last, zero-padded block.
+            var key = new byte[2 + 9 * ((data.Length + 7) / 8)];
+            key[0] = 0x45;
+            key[1] = 0x71;
+            for (int i = 0, j = 2; i < data.Length; i += 8, j += 9)
+            {
+                int remaining = data.Length - i;
+                data.AsSpan(i, Math.Min(8, remaining)).CopyTo(key.AsSpan(j));
+                key[j + 8] = (byte)Math.Min(9, remaining);
+            }
+            return key;
+        }
         if (value is bool bit) return [bit ? (byte)0x65 : (byte)0x25];
         if (value is byte b) return [0x45, b];
         if (column.Code is not (CeType.Int or CeType.SmallInt or CeType.BigInt or CeType.Money or CeType.DateTime))

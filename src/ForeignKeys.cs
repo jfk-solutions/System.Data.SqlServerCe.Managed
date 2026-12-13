@@ -183,6 +183,7 @@ internal sealed partial class Sdf
                             [column.Name, childName, ""]));
                     values[source[j]] = value;
                 }
+                Stamp(child, values, false);
                 child.Rows[i] = child.Encode(values);
                 updated = true;
             }

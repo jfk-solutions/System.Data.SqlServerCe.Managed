@@ -35,6 +35,9 @@ if (args is ["--after-native", var nativePath])
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
     TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
+    TrackingTests.Write("Data Source=" + nativePath + ".tracking.sdf");
+    TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking.sdf");
+    TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking-native.sdf");
     LargeValueTests.AfterNative(nativePath);
     using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
     {
@@ -98,6 +101,17 @@ if (args is ["--after-native", var nativePath])
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
+
+string trackingFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".tracking-managed.sdf";
+try
+{
+    var cs = "Data Source=" + trackingFile;
+    TrackingTests.Create(cs);
+    TrackingTests.CheckTracked(cs);
+    TrackingTests.Write(cs);
+    if (args.Length == 0) TrackingTests.VerifyChanges(cs);
+}
+finally { if (args.Length == 0) File.Delete(trackingFile); }
 
 string references = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".refs.sdf";
 try

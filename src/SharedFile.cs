@@ -161,13 +161,20 @@ public sealed partial class SqlCeConnection
     // Writer ownership belongs to the session, not a thread. A transaction
     // may start and finish on different threads. Readers use the last commit.
     internal WriteScope BeginWrite(SqlCeTransaction? tx, string table, object? owner = null,
-        bool insert = false, bool delete = false)
+        bool insert = false, bool delete = false, bool ddl = false, bool maintenance = false)
     {
         CheckTransaction(tx);
         EnsureWritable();
         if (owner == null || owner != deferredOwner) FlushDeferred();
         file!.Shared.Locks.Write(this, table, insert, delete);
-        return new(this);
+        var scope = new WriteScope(this);
+        try
+        {
+            if (!maintenance && table.StartsWith("__", StringComparison.Ordinal))
+                (pending ?? database!).CheckSystemWrite(table, insert, delete, ddl);
+            return scope;
+        }
+        catch { scope.Dispose(); throw; }
     }
 
     internal readonly struct WriteScope(SqlCeConnection owner) : IDisposable

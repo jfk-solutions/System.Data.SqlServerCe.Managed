@@ -65,4 +65,150 @@ public static class TrackingTests
             }
         }
     }
+
+    public static void Create(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            using (var q = c.CreateCommand())
+            {
+                foreach (var sql in new[] { "CREATE TABLE Records (Id int PRIMARY KEY, Payload int)",
+                        "CREATE TABLE Plain (Id int)", "CREATE TABLE KeysOnly (A bigint,B nvarchar(10),PRIMARY KEY(B,A))" })
+                {
+                    q.CommandText = sql;
+                    q.ExecuteNonQuery();
+                }
+                tracker.EnableTracking("Records", TrackingKeyType.PrimaryKey, TrackingOptions.All);
+                tracker.EnableTracking("KeysOnly", TrackingKeyType.PrimaryKey, TrackingOptions.Delete);
+                using (var tx = c.BeginTransaction())
+                {
+                    q.Transaction = tx;
+                    q.CommandText = "INSERT INTO Records (Id,Payload) VALUES(1,10)";
+                    q.ExecuteNonQuery();
+                    tx.Commit(CommitMode.Immediate);
+                }
+            }
+        }
+    }
+
+    static readonly Guid Context = new Guid("00112233-4455-6677-8899-aabbccddeeff");
+
+    public static void Write(string cs)
+    {
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = c.CreateCommand())
+            using (var tracker = new SqlCeChangeTracking(c))
+            {
+                long before = tracker.GetLastCommittedCsn();
+                foreach (bool commit in new[] { false, true })
+                using (var tx = c.BeginTransaction())
+                {
+                    tx.TrackingContext = Context;
+                    q.Transaction = tx;
+                    q.CommandText = "INSERT INTO Records(Id,Payload) VALUES(2,20)";
+                    q.ExecuteNonQuery();
+                    q.CommandText = "DELETE FROM Records WHERE Id=1";
+                    Check(q.ExecuteNonQuery() == 1, "Tracked delete.");
+                    if (commit) tx.Commit(CommitMode.Immediate);
+                    else
+                    {
+                        tx.Rollback();
+                        Check(tracker.GetLastCommittedCsn() == before, "Rolled back tombstone.");
+                    }
+                }
+                using (var tx = c.BeginTransaction())
+                {
+                    tx.TrackingContext = Context;
+                    q.Transaction = tx;
+                    q.CommandText = "SELECT Id,Payload FROM Records";
+                    using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
+                    {
+                        Check(cursor.Read(), "Missing tracked cursor row.");
+                        cursor.SetInt32(1, 21);
+                        cursor.Update();
+                    }
+                    tx.Commit(CommitMode.Immediate);
+                }
+            }
+        }
+    }
+
+    public static void CheckOverlap(string cs)
+    {
+        using (var c = new SqlCeConnection(cs))
+        using (var second = new SqlCeConnection(cs))
+        {
+            c.Open();
+            second.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            using (var first = c.BeginTransaction())
+            {
+                long firstBsn = first.CurrentTransactionBsn;
+                using (var later = second.BeginTransaction())
+                using (var insert = new SqlCeCommand("INSERT INTO Records(Id,Payload) VALUES(3,30)", second, later))
+                {
+                    Check(later.CurrentTransactionBsn > firstBsn, "Duplicate BSN.");
+                    insert.ExecuteNonQuery();
+                    later.Commit(CommitMode.Immediate);
+                }
+                using (var insert = new SqlCeCommand("INSERT INTO Records(Id,Payload) VALUES(4,40)", c, first))
+                    insert.ExecuteNonQuery();
+                first.Commit(CommitMode.Immediate);
+                long csn = tracker.GetLastCommittedCsn();
+                Check(csn > firstBsn, "Out-of-order CSN.");
+                using (var q = c.CreateCommand())
+                {
+                    q.CommandText = "SELECT __sysTxCsn FROM __sysTxCommitSequence WHERE __sysTxBsn=" + firstBsn;
+                    Check(object.Equals(q.ExecuteScalar(), csn), "Missing commit mapping.");
+                    q.CommandText = "DELETE FROM Records WHERE Id=4";
+                    q.ExecuteNonQuery();
+                    q.CommandText = "SELECT __sysInsertTxCsn FROM __sysOCSDeletedRows WHERE __sysInsertTxCsn=" + csn;
+                    Check(object.Equals(q.ExecuteScalar(), csn), "Tombstone retained the uncommitted BSN.");
+                }
+            }
+        }
+    }
+
+    public static void VerifyChanges(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs)) Check(engine.Verify(), "Tracked database verification.");
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            using (var q = c.CreateCommand())
+            {
+                long last = tracker.GetLastCommittedCsn();
+                long inserted;
+                q.CommandText = "SELECT Id,Payload,__sysChangeTxBsn,__sysInsertTxBsn,__sysTrackingContext FROM Records";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 21 && r.GetGuid(4) == Context &&
+                        r.GetInt64(2) == last, "Updated tracking columns.");
+                    inserted = r.GetInt64(3);
+                    Check(inserted < last && !r.Read(), "Inserted BSN.");
+                }
+                q.CommandText = "SELECT __sysRK,__sysDeleteTxBsn,__sysInsertTxCsn,__sysTrackingContext " +
+                    "FROM __sysOCSDeletedRows WHERE __sysTName='Records'";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.Read() && r.GetInt64(1) == inserted && r.GetInt64(2) < inserted &&
+                        r.GetGuid(3) == Context && BitConverter.ToString((byte[])r[0]) ==
+                        "01-00-00-00-04-00-00-00-01-00-00-00" && !r.Read(), "Tombstone mismatch.");
+                }
+                CheckOverlap(cs);
+                tracker.DisableTracking("Records");
+                TrackingOptions options;
+                Check(!tracker.GetTrackingOptions("Records", out options), "Disable tracking.");
+                q.CommandText = "SELECT * FROM Records";
+                using (var r = q.ExecuteReader())
+                    Check(r.FieldCount == 2 && r.Read() && r.GetInt32(1) == 21, "Disable lost data.");
+            }
+        }
+    }
 }

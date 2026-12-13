@@ -99,3 +99,11 @@ CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result
 Compressed.sdf was created with CE 4 on Windows. The table name consists of Example followed by 94 lowercase t characters. Its 25 nullable int columns are named Field1 through Field25. Consecutive index entries share more than 127 leading bytes. When the prefix length has its high bit set, use its remaining seven bits as the high part and consume one more byte for the low part.
 
 To measure printable ASCII weights, insert each character between two letters into an indexed NVARCHAR column with a leading integer key identifying the character code. The tests check lookup and duplicate rejection in a native composite index after managed writes. Other character sets and locale-specific comparisons still need separate testing.
+
+## CE 4 change tracking
+
+The registry in `__sysOCSTrackedObjects` stores the table name, option bits shifted left by four, key type and zero-based ordinal of the first added column. Delete-only tracking uses ordinal zero. The system flag is bit 0 of catalog byte 13 for tables and columns. System index components carry bit 23 in the descriptor.
+
+Primary-key tombstones contain a little-endian 32-bit component count followed by length-prefixed values in primary-key order. Strings use UTF-16LE. GUID tracking uses 16 bytes without a prefix. A varbinary index component starts with 45 71 hex, followed by padded eight-byte blocks. A ninth byte is 9 for continuation or the count of significant bytes in the last block. Empty binary values use 45 70 hex.
+
+For the tested CE 4 files, the header at byte 176 contains the next commit sequence number. Commits with a begin sequence number below the next available commit number add a mapping to `__sysTxCommitSequence`. Reopening a managed file with CE 4 checks the stored context, sequence numbers and deleted key. The managed provider allocates local sequence numbers and does not reproduce gaps introduced by internal native transactions.

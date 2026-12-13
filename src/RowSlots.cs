@@ -54,6 +54,7 @@ internal sealed partial class Sdf
     internal void DeleteRows(Heap heap, HashSet<int> removed)
     {
         if (removed.Count == 0) return;
+        RecordDeletes(heap, removed);
         string name = heap.Name!;
         slots = slots.SetItem(name, Bookmarks(name).Without(heap.Rows.Count, removed));
         int index = 0;

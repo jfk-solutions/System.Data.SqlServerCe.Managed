@@ -87,6 +87,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Implement remaining transactions, result sets and updatable records.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [x] Read native tracking options, transaction sequence and context. Verify composite tombstone key encoding and decoding against CE 4.
+- [x] Enable and disable primary-key tracking, stamp transaction context, write tombstones and map out-of-order commits. Exercise rollback and native interchange.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
 
 ## 4. Release gates

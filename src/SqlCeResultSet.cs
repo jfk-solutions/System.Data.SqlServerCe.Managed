@@ -340,6 +340,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 throw Identity.ReadOnly(heap.Columns[i], false);
         using var reservation = connection.GenerateIdentity(db, heap, values);
         using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
+        db.Stamp(heap, values, true);
         var bytes = heap.Encode(values);
         var stored = heap.Decode(bytes);
         object[] projected = binding.Ordinals.Select(i => stored[i]).ToArray();
@@ -416,10 +417,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
             for (int i = 0; i < FieldCount; i++)
             {
                 int ordinal = binding.Ordinals[i];
-                if (heap.Columns[ordinal].Identity != null && !Equals(edit!.Stored(i), values[ordinal]))
+                if ((heap.Columns[ordinal].Identity != null || heap.Columns[ordinal].SystemColumn) &&
+                    !Equals(edit!.Stored(i), values[ordinal]))
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);
             }
             CopyFields(edit!, values);
+            db.Stamp(heap, values, false);
             heap.Rows[index] = heap.Encode(values);
         }
         object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
