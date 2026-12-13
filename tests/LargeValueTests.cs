@@ -10,6 +10,33 @@ internal static class LargeValueTests
 
     internal static void ReadNative()
     {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CursorPayloads.sdf"), path);
+        try
+        {
+            using var connection = new SqlCeConnection("Data Source=" + path);
+            connection.Open();
+            using var query = new SqlCeCommand("SELECT * FROM Payloads", connection);
+            using (var result = query.ExecuteResultSet(ResultSetOptions.Updatable))
+            {
+                var remaining = new HashSet<long> { 0, 1, 16, 248, 249, 5000 };
+                while (result.Read())
+                {
+                    long id = result.GetInt64(0);
+                    Check(remaining.Remove(id) && result.GetBytes(1, 0, null, 0, 0) == id,
+                        "Native cursor descriptor.");
+                    if (id != 16) continue;
+                    result.SetValue(1, Pattern(9500));
+                    result.Update();
+                }
+                Check(remaining.Count == 0, "Missing cursor inserts.");
+            }
+            connection.Close();
+            connection.Open();
+            query.CommandText = "SELECT Payload FROM Payloads WHERE Id = 16";
+            Check(((byte[])query.ExecuteScalar()!).SequenceEqual(Pattern(9500)), "Cursor payload replacement.");
+        }
+        finally { File.Delete(path); }
         ReadFixture("Payloads", [0, 1, 247, 248, 249, 4079, 4080, 4081, 12345]);
         ReadFixture("Indirect", [380000, 380001, 500000]);
     }

@@ -87,3 +87,7 @@ LegacyGenerated.sdf exercises failure before publication. It was generated with 
 ```sql
 CREATE TABLE Sample (Id int IDENTITY (1,1) PRIMARY KEY, Flag bit DEFAULT 1, N nvarchar(10) DEFAULT 'test')
 ```
+
+## Cursor-written large values
+
+CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result set. It contains zero-filled IMAGE values of length 0, 1, 16, 248, 249 and 5000, inserted with CreateRecord, SetValue and Insert. Their descriptors repeat the byte length in both 32-bit words. Parameterized INSERT can leave the second word zero. Both layouts use the same eight-byte prefix before inline bytes or packed page addresses.

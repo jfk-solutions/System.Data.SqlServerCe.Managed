@@ -155,10 +155,13 @@ internal sealed partial class Sdf
         internal byte[] Read(ReadOnlySpan<byte> descriptor, HashSet<int>? references = null)
         {
             if (descriptor.Length < 8) throw new InvalidDataException("Missing large value length.");
-            long size = ReadInt64LittleEndian(descriptor);
-            if (size < 0 || size > 0x3fffffff || size > db.Image.Length)
+            // CE command parameters leave the second DWORD zero. Result-set
+            // inserts can repeat the payload length there, including for mapped values.
+            int length = ReadInt32LittleEndian(descriptor);
+            int secondary = ReadInt32LittleEndian(descriptor[4..]);
+            if (length < 0 || length > 0x3fffffff || length > db.Image.Length ||
+                (secondary != 0 && secondary != length))
                 throw new InvalidDataException("Invalid large value size.");
-            int length = (int)size;
             if (length <= Inline)
             {
                 if (descriptor.Length < 8 + length) throw new InvalidDataException("Truncated inline value.");
