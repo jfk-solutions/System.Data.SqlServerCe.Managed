@@ -90,7 +90,7 @@ CREATE TABLE currently supports simple column declarations with explicit nullabi
 
 Column defaults support numeric and string literals, NULL, GETDATE() and NEWID(). SQL INSERT uses defaults for omitted columns. Use DEFAULT in a VALUES list or an UPDATE assignment to request the declared value. Explicit NULL remains NULL. ALTER TABLE ADD applies the declared default to existing rows. Arbitrary SQL expressions are unsupported.
 
-Use `Id int IDENTITY(1,1) PRIMARY KEY` or `bigint IDENTITY` with an optional seed and nonzero increment. Omit the identity column from the INSERT column list. `SELECT @@IDENTITY` returns the last generated value in the current transaction or session as a decimal. Rolled back inserts consume numbers. Adding an identity to an existing table and SET IDENTITY_INSERT are unsupported.
+Use `Id int IDENTITY(1,1) PRIMARY KEY` or `bigint IDENTITY` with an optional seed and nonzero increment. Omit the identity column from the INSERT column list. `SELECT @@IDENTITY` returns the last generated value in the current transaction or session as a decimal. Rolled back inserts consume numbers. Use `SET IDENTITY_INSERT Tickets ON` to supply explicit values in SQL INSERT and `SET IDENTITY_INSERT Tickets OFF` to resume generation. Explicit values leave the counter and @@IDENTITY unchanged. Adding an identity to an existing table is unsupported.
 
 DROP TABLE releases owned heap, index and large-value pages and rejects tables referenced by other tables. Index keys support printable ASCII including dots, brackets and hyphens. Catalog sort weights have been tested with US English and German defaults.
 

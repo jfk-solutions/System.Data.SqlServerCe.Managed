@@ -324,6 +324,15 @@ internal sealed partial class Statement
 
         switch (verb)
         {
+            case "SET":
+                Require("IDENTITY_INSERT");
+                string target = Identifier();
+                bool enabled = Take("ON");
+                if (!enabled) Require("OFF");
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                connection.SetIdentityInsert(command.Transaction, target, enabled);
+                return (new DataTable(), -1);
             case "CREATE":
                 bool unique = Take("UNIQUE");
                 if (!unique && !Take("INDEX"))
@@ -433,8 +442,9 @@ internal sealed partial class Statement
                 row[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
             using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
             using var reservation = connection.GenerateIdentity(db, heap, row);
-            foreach (int i in changes.Keys)
-                if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
+            if (reservation != null)
+                foreach (int i in changes.Keys)
+                    if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
             var encoded = heap.Encode(row);
             connection.Insert(db, heap, encoded, batch ? heap.Decode(encoded) : row);
             reservation?.Accept();

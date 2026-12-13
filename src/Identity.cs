@@ -42,6 +42,18 @@ internal sealed partial class Sdf
     internal long IdentityId(string table) => ReadInt64BigEndian(catalog.Single(r =>
         Short(r, 15) == 4 && Short(r, 51) == 0 && Same(Name(r, 0), table)).AsSpan(17));
 
+    internal (string Name, long Id) IdentityTarget(string table)
+    {
+        var row = catalog.SingleOrDefault(r => Short(r, 15) == 1 && Same(Name(r, 1), table))
+            ?? throw new SqlCeException(new SqlCeError(0, -2147217865,
+                $"The specified table does not exist. [ {table} ]", [table, "", ""]));
+        if (!catalog.Any(r => Short(r, 15) == 4 && Same(Name(r, 0), table) &&
+            Identity.Read(r, pages[Int(row, 31)]) != null))
+            throw new SqlCeException(new SqlCeError(25136, -2147217860,
+                "Table does not have a IDENTITY column.", ["", "", ""]));
+        return (Name(row, 1), IdentityId(table));
+    }
+
     internal bool RestoreCounters(Dictionary<long, long> counters)
     {
         bool changed = false;
@@ -60,6 +72,24 @@ internal sealed partial class Sdf
 
 public sealed partial class SqlCeConnection
 {
+    (string Name, long Id)? sessionTarget, transactionTarget;
+
+    internal void SetIdentityInsert(SqlCeTransaction? tx, string table, bool enabled)
+    {
+        var db = Snapshot(tx, false);
+        var target = db.IdentityTarget(table);
+        ref var current = ref (tx == null ? ref sessionTarget : ref transactionTarget);
+        if (current is { } other && other.Id != target.Id)
+        {
+            if (!enabled) return;
+            throw new SqlCeException(new SqlCeError(25135, -2147217838,
+                "IDENTITY_INSERT is already ON for another table. Cannot perform SET operation for this table. " +
+                $"[ Other Table Name = {other.Name}, This Table Name = {target.Name} ]",
+                [other.Name, target.Name, ""]));
+        }
+        current = enabled ? target : null;
+    }
+
     readonly Dictionary<long, long> reserved = [];
     decimal? sessionIdentity, transactionIdentity;
     internal object LastIdentity => (object?)(transaction == null ? sessionIdentity : transactionIdentity) ?? DBNull.Value;
@@ -87,6 +117,15 @@ public sealed partial class SqlCeConnection
         int i = Array.FindIndex(heap.Columns, c => c.Identity != null);
         if (i < 0) return null;
         var column = heap.Columns[i];
+        var target = transaction == null ? sessionTarget : transactionTarget;
+        if (target is { } active && active.Id == db.IdentityId(heap.Name!))
+        {
+            if (values[i] is DBNull)
+                throw new SqlCeException(new SqlCeError(25005, -2147217873,
+                    $"The column cannot contain null values. [ Column name = {column.Name},Table name = {active.Name} ]",
+                    [column.Name, active.Name, ""]));
+            return null;
+        }
         long value = Identity.Next(heap.Root!);
         long next = checked(value + column.Identity!.Increment);
         values[i] = column.Code == CeType.Int ? (object)checked((int)value) : value;

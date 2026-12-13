@@ -503,6 +503,25 @@ try
     Check(Scalar("SELECT @@IDENTITY") is 4999999998m, "Failed statement identity.");
     try { ExecuteDdlOrDml("UPDATE Countdown SET Id=9"); throw new Exception("Identity update accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25546) { }
+    ExecuteDdlOrDml("SET IDENTITY_INSERT Tickets ON");
+    try { ExecuteDdlOrDml("SET IDENTITY_INSERT Countdown ON"); throw new Exception("Two identity overrides."); }
+    catch (SqlCeException e) when (e.NativeError == 25135) { }
+    try { ExecuteDdlOrDml("INSERT INTO Tickets(Payload) VALUES(8)"); throw new Exception("Missing explicit ID."); }
+    catch (SqlCeException e) when (e.NativeError == 25005) { }
+    ExecuteDdlOrDml("INSERT INTO Tickets(Id,Payload) VALUES(100,8)");
+    Check(Scalar("SELECT @@IDENTITY") is 4999999998m, "Explicit ID changed session value.");
+    using (var tx = ddl.Connection!.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        ExecuteDdlOrDml("SET IDENTITY_INSERT Countdown ON");
+        ExecuteDdlOrDml("INSERT INTO Countdown VALUES(91,70)");
+        Check(Scalar("SELECT @@IDENTITY") is DBNull, "Explicit ID changed transaction value.");
+        tx.Commit();
+    }
+    ddl.Transaction = null;
+    ExecuteDdlOrDml("INSERT INTO Tickets VALUES(101,9)");
+    ExecuteDdlOrDml("SET IDENTITY_INSERT Tickets OFF");
+    Check(Scalar("SELECT MAX(Id) FROM Tickets") is 101, "Explicit identity lost.");
     ExecuteDdlOrDml("CREATE TABLE Settings (Id int PRIMARY KEY, V int CONSTRAINT D_V DEFAULT (12), " +
         "Label nvarchar(20) DEFAULT N'茶''s', Stamp datetime DEFAULT GETDATE(), Token uniqueidentifier DEFAULT NEWID())");
     ExecuteDdlOrDml("INSERT INTO Settings(Id,V) VALUES(1, NULL)");

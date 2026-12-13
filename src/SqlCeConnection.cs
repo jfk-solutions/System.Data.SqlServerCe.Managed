@@ -119,6 +119,7 @@ public sealed partial class SqlCeConnection : DbConnection
             file = null;
             database = null;
             sessionIdentity = null;
+            sessionTarget = null;
             DatabaseIdentifier = null;
             OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
         }
@@ -236,6 +237,7 @@ public sealed partial class SqlCeConnection : DbConnection
         }
         reserved.Clear();
         transactionIdentity = null;
+        transactionTarget = null;
         pending = null;
         transaction = null;
     }
