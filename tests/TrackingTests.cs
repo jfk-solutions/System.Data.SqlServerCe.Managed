@@ -169,6 +169,31 @@ public static class TrackingTests
                     q.ExecuteNonQuery();
                     q.CommandText = "SELECT __sysInsertTxCsn FROM __sysOCSDeletedRows WHERE __sysInsertTxCsn=" + csn;
                     Check(object.Equals(q.ExecuteScalar(), csn), "Tombstone retained the uncommitted BSN.");
+                    q.CommandText = "SELECT COUNT(*) FROM __sysTxCommitSequence WHERE __sysTxBsn=" + firstBsn;
+                    long deleted = tracker.GetLastCommittedCsn();
+                    bool rejected = false;
+                    try { tracker.PurgeTransactionSequenceData(PurgeType.CsnBased, deleted + 1); }
+                    catch (InvalidOperationException) { rejected = true; }
+                    Check(rejected, "Sequence cleanup ignored outstanding tombstones.");
+                    tracker.PurgeTombstoneTableData("Records", PurgeType.CsnBased, csn);
+                    tracker.PurgeTransactionSequenceData(PurgeType.CsnBased, csn - 1);
+                    Check(object.Equals(q.ExecuteScalar(), 1), "Sequence entry purged before its CSN.");
+                    tracker.PurgeTransactionSequenceData(PurgeType.CsnBased, csn);
+                    Check(object.Equals(q.ExecuteScalar(), 0), "Sequence entry not purged at its CSN.");
+                    q.CommandText = "SELECT COUNT(*) FROM __sysOCSDeletedRows WHERE __sysInsertTxCsn=" + csn;
+                    tracker.PurgeTombstoneTableData("Records", PurgeType.TimeBased, 1);
+                    tracker.PurgeTombstoneTableData("KeysOnly", PurgeType.CsnBased, deleted);
+                    tracker.PurgeTombstoneTableData("Records", PurgeType.CsnBased, deleted - 1);
+                    Check(object.Equals(q.ExecuteScalar(), 1), "Tombstone purged too soon.");
+                    using (var tx = c.BeginTransaction())
+                    using (var local = new SqlCeChangeTracking(tx))
+                    {
+                        local.PurgeTombstoneTableData("Records", PurgeType.CsnBased, deleted);
+                        tx.Rollback();
+                    }
+                    Check(object.Equals(q.ExecuteScalar(), 1), "Purge escaped rollback.");
+                    tracker.PurgeTombstoneTableData("Records", PurgeType.CsnBased, deleted);
+                    Check(object.Equals(q.ExecuteScalar(), 0), "Tombstone not purged at its CSN.");
                 }
             }
         }
