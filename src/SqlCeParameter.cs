@@ -1,10 +1,11 @@
 using System.Collections;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Data.SqlTypes;
 
 namespace System.Data.SqlServerCe;
 
-public sealed class SqlCeParameter : DbParameter
+public sealed class SqlCeParameter : DbParameter, ICloneable
 {
     static readonly Dictionary<SqlDbType, DbType> Types = new()
     {
@@ -14,40 +15,169 @@ public sealed class SqlCeParameter : DbParameter
         [SqlDbType.Image] = DbType.Binary, [SqlDbType.NText] = DbType.String,
         [SqlDbType.Float] = DbType.Double, [SqlDbType.Real] = DbType.Single,
         [SqlDbType.UniqueIdentifier] = DbType.Guid, [SqlDbType.Bit] = DbType.Boolean,
-        [SqlDbType.DateTime] = DbType.DateTime, [SqlDbType.Decimal] = DbType.Decimal
+        [SqlDbType.DateTime] = DbType.DateTime, [SqlDbType.Decimal] = DbType.Decimal,
+        [SqlDbType.Money] = DbType.Currency, [SqlDbType.Binary] = DbType.Binary,
+        [SqlDbType.NChar] = DbType.StringFixedLength, [SqlDbType.Timestamp] = DbType.Binary
     };
-    SqlDbType? type;
+    SqlDbType type = SqlDbType.NVarChar;
+    bool explicitType;
+    object? data;
+    int size;
+    byte precision, scale;
+    string name = "", sourceColumn = "";
+    internal SqlCeParameterCollection? Owner { get; set; }
+
     public SqlCeParameter() { }
     public SqlCeParameter(string name, object value) { ParameterName = name; Value = value; }
-    public SqlCeParameter(string name, SqlDbType type) { ParameterName = name; SqlDbType = type; }
-    public SqlCeParameter(string name, SqlDbType type, int size) : this(name, type) => Size = size;
-    public SqlCeParameter(string name, SqlDbType type, int size, string sourceColumn) : this(name, type, size)
+    public SqlCeParameter(string name, SqlDbType dataType) { ParameterName = name; SqlDbType = dataType; }
+    public SqlCeParameter(string name, SqlDbType dataType, int size) : this(name, dataType) => Size = size;
+    public SqlCeParameter(string name, SqlDbType dataType, int size, string sourceColumn) : this(name, dataType, size)
         => SourceColumn = sourceColumn;
+
+    public SqlCeParameter(string parameterName, SqlDbType dbType, int size, bool isNullable,
+        byte precision, byte scale, string sourceColumn, DataRowVersion sourceVersion, object? value)
+        : this(parameterName, dbType, size, ParameterDirection.Input, isNullable, precision, scale,
+            sourceColumn, sourceVersion, value) { }
+
+    public SqlCeParameter(string parameterName, SqlDbType dbType, int size, ParameterDirection direction,
+        bool isNullable, byte precision, byte scale, string sourceColumn, DataRowVersion sourceVersion, object? value)
+        : this(parameterName, dbType, size, sourceColumn)
+    {
+        Direction = direction;
+        IsNullable = isNullable;
+        Precision = precision;
+        Scale = scale;
+        SourceVersion = sourceVersion;
+        Value = value;
+    }
+
+    static SqlDbType Infer(object value) => value switch
+    {
+        int or uint or SqlInt32 => SqlDbType.Int,
+        long or ulong or SqlInt64 => SqlDbType.BigInt,
+        short or ushort or SqlInt16 => SqlDbType.SmallInt,
+        byte or sbyte or SqlByte => SqlDbType.TinyInt,
+        byte[] or SqlBinary => SqlDbType.VarBinary,
+        double or SqlDouble => SqlDbType.Float,
+        float or SqlSingle => SqlDbType.Real,
+        Guid or SqlGuid => SqlDbType.UniqueIdentifier,
+        bool or SqlBoolean => SqlDbType.Bit,
+        DateTime or SqlDateTime => SqlDbType.DateTime,
+        decimal or SqlDecimal => SqlDbType.Decimal,
+        SqlMoney => SqlDbType.Money,
+        string or char or SqlString => SqlDbType.NVarChar,
+        _ => throw new ArgumentException($"No SQL CE type for {value.GetType()}.")
+    };
 
     public SqlDbType SqlDbType
     {
-        get => type ?? (Value switch
+        get => type;
+        set
         {
-            int => SqlDbType.Int, long => SqlDbType.BigInt, short => SqlDbType.SmallInt,
-            byte => SqlDbType.TinyInt, byte[] => SqlDbType.VarBinary, double => SqlDbType.Float,
-            float => SqlDbType.Real, Guid => SqlDbType.UniqueIdentifier, bool => SqlDbType.Bit,
-            DateTime => SqlDbType.DateTime, decimal => SqlDbType.Decimal, _ => SqlDbType.NVarChar
-        });
-        set => type = value;
+            if (!Types.ContainsKey(value)) throw new ArgumentException($"Unsupported SQL CE type {value}.");
+            type = value;
+            explicitType = true;
+        }
     }
+
     public override DbType DbType
     {
-        get => Types[SqlDbType];
-        set => SqlDbType = Types.First(p => p.Value == value).Key;
+        get => Types[type];
+        set => SqlDbType = value switch
+        {
+            DbType.SByte => SqlDbType.TinyInt,
+            DbType.UInt16 => SqlDbType.SmallInt,
+            DbType.UInt32 => SqlDbType.Int,
+            DbType.UInt64 => SqlDbType.BigInt,
+            DbType.Binary => SqlDbType.VarBinary,
+            DbType.String => SqlDbType.NVarChar,
+            _ => Types.ContainsValue(value) ? Types.First(p => p.Value == value).Key :
+                throw new ArgumentException($"Unsupported DbType {value}.")
+        };
     }
-    public override void ResetDbType() => type = null;
-    public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
+
+    public override void ResetDbType() => SqlDbType = SqlDbType.NVarChar;
+    public override ParameterDirection Direction
+    {
+        get => ParameterDirection.Input;
+        set
+        {
+            if (value != ParameterDirection.Input)
+                throw new InvalidOperationException($"Invalid direction '{value}' for '{ParameterName}' parameter.");
+        }
+    }
+
     public override bool IsNullable { get; set; }
-    [AllowNull] public override string ParameterName { get; set; } = "";
-    [AllowNull] public override string SourceColumn { get; set; } = "";
-    public override object? Value { get; set; }
-    public override bool SourceColumnNullMapping { get; set; }
-    public override int Size { get; set; }
+    [AllowNull]
+    public override string ParameterName
+    {
+        get => name;
+        set
+        {
+            Owner?.CheckName(value ?? "", this);
+            name = value ?? "";
+        }
+    }
+    [AllowNull] public override string SourceColumn { get => sourceColumn; set => sourceColumn = value ?? ""; }
+    public override DataRowVersion SourceVersion { get; set; } = DataRowVersion.Current;
+    public override bool SourceColumnNullMapping { get => false; set { } }
+    public int Offset { get => 0; set { } }
+    public override int Size
+    {
+        get => size;
+        set => size = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(Size));
+    }
+    public override byte Precision
+    {
+        get => precision;
+        set => precision = value <= 38 ? value : throw new ArgumentOutOfRangeException(nameof(Precision));
+    }
+    public override byte Scale
+    {
+        get => scale;
+        set => scale = value <= precision ? value : throw new ArgumentOutOfRangeException(nameof(Scale));
+    }
+
+    public override object? Value
+    {
+        get => data;
+        set
+        {
+            if (!explicitType && value is not (null or DBNull))
+            {
+                type = Infer(value);
+                var number = value switch
+                {
+                    decimal d => new SqlDecimal(d), SqlDecimal sql => sql, _ => SqlDecimal.Null
+                };
+                precision = number.IsNull ? (byte)0 : number.Precision;
+                scale = number.IsNull ? (byte)0 : number.Scale;
+            }
+            data = value;
+        }
+    }
+
+    internal object Bind()
+    {
+        object value = RecordValues.Unwrap(data) ?? throw new ArgumentNullException(ParameterName);
+        if (size == 0) return value;
+        return value switch
+        {
+            string s when s.Length > size => s[..size],
+            byte[] b when b.Length > size => b[..size],
+            _ => value
+        };
+    }
+
+    public override string ToString() => name;
+
+    object ICloneable.Clone()
+    {
+        var copy = (SqlCeParameter)MemberwiseClone();
+        copy.Owner = null;
+        if (data is ICloneable cloneable) copy.data = cloneable.Clone();
+        return copy;
+    }
 }
 
 public sealed class SqlCeParameterCollection : DbParameterCollection
@@ -56,9 +186,55 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     internal SqlCeParameterCollection() { }
     public override int Count => items.Count;
     public override object SyncRoot => ((ICollection)items).SyncRoot;
-    public new SqlCeParameter this[int i] { get => items[i]; set => items[i] = value; }
-    public new SqlCeParameter this[string name] { get => items[IndexOf(name)]; set => items[IndexOf(name)] = value; }
-    public SqlCeParameter Add(SqlCeParameter value) { items.Add(value); return value; }
+    public override bool IsReadOnly => false;
+    public override bool IsFixedSize => false;
+    public override bool IsSynchronized => false;
+    public new SqlCeParameter this[int i]
+    {
+        get => (uint)i < (uint)Count ? items[i] : throw new IndexOutOfRangeException($"Parameter index {i}.");
+        set
+        {
+            var old = this[i];
+            if (ReferenceEquals(old, value)) return;
+            Attach(value, old);
+            old.Owner = null;
+            items[i] = value;
+        }
+    }
+
+    int Find(string name)
+    {
+        int i = IndexOf(name);
+        return i >= 0 ? i : throw new IndexOutOfRangeException(name);
+    }
+    public new SqlCeParameter this[string name] { get => this[Find(name)]; set => this[Find(name)] = value; }
+
+    internal void CheckName(string name, SqlCeParameter? except)
+    {
+        int index = IndexOf(name);
+        if (index >= 0 && items[index] != except) throw new ArgumentException("Duplicate parameter name.");
+    }
+
+    void Attach(SqlCeParameter parameter, SqlCeParameter? replacing)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        if (parameter.Owner != null) throw new ArgumentException("The parameter already belongs to a collection.");
+        if (parameter.ParameterName.Length == 0)
+        {
+            int id = 1;
+            while (Contains("Parameter" + id)) id++;
+            parameter.ParameterName = "Parameter" + id;
+        }
+        CheckName(parameter.ParameterName, replacing);
+        parameter.Owner = this;
+    }
+
+    public SqlCeParameter Add(SqlCeParameter value)
+    {
+        Attach(value, null);
+        items.Add(value);
+        return value;
+    }
     public SqlCeParameter AddWithValue(string name, object value) => Add(new SqlCeParameter(name, value));
     public SqlCeParameter Add(string name, object value) => AddWithValue(name, value);
     public SqlCeParameter Add(string name, SqlDbType type) => Add(new SqlCeParameter(name, type));
@@ -67,7 +243,11 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         => Add(new SqlCeParameter(name, type, size, sourceColumn));
     public override int Add(object value) { Add((SqlCeParameter)value); return Count - 1; }
     public override void AddRange(Array values) { foreach (var v in values) Add(v!); }
-    public override void Clear() => items.Clear();
+    public override void Clear()
+    {
+        foreach (var item in items) item.Owner = null;
+        items.Clear();
+    }
     public override bool Contains(object value) => IndexOf(value) >= 0;
     public override bool Contains(string value) => IndexOf(value) >= 0;
     public override void CopyTo(Array array, int index) => ((ICollection)items).CopyTo(array, index);
@@ -75,10 +255,25 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     public override int IndexOf(object value) => value is SqlCeParameter p ? items.IndexOf(p) : -1;
     public override int IndexOf(string name) => items.FindIndex(p =>
         p.ParameterName.TrimStart('@').Equals(name.TrimStart('@'), StringComparison.OrdinalIgnoreCase));
-    public override void Insert(int index, object value) => items.Insert(index, (SqlCeParameter)value);
-    public override void Remove(object value) => items.Remove((SqlCeParameter)value);
-    public override void RemoveAt(int index) => items.RemoveAt(index);
-    public override void RemoveAt(string name) => RemoveAt(IndexOf(name));
+    public override void Insert(int index, object value)
+    {
+        if ((uint)index > (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));
+        var parameter = (SqlCeParameter)value;
+        Attach(parameter, null);
+        items.Insert(index, parameter);
+    }
+    public override void Remove(object value)
+    {
+        int index = IndexOf(value);
+        if (index < 0) throw new ArgumentException("Parameter not in collection.");
+        RemoveAt(index);
+    }
+    public override void RemoveAt(int index)
+    {
+        this[index].Owner = null;
+        items.RemoveAt(index);
+    }
+    public override void RemoveAt(string name) => RemoveAt(Find(name));
     protected override DbParameter GetParameter(int index) => this[index];
     protected override DbParameter GetParameter(string name) => this[name];
     protected override void SetParameter(int index, DbParameter value) => this[index] = (SqlCeParameter)value;

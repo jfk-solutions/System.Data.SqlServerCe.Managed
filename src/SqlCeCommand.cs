@@ -72,11 +72,11 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[[^\]]+\]|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[[^\]]+\]|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
-    int position;
+    int position, parameterIndex;
     DateTime? timestamp;
 
     internal Statement(SqlCeCommand command)
@@ -98,6 +98,9 @@ internal sealed partial class Statement
             tokens.Add(match.Groups[1].Value);
             i += match.Length;
         }
+        if (tokens.Contains("?") && tokens.Any(t => t.StartsWith('@')))
+            throw new SqlCeException(new SqlCeError(25573, -2147217900,
+                "Query cannot use both named and unnamed parameters at the same time.", ["", "", ""]));
     }
 
     static Exception Syntax() => new NotSupportedException("Unsupported SQL statement.");
@@ -134,7 +137,17 @@ internal sealed partial class Statement
         }
         string token = Next();
         object value;
-        if (token[0] == '@') value = command.Parameters[token].Value ?? throw new InvalidOperationException(token);
+        if (token[0] is '@' or '?')
+        {
+            if (command.Parameters.Count == 0)
+            {
+                var error = new SqlCeError(25950, -2147217904,
+                    "A parameter is missing. [ Parameter ordinal = 1 ]", ["", "", ""]);
+                error.NumericErrorParameters[0] = 1;
+                throw new SqlCeException(error);
+            }
+            value = (token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token]).Bind();
+        }
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
         else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
         else throw Syntax();
