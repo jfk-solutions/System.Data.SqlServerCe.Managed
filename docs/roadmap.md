@@ -30,6 +30,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.
 - [x] Verify primary key ordering after managed edits and native duplicate rejection on managed primary and unique constraints.
 - [x] Verify managed and native foreign key checks, nullable references, restricted deletion and ON DELETE CASCADE with transaction rollback.
+- [x] Add multiple columns to populated tables transactionally, including indexed and encrypted tables. Verify native reads and writes after the layout change.
 - [ ] Implement remaining creation options, DDL, self references, update cascades, generated values and change tracking.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.

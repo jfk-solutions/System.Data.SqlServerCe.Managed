@@ -172,11 +172,11 @@ internal sealed partial class Statement
         return new(name, columns, parent, targets, cascade);
     }
 
-    void CreateTable(SqlCeConnection connection)
+    void DefineTable(SqlCeConnection connection, bool alter)
     {
         Require("TABLE");
         string table = Identifier();
-        Require("(");
+        Require(alter ? "ADD" : "(");
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
         var references = new List<ForeignKeyDefinition>();
@@ -239,11 +239,16 @@ internal sealed partial class Statement
             else { offset = fixedBytes; fixedBytes += size; }
             columns.Add(new Column(name, code, size, offset, nullable, precision, scale));
         } while (Take(","));
-        Require(")");
+        if (!alter) Require(")");
         Take(";");
         if (position != tokens.Count || columns.Sum(c => c.Long ? 256 : c.Size) > 8000) throw Syntax();
         var db = connection.Snapshot(command.Transaction, true);
-        db.CreateTable(table, columns, keys, references);
+        if (alter)
+        {
+            if (keys.Count != 0 || references.Count != 0) throw Syntax();
+            db.AppendColumns(table, columns);
+        }
+        else db.CreateTable(table, columns, keys, references);
         connection.Apply(db);
     }
 
@@ -258,7 +263,8 @@ internal sealed partial class Statement
         switch (verb)
         {
             case "CREATE":
-                CreateTable(connection);
+            case "ALTER":
+                DefineTable(connection, verb == "ALTER");
                 return (new DataTable(), -1);
             case "SELECT":
                 var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);

@@ -151,6 +151,13 @@ try {
         $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
         if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }
     }
+    $command.CommandText = "SELECT Flag, Note, Stamp, Later FROM Batch0 WHERE Id = 0"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or !$reader.GetBoolean(0) -or $reader.GetString(1) -cne "appended" -or
+        $reader.GetInt64(2) -ne 9876543210 -or !$reader.IsDBNull(3)) { throw "Native ALTER verification failed." }
+    $reader.Dispose()
+    $command.CommandText = "UPDATE Batch0 SET Later = 'native' WHERE Id = 0"
+    if ($command.ExecuteNonQuery() -ne 1) { throw "Native update of appended column failed." }
     $command.CommandText = "SELECT Title, Price, Available FROM Products WHERE Id = 1"
     $reader = $command.ExecuteReader()
     if (!$reader.Read() -or $reader.GetString(0) -cne [string][char]0x8336 -or

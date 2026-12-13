@@ -68,6 +68,8 @@ internal static class LargeValueTests
                 db.Open();
                 command.Transaction = null;
                 command.CommandType = CommandType.Text;
+                command.CommandText = "ALTER TABLE Payloads ADD Marker bit, Caption nvarchar(32)";
+                command.ExecuteNonQuery();
                 command.CommandText = "SELECT Payload, Notes, Label FROM Payloads WHERE Id = 77";
                 using (var reader = command.ExecuteReader())
                 {

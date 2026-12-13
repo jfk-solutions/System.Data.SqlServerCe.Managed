@@ -54,6 +54,8 @@ if (args is ["--after-native", var nativePath])
     schemaDb.Open();
     using var schemaQuery = new SqlCeCommand("SELECT Title FROM Products WHERE Id = 2", schemaDb);
     Check((string)schemaQuery.ExecuteScalar()! == "native", "Native write to managed table.");
+    schemaQuery.CommandText = "SELECT Later FROM Batch0 WHERE Id = 0";
+    Check((string)schemaQuery.ExecuteScalar()! == "native", "Native update of appended column.");
     schemaQuery.CommandText = "SELECT COUNT(*) FROM [Order Details]";
     Check((int)schemaQuery.ExecuteScalar()! == 0, "Native cascade persisted.");
     schemaQuery.CommandText = "SELECT KeyId FROM NativeExtension";
@@ -155,6 +157,27 @@ try
         ddl.CommandText = $"INSERT INTO Batch{i} VALUES({i}, 'batch', 2, 3)";
         ddl.ExecuteNonQuery();
     }
+    using (var tx = db.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        ddl.CommandText = "ALTER TABLE Batch0 ADD Temporary int";
+        ddl.ExecuteNonQuery();
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
+    ddl.CommandText = "ALTER TABLE Batch0 ADD Missing int NOT NULL";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Added required column without a value."); }
+    catch (NoNullAllowedException) { }
+    ddl.CommandText = "ALTER TABLE Batch0 ADD Flag bit, Note nvarchar(20), Stamp bigint, Extra image, RankNo int";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "SELECT * FROM Batch0";
+    using (var r = ddl.ExecuteReader())
+        Check(r.FieldCount == 9 && r.Read() && r.GetString(1) == "batch" && r.GetInt32(3) == 3 &&
+            Enumerable.Range(4, 5).All(r.IsDBNull), "Appended null columns.");
+    ddl.CommandText = "UPDATE Batch0 SET Flag = 1, Note = 'appended', Stamp = 9876543210 WHERE Id = 0";
+    Check(ddl.ExecuteNonQuery() == 1, "Write added columns.");
+    ddl.CommandText = "ALTER TABLE Batch0 ADD Later nvarchar(15)";
+    ddl.ExecuteNonQuery();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
     ddl.ExecuteNonQuery();
     using (var meta = db.CreateCommand())

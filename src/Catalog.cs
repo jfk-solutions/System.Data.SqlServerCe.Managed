@@ -27,15 +27,7 @@ internal sealed partial class Sdf
                 columns[i] = columns[i] with { Nullable = false };
             }
 
-        var index = pages[1028];
-        if (Int(index, 4) >> 20 != 6 || (Int(index, 16) & 4095) != 1027 ||
-            catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
-            throw new NotSupportedException("Unsupported catalog index.");
-
-        // Rebuilding an existing index is safe only when the current collation,
-        // record positions and key encoding agree with our generated entries.
-        ValidateCatalogIndex(index, CatalogEntries(catalogPointers));
-
+        ValidateCatalog();
         var root = AllocatePage(3, 0);
         int objectId = Int(pages[0], 24);
         var table = CatalogRecord("__SysObjects", name);
@@ -46,7 +38,56 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(table.AsSpan(31), Int(root, 4) & Mask);
         catalog.Add(table);
 
-        for (int i = 0; i < columns.Count; i++)
+        AddColumns(name, columns, 0, ref objectId);
+        for (int i = 0; i < keys.Count; i++)
+            AddKey(name, columns, keys[i], i, ref objectId);
+        WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
+        foreach (var reference in references)
+            AddForeignKey(name, columns, reference, ref objectId);
+
+        WriteInt64BigEndian(table.AsSpan(17), objectId);
+        SaveCatalog(objectId);
+    }
+
+    internal void AppendColumns(string name, List<Column> additions)
+    {
+        ValidateCatalog();
+        var table = catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), name));
+        name = Name(table, 1);
+        var original = Table(name, true);
+        var columns = original.Columns.ToList();
+        int bits = columns.Count(c => c.Bit);
+        int variables = columns.Count(c => c.Variable);
+        int bytes = columns.Where(c => !c.Bit && !c.Variable).Sum(c => c.Size);
+        foreach (var column in additions)
+        {
+            if (column.Name.Length is 0 or > 128 || columns.Any(c => Same(c.Name, column.Name)))
+                throw new ArgumentException("Invalid or duplicate column name.");
+            if (!column.Nullable && original.Rows.Count != 0)
+                throw new NoNullAllowedException(column.Name);
+            int position = column.Bit ? bits : column.Variable ? variables : bytes;
+            columns.Add(column with { Position = position + column.Position });
+        }
+        if (columns.Count > 1024 || columns.Sum(c => c.Long ? 256 : c.Size) > 8000)
+            throw new NotSupportedException("Table exceeds supported row size.");
+
+        var expanded = new Heap(columns.ToArray(), [], original.Root)
+        {
+            Name = name,
+            Indexes = original.Indexes,
+            LongValues = original.LongValues
+        };
+        foreach (var row in original.Rows) expanded.Rows.Add(expanded.Expand(original, row));
+
+        int objectId = Int(pages[0], 24);
+        AddColumns(name, columns, original.Columns.Length, ref objectId);
+        Save(expanded);
+        SaveCatalog(objectId);
+    }
+
+    void AddColumns(string name, List<Column> columns, int start, ref int objectId)
+    {
+        for (int i = start; i < columns.Count; i++)
         {
             var c = columns[i];
             var r = CatalogRecord(name, c.Name);
@@ -82,14 +123,23 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
             catalog.Add(r);
         }
+    }
 
-        for (int i = 0; i < keys.Count; i++)
-            AddKey(name, columns, keys[i], i, ref objectId);
-        WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
-        foreach (var reference in references)
-            AddForeignKey(name, columns, reference, ref objectId);
+    void ValidateCatalog()
+    {
+        var index = pages[1028];
+        if (Int(index, 4) >> 20 != 6 || (Int(index, 16) & 4095) != 1027 ||
+            catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
+            throw new NotSupportedException("Unsupported catalog index.");
 
-        WriteInt64BigEndian(table.AsSpan(17), objectId);
+        // Rebuilding an existing index is safe only when the current collation,
+        // record positions and key encoding agree with our generated entries.
+        ValidateCatalogIndex(index, CatalogEntries(catalogPointers));
+    }
+
+    void SaveCatalog(int objectId)
+    {
+        var index = pages[1028];
         WriteInt32LittleEndian(pages[0].AsSpan(24), checked(objectId + 1));
         Store(pages[0]);
         var pointers = Save(new Heap([], catalog, pages[1027]));

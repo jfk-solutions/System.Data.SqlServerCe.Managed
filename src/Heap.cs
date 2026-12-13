@@ -163,6 +163,28 @@ internal sealed class Heap
         return values;
     }
 
+    // Appending nullable columns moves both bitmaps and the variable directory.
+    // Copy the payload verbatim to retain compressed strings and long-value page IDs.
+    internal byte[] Expand(Heap source, byte[] row)
+    {
+        if (row.Length < source.payload || ReadInt32LittleEndian(row.AsSpan(4)) != source.Columns.Length)
+            throw new InvalidDataException("Unexpected row layout.");
+        int length = row.Length - source.payload;
+        var result = new byte[payload + length];
+        WriteInt32LittleEndian(result.AsSpan(4), Columns.Length);
+        row.AsSpan(8, source.bitStart - 8).CopyTo(result.AsSpan(8));
+        for (int i = source.Columns.Length; i < Columns.Length; i++)
+            result[8 + i / 8] |= (byte)(1 << (i % 8));
+        row.AsSpan(source.bitStart, source.fixedStart - source.bitStart).CopyTo(result.AsSpan(bitStart));
+        row.AsSpan(source.fixedStart, source.directory - source.fixedStart).CopyTo(result.AsSpan(fixedStart));
+        int entries = source.payload - source.directory;
+        row.AsSpan(source.directory, entries).CopyTo(result.AsSpan(directory));
+        for (int pos = directory + entries; pos < payload; pos += 2)
+            WriteUInt16LittleEndian(result.AsSpan(pos), checked((ushort)length));
+        row.AsSpan(source.payload).CopyTo(result.AsSpan(payload));
+        return result;
+    }
+
     internal byte[] Encode(object[] values)
     {
         var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Size))];
