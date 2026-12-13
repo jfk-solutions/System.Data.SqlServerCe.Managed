@@ -149,6 +149,17 @@ try {
     if ($command.ExecuteScalar() -ne 0.75) { throw "Second native table read failed." }
     $command.CommandText = "INSERT INTO Products VALUES(2, 'native', 5.25, 0)"
     if ($command.ExecuteNonQuery() -ne 1) { throw "Native write to managed schema failed." }
+    foreach ($sql in @("INSERT INTO Products VALUES(1, 'duplicate', 1, 0)",
+                       "INSERT INTO [Order Details] VALUES(99, 25, 0.1)")) {
+        $command.CommandText = $sql
+        try {
+            [void]$command.ExecuteNonQuery()
+            throw "Native provider accepted duplicate key."
+        }
+        catch {
+            if ($_.Exception.InnerException.NativeError -ne 25016) { throw }
+        }
+    }
     $command.CommandText = "CREATE TABLE NativeExtension (KeyId int NOT NULL)"
     [void]$command.ExecuteNonQuery()
     $command.CommandText = "INSERT INTO NativeExtension VALUES(12345)"

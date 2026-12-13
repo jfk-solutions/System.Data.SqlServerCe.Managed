@@ -85,7 +85,7 @@ try
     using var db = new SqlCeConnection(builder.ConnectionString);
     db.Open();
     using var ddl = db.CreateCommand();
-    ddl.CommandText = "CREATE TABLE Products (Id int NOT NULL, Title nvarchar(60), Price money, Available bit)";
+    ddl.CommandText = "CREATE TABLE Products (Id bigint PRIMARY KEY, Title nvarchar(60), Price money, Available bit)";
     using (var tx = db.BeginTransaction())
     {
         ddl.Transaction = tx;
@@ -99,15 +99,18 @@ try
     ddl.CommandText = "CREATE TABLE Rejected (Q int, q bigint)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Duplicate column allowed."); }
     catch (ArgumentException) { }
-    ddl.CommandText = "CREATE TABLE Unsupported (Id int PRIMARY KEY)";
+    ddl.CommandText = "CREATE TABLE Unsupported (Id int DEFAULT 5)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Discarded a constraint."); }
     catch (NotSupportedException) { }
     ddl.CommandText = "INSERT INTO Products VALUES (1, N'茶', 1.2345, 1)";
     Check(ddl.ExecuteNonQuery() == 1, "Insert into new table.");
-    ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id int, Quantity smallint, Discount numeric(10,2))";
+    ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity))";
     ddl.ExecuteNonQuery();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
     ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO [Order Details] VALUES(2, 25, 0.25)";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Unique constraint ignored."); }
+    catch (SqlCeException e) when (e.NativeError == 25016) { }
     db.Close();
     db.Open();
     ddl.CommandText = "SELECT Title FROM Products WHERE Id = 1";

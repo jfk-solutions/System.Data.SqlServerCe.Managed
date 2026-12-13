@@ -2,6 +2,13 @@
 
 Track storage interoperability, API shape and observable behavior separately. Check an item only when reproducible tests demonstrate it. Start with Microsoft.SqlServer.Compact 4.0.8876.1 and record version-specific differences explicitly.
 
+## Current priority
+
+1. Exercise parameterized reads, adapter fills, table-direct commands, updatable result sets, transactions and provider errors.
+2. Round-trip bigint primary keys, unique constraints, composite keys, foreign keys with cascades and schema discovery.
+3. Support password-protected CE 4 files, size options, image values, multi-page catalogs and larger indexes.
+4. Compare schema migration, upgrade, joins and filtered updates with the reference engine.
+
 ## 1. Reference and storage
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
@@ -18,6 +25,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.
+- [x] Verify primary key ordering after managed edits and native duplicate rejection on managed primary and unique constraints.
 - [ ] Implement remaining creation options, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.

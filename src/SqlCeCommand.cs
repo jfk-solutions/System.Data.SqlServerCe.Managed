@@ -113,15 +113,38 @@ internal sealed class Statement
         return n;
     }
 
+    KeyDefinition? Key(string? column)
+    {
+        string? name = Take("CONSTRAINT") ? Identifier() : null;
+        bool primary = Take("PRIMARY");
+        if (primary) Require("KEY");
+        else if (!Take("UNIQUE"))
+        {
+            if (name != null) throw Syntax();
+            return null;
+        }
+        if (column != null) return new(name, primary, [column]);
+        Require("(");
+        var columns = Names();
+        Require(")");
+        return new(name, primary, columns);
+    }
+
     void CreateTable(SqlCeConnection connection)
     {
         Require("TABLE");
         string table = Identifier();
         Require("(");
         var columns = new List<Column>();
+        var keys = new List<KeyDefinition>();
         int bits = 0, variables = 0, fixedBytes = 0;
         do
         {
+            if (Key(null) is { } constraint)
+            {
+                keys.Add(constraint);
+                continue;
+            }
             string name = Identifier();
             string type = Next().ToUpperInvariant();
             if (type == "INTEGER") type = "INT";
@@ -160,6 +183,7 @@ internal sealed class Statement
             };
             bool nullable = !Take("NOT");
             if (nullable) Take("NULL"); else Require("NULL");
+            if (Key(name) is { } inline) keys.Add(inline);
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary) offset = variables++;
@@ -170,7 +194,7 @@ internal sealed class Statement
         Take(";");
         if (position != tokens.Count || columns.Sum(c => c.Size) > 8000) throw Syntax();
         var db = connection.Snapshot(command.Transaction, true);
-        db.CreateTable(table, columns);
+        db.CreateTable(table, columns, keys);
         connection.Apply(db);
     }
 

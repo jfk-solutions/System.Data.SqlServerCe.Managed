@@ -3,9 +3,11 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
 
+internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Columns);
+
 internal sealed partial class Sdf
 {
-    internal void CreateTable(string name, List<Column> columns)
+    internal void CreateTable(string name, List<Column> columns, List<KeyDefinition> keys)
     {
         if (name.StartsWith("__", StringComparison.Ordinal) || name.Length is 0 or > 128 ||
             columns.Any(c => c.Name.Length is 0 or > 128) ||
@@ -14,9 +16,19 @@ internal sealed partial class Sdf
         if (catalog.Any(r => Short(r, 15) == 1 && Name(r, 1).Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Table already exists.");
 
+        if (columns.Count == 0 || keys.Count(k => k.Primary) > 1)
+            throw new ArgumentException("Expected columns and at most one primary key.");
+        foreach (var key in keys.Where(k => k.Primary))
+            foreach (var column in key.Columns)
+            {
+                int i = columns.FindIndex(c => c.Name.Equals(column, StringComparison.OrdinalIgnoreCase));
+                if (i < 0) throw new ArgumentException("Unknown primary key column.");
+                columns[i] = columns[i] with { Nullable = false };
+            }
+
         var index = pages[1028];
         if (Int(index, 4) >> 20 != 6 || Int(index, 24) != catalog.Count ||
-            Leaves(1027).Count() > 1 || catalog.Any(r => Short(r, 15) is not (1 or 4)))
+            Leaves(1027).Count() > 1 || catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
             throw new NotSupportedException("Expected a single catalog leaf and a simple catalog index.");
 
         // Rebuilding an existing index is safe only when the current collation,
@@ -79,6 +91,10 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
             catalog.Add(r);
         }
+
+        for (int i = 0; i < keys.Count; i++)
+            AddKey(name, columns, keys[i], i, ref objectId);
+        WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
 
         if (catalog.Sum(r => r.Length + 4) > Size - 24)
             throw new NotSupportedException("Catalog requires another data page.");

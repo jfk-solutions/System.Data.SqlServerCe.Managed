@@ -1,3 +1,4 @@
+using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -7,6 +8,85 @@ internal sealed record TableIndex(string Table, string Name, int Page, bool Uniq
 
 internal sealed partial class Sdf
 {
+    void AddKey(string table, List<Column> columns, KeyDefinition key, int ordinal, ref int objectId)
+    {
+        var prefix = key.Primary ? "PK" : "UQ";
+        string name = key.Name ?? $"{prefix}__{table}__{++objectId:X16}";
+        if (name.Length > 128 || catalog.Any(r => Short(r, 15) == 8 &&
+            Name(r, 1).Equals(name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("Invalid or duplicate constraint name.");
+        if (key.Columns.Count is < 1 or > 16 ||
+            key.Columns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != key.Columns.Count)
+            throw new ArgumentException("Invalid key column list.");
+
+        var parts = new byte[20 * key.Columns.Count];
+        var stats = new byte[68 + 8 * key.Columns.Count];
+        WriteInt32LittleEndian(stats, stats.Length - 8);
+        WriteInt16LittleEndian(stats.AsSpan(30), (short)key.Columns.Count);
+        WriteInt32LittleEndian(stats.AsSpan(64), 1);
+        for (int i = 0; i < key.Columns.Count; i++)
+        {
+            int id = columns.FindIndex(c => c.Name.Equals(key.Columns[i], StringComparison.OrdinalIgnoreCase));
+            if (id < 0) throw new ArgumentException("Unknown key column.");
+            var c = columns[id];
+            WriteInt32LittleEndian(parts.AsSpan(20 * i), id | (int)c.Code << 14);
+            WriteInt32LittleEndian(parts.AsSpan(20 * i + 8), 0x30001);
+            WriteSingleLittleEndian(stats.AsSpan(72 + i * 8), 1f);
+            if (i == 0)
+            {
+                int kind = c.Code switch
+                {
+                    CeType.Int => 0, CeType.TinyInt => 1, CeType.SmallInt => 2,
+                    CeType.BigInt => 3, CeType.NVarChar => 7,
+                    _ => throw new NotSupportedException($"Unsupported key type {c.Code}.")
+                };
+                WriteInt32LittleEndian(stats.AsSpan(52), kind);
+                if (c.Variable) WriteInt32LittleEndian(stats.AsSpan(56), c.Size);
+            }
+        }
+
+        var leaf = AllocatePage(6, 0);
+        Store(leaf);
+        var record = CatalogRecord(table, name);
+        int start = record.Length;
+        Array.Resize(ref record, start + parts.Length + stats.Length);
+        record[8] = 128;
+        record[9] = record[10] = record[12] = 255;
+        record[11] = 192;
+        record[13] = 128;
+        record[14] = 1;
+        record[15] = 2;
+        WriteInt64BigEndian(record.AsSpan(17), objectId + 3);
+        WriteUInt16LittleEndian(record.AsSpan(25), (ushort)ordinal);
+        WriteInt32LittleEndian(record.AsSpan(55), Int(leaf, 4) & Mask);
+        record[59] = key.Primary ? (byte)1 : (byte)0;
+        parts.CopyTo(record, start);
+        stats.CopyTo(record, start + parts.Length);
+        WriteUInt16LittleEndian(record.AsSpan(81), (ushort)(start - 93 + parts.Length));
+        for (int i = 83; i <= 91; i += 2)
+            WriteUInt16LittleEndian(record.AsSpan(i), (ushort)(record.Length - 93));
+        catalog.Add(record);
+
+        var constraint = CatalogRecord(table, name);
+        start = constraint.Length;
+        Array.Resize(ref constraint, start + name.Length + 1);
+        constraint[8] = 128;
+        constraint[9] = constraint[10] = 255;
+        constraint[11] = 63;
+        constraint[12] = 243;
+        constraint[15] = 8;
+        WriteInt64BigEndian(constraint.AsSpan(17), objectId + 2);
+        constraint[25] = constraint[26] = 255;
+        constraint[61] = key.Primary ? (byte)0 : (byte)1;
+        constraint.AsSpan(65, 8).Fill(255);
+        constraint[84] |= 128;
+        Encoding.ASCII.GetBytes(name, constraint.AsSpan(start));
+        for (int i = 85; i <= 91; i += 2)
+            WriteUInt16LittleEndian(constraint.AsSpan(i), (ushort)(constraint.Length - 93));
+        catalog.Add(constraint);
+        objectId += 4;
+    }
+
     TableIndex ReadIndex(byte[] row, Column[] columns)
     {
         int start = 93 + (Short(row, 79) & 32767);
@@ -26,7 +106,7 @@ internal sealed partial class Sdf
         if (!pages.TryGetValue(page, out var leaf) || Int(leaf, 4) >> 20 != 6 ||
             Int(leaf, 16) != 0 || Int(leaf, 20) != 0 || Short(row, 59) > 1)
             throw new NotSupportedException("Writing this index requires a different tree or null policy.");
-        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, (row[14] & 1) != 0, parts.ToArray());
+        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, parts.ToArray());
     }
 
     static byte[] KeyPart(object value, Column column)
