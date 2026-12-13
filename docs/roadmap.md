@@ -39,6 +39,9 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
+- [x] Discover composite keys and foreign keys through INFORMATION_SCHEMA. Run the same join and nested IN query on both providers.
+- [x] Test compound predicates for UPDATE and DELETE, qualified projections, aliases, DISTINCT and ORDER BY.
+- [ ] Extend metadata to generated columns and advanced indexes, implement correlated subqueries and compare collation behavior.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [ ] Implement remaining transactions, result sets, updatable records, table-direct access, ranges and seeks.

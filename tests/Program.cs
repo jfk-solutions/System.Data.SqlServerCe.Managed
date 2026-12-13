@@ -157,6 +157,36 @@ try
     }
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
     ddl.ExecuteNonQuery();
+    using (var meta = db.CreateCommand())
+    {
+        meta.CommandText = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Relationships.sql"));
+        using (var r = meta.ExecuteReader())
+            Check(r.Read() && (string)r["Dependent"] == "Order Details" && r.GetString(1) == "Item_Id" &&
+                r.GetString(2) == "Products" && r.GetString(3) == "CASCADE" && !r.Read(), "Relationship discovery.");
+        meta.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'TABLE'";
+        Check((int)meta.ExecuteScalar()! == 18, "Table discovery.");
+        meta.CommandText = "SELECT INDEX_NAME, COLUMN_NAME, CARDINALITY FROM INFORMATION_SCHEMA.INDEXES " +
+            "WHERE TABLE_NAME = @table AND PRIMARY_KEY = 'True' ORDER BY ORDINAL_POSITION DESC";
+        meta.Parameters.AddWithValue("@table", "Order Details");
+        using (var r = meta.ExecuteReader())
+            Check(r.Read() && r.GetString(0) == "PK_Order" && r.GetString(1) == "Quantity" && r.GetInt64(2) == 1 &&
+                r.Read() && r.GetString(1) == "Item_Id" && !r.Read(), "Composite primary key metadata.");
+        meta.CommandText = "SELECT c.* FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_NAME = @table " +
+            "AND c.COLUMN_NAME = 'Discount'";
+        using (var r = meta.ExecuteReader())
+            Check(r.FieldCount == 33 && r.Read() && (short)r["NUMERIC_PRECISION"] == 10 &&
+                (short)r["NUMERIC_SCALE"] == 2 && r.IsDBNull(13), "Numeric metadata.");
+        meta.CommandText = "SELECT TOP (1) p.Id AS Code FROM Products p INNER JOIN [Order Details] d " +
+            "ON p.Id = d.Item_Id WHERE d.Quantity IN (5,25) ORDER BY Code DESC";
+        Check((long)meta.ExecuteScalar()! == 1, "Joined filter.");
+        using var tx = db.BeginTransaction();
+        meta.Transaction = tx;
+        meta.CommandText = "UPDATE Products SET Available = 0 WHERE (Id = 1 OR Id = 9000000000) AND Price < 2";
+        Check(meta.ExecuteNonQuery() == 1, "Compound update predicate.");
+        meta.CommandText = "DELETE FROM Products WHERE Id = 1 AND Title IS NULL OR Price > 100";
+        Check(meta.ExecuteNonQuery() == 0, "Delete predicate precedence.");
+        tx.Rollback();
+    }
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(3, 5, 0.25)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Orphan record accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25026) { }
@@ -255,7 +285,11 @@ try
 {
     using var db = new SqlCeConnection("Data Source=" + relational);
     db.Open();
-    using var query = new SqlCeCommand("DELETE FROM A WHERE Id = 2", db);
+    using var query = new SqlCeCommand(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Relationships.sql")), db);
+    using (var r = query.ExecuteReader())
+        Check(r.Read() && r.GetString(0) == "B" && r.GetString(1) == "Ref" && r.GetString(2) == "A" &&
+            r.GetString(3) == "NO ACTION" && !r.Read(), "Native relationship discovery.");
+    query.CommandText = "DELETE FROM A WHERE Id = 2";
     try { query.ExecuteNonQuery(); throw new Exception("Referenced parent removed."); }
     catch (SqlCeException e) when (e.NativeError == 25025 && e.Errors[0].ErrorParameters[0] == "FK_B") { }
     query.CommandText = "UPDATE B SET Ref = 9 WHERE Id = 1";
@@ -441,7 +475,7 @@ try
         tx.Commit();
     }
     cmd.Transaction = null;
-    cmd.CommandText = "DELETE FROM Items WHERE Id = 6 OR Id = 42";
+    cmd.CommandText = "DELETE FROM Items WHERE Id = 6 OR Id = 42 UNSUPPORTED";
     try { cmd.ExecuteNonQuery(); throw new Exception("Unsupported statement accepted."); }
     catch (NotSupportedException) { }
     connection.Close();

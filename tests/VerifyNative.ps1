@@ -140,6 +140,13 @@ try {
     if (!$engine.Verify()) { throw "Verification of managed catalog failed." }
     $connection.Open()
     $command = $connection.CreateCommand()
+    $command.CommandText = Get-Content -Raw "$PSScriptRoot/Relationships.sql"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetString(0) -cne "Order Details" -or $reader.GetString(1) -cne "Item_Id" -or
+        $reader.GetString(2) -cne "Products" -or $reader.GetString(3) -cne "CASCADE" -or $reader.Read()) {
+        throw "Native relationship discovery failed."
+    }
+    $reader.Dispose()
     foreach ($i in 0..15) {
         $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
         if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }

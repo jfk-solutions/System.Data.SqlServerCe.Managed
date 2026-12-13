@@ -75,8 +75,9 @@ public class SqlCeDataReader : DbDataReader
             object precision = c.Code switch { CeType.Numeric => c.Precision, CeType.Money => 19, _ => DBNull.Value };
             object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
             bool expression = table.TableName.Length == 0;
-            schema.Rows.Add(c.Name, i, size, precision, scale, DBNull.Value, DBNull.Value, c.Name,
-                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), false, expression, false,
+            string label = GetName(i);
+            schema.Rows.Add(label, i, size, precision, scale, DBNull.Value, DBNull.Value, c.Name,
+                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, false,
                 false, false, c.Long, expression);
         }
         schema.AcceptChanges();

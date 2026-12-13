@@ -57,10 +57,10 @@ public sealed class SqlCeCommand : DbCommand
     }
 }
 
-internal sealed class Statement
+internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[[^\]]+\]|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|[(),*=;])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[[^\]]+\]|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -254,26 +254,25 @@ internal sealed class Statement
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         if ((schemaOnly || forResultSet) && verb != "SELECT") throw new NotSupportedException();
         List<string>? names = null;
-        bool count = false;
+
         switch (verb)
         {
             case "CREATE":
                 CreateTable(connection);
                 return (new DataTable(), -1);
             case "SELECT":
-                if (Take("COUNT")) { Require("("); Require("*"); Require(")"); count = true; }
-                else if (!Take("*")) names = Names();
-                Require("FROM");
-                break;
+                var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                return (query, -1);
             case "INSERT": Require("INTO"); break;
             case "UPDATE": break;
             case "DELETE": Require("FROM"); break;
             default: throw Syntax();
         }
-        bool write = verb != "SELECT";
-        var db = connection.Snapshot(command.Transaction, write);
+        var db = connection.Snapshot(command.Transaction, true);
         string tableName = Identifier();
-        var heap = db.Table(tableName, write);
+        var heap = db.Table(tableName, true);
         var changes = new Dictionary<int, object>();
         if (verb == "INSERT")
         {
@@ -299,47 +298,9 @@ internal sealed class Statement
         }
         Func<object[], bool> matches = _ => true;
         if (verb != "INSERT" && Take("WHERE"))
-        {
-            int i = heap.Index(Identifier());
-            Require("=");
-            object value = Value(heap.Columns[i]);
-            matches = row => value != DBNull.Value && Equals(row[i], value);
-        }
+            matches = Predicate(db, Fields(tableName, heap.Columns));
         Take(";");
         if (position != tokens.Count) throw Syntax();
-
-        var result = new DataTable();
-        if (!write)
-        {
-            var rows = heap.Rows.Select((bytes, index) => (Values: heap.Decode(bytes), Index: index))
-                .Where(row => matches(row.Values));
-            if (count)
-            {
-                result.Columns.Add("", typeof(int)).ExtendedProperties["Column"] =
-                    new Column("", CeType.Int, 4, 0, false);
-                if (!schemaOnly) result.Rows.Add(rows.Count());
-            }
-            else
-            {
-                var indices = (names?.Select(heap.Index) ?? Enumerable.Range(0, heap.Columns.Length)).ToArray();
-                result.TableName = tableName;
-                foreach (var i in indices)
-                {
-                    var column = heap.Columns[i];
-                    result.Columns.Add(column.Name, column.Type).ExtendedProperties["Column"] = column;
-                }
-                if (schemaOnly) return (result, -1);
-                if (behavior.HasFlag(CommandBehavior.SingleRow)) rows = rows.Take(1);
-                RowBinding? binding = forResultSet ? new(indices, heap.Columns) : null;
-                if (binding != null) result.ExtendedProperties["Binding"] = binding;
-                foreach (var row in rows)
-                {
-                    binding?.Rows.Add(new SourceRow(row.Index, heap.Rows[row.Index]));
-                    result.Rows.Add(indices.Select(i => row.Values[i]).ToArray());
-                }
-            }
-            return (result, -1);
-        }
 
         int affected = 0;
         if (verb == "INSERT")
@@ -369,6 +330,6 @@ internal sealed class Statement
             db.Save(heap, verb == "DELETE");
             connection.Apply(db);
         }
-        return (result, affected);
+        return (new DataTable(), affected);
     }
 }

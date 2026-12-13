@@ -1,0 +1,279 @@
+using System.Collections;
+
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    sealed record Field(string Source, Column Column);
+    readonly record struct Reference(string? Source, string Name);
+    readonly record struct Row(object[] Values, int Index);
+    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap);
+
+    static Field[] Fields(string source, Column[] columns) =>
+        columns.Select(c => new Field(source, c)).ToArray();
+
+    static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    Reference ReadReference()
+    {
+        if (Take("*")) return new(null, "*");
+        string first = Identifier();
+        return Take(".") ? new(first, Take("*") ? "*" : Identifier()) : new(null, first);
+    }
+
+    static int Resolve(Field[] fields, Reference reference)
+    {
+        int found = -1;
+        for (int i = 0; i < fields.Length; i++)
+        {
+            if (reference.Source != null && !Same(reference.Source, fields[i].Source)) continue;
+            if (!Same(reference.Name, fields[i].Column.Name)) continue;
+            if (found >= 0) throw new InvalidOperationException($"Ambiguous column {reference.Name}.");
+            found = i;
+        }
+        return found >= 0 ? found : throw new InvalidOperationException($"Unknown column {reference.Name}.");
+    }
+
+    string? Alias()
+    {
+        if (Take("AS")) return Identifier();
+        if (position == tokens.Count) return null;
+        string token = tokens[position];
+        if (token.ToUpperInvariant() is "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
+            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "UNION") return null;
+        return char.IsLetter(token[0]) || token[0] is '[' or '_' ? Identifier() : null;
+    }
+
+    Source ReadSource(Sdf db)
+    {
+        string table = Identifier();
+        if (Same(table, "INFORMATION_SCHEMA") && Take("."))
+        {
+            string view = Identifier();
+            var (columns, rows) = db.SchemaView(view);
+            return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null);
+        }
+        var heap = db.Table(table, false);
+        return new(Fields(Alias() ?? table, heap.Columns),
+            heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
+    }
+
+    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on)
+    {
+        var inner = right.ToArray();
+        foreach (var a in left)
+            foreach (var b in inner)
+            {
+                object[] values = [.. a.Values, .. b.Values];
+                if (on(values)) yield return new(values, -1);
+            }
+    }
+
+    static int Compare(object a, object b)
+    {
+        if (a is DBNull) return b is DBNull ? 0 : -1;
+        if (b is DBNull) return 1;
+        if (a is string x && b is string y)
+            return StringComparer.OrdinalIgnoreCase.Compare(x.TrimEnd(' '), y.TrimEnd(' '));
+        if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
+        return ((IComparable)a).CompareTo(b);
+    }
+
+    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0)
+    {
+        if (depth > 64) throw Syntax();
+        var alternatives = new List<List<Func<object[], bool>>>();
+        do
+        {
+            var terms = new List<Func<object[], bool>>();
+            do
+            {
+                if (Take("("))
+                {
+                    terms.Add(Predicate(db, fields, depth + 1));
+                    Require(")");
+                }
+                else terms.Add(Condition(db, fields, depth));
+            } while (Take("AND"));
+            alternatives.Add(terms);
+        } while (Take("OR"));
+        return row => alternatives.Any(group => group.All(term => term(row)));
+    }
+
+    Func<object[], bool> Condition(Sdf db, Field[] fields, int depth)
+    {
+        int i = Resolve(fields, ReadReference());
+        var column = fields[i].Column;
+        if (Take("IS"))
+        {
+            bool invert = Take("NOT");
+            Require("NULL");
+            return row => (row[i] is DBNull) != invert;
+        }
+        bool negate = Take("NOT");
+        if (Take("IN"))
+        {
+            Require("(");
+            var choices = new List<object>();
+            if (Take("SELECT"))
+            {
+                var result = Select(db, CommandBehavior.Default, false, depth + 1);
+                if (result.Columns.Count != 1) throw Syntax();
+                foreach (DataRow item in result.Rows) choices.Add(item[0]);
+            }
+            else do choices.Add(Value(column)); while (Take(","));
+            Require(")");
+            bool hasNull = choices.RemoveAll(v => v is DBNull) > 0;
+            return row => row[i] is not DBNull && !(negate && hasNull) &&
+                choices.Any(v => Compare(row[i], v) == 0) != negate;
+        }
+        if (negate) throw Syntax();
+        string op = Next();
+        if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
+            throw Syntax();
+        string token = tokens[position];
+        int j = -1;
+        object literal = DBNull.Value;
+        if (token[0] is '[' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL"))
+            j = Resolve(fields, ReadReference());
+        else literal = Value(column);
+        return row =>
+        {
+            object right = j < 0 ? literal : row[j];
+            if (row[i] is DBNull || right is DBNull) return false;
+            int cmp = Compare(row[i], right);
+            return op switch
+            {
+                "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
+                ">" => cmp > 0, "<=" => cmp <= 0, _ => cmp >= 0
+            };
+        };
+    }
+
+    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0)
+    {
+        if (depth > 64) throw Syntax();
+        bool distinct = Take("DISTINCT");
+        int limit = int.MaxValue;
+        if (Take("TOP"))
+        {
+            bool parens = Take("(");
+            limit = Number(int.MaxValue);
+            if (parens) Require(")");
+        }
+        var projection = new List<(Reference Ref, string? Alias)>();
+        bool count = Take("COUNT");
+        string? countName = null;
+        if (count)
+        {
+            Require("("); Require("*"); Require(")");
+            countName = Alias();
+        }
+        else do
+        {
+            var item = ReadReference();
+            projection.Add((item, item.Name == "*" ? null : Alias()));
+        } while (Take(","));
+        Require("FROM");
+        var source = ReadSource(db);
+        while (true)
+        {
+            bool comma = Take(",");
+            if (!comma)
+            {
+                if (Take("INNER")) Require("JOIN");
+                else if (!Take("JOIN")) break;
+            }
+            var right = ReadSource(db);
+            Field[] fields = [.. source.Fields, .. right.Fields];
+            Func<object[], bool> on = _ => true;
+            if (!comma) { Require("ON"); on = Predicate(db, fields, depth); }
+            source = new(fields, Join(source.Rows, right.Rows, on), null);
+        }
+        var rows = source.Rows;
+        if (Take("WHERE"))
+        {
+            var predicate = Predicate(db, source.Fields, depth);
+            rows = rows.Where(row => predicate(row.Values));
+        }
+        var result = new DataTable();
+        bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
+        if (count)
+        {
+            result.Columns.Add(countName ?? "", typeof(int)).ExtendedProperties["Column"] =
+                new Column(countName ?? "", CeType.Int, 4, 0, false);
+            if (!schemaOnly && limit > 0) result.Rows.Add(rows.Count());
+            return result;
+        }
+        var indices = new List<int>();
+        void Add(int index, string? alias)
+        {
+            var c = source.Fields[index].Column;
+            result.Columns.Add(alias ?? c.Name, c.Type).ExtendedProperties["Column"] = c;
+            indices.Add(index);
+        }
+        foreach (var (item, alias) in projection)
+        {
+            if (item.Name != "*") Add(Resolve(source.Fields, item), alias);
+            else
+            {
+                int before = indices.Count;
+                for (int i = 0; i < source.Fields.Length; i++)
+                    if (item.Source == null || Same(item.Source, source.Fields[i].Source)) Add(i, null);
+                if (before == indices.Count) throw Syntax();
+            }
+        }
+        if (Take("ORDER"))
+        {
+            Require("BY");
+            IOrderedEnumerable<Row>? sorted = null;
+            do
+            {
+                var item = ReadReference();
+                int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
+                int index = alias < 0 ? Resolve(source.Fields, item) : indices[alias];
+                bool desc = Take("DESC");
+                if (!desc) Take("ASC");
+                var comparer = Comparer<object>.Create(desc ? (a, b) => Compare(b, a) : Compare);
+                sorted = sorted == null ? rows.OrderBy(r => r.Values[index], comparer)
+                    : sorted.ThenBy(r => r.Values[index], comparer);
+            } while (Take(","));
+            rows = sorted;
+        }
+        if (source.Heap != null) result.TableName = source.Heap.Name;
+        if (schemaOnly) return result;
+        RowBinding? binding = null;
+        if (forResultSet && source.Heap != null && !distinct)
+        {
+            binding = new(indices.ToArray(), source.Heap.Columns);
+            result.ExtendedProperties["Binding"] = binding;
+        }
+        if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
+        var seen = distinct ? new HashSet<object[]>(new ValueComparer()) : null;
+        if (limit == 0) return result;
+        foreach (var row in rows)
+        {
+            var values = indices.Select(i => row.Values[i]).ToArray();
+            if (seen != null && !seen.Add(values)) continue;
+            binding?.Rows.Add(new SourceRow(row.Index, source.Heap!.Rows[row.Index]));
+            result.Rows.Add(values);
+            if (result.Rows.Count == limit) break;
+        }
+        return result;
+    }
+
+    sealed class ValueComparer : IEqualityComparer<object[]>
+    {
+        public bool Equals(object[]? a, object[]? b) => a != null && b != null &&
+            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second) == 0);
+
+        public int GetHashCode(object[] values)
+        {
+            var hash = new HashCode();
+            foreach (var value in values)
+                if (value is string text) hash.Add(text.TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
+                else hash.Add(StructuralComparisons.StructuralEqualityComparer.GetHashCode(value));
+            return hash.ToHashCode();
+        }
+    }
+}
