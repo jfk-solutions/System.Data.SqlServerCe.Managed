@@ -38,10 +38,10 @@ public sealed class SqlCeCommand : DbCommand
     public new SqlCeDataReader ExecuteReader(CommandBehavior behavior) => (SqlCeDataReader)ExecuteDbDataReader(behavior);
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow)) != 0)
+        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.SchemaOnly)) != 0)
             throw new NotSupportedException();
-        var (result, affected) = new Statement(this).Run();
-        return new SqlCeDataReader(result.CreateDataReader(), affected,
+        var (result, affected) = new Statement(this).Run(behavior);
+        return new SqlCeDataReader(result, affected,
             behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
     }
 }
@@ -174,10 +174,12 @@ internal sealed class Statement
         connection.Apply(db);
     }
 
-    internal (DataTable Result, int Affected) Run()
+    internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default)
     {
         var connection = command.Connection ?? throw new InvalidOperationException();
         string verb = Next().ToUpperInvariant();
+        bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
+        if (schemaOnly && verb != "SELECT") throw new NotSupportedException();
         List<string>? names = null;
         bool count = false;
         switch (verb)
@@ -197,7 +199,8 @@ internal sealed class Statement
         }
         bool write = verb != "SELECT";
         var db = connection.Snapshot(command.Transaction, write);
-        var heap = db.Table(Identifier(), write);
+        string tableName = Identifier();
+        var heap = db.Table(tableName, write);
         var changes = new Dictionary<int, object>();
         if (verb == "INSERT")
         {
@@ -238,13 +241,21 @@ internal sealed class Statement
             var rows = heap.Rows.Select(heap.Decode).Where(matches);
             if (count)
             {
-                result.Columns.Add("", typeof(int));
-                result.Rows.Add(rows.Count());
+                result.Columns.Add("", typeof(int)).ExtendedProperties["Column"] =
+                    new Column("", CeType.Int, 4, 0, false);
+                if (!schemaOnly) result.Rows.Add(rows.Count());
             }
             else
             {
                 var indices = (names?.Select(heap.Index) ?? Enumerable.Range(0, heap.Columns.Length)).ToArray();
-                foreach (var i in indices) result.Columns.Add(heap.Columns[i].Name, heap.Columns[i].Type);
+                result.TableName = tableName;
+                foreach (var i in indices)
+                {
+                    var column = heap.Columns[i];
+                    result.Columns.Add(column.Name, column.Type).ExtendedProperties["Column"] = column;
+                }
+                if (schemaOnly) return (result, -1);
+                if (behavior.HasFlag(CommandBehavior.SingleRow)) rows = rows.Take(1);
                 foreach (var row in rows) result.Rows.Add(indices.Select(i => row[i]).ToArray());
             }
             return (result, -1);

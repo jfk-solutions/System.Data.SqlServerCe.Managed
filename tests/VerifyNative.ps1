@@ -111,6 +111,12 @@ try {
     $command = $connection.CreateCommand()
     $command.CommandText = "SELECT * FROM Mixed WHERE C = 321"
     $reader = $command.ExecuteReader()
+    $schema = $reader.GetSchemaTable()
+    if ($schema.Rows.Count -ne 15 -or $schema.Rows[11].ColumnSize -ne 8 -or
+        $schema.Rows[9].NumericPrecision -ne 19 -or $schema.Rows[13].NumericScale -ne 3 -or
+        $schema.Rows[13].ProviderType.SqlDbType -ne [System.Data.SqlDbType]::Decimal -or
+        $reader.GetProviderSpecificFieldType(4) -ne [System.Data.SqlTypes.SqlSingle] -or
+        $reader.GetDataTypeName(14) -cne "NVarChar") { throw "Native schema mismatch." }
     if (!$reader.Read() -or $reader.GetByte(0) -ne 250 -or $reader.GetInt16(1) -ne -234 -or
         $reader.GetInt64(3) -ne 1234567890123 -or $reader.GetFloat(4) -ne 1.5 -or
         $reader.GetDouble(5) -ne -2.25 -or $reader.GetGuid(6) -ne [guid]'00112233-4455-6677-8899-aabbccddeeff' -or

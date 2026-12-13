@@ -1,15 +1,26 @@
 using System.Collections;
+using System.Data.SqlTypes;
 using System.Data.Common;
 
 namespace System.Data.SqlServerCe;
+
+public sealed class SqlCeType
+{
+    readonly CeType code;
+    internal SqlCeType(CeType code) => this.code = code;
+    public SqlDbType SqlDbType => code == CeType.Numeric ? SqlDbType.Decimal : Enum.Parse<SqlDbType>(code.ToString());
+    public override string ToString() => code.ToString();
+}
 
 public class SqlCeDataReader : DbDataReader
 {
     readonly DataTableReader reader;
     readonly SqlCeConnection? close;
-    internal SqlCeDataReader(DataTableReader reader, int affected, SqlCeConnection? close)
+    readonly DataTable table;
+    internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
     {
-        this.reader = reader;
+        this.table = table;
+        reader = table.CreateDataReader();
         RecordsAffected = affected;
         this.close = close;
     }
@@ -30,7 +41,74 @@ public class SqlCeDataReader : DbDataReader
         close?.Close();
     }
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, false);
-    public override DataTable GetSchemaTable() => reader.GetSchemaTable();
+    Column Metadata(int ordinal) => (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;
+
+    public override DataTable GetSchemaTable()
+    {
+        if (IsClosed) throw new InvalidOperationException();
+        var schema = new DataTable("SchemaTable");
+        schema.Columns.Add("ColumnName", typeof(string));
+        schema.Columns.Add("ColumnOrdinal", typeof(int));
+        schema.Columns.Add("ColumnSize", typeof(int));
+        schema.Columns.Add("NumericPrecision", typeof(short));
+        schema.Columns.Add("NumericScale", typeof(short));
+        schema.Columns.Add("IsUnique", typeof(bool));
+        schema.Columns.Add("IsKey", typeof(bool));
+        schema.Columns.Add("BaseColumnName", typeof(string));
+        schema.Columns.Add("BaseTableName", typeof(string));
+        schema.Columns.Add("DataType", typeof(Type));
+        schema.Columns.Add("AllowDBNull", typeof(bool));
+        schema.Columns.Add("ProviderType", typeof(SqlCeType));
+        foreach (var key in new[] { "IsAliased", "IsExpression", "IsIdentity", "IsAutoIncrement",
+                     "IsRowVersion", "IsLong", "IsReadOnly" })
+            schema.Columns.Add(key, typeof(bool));
+        for (int i = 0; i < FieldCount; i++)
+        {
+            var c = Metadata(i);
+            int size = c.Code is CeType.NChar or CeType.NVarChar ? c.Size / 2 : c.Size;
+            object precision = c.Code switch { CeType.Numeric => c.Precision, CeType.Money => 19, _ => DBNull.Value };
+            object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
+            bool expression = table.TableName.Length == 0;
+            schema.Rows.Add(c.Name, i, size, precision, scale, DBNull.Value, DBNull.Value, c.Name,
+                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), false, expression, false,
+                false, false, false, expression);
+        }
+        schema.AcceptChanges();
+        return schema;
+    }
+
+    public override Type GetProviderSpecificFieldType(int ordinal) => Metadata(ordinal).Code switch
+    {
+        CeType.TinyInt => typeof(SqlByte),
+        CeType.SmallInt => typeof(SqlInt16),
+        CeType.Int => typeof(SqlInt32),
+        CeType.BigInt => typeof(SqlInt64),
+        CeType.Real => typeof(SqlSingle),
+        CeType.Float => typeof(SqlDouble),
+        CeType.Money => typeof(SqlMoney),
+        CeType.Numeric => typeof(SqlDecimal),
+        CeType.DateTime => typeof(SqlDateTime),
+        CeType.Bit => typeof(SqlBoolean),
+        CeType.UniqueIdentifier => typeof(SqlGuid),
+        CeType.NChar or CeType.NVarChar => typeof(SqlString),
+        CeType.Binary or CeType.VarBinary => typeof(SqlBinary),
+        _ => throw new NotSupportedException()
+    };
+
+    public SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
+    public SqlInt16 GetSqlInt16(int ordinal) => IsDBNull(ordinal) ? SqlInt16.Null : new SqlInt16(GetInt16(ordinal));
+    public SqlInt32 GetSqlInt32(int ordinal) => IsDBNull(ordinal) ? SqlInt32.Null : new SqlInt32(GetInt32(ordinal));
+    public SqlInt64 GetSqlInt64(int ordinal) => IsDBNull(ordinal) ? SqlInt64.Null : new SqlInt64(GetInt64(ordinal));
+    public SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
+    public SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
+    public SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
+    public SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
+    public SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
+    public SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
+    public SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
+    public SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
+    public SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
+
     public override int GetOrdinal(string name) => reader.GetOrdinal(name);
     public override int GetValues(object[] values) => reader.GetValues(values);
     public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
@@ -41,7 +119,7 @@ public class SqlCeDataReader : DbDataReader
     public override object GetValue(int ordinal) => reader.GetValue(ordinal);
     public override string GetName(int ordinal) => reader.GetName(ordinal);
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
-    public override string GetDataTypeName(int ordinal) => reader.GetDataTypeName(ordinal);
+    public override string GetDataTypeName(int ordinal) => Metadata(ordinal).Code.ToString();
     public override bool GetBoolean(int ordinal) => reader.GetBoolean(ordinal);
     public override byte GetByte(int ordinal) => reader.GetByte(ordinal);
     public override char GetChar(int ordinal) => reader.GetChar(ordinal);

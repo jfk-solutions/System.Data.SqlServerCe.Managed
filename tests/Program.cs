@@ -147,6 +147,15 @@ try
     using var db = new SqlCeConnection("Data Source=" + mixed);
     db.Open();
     using var command = new SqlCeCommand("SELECT * FROM Mixed", db);
+    using (var metadata = command.ExecuteReader(CommandBehavior.SchemaOnly))
+    {
+        var info = metadata.GetSchemaTable();
+        Check(!metadata.Read() && info.Rows.Count == 15 && (int)info.Rows[11]["ColumnSize"] == 8 &&
+            (short)info.Rows[9]["NumericPrecision"] == 19 && (short)info.Rows[13]["NumericScale"] == 3 &&
+            ((SqlCeType)info.Rows[13]["ProviderType"]).SqlDbType == SqlDbType.Decimal &&
+            metadata.GetProviderSpecificFieldType(4) == typeof(System.Data.SqlTypes.SqlSingle) &&
+            metadata.GetDataTypeName(14) == "NVarChar", "Reader schema metadata.");
+    }
     using (var row = command.ExecuteReader())
     {
         Check(row.Read() && row.GetByte(0) == 250 && row.GetInt16(1) == -123 && row.GetInt32(2) == 321 &&
@@ -156,7 +165,15 @@ try
             row.GetDecimal(9) == -1.2345m && row.GetDateTime(10) == new DateTime(2000, 1, 2, 3, 4, 5) &&
             row.GetString(11) == "Hi      " && ((byte[])row[12]).Length == 9 &&
             row.GetDecimal(13) == -123.456m && row.GetString(14) == "Abc", "Mixed native types.");
-        Check(row.Read() && row.IsDBNull(0) && !row.GetBoolean(8) && row.GetDecimal(13) == 42.005m,
+        Check(row.GetSqlByte(0).Value == 250 && row.GetSqlInt16(1).Value == -123 &&
+            row.GetSqlInt32(2).Value == 321 && row.GetSqlInt64(3).Value == 1234567890123 &&
+            row.GetSqlSingle(4).Value == 1.5f && row.GetSqlDouble(5).Value == -2.25 &&
+            row.GetSqlGuid(6).Value == row.GetGuid(6) && row.GetSqlBinary(7).Value[1] == 171 &&
+            row.GetSqlBoolean(8).Value && row.GetSqlMoney(9).Value == -1.2345m &&
+            row.GetSqlDateTime(10).Value == row.GetDateTime(10) &&
+            row.GetSqlDecimal(13).Value == -123.456m && row.GetSqlString(14).Value == "Abc",
+            "Typed SQL getters.");
+        Check(row.Read() && row.GetSqlInt32(2).IsNull && row.IsDBNull(0) && !row.GetBoolean(8) && row.GetDecimal(13) == 42.005m,
             "Null and bit maps.");
     }
     command.CommandText = "UPDATE Mixed SET B = -234, I = 0, N = 123.458 WHERE C = 321";

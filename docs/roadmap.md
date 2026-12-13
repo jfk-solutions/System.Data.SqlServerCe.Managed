@@ -25,6 +25,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 
 ## 3. Provider and query engine
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
+- [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [ ] Implement transactions, result sets, updatable records, table-direct access, ranges and seeks.
