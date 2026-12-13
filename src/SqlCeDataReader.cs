@@ -65,13 +65,19 @@ public class SqlCeDataReader : DbDataReader
         for (int i = 0; i < FieldCount; i++)
         {
             var c = Metadata(i);
-            int size = c.Code is CeType.NChar or CeType.NVarChar ? c.Size / 2 : c.Size;
+            int size = c.Code switch
+            {
+                CeType.NChar or CeType.NVarChar => c.Size / 2,
+                CeType.Image => 1073741823,
+                CeType.NText => 536870911,
+                _ => c.Size
+            };
             object precision = c.Code switch { CeType.Numeric => c.Precision, CeType.Money => 19, _ => DBNull.Value };
             object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
             bool expression = table.TableName.Length == 0;
             schema.Rows.Add(c.Name, i, size, precision, scale, DBNull.Value, DBNull.Value, c.Name,
                 table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), false, expression, false,
-                false, false, false, expression);
+                false, false, c.Long, expression);
         }
         schema.AcceptChanges();
         return schema;
@@ -90,8 +96,8 @@ public class SqlCeDataReader : DbDataReader
         CeType.DateTime => typeof(SqlDateTime),
         CeType.Bit => typeof(SqlBoolean),
         CeType.UniqueIdentifier => typeof(SqlGuid),
-        CeType.NChar or CeType.NVarChar => typeof(SqlString),
-        CeType.Binary or CeType.VarBinary => typeof(SqlBinary),
+        CeType.NChar or CeType.NVarChar or CeType.NText => typeof(SqlString),
+        CeType.Binary or CeType.VarBinary or CeType.Image => typeof(SqlBinary),
         _ => throw new NotSupportedException()
     };
 

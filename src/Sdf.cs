@@ -177,8 +177,13 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50])).ToArray();
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
-        var heap = new Heap(columns, Records(owner), write ? root : null) { Name = name };
+        var heap = new Heap(columns, Records(owner), write ? root : null)
+        {
+            Name = name,
+            LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
+        };
         if (!write) return heap;
+        if (heap.LongValues != null) throw new NotSupportedException("Large value writes are pending.");
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
                 Short(r, 15) == 4 && Short(r, 51) != 1000) ||

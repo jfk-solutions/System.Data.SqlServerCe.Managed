@@ -8,22 +8,23 @@ namespace System.Data.SqlServerCe;
 internal enum CeType
 {
     TinyInt = 0, SmallInt = 1, Int = 3, BigInt = 5, NChar = 7, NVarChar = 8,
-    Binary = 10, VarBinary = 11, DateTime = 13, UniqueIdentifier = 14, Bit = 15,
+    NText = 9, Binary = 10, VarBinary = 11, Image = 12, DateTime = 13, UniqueIdentifier = 14, Bit = 15,
     Real = 16, Float = 17, Money = 18, Numeric = 19
 }
 
 internal sealed record Column(string Name, CeType Code, int Size, int Position, bool Nullable,
     byte Precision = 0, byte Scale = 0)
 {
-    internal bool Variable => Code is CeType.NVarChar or CeType.VarBinary;
+    internal bool Long => Code is CeType.Image or CeType.NText;
+    internal bool Variable => Long || Code is CeType.NVarChar or CeType.VarBinary;
     internal bool Bit => Code == CeType.Bit;
     internal Type Type => Code switch
     {
         CeType.TinyInt => typeof(byte), CeType.SmallInt => typeof(short),
         CeType.Int => typeof(int), CeType.BigInt => typeof(long),
         CeType.Float => typeof(double), CeType.Real => typeof(float),
-        CeType.NChar or CeType.NVarChar => typeof(string),
-        CeType.Binary or CeType.VarBinary => typeof(byte[]),
+        CeType.NChar or CeType.NVarChar or CeType.NText => typeof(string),
+        CeType.Binary or CeType.VarBinary or CeType.Image => typeof(byte[]),
         CeType.UniqueIdentifier => typeof(Guid), CeType.Bit => typeof(bool),
         CeType.Money or CeType.Numeric => typeof(decimal), CeType.DateTime => typeof(DateTime),
         _ => throw new NotSupportedException($"Unsupported SQL CE type {Code}.")
@@ -78,6 +79,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
 
 internal sealed class Heap
 {
+    internal Sdf.LargeValues? LongValues { get; init; }
     internal string? Name { get; init; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
@@ -110,6 +112,19 @@ internal sealed class Heap
         return i >= 0 ? i : throw new IndexOutOfRangeException(name);
     }
 
+    ReadOnlySpan<byte> VariableData(byte[] row, Column c, out bool compressed)
+    {
+        if (row.Length < payload) throw new InvalidDataException("Missing variable column directory.");
+        int offset = directory + c.Position * 2;
+        int entry = ReadUInt16LittleEndian(row.AsSpan(offset));
+        int start = payload + (entry & 32767);
+        int end = offset + 2 == payload ? row.Length :
+            payload + (ReadUInt16LittleEndian(row.AsSpan(offset + 2)) & 32767);
+        if (start > end || end > row.Length) throw new InvalidDataException("Invalid variable column bounds.");
+        compressed = entry >= 32768;
+        return row.AsSpan(start, end - start);
+    }
+
     internal object[] Decode(byte[] row)
     {
         if (row.Length < directory || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
@@ -126,13 +141,13 @@ internal sealed class Heap
                 values[i] = c.Decode(row.AsSpan(fixedStart + c.Position, c.Size), false);
             else
             {
-                if (row.Length < payload) throw new InvalidDataException("Missing variable column directory.");
-                int offset = directory + c.Position * 2;
-                int entry = ReadUInt16LittleEndian(row.AsSpan(offset));
-                int start = payload + (entry & 32767);
-                int end = offset + 2 == payload ? row.Length :
-                    payload + (ReadUInt16LittleEndian(row.AsSpan(offset + 2)) & 32767);
-                values[i] = c.Decode(row.AsSpan(start, end - start), entry >= 32768);
+                var data = VariableData(row, c, out bool compressed);
+                if (!c.Long) values[i] = c.Decode(data, compressed);
+                else
+                {
+                    byte[] bytes = LongValues!.Read(data);
+                    values[i] = c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
+                }
             }
         }
         return values;

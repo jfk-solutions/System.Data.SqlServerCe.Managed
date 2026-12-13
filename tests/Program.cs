@@ -9,6 +9,8 @@ static void Check(bool success, string message)
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
+LargeValueTests.ReadNative();
+
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");
 Check(builder.DataSource == "a;b" && builder.InitialLcid == 1033 && !builder.Encrypt, "Connection aliases.");
 Check(builder.ContainsKey("Pwd") && !builder.ShouldSerialize("Password") &&
