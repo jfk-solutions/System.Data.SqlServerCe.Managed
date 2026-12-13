@@ -1,0 +1,33 @@
+# Compatibility roadmap
+
+Track storage interoperability, API shape and observable behavior separately. Check an item only when reproducible tests demonstrate it. Start with Microsoft.SqlServer.Compact 4.0.8876.1 and record version-specific differences explicitly.
+
+## 1. Reference and storage
+- [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
+- [ ] Generate original-provider databases with known contents and verify reads in both directions.
+- [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.
+- [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
+- [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
+- [ ] Support encrypted and password-protected databases, format variants and legacy upgrade paths.
+
+## 2. Writes and recovery
+- [ ] Round-trip INSERT, UPDATE and DELETE on unindexed heaps through native verification.
+- [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
+- [ ] Implement database creation, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.
+- [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
+- [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
+- [ ] Match SqlCeEngine verification, compact, repair, shrink and upgrade operations.
+
+## 3. Provider and query engine
+- [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
+- [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
+- [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
+- [ ] Implement transactions, result sets, updatable records, table-direct access, ranges and seeks.
+- [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
+- [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
+
+## 4. Release gates
+- [ ] Compile unchanged consumer projects and compare public contracts, binary identity requirements and exceptions.
+- [ ] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
+- [ ] Run managed tests on Windows, Linux and macOS across x64 and Arm64. Include randomized, malformed-input and performance regression tests.
+- [ ] Ship a managed-only NuGet package, migration guide, tested examples and versioned compatibility matrix. Document any remaining limitations before release.
