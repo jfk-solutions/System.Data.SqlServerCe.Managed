@@ -147,6 +147,8 @@ public sealed class SqlCeConnection : DbConnection
     }
 }
 
+public enum CommitMode { Deferred = 0, Immediate = 1 }
+
 public sealed class SqlCeTransaction : DbTransaction
 {
     internal SqlCeTransaction(SqlCeConnection owner) => this.owner = owner;
@@ -154,6 +156,11 @@ public sealed class SqlCeTransaction : DbTransaction
     protected override DbConnection? DbConnection => owner;
     public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
     public override void Commit() => Finish(true);
+    public void Commit(CommitMode mode)
+    {
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        Finish(true);
+    }
     public override void Rollback() => Finish(false);
     void Finish(bool commit)
     {
@@ -172,6 +179,7 @@ public sealed class SqlCeProviderFactory : DbProviderFactory
     public static readonly SqlCeProviderFactory Instance = new();
     private SqlCeProviderFactory() { }
     public override DbConnection CreateConnection() => new SqlCeConnection();
+    public override DbDataAdapter CreateDataAdapter() => new SqlCeDataAdapter();
     public override DbCommand CreateCommand() => new SqlCeCommand();
     public override DbConnectionStringBuilder CreateConnectionStringBuilder() => new SqlCeConnectionStringBuilder();
     public override DbParameter CreateParameter() => new SqlCeParameter();

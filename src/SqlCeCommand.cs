@@ -34,11 +34,22 @@ public sealed class SqlCeCommand : DbCommand
         using var reader = ExecuteReader();
         return reader.Read() ? reader[0] : null;
     }
+    public SqlCeResultSet ExecuteResultSet(ResultSetOptions options)
+    {
+        if ((options & ~(ResultSetOptions.Updatable | ResultSetOptions.Scrollable |
+            ResultSetOptions.Sensitive | ResultSetOptions.Insensitive)) != 0 ||
+            (options.HasFlag(ResultSetOptions.Sensitive) && options.HasFlag(ResultSetOptions.Insensitive)))
+            throw new ArgumentOutOfRangeException(nameof(options));
+        var statement = new Statement(this);
+        var result = statement.Run(forResultSet: true);
+        return new SqlCeResultSet(this, result.Result, options);
+    }
+
     public new SqlCeDataReader ExecuteReader() => ExecuteReader(CommandBehavior.Default);
     public new SqlCeDataReader ExecuteReader(CommandBehavior behavior) => (SqlCeDataReader)ExecuteDbDataReader(behavior);
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.SchemaOnly)) != 0)
+        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.SchemaOnly | CommandBehavior.SequentialAccess)) != 0)
             throw new NotSupportedException();
         var (result, affected) = new Statement(this).Run(behavior);
         return new SqlCeDataReader(result, affected,
@@ -58,6 +69,13 @@ internal sealed class Statement
     internal Statement(SqlCeCommand command)
     {
         this.command = command;
+        if (command.CommandType == CommandType.TableDirect)
+        {
+            string table = command.CommandText.Trim();
+            if (table.StartsWith('[') && table.EndsWith(']')) table = table[1..^1];
+            tokens.AddRange(["SELECT", "*", "FROM", "[" + table + "]"]);
+            return;
+        }
         if (command.CommandType != CommandType.Text) throw new NotSupportedException();
         string text = command.CommandText.Trim();
         for (int i = 0; i < text.Length;)
@@ -198,12 +216,12 @@ internal sealed class Statement
         connection.Apply(db);
     }
 
-    internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default)
+    internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
         var connection = command.Connection ?? throw new InvalidOperationException();
         string verb = Next().ToUpperInvariant();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if (schemaOnly && verb != "SELECT") throw new NotSupportedException();
+        if ((schemaOnly || forResultSet) && verb != "SELECT") throw new NotSupportedException();
         List<string>? names = null;
         bool count = false;
         switch (verb)
@@ -262,7 +280,8 @@ internal sealed class Statement
         var result = new DataTable();
         if (!write)
         {
-            var rows = heap.Rows.Select(heap.Decode).Where(matches);
+            var rows = heap.Rows.Select((bytes, index) => (Values: heap.Decode(bytes), Index: index))
+                .Where(row => matches(row.Values));
             if (count)
             {
                 result.Columns.Add("", typeof(int)).ExtendedProperties["Column"] =
@@ -280,7 +299,13 @@ internal sealed class Statement
                 }
                 if (schemaOnly) return (result, -1);
                 if (behavior.HasFlag(CommandBehavior.SingleRow)) rows = rows.Take(1);
-                foreach (var row in rows) result.Rows.Add(indices.Select(i => row[i]).ToArray());
+                RowBinding? binding = forResultSet ? new(indices, heap.Columns) : null;
+                if (binding != null) result.ExtendedProperties["Binding"] = binding;
+                foreach (var row in rows)
+                {
+                    binding?.Rows.Add(new SourceRow(row.Index, heap.Rows[row.Index]));
+                    result.Rows.Add(indices.Select(i => row.Values[i]).ToArray());
+                }
             }
             return (result, -1);
         }

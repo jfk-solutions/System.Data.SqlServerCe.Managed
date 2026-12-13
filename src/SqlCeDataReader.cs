@@ -14,9 +14,9 @@ public sealed class SqlCeType
 
 public class SqlCeDataReader : DbDataReader
 {
-    readonly DataTableReader reader;
+    private protected DataTableReader reader;
     readonly SqlCeConnection? close;
-    readonly DataTable table;
+    private protected readonly DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
     {
         this.table = table;

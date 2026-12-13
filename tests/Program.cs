@@ -104,6 +104,36 @@ try
     catch (NotSupportedException) { }
     ddl.CommandText = "INSERT INTO Products VALUES (1, N'茶', 1.2345, 1)";
     Check(ddl.ExecuteNonQuery() == 1, "Insert into new table.");
+    using (var tx = db.BeginTransaction())
+    {
+        using var direct = new SqlCeCommand("Products", db, tx) { CommandType = CommandType.TableDirect };
+        using (var results = direct.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+        {
+            var record = results.CreateRecord();
+            Check(record.FieldCount == 4, "Record shape.");
+            record.SetValue(0, 9000000000L);
+            record.SetValue(1, "initial");
+            record.SetValue(2, 20.25m);
+            record.SetValue(3, false);
+            results.Insert(record);
+            Check(results.ReadLast() && results.GetInt64(0) == 9000000000L, "Table-direct insertion.");
+        }
+        using var projection = new SqlCeCommand("SELECT Title FROM Products WHERE Id = @id", db, tx);
+        projection.Parameters.AddWithValue("@id", 9000000000L);
+        using (var results = projection.ExecuteResultSet(ResultSetOptions.Updatable))
+        {
+            Check(results.Read() && results.GetString(0) == "initial", "Filtered result set.");
+            results.SetValue(0, "changed");
+            results.Update();
+        }
+        tx.Commit(CommitMode.Immediate);
+    }
+    using (var adapter = new SqlCeDataAdapter("SELECT * FROM Products WHERE Id = 9000000000", db))
+    {
+        var filled = new DataTable();
+        Check(adapter.Fill(filled) == 1 && (string)filled.Rows[0]["Title"] == "changed" &&
+            (decimal)filled.Rows[0]["Price"] == 20.25m, "Adapter fill after projected update.");
+    }
     ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity))";
     ddl.ExecuteNonQuery();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
