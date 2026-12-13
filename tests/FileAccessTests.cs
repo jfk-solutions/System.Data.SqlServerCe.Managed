@@ -35,6 +35,14 @@ static class FileAccessTests
             using (var blocked = new SqlCeConnection(cs))
             {
                 blocked.Open();
+                int failures = 0;
+                SqlCeFlushFailureEventArgs? failure = null;
+                blocked.FlushFailure += (sender, e) =>
+                {
+                    if (sender == blocked) failure = e;
+                    failures++;
+                    throw new InvalidOperationException("Diagnostic callback failure.");
+                };
                 using (var hold = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 using (var edit = new SqlCeCommand("DELETE FROM Items", blocked))
                 {
@@ -42,6 +50,9 @@ static class FileAccessTests
                     catch (UnauthorizedAccessException) { }
                     catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { }
                 }
+                if (failures != 1 || failure == null || failure.Errors.Count != 1 ||
+                    failure.Errors[0].HResult >= 0 || failure.Message != failure.Errors[0].Message ||
+                    failure.ToString() != failure.Message) throw new Exception("Missing flush error.");
                 using var count = new SqlCeCommand("SELECT COUNT(*) FROM Items", blocked);
                 if (count.ExecuteScalar() is not 2) throw new Exception("Failed replacement published changes.");
             }
@@ -55,11 +66,21 @@ static class FileAccessTests
             using var conflict = new SqlCeConnection(cs + ";Mode=Exclusive");
             try { conflict.Open(); throw new Exception("Exclusive connection accepted while open."); }
             catch (SqlCeException e) when (e.NativeError == 25035) { }
+            int warnings = 0;
+            SqlCeInfoMessageEventArgs? warning = null;
+            writer.InfoMessage += (sender, e) =>
+            {
+                if (sender == writer) warning = e;
+                warnings++;
+            };
             using var blockingCopy = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var release = Task.Run(async () => { await Task.Delay(100); blockingCopy.Dispose(); });
+            var release = Task.Run(async () => { await Task.Delay(300); blockingCopy.Dispose(); });
             using var update = new SqlCeCommand("UPDATE Items SET Qty = 71 WHERE Id = 42", writer);
             if (update.ExecuteNonQuery() != 1) throw new Exception("Update after reader release.");
             release.GetAwaiter().GetResult();
+            if (warnings != 1 || warning == null || warning.Errors.Count != 1 ||
+                warning.Errors[0].HResult >= 0 || warning.Message != warning.Errors[0].Message ||
+                warning.ToString() != warning.Message) throw new Exception("Missing retry diagnostic.");
             File.Copy(file, copy, true);
             using var check = new SqlCeConnection("Data Source=" + copy);
             check.Open();

@@ -65,6 +65,11 @@ public static class Client
         db.ConnectionString = connectionString;
         int transitions = 0;
         StateChangeEventHandler handler = delegate { transitions++; };
+        int diagnostics = 0;
+        SqlCeInfoMessageEventHandler info = delegate(object sender, SqlCeInfoMessageEventArgs e) { diagnostics++; };
+        SqlCeFlushFailureEventHandler failure = delegate(object sender, SqlCeFlushFailureEventArgs e) { diagnostics++; };
+        db.InfoMessage += info;
+        db.FlushFailure += failure;
         db.StateChange += handler;
         try
         {
@@ -125,6 +130,9 @@ public static class Client
         }
         finally { db.Dispose(); }
         db.StateChange -= handler;
+        db.InfoMessage -= info;
+        db.FlushFailure -= failure;
+        if (diagnostics != 0) throw new Exception("Unexpected connection diagnostic.");
         if (transitions != 2) throw new Exception("State notifications.");
         CheckScopes(connectionString);
         Console.WriteLine("Framework client passed on .NET " + Environment.Version + " with " +

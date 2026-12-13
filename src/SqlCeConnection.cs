@@ -286,8 +286,9 @@ public sealed partial class SqlCeConnection : DbConnection
 
     // Both commits and engine rewrites release their source handle before the
     // rename. Recheck the original bytes on every attempt, including retries.
-    internal static void ReplaceFile(string temp, string target, byte[] expected, int timeoutSeconds)
+    internal static Exception? ReplaceFile(string temp, string target, byte[] expected, int timeoutSeconds)
     {
+        Exception? retry = null;
         long deadline = Environment.TickCount64 + Math.Max(500, timeoutSeconds * 1000L);
         for (int attempt = 0; ; attempt++)
         {
@@ -297,12 +298,13 @@ public sealed partial class SqlCeConnection : DbConnection
                     if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, expected))
                         throw new DBConcurrencyException("Database changed during replacement.");
                 File.Move(temp, target, true);
-                break;
+                return retry;
             }
             catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
                 (e is UnauthorizedAccessException || e is IOException io && SharingViolation(io)))
             {
                 // A concurrent file copy can prevent replacement for a short time.
+                retry = e;
                 Thread.Sleep(10 << Math.Min(attempt, 4));
             }
         }
@@ -312,10 +314,20 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
-        lock (session.Shared) PublishLocked(session.Shared, next);
+        Exception? retry;
+        try
+        {
+            lock (session.Shared) retry = PublishLocked(session.Shared, next);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportWrite(error, recovered: false);
+            throw;
+        }
+        if (retry != null) ReportWrite(retry, recovered: true);
     }
 
-    void PublishLocked(SharedFile shared, Sdf next)
+    Exception? PublishLocked(SharedFile shared, Sdf next)
     {
         if (shared.Faulted || shared.Image != database!.Image)
             throw new DBConcurrencyException("Database changed during write.");
@@ -343,9 +355,10 @@ public sealed partial class SqlCeConnection : DbConnection
         shared.Stream!.Dispose();
         try
         {
-            ReplaceFile(temp, target, shared.Image, settings.FileAccessRetryTimeout);
+            var retry = ReplaceFile(temp, target, shared.Image, settings.FileAccessRetryTimeout);
             database = next;
             shared.Image = next.Image;
+            return retry;
         }
         finally
         {

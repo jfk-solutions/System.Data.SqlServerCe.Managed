@@ -118,6 +118,8 @@ Exclusive mode requires sole access. Shared Read permits one writer and Read Onl
 
 Publication replaces the file using a temporary image. The provider checks the previous contents before replacement and the published contents after reopening. The OS handle is closed during replacement. Avoid simultaneous writers in other processes and multiple paths to the same file. File identity, permission preservation and crash recovery are not guaranteed. Other DDL, deeper index trees, legacy encryption modes and replication remain open.
 
+The managed provider raises InfoMessage once after a successful file replacement that required a retry. FlushFailure reports a publication I/O or access error before the original exception propagates. Both events carry the OS error HResult in Errors[0]. Diagnostic handler exceptions are traced and do not change the outcome of the write. These synchronous triggers are specific to managed file publication. Native background flush timing and warning parity remain unverified.
+
 ## Discover schema
 
 GetSchema() lists ten CE metadata collections. For example, `db.GetSchema("Columns", new string?[] { null, null, "Products" })` returns the columns of Products. Restrictions use exact case-insensitive matches. A null restriction leaves a field unrestricted. Provider metadata describes the CE 4 contract, including SQL types and syntax that remain on the roadmap.

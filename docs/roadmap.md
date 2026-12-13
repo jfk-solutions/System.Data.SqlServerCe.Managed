@@ -57,6 +57,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 
 ## 3. Provider and query engine
 - [x] Expose ten schema collections, verify restrictions, transaction visibility and database identifiers.
+- [x] Bind InfoMessage and FlushFailure from a precompiled client. Test diagnostics after temporary and persistent Windows sharing failures.
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [x] Compare GetSqlMetaData sizes for 15 fields on cursors and records. Test decimal rounding, type checking, padding and truncation.
