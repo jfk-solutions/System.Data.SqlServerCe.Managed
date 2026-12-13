@@ -26,6 +26,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    LargeValueTests.AfterNative(nativePath);
     foreach (string suffix in new[] { ".secure.sdf", ".newsecure.sdf" })
     {
         using var secureDb = new SqlCeConnection("Data Source=" + nativePath + suffix + ";Password=RoundTrip123");
@@ -183,6 +184,7 @@ finally { if (args.Length == 0) File.Delete(schema); }
 
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
+LargeValueTests.Write(path, args.Length == 0);
 var source = File.ReadAllBytes(fixture);
 var chainedFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Chained.sdf");
 string chainedCopy = path + ".chained.sdf";

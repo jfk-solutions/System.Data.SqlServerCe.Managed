@@ -183,7 +183,7 @@ internal sealed partial class Sdf
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
         if (!write) return heap;
-        if (heap.LongValues != null) throw new NotSupportedException("Large value writes are pending.");
+        heap.LongValues?.ValidateOwnership(heap);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
                 Short(r, 15) == 4 && Short(r, 51) != 1000) ||
@@ -213,31 +213,72 @@ internal sealed partial class Sdf
         if (Int(page, 4) >> 20 > 2) cipher?.Page(page, Image.AsSpan(offset, Size), true);
     }
 
-    byte[] AllocatePage(int kind, int owner)
+    readonly Queue<int> released = new();
+    int nextPhysical;
+    int allocationHint;
+
+    void ReservePages(int count)
     {
-        // Grow inside the first secondary map. Leave old physical page copies untouched.
-        var map = pages[2];
-        int slot = 0;
-        while (slot < 1527 && Address(map, slot) != 0) slot++;
-        if (slot == 1527) throw new NotSupportedException("A new map is required.");
-        int logical = 1027 + slot;
-        int offset = offsets.Values.Max() + Size;
-        if (offset >= Image.Length)
-        {
-            var larger = Image;
-            Array.Resize(ref larger, checked(larger.Length + 16 * Size));
-            Image = larger;
-        }
-        if (offset / Size > Mask) throw new NotSupportedException("SDF page limit reached.");
+        if (nextPhysical == 0) nextPhysical = offsets.Values.Max() / Size + 1;
+        int required = checked(nextPhysical + Math.Max(0, count - released.Count));
+        if (required <= Image.Length / Size) return;
+        var larger = Image;
+        Array.Resize(ref larger, checked(((required + 15) / 16) * 16 * Size));
+        Image = larger;
+    }
+
+    byte[] NewPage(int logical, int kind, int owner)
+    {
+        ReservePages(1);
+        int physical = released.TryDequeue(out int free) ? free : nextPhysical++;
+        if (physical > Mask) throw new NotSupportedException("SDF page limit reached.");
         var page = new byte[Size];
         WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
         WriteInt32LittleEndian(page.AsSpan(16), owner);
         pages.Add(logical, page);
-        offsets.Add(logical, offset);
-        SetAddress(map, slot, offset / Size);
-        WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
-        Store(map);
+        offsets.Add(logical, physical * Size);
         return page;
+    }
+
+    byte[] AllocatePage(int kind, int owner)
+    {
+        while (allocationHint < Mask - 1027)
+        {
+            int logical = 1027 + allocationHint;
+            int group = allocationHint / 1527, slot = allocationHint % 1527;
+            allocationHint++;
+            if (!pages.TryGetValue(group + 2, out var map))
+            {
+                map = NewPage(group + 2, 2, 0);
+                var root = pages[1];
+                SetAddress(root, group, offsets[group + 2] / Size);
+                Store(root);
+            }
+            if (Address(map, slot) != 0) continue;
+            var page = NewPage(logical, kind, owner);
+            SetAddress(map, slot, offsets[logical] / Size);
+            WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
+            Store(map);
+            return page;
+        }
+        throw new NotSupportedException("No logical page IDs available.");
+    }
+
+    void ReleasePage(int id)
+    {
+        if (nextPhysical == 0) nextPhysical = offsets.Values.Max() / Size + 1;
+        if (id < 1029) throw new InvalidDataException("Invalid page release.");
+        var map = pages[2 + (id - 1027) / 1527];
+        int slot = (id - 1027) % 1527;
+        if (Address(map, slot) == 0 || !offsets.Remove(id, out int offset))
+            throw new InvalidDataException("Page is already free.");
+        SetAddress(map, slot, 0);
+        WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) - 1);
+        Store(map);
+        Array.Clear(Image, offset, Size);
+        pages.Remove(id);
+        released.Enqueue(offset / Size);
+        allocationHint = Math.Min(allocationHint, id - 1027);
     }
 
     byte[]? DirectoryBitmap(byte[] root, List<byte[]> leaves)
@@ -352,6 +393,7 @@ internal sealed partial class Sdf
         if (current != null) EndPage(current);
         while (index < leaves.Count) EndPage(StartPage());
         SaveDirectory(root, leaves, bitmap);
+        heap.LongValues?.Save(heap);
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);

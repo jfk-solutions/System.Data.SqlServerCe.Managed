@@ -242,7 +242,7 @@ internal sealed partial class Sdf
         while (leaves.Count > children)
         {
             int last = leaves.Count - 1;
-            ReleaseIndexLeaf(leaves[last]);
+            ReleasePage(Int(leaves[last], 4) & Mask);
             leaves.RemoveAt(last);
         }
         int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
@@ -269,18 +269,6 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(index.AsSpan(16), owner | Id(0) << 12);
         PackIndex(index, separators, 0, 0);
         WriteInt32LittleEndian(index.AsSpan(28), groups[0].Count);
-    }
-
-    void ReleaseIndexLeaf(byte[] leaf)
-    {
-        int id = Int(leaf, 4) & Mask;
-        if (id is < 1029 or >= 2554) throw new NotSupportedException("Unsupported index page map.");
-        var map = pages[2];
-        SetAddress(map, id - 1027, 0);
-        WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) - 1);
-        Store(map);
-        pages.Remove(id);
-        offsets.Remove(id);
     }
 
     static void PackIndex(byte[] index, List<(int Pointer, byte[] Key)> entries, int previous, int next)

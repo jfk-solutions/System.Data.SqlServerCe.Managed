@@ -68,6 +68,7 @@ internal sealed partial class Sdf
                 CeType.NChar or CeType.NVarChar => 31,
                 CeType.DateTime => 64,
                 CeType.Binary or CeType.VarBinary => 65,
+                CeType.Image or CeType.NText => 100,
                 CeType.UniqueIdentifier => 101,
                 CeType.BigInt => 104,
                 _ => throw new NotSupportedException()

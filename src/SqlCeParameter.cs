@@ -11,6 +11,7 @@ public sealed class SqlCeParameter : DbParameter
         [SqlDbType.Int] = DbType.Int32, [SqlDbType.BigInt] = DbType.Int64,
         [SqlDbType.SmallInt] = DbType.Int16, [SqlDbType.TinyInt] = DbType.Byte,
         [SqlDbType.NVarChar] = DbType.String, [SqlDbType.VarBinary] = DbType.Binary,
+        [SqlDbType.Image] = DbType.Binary, [SqlDbType.NText] = DbType.String,
         [SqlDbType.Float] = DbType.Double, [SqlDbType.Real] = DbType.Single,
         [SqlDbType.UniqueIdentifier] = DbType.Guid, [SqlDbType.Bit] = DbType.Boolean,
         [SqlDbType.DateTime] = DbType.DateTime, [SqlDbType.Decimal] = DbType.Decimal

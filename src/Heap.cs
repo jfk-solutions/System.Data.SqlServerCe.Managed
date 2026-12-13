@@ -125,6 +125,16 @@ internal sealed class Heap
         return row.AsSpan(start, end - start);
     }
 
+    internal HashSet<int> ReferencedPages()
+    {
+        var ids = new HashSet<int>();
+        foreach (var row in Rows)
+            for (int i = 0; i < Columns.Length; i++)
+                if (Columns[i].Long && (row[8 + i / 8] & (1 << (i % 8))) == 0)
+                    LongValues!.Read(VariableData(row, Columns[i], out _), ids);
+        return ids;
+    }
+
     internal object[] Decode(byte[] row)
     {
         if (row.Length < directory || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
@@ -180,6 +190,7 @@ internal sealed class Heap
             else
             {
                 byte[] bytes = value is string s ? Encoding.Unicode.GetBytes(s) : (byte[])value;
+                if (c.Long) bytes = LongValues!.Write(bytes);
                 if (bytes.Length > c.Size) throw new ArgumentException($"Value too long for {c.Name}.");
                 if (end + bytes.Length > row.Length) throw new NotSupportedException("Row requires overflow storage.");
                 bytes.CopyTo(row, end);

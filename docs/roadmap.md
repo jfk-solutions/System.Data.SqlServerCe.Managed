@@ -16,6 +16,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.
 - [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
 - [x] Reassemble native rows split across pages and write a 3,500-character Unicode field verified by the native reader.
+- [x] Read and write inline, direct and mapped IMAGE and NTEXT values, grow secondary maps and verify encrypted 7 MB payloads natively.
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
 - [x] Verify managed and native reads and writes of password-protected CE 4 AES-128/SHA-256 files, including managed creation and invalid password errors.
 - [ ] Support other encryption modes, format variants and legacy upgrade paths.

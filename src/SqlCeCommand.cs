@@ -227,6 +227,7 @@ internal sealed class Statement
                 CeType.Int or CeType.Real => 4,
                 CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime => 8,
                 CeType.UniqueIdentifier => 16,
+                CeType.Image or CeType.NText => 8000,
                 _ => throw Syntax()
             };
             bool nullable = !Take("NOT");
@@ -234,13 +235,13 @@ internal sealed class Statement
             if (Key(name) is { } inline) keys.Add(inline);
             int offset;
             if (code == CeType.Bit) offset = bits++;
-            else if (code is CeType.NVarChar or CeType.VarBinary) offset = variables++;
+            else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
             else { offset = fixedBytes; fixedBytes += size; }
             columns.Add(new Column(name, code, size, offset, nullable, precision, scale));
         } while (Take(","));
         Require(")");
         Take(";");
-        if (position != tokens.Count || columns.Sum(c => c.Size) > 8000) throw Syntax();
+        if (position != tokens.Count || columns.Sum(c => c.Long ? 256 : c.Size) > 8000) throw Syntax();
         var db = connection.Snapshot(command.Transaction, true);
         db.CreateTable(table, columns, keys, references);
         connection.Apply(db);

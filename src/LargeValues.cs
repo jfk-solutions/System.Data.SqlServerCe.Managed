@@ -46,6 +46,98 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Large value directory ownership mismatch.");
         }
 
+        internal void ValidateOwnership(Heap heap)
+        {
+            if (bitmaps.Count > 1)
+                throw new NotSupportedException("Multiple large value bitmap groups are not writable yet.");
+            if (!owned.SetEquals(heap.ReferencedPages()))
+                throw new InvalidDataException("Large value references disagree with the table directory.");
+        }
+
+        static int PackedBytes(int count) => (count + 2) / 3 * 8;
+
+        static void SetSlot(Span<byte> descriptor, int i, int id)
+        {
+            var word = descriptor[(8 + i / 3 * 8)..];
+            WriteUInt64LittleEndian(word, ReadUInt64LittleEndian(word) | ((ulong)id << (i % 3 * 20)));
+        }
+
+        int Allocate(int type, out byte[] page)
+        {
+            page = db.AllocatePage(type, 0);
+            int id = Int(page, 4) & Mask;
+            if (id >= (Size - 32) * 8)
+                throw new NotSupportedException("Large value requires another bitmap group.");
+            owned.Add(id);
+            return id;
+        }
+
+        internal byte[] Write(byte[] data)
+        {
+            int count = data.Length <= Inline ? 0 : (data.Length + Block - 1) / Block;
+            int mapCount = count <= 93 ? 0 : (count + MapSlots - 1) / MapSlots;
+            if (mapCount > 93) throw new NotSupportedException("Additional large value map level required.");
+            int tail = count == 0 ? data.Length : PackedBytes(mapCount == 0 ? count : mapCount);
+            var descriptor = new byte[8 + tail];
+            WriteInt64LittleEndian(descriptor, data.Length);
+            if (count == 0)
+            {
+                data.CopyTo(descriptor, 8);
+                return descriptor;
+            }
+
+            db.ReservePages(count + mapCount);
+            var ids = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                ids[i] = Allocate(5, out var page);
+                data.AsSpan(i * Block, Math.Min(Block, data.Length - i * Block)).CopyTo(page.AsSpan(16));
+                db.Store(page);
+                if (mapCount == 0) SetSlot(descriptor, i, ids[i]);
+            }
+            for (int i = 0; i < mapCount; i++)
+            {
+                int id = Allocate(9, out var map);
+                int entries = Math.Min(MapSlots, count - i * MapSlots);
+                for (int j = 0; j < entries; j++)
+                    SetAddress(map, j, ids[i * MapSlots + j]);
+                WriteInt32LittleEndian(map.AsSpan(4088), entries);
+                db.Store(map);
+                SetSlot(descriptor, i, id);
+            }
+            return descriptor;
+        }
+
+        internal void Save(Heap heap)
+        {
+            var live = heap.ReferencedPages();
+            foreach (int obsolete in owned.Except(live).ToArray())
+                db.ReleasePage(obsolete);
+            owned.IntersectWith(live);
+
+            Array.Clear(root, 208, 96);
+            WriteInt32LittleEndian(root.AsSpan(208), live.Count);
+            if (live.Count <= 32)
+            {
+                int slot = 75;
+                foreach (int id in live.Order()) SetAddress(root, slot++, id);
+                foreach (var old in bitmaps) db.ReleasePage(Int(old, 4) & Mask);
+                bitmaps.Clear();
+                return;
+            }
+
+            if (bitmaps.Count == 0) bitmaps.Add(db.AllocatePage(8, 0));
+            var bitmap = bitmaps[0];
+            WriteInt32LittleEndian(root.AsSpan(212), 1);
+            SetAddress(root, 75, Int(bitmap, 4) & Mask);
+            Array.Clear(bitmap, 16, Size - 16);
+            WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)live.Count));
+            WriteUInt16LittleEndian(bitmap.AsSpan(18), checked((ushort)live.Min()));
+            WriteUInt16LittleEndian(bitmap.AsSpan(20), checked((ushort)live.Max()));
+            foreach (int id in live) bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
+            db.Store(bitmap);
+        }
+
         static int Slot(ReadOnlySpan<byte> descriptor, int i)
         {
             int offset = 8 + i / 3 * 8;

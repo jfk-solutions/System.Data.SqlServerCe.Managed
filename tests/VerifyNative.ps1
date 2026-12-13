@@ -261,3 +261,44 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+foreach ($large in $false, $true) {
+    $suffix = if ($large) { ".large.sdf" } else { ".payloads.sdf" }
+    $connectionString = "Data Source=$( (Resolve-Path "$Database$suffix").Path )"
+    if ($large) { $connectionString += ";Password=RoundTrip123" }
+    $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+    $connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+    $hash = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        if (!$engine.Verify()) { throw "Large value verification failed." }
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        $command.CommandText = "SELECT Payload, Notes, Label FROM Payloads WHERE Id = 77"
+        $reader = $command.ExecuteReader()
+        if (!$reader.Read()) { throw "Large value row missing." }
+        $expected = if ($large) { "71a0ecdee1e0adcb824771fd95dff3a8d43c7e70c751c3a612abd243c5f606e9" }
+                    else { "630aaa218cf96a5cb0d1f18a32ec81c6accf664f258a28c1cd2393e771b084f9" }
+        $actual = [BitConverter]::ToString($hash.ComputeHash([byte[]]$reader[0])).Replace("-", "")
+        if ($actual -ne $expected -or $reader.GetString(1) -cne ([string][char]0x754c * 4097) -or
+            $reader.GetString(2) -cne "new") { throw "Large value content mismatch." }
+        $reader.Dispose()
+        if (!$large) {
+            $command.CommandText = "SELECT Payload, Notes FROM Payloads WHERE Id = 4081"
+            $reader = $command.ExecuteReader()
+            if (!$reader.Read() -or $reader[0].Length -ne 248 -or !$reader.IsDBNull(1)) {
+                throw "Inline replacement failed."
+            }
+            $reader.Dispose()
+        }
+        $command.CommandText = "UPDATE Payloads SET Notes = N'native' WHERE Id = 77"
+        if ($command.ExecuteNonQuery() -ne 1) { throw "Native large value update failed." }
+        $connection.Close()
+        if (!$engine.Verify()) { throw "Native verification after large value update failed." }
+        Write-Output "Managed IMAGE and NTEXT passed native verification ($suffix)."
+    }
+    finally {
+        $hash.Dispose()
+        $connection.Dispose()
+        $engine.Dispose()
+    }
+}
