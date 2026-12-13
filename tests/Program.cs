@@ -9,6 +9,19 @@ static void Check(bool success, string message)
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
+var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");
+Check(builder.DataSource == "a;b" && builder.InitialLcid == 1033 && !builder.Encrypt, "Connection aliases.");
+Check(builder.ContainsKey("Pwd") && !builder.ShouldSerialize("Password") &&
+    builder.MaxDatabaseSize == 256 && builder.Enlist && builder.Count == 3, "Connection defaults.");
+builder.Remove("Initial LCID");
+builder.Password = "p;ass";
+var parsed = new SqlCeConnectionStringBuilder(builder.ConnectionString);
+Check(parsed.Password == "p;ass" && parsed.DataSource == "a;b" && parsed.InitialLcid == -1, "Option round trip.");
+try { using var unsafeConnection = new SqlCeConnection(parsed.ConnectionString); throw new Exception("Password ignored."); }
+catch (NotSupportedException) { }
+builder.Clear();
+Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.");
+
 if (args is ["--after-native", var nativePath])
 {
     using var reopened = new SqlCeConnection("Data Source=" + nativePath);

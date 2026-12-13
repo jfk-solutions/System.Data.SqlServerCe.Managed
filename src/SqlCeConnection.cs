@@ -23,17 +23,16 @@ public sealed class SqlCeConnection : DbConnection
         set
         {
             if (file != null) throw new InvalidOperationException("Connection already open.");
-            var options = new DbConnectionStringBuilder { ConnectionString = value ?? "" };
-            foreach (string key in options.Keys)
-                if (!key.Equals("Data Source", StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException($"Unsupported connection option '{key}'.");
-            path = options.TryGetValue("Data Source", out var source) ? (string)source : "";
+            var options = new SqlCeConnectionStringBuilder(value ?? "");
+            options.ValidateStorageOptions();
+            path = options.DataSource;
             connectionString = value ?? "";
         }
     }
 
     public override string DataSource => path;
-    public override string Database => Path.GetFileNameWithoutExtension(path);
+    public override string Database => path;
+    public override int ConnectionTimeout => 0;
     public override string ServerVersion => "4.0.8876.1";
     public override ConnectionState State => file == null ? ConnectionState.Closed : ConnectionState.Open;
     public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
@@ -174,5 +173,6 @@ public sealed class SqlCeProviderFactory : DbProviderFactory
     private SqlCeProviderFactory() { }
     public override DbConnection CreateConnection() => new SqlCeConnection();
     public override DbCommand CreateCommand() => new SqlCeCommand();
+    public override DbConnectionStringBuilder CreateConnectionStringBuilder() => new SqlCeConnectionStringBuilder();
     public override DbParameter CreateParameter() => new SqlCeParameter();
 }

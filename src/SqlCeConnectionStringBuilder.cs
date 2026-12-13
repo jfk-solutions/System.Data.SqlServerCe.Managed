@@ -1,0 +1,121 @@
+using System.Collections;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+namespace System.Data.SqlServerCe;
+
+public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
+{
+    static readonly Dictionary<string, object?> Defaults = new()
+    {
+        ["Autoshrink Threshold"] = 60,
+        ["Case Sensitive"] = false,
+        ["Data Source"] = "",
+        ["Default Lock Escalation"] = 100,
+        ["Default Lock Timeout"] = 5000,
+        ["Encrypt Database"] = false,
+        ["Encryption Mode"] = null,
+        ["Enlist"] = true,
+        ["File Access Retry Timeout"] = 0,
+        ["Mode"] = "Read Write",
+        ["Flush Interval"] = 10,
+        ["Locale Identifier"] = -1,
+        ["Max Buffer Size"] = 4096,
+        ["Max Database Size"] = 256,
+        ["Password"] = "",
+        ["Persist Security Info"] = false,
+        ["Temp File Max Size"] = 256,
+        ["Temp File Directory"] = null,
+    };
+
+    static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DataSource"] = "Data Source",
+        ["Pwd"] = "Password",
+        ["SSCE:Database Password"] = "Password",
+        ["LCID"] = "Locale Identifier",
+        ["Initial LCID"] = "Locale Identifier",
+        ["File Mode"] = "Mode",
+        ["Encrypt"] = "Encrypt Database"
+    };
+
+    public SqlCeConnectionStringBuilder() { }
+    public SqlCeConnectionStringBuilder(string connectionString) => ConnectionString = connectionString;
+    public override bool IsFixedSize => true;
+    public override ICollection Keys => Array.AsReadOnly(Defaults.Keys.ToArray());
+    public override ICollection Values => Array.AsReadOnly(Defaults.Keys.Select(k => this[k]).ToArray());
+
+    static string? Resolve(string keyword)
+    {
+        ArgumentNullException.ThrowIfNull(keyword);
+        return Aliases.TryGetValue(keyword, out var key) ? key :
+            Defaults.Keys.FirstOrDefault(k => k.Equals(keyword, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static string Canonical(string keyword) =>
+        Resolve(keyword) ?? throw new ArgumentException($"Keyword not supported: '{keyword}'.");
+
+    public override bool ContainsKey(string keyword) => Resolve(keyword) != null;
+    public override bool ShouldSerialize(string keyword) => Resolve(keyword) is string key && base.ContainsKey(key);
+    public override bool Remove(string keyword) => Resolve(keyword) is string key && base.Remove(key);
+    public override void Clear() => base.Clear();
+
+    public override bool TryGetValue(string keyword, [NotNullWhen(true)] out object? value)
+    {
+        var key = Resolve(keyword);
+        value = key == null ? null : this[key];
+        return key != null;
+    }
+
+    [AllowNull]
+    public override object this[string keyword]
+    {
+        get
+        {
+            string key = Canonical(keyword);
+            return base.TryGetValue(key, out var value) ? ConvertOption(key, value) : Defaults[key]!;
+        }
+        set
+        {
+            string key = Canonical(keyword);
+            if (value == null) { Remove(key); return; }
+            base[key] = ConvertOption(key, value);
+        }
+    }
+
+    static object ConvertOption(string key, object value) => Defaults[key] switch
+    {
+        int => Convert.ToInt32(value, CultureInfo.InvariantCulture),
+        bool => Convert.ToBoolean(value, CultureInfo.InvariantCulture),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
+    };
+
+
+    internal void ValidateStorageOptions()
+    {
+        foreach (string key in Defaults.Keys)
+            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier") &&
+                !Equals(this[key], Defaults[key]))
+                throw new NotSupportedException($"Unsupported connection option '{key}'.");
+    }
+
+    public int AutoshrinkThreshold { get => (int)this["Autoshrink Threshold"]; set => this["Autoshrink Threshold"] = value; }
+    public bool CaseSensitive { get => (bool)this["Case Sensitive"]; set => this["Case Sensitive"] = value; }
+    public string DataSource { get => (string)this["Data Source"]; set => this["Data Source"] = value; }
+    public int DefaultLockEscalation { get => (int)this["Default Lock Escalation"]; set => this["Default Lock Escalation"] = value; }
+    public int DefaultLockTimeout { get => (int)this["Default Lock Timeout"]; set => this["Default Lock Timeout"] = value; }
+    public bool Encrypt { get => (bool)this["Encrypt Database"]; set => this["Encrypt Database"] = value; }
+    public string? EncryptionMode { get => (string?)this["Encryption Mode"]; set => this["Encryption Mode"] = value; }
+    public bool Enlist { get => (bool)this["Enlist"]; set => this["Enlist"] = value; }
+    public int FileAccessRetryTimeout { get => (int)this["File Access Retry Timeout"]; set => this["File Access Retry Timeout"] = value; }
+    public string FileMode { get => (string)this["Mode"]; set => this["Mode"] = value; }
+    public int FlushInterval { get => (int)this["Flush Interval"]; set => this["Flush Interval"] = value; }
+    public int InitialLcid { get => (int)this["Locale Identifier"]; set => this["Locale Identifier"] = value; }
+    public int MaxBufferSize { get => (int)this["Max Buffer Size"]; set => this["Max Buffer Size"] = value; }
+    public int MaxDatabaseSize { get => (int)this["Max Database Size"]; set => this["Max Database Size"] = value; }
+    public string Password { get => (string)this["Password"]; set => this["Password"] = value; }
+    public bool PersistSecurityInfo { get => (bool)this["Persist Security Info"]; set => this["Persist Security Info"] = value; }
+    public int TempFileMaxSize { get => (int)this["Temp File Max Size"]; set => this["Temp File Max Size"] = value; }
+    public string? TempFilePath { get => (string?)this["Temp File Directory"]; set => this["Temp File Directory"] = value; }
+}
