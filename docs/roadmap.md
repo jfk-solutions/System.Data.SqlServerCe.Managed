@@ -40,6 +40,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Implement remaining creation options, DDL, self-referencing cascades, update cascades, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
+- [x] Check read-only enforcement, Windows copy access, second writer rejection and retry after a transient sharing violation.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [ ] Match SqlCeEngine verification, compact, repair, shrink and upgrade operations.
 

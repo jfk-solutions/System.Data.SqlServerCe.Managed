@@ -1,0 +1,59 @@
+using System.Data.SqlServerCe;
+
+static class FileAccessTests
+{
+    internal static void Run()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string copy = file + ".copy";
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"), file);
+        try
+        {
+            string cs = "Data Source=" + file;
+            using var invalid = new SqlCeConnection(cs + ";Mode=Read Only");
+            try { invalid.Open(); throw new Exception("Missing temp path accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25120) { }
+
+            var before = File.ReadAllBytes(file);
+            using (var read = new SqlCeConnection(cs + ";Mode=read only;Temp File Directory=" + Path.GetTempPath()))
+            {
+                read.Open();
+                using var q = new SqlCeCommand("SELECT COUNT(*) FROM Items", read);
+                if ((int)q.ExecuteScalar()! != 2) throw new Exception("Read-only row count.");
+                q.CommandText = "DELETE FROM Items";
+                try { q.ExecuteNonQuery(); throw new Exception("Read-only write accepted."); }
+                catch (SqlCeException e) when (e.HResult == -2147217911) { }
+                using var tx = read.BeginTransaction();
+                q.Transaction = tx;
+                q.CommandText = "INSERT INTO Items (Id) VALUES (9)";
+                try { q.ExecuteNonQuery(); throw new Exception("Read-only insert accepted."); }
+                catch (SqlCeException e) when (e.HResult == -2147217911) { }
+                tx.Rollback();
+            }
+            if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Read-only file changed.");
+            if (!OperatingSystem.IsWindows()) return;
+            using var writer = new SqlCeConnection(cs + ";File Access Retry Timeout=2");
+            writer.Open();
+            File.Copy(file, copy);
+            if (!before.SequenceEqual(File.ReadAllBytes(copy))) throw new Exception("Open database copy mismatch.");
+            using var conflict = new SqlCeConnection(cs);
+            try { conflict.Open(); throw new Exception("Second writer accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25035) { }
+            using var blockingCopy = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var release = Task.Run(async () => { await Task.Delay(100); blockingCopy.Dispose(); });
+            using var update = new SqlCeCommand("UPDATE Items SET Qty = 71 WHERE Id = 42", writer);
+            if (update.ExecuteNonQuery() != 1) throw new Exception("Update after reader release.");
+            release.GetAwaiter().GetResult();
+            File.Copy(file, copy, true);
+            using var check = new SqlCeConnection("Data Source=" + copy);
+            check.Open();
+            using var verify = new SqlCeCommand("SELECT Qty FROM Items WHERE Id = 42", check);
+            if ((int)verify.ExecuteScalar()! != 71) throw new Exception("Copied commit missing.");
+        }
+        finally
+        {
+            File.Delete(copy);
+            File.Delete(file);
+        }
+    }
+}

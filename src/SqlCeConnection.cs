@@ -42,10 +42,43 @@ public sealed class SqlCeConnection : DbConnection
     protected override DbCommand CreateDbCommand() => CreateCommand();
     protected override DbProviderFactory DbProviderFactory => SqlCeProviderFactory.Instance;
 
+    bool ReadOnly => settings.FileMode == "Read Only";
+
+    static bool SharingViolation(IOException error) =>
+        OperatingSystem.IsWindows() ? (error.HResult & 0xffff) is 32 or 33 : error.HResult is 11 or 35;
+
+    FileStream OpenFile(string filename)
+    {
+        // Windows CopyFile requests read access and shares existing writers.
+        // On Unix keep the exclusive advisory lock for writable connections.
+        var share = ReadOnly ? FileShare.ReadWrite :
+            OperatingSystem.IsWindows() && settings.FileMode != "Exclusive" ? FileShare.Read : FileShare.None;
+        long deadline = Environment.TickCount64 + settings.FileAccessRetryTimeout * 1000L;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(filename, FileMode.Open, ReadOnly ? FileAccess.Read : FileAccess.ReadWrite, share);
+            }
+            catch (IOException e) when (SharingViolation(e))
+            {
+                if (Environment.TickCount64 >= deadline)
+                    throw new SqlCeException(new SqlCeError(25035, -2147467259,
+                        $"There is a file sharing violation. A different process might be using the file. [ {filename} ]",
+                        [filename, "", ""]));
+                Thread.Sleep(25);
+            }
+        }
+    }
+
     public override void Open()
     {
         if (file != null || path == "") throw new InvalidOperationException();
-        var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (ReadOnly && string.IsNullOrEmpty(settings.TempFilePath))
+            throw new SqlCeException(new SqlCeError(25120, -2147467259,
+                $"Opening a database as read-only requires a temp path to be specified. [ Db name = {path} ]",
+                [path, "", ""]));
+        var stream = OpenFile(path);
         try
         {
             CheckSize(stream.Length);
@@ -103,9 +136,15 @@ public sealed class SqlCeConnection : DbConnection
             throw new InvalidOperationException("Check connection and transaction.");
     }
 
+    void EnsureWritable()
+    {
+        if (ReadOnly) throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
+    }
+
     internal Sdf ForInsert(SqlCeTransaction? tx)
     {
         CheckTransaction(tx);
+        EnsureWritable();
         if (tx == null) return Snapshot(null, true);
         return pending ??= new Sdf((byte[])database!.Image.Clone(), settings);
     }
@@ -115,6 +154,7 @@ public sealed class SqlCeConnection : DbConnection
         CheckTransaction(tx);
         var current = pending ?? database!;
         if (!write) return current;
+        EnsureWritable();
         current.FlushInserts();
         return new Sdf((byte[])current.Image.Clone(), settings);
     }
@@ -199,21 +239,25 @@ public sealed class SqlCeConnection : DbConnection
         file = null;
         try
         {
+            long deadline = Environment.TickCount64 + Math.Max(500, settings.FileAccessRetryTimeout * 1000);
             for (int attempt = 0; ; attempt++)
             {
                 try
                 {
+                    if (attempt > 0)
+                    {
+                        using var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, database!.Image))
+                            throw new DBConcurrencyException("Database changed during replacement.");
+                    }
                     File.Move(temp, target, true);
                     break;
                 }
-                catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && attempt < 5)
+                catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
+                    (e is UnauthorizedAccessException || e is IOException io && SharingViolation(io)))
                 {
-                    // A rename can transiently fail immediately after closing the old handle.
-                    // Reject changes observed before retrying. This is not a cross-process lock.
-                    Thread.Sleep(10 << attempt);
-                    using var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None);
-                    if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, database!.Image))
-                        throw new DBConcurrencyException("Database changed during replacement.");
+                    // A concurrent file copy can prevent replacement for a short time.
+                    Thread.Sleep(10 << Math.Min(attempt, 4));
                 }
             }
             database = next;
@@ -226,7 +270,7 @@ public sealed class SqlCeConnection : DbConnection
                 FileStream? reopened = null;
                 try
                 {
-                    reopened = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    reopened = OpenFile(target);
                     if (!MatchesImage(reopened, database!.Image))
                         throw new DBConcurrencyException("Database changed during replacement.");
                     file = reopened;

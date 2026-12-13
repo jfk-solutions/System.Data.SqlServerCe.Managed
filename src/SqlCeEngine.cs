@@ -20,9 +20,16 @@ public sealed class SqlCeEngine : IDisposable
         return options;
     }
 
+    static void CheckWritable(SqlCeConnectionStringBuilder options)
+    {
+        if (options.FileMode == "Read Only")
+            throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
+    }
+
     public void CreateDatabase()
     {
         var options = Options();
+        CheckWritable(options);
         int locale = options.InitialLcid;
         if (locale == -1)
         {
@@ -58,6 +65,7 @@ public sealed class SqlCeEngine : IDisposable
         bool replace = string.IsNullOrEmpty(destinationConnectionString);
         var destination = replace ? source : new SqlCeConnectionStringBuilder(destinationConnectionString);
         destination.ValidateStorageOptions();
+        CheckWritable(destination);
         string target = Path.GetFullPath(destination.DataSource);
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
         using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);

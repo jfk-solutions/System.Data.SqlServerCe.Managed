@@ -80,7 +80,17 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         {
             string key = Canonical(keyword);
             if (value == null) { Remove(key); return; }
-            base[key] = ConvertOption(key, value);
+            var converted = ConvertOption(key, value);
+            if (key == "Mode")
+                converted = ((string)converted).ToUpperInvariant() switch
+                {
+                    "READ WRITE" => "Read Write", "READ ONLY" => "Read Only",
+                    "EXCLUSIVE" => "Exclusive", "SHARED READ" => "Shared Read",
+                    _ => throw new ArgumentException("Invalid Mode value.")
+                };
+            if (key == "File Access Retry Timeout" && (int)converted is < 0 or > 30)
+                throw new ArgumentException("File Access Retry Timeout must be between 0 and 30 seconds.");
+            base[key] = converted;
         }
     }
 
@@ -98,7 +108,8 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         if (Encrypt && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
         if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
-            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size") &&
+            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size"
+                or "Mode" or "File Access Retry Timeout" or "Temp File Directory") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }
