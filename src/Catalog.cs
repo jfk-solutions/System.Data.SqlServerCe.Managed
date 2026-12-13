@@ -146,19 +146,6 @@ internal sealed partial class Sdf
             byte[] key = [0x45, 0, row[15], .. CatalogSortKey(Name(row, 0)), .. CatalogSortKey(Name(row, 1))];
             entries.Add((first | i, key));
         }
-        entries.Sort((x, y) => x.Key.AsSpan().SequenceCompareTo(y.Key));
-        Array.Clear(index, 24, Size - 24);
-        WriteInt32LittleEndian(index.AsSpan(24), entries.Count);
-        int cursor = 32, slot = Size - 2;
-        foreach (var entry in entries)
-        {
-            slot -= 2;
-            if (cursor + 4 + entry.Key.Length > Size - 2 * (entries.Count + 1))
-                throw new NotSupportedException("Catalog index requires a split.");
-            WriteInt32LittleEndian(index.AsSpan(cursor), entry.Pointer);
-            entry.Key.CopyTo(index, cursor + 4);
-            cursor += 4 + entry.Key.Length;
-            WriteUInt16LittleEndian(index.AsSpan(slot), (ushort)((cursor - 32) << 4));
-        }
+        WriteEntries(index, entries, null);
     }
 }

@@ -161,3 +161,27 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.indexed.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Indexed verification failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandType = [System.Data.CommandType]::TableDirect
+    $command.CommandText = "T"
+    $command.IndexName = "PK_T"
+    $reader = $command.ExecuteReader()
+    foreach ($id in -10,0,7,1000) {
+        if (!$reader.Read() -or $reader.GetInt32(0) -ne $id) { throw "Primary key order mismatch." }
+        if ($id -eq 7 -and $reader.GetString(1) -cne "new") { throw "Index row pointer mismatch." }
+    }
+    if ($reader.Read()) { throw "Stale primary key." }
+    $reader.Dispose()
+    Write-Output "Managed index maintenance passed native ordered scan."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

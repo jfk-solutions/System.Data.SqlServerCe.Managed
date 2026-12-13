@@ -97,7 +97,7 @@ internal sealed partial class Sdf
     static int Short(byte[] b, int i) => ReadUInt16LittleEndian(b.AsSpan(i));
 
     IEnumerable<byte[]> Leaves(int owner) =>
-        pages.Values.Where(p => Int(p, 4) >> 20 == 4 && Int(p, 16) == owner);
+        pages.Values.Where(p => Int(p, 4) >> 20 == 4 && (Int(p, 16) & Mask) == owner);
 
     List<byte[]> Records(int owner)
     {
@@ -165,10 +165,19 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50])).ToArray();
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
-        if (write && catalog.Any(r => Short(r, 15) is not (1 or 4)
-            || Short(r, 15) == 4 && Short(r, 51) != 1000))
-            throw new NotSupportedException("Writes require a plain catalog without indexes or constraints.");
-        return new Heap(columns, Records(owner), write ? root : null);
+        var heap = new Heap(columns, Records(owner), write ? root : null);
+        if (!write) return heap;
+        var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
+        if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
+                Short(r, 15) == 4 && Short(r, 51) != 1000) ||
+            catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) != 0))
+            throw new NotSupportedException("Unsupported constraint or generated column.");
+        heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();
+        if (heap.Indexes.Length != Int(root, 308) ||
+            objects.Where(r => Short(r, 15) == 8).Any(r =>
+                !heap.Indexes.Any(ix => ix.Primary && ix.Name == Name(r, 1))))
+            throw new NotSupportedException("Incomplete index or constraint metadata.");
+        return heap;
     }
 
     static void SetAddress(byte[] page, int slot, int address)
@@ -274,6 +283,7 @@ internal sealed partial class Sdf
         byte[] StartPage()
         {
             var page = GetPage(index);
+            WriteInt32LittleEndian(page.AsSpan(16), owner);
             Array.Clear(page, 20, Size - 20);
             used = slots = 0;
             return page;
@@ -286,6 +296,7 @@ internal sealed partial class Sdf
             index++;
         }
 
+        var pointers = new List<int>();
         byte[]? current = null;
         foreach (var record in heap.Rows)
         {
@@ -295,6 +306,7 @@ internal sealed partial class Sdf
                 current = null;
             }
             current ??= StartPage();
+            pointers.Add((Int(current, 4) & Mask) << 12 | slots);
             int cursor = 4;
             do
             {
@@ -324,5 +336,6 @@ internal sealed partial class Sdf
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
         WriteInt32LittleEndian(root.AsSpan(0x184), heap.Rows.Count);
         Store(root);
+        RebuildIndexes(heap, pointers);
     }
 }

@@ -78,6 +78,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
 
 internal sealed class Heap
 {
+    internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
     internal readonly List<byte[]> Rows;
     internal readonly byte[]? Root;

@@ -140,6 +140,27 @@ try
 }
 finally { File.Delete(chainedCopy); }
 
+string indexed = path + ".indexed.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Indexed.sdf"), indexed);
+try
+{
+    using var db = new SqlCeConnection("Data Source=" + indexed);
+    db.Open();
+    using var query = new SqlCeCommand("SELECT COUNT(*) FROM T", db);
+    Check((int)query.ExecuteScalar()! == 4, "Native primary key table.");
+    query.CommandText = "INSERT INTO T VALUES(42, 'duplicate', 1)";
+    try { query.ExecuteNonQuery(); throw new Exception("Duplicate key accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25016 && e.HResult == -2147217873 &&
+        e.Errors.Count == 1 && e.Errors[0].ErrorParameters[1] == "PK_T") { }
+    query.CommandText = "DELETE FROM T WHERE Id = -3";
+    Check(query.ExecuteNonQuery() == 1, "Indexed delete.");
+    query.CommandText = "UPDATE T SET Id = -10 WHERE Id = 42";
+    Check(query.ExecuteNonQuery() == 1, "Indexed update.");
+    query.CommandText = "INSERT INTO T VALUES(7, 'new', 3)";
+    Check(query.ExecuteNonQuery() == 1, "Indexed insert.");
+}
+finally { if (args.Length == 0) File.Delete(indexed); }
+
 string mixed = path + ".mixed.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Mixed.sdf"), mixed);
 try
