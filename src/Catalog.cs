@@ -40,6 +40,10 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(table.AsSpan(31), Int(root, 4) & Mask);
         catalog.Add(table);
 
+        if (columns.Count(c => c.Identity != null) > 1)
+            throw new ArgumentException("Only one identity column is allowed.");
+        if (columns.Find(c => c.Identity != null) is { } generated)
+            generated.Identity!.Initialize(root, generated.Code);
         AddColumns(name, columns, 0, ref objectId);
         for (int i = 0; i < keys.Count; i++)
             AddKey(name, columns, keys[i], i, ref objectId);
@@ -63,6 +67,7 @@ internal sealed partial class Sdf
         int bytes = columns.Where(c => !c.Bit && !c.Variable).Sum(c => c.Size);
         foreach (var column in additions)
         {
+            if (column.Identity != null) throw new NotSupportedException("Cannot append an identity column.");
             if (column.Name.Length is 0 or > 128 || columns.Any(c => Same(c.Name, column.Name)))
                 throw new ArgumentException("Invalid or duplicate column name.");
             if (!column.Nullable && original.Rows.Count != 0)
@@ -120,7 +125,8 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
             r[49] = c.Precision;
             r[50] = c.Scale;
-            WriteUInt16LittleEndian(r.AsSpan(51), 1000);
+            if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), 1000);
+            else r[13] = 8;
             WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
             catalog.Add(r);
         }

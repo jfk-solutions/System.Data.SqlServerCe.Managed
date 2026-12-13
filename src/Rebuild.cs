@@ -84,6 +84,8 @@ internal sealed partial class Sdf
             }
             result.CreateTable(table, source.Columns.ToList(), keys, references);
             var target = result.Table(table, true);
+            if (source.Columns.Any(c => c.Identity != null))
+                Identity.SetNext(target.Root!, Identity.Next(source.Root!));
             foreach (var row in source.Rows)
             {
                 var values = source.Decode(row);

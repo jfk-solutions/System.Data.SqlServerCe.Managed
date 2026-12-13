@@ -77,7 +77,7 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -270,14 +270,27 @@ internal sealed partial class Statement
                 CeType.Image or CeType.NText => 8000,
                 _ => throw Syntax()
             };
+            Identity? identity = null;
+            if (Take("IDENTITY"))
+            {
+                identity = new(1, 1);
+                if (Take("("))
+                {
+                    long seed = long.Parse(Next(), CultureInfo.InvariantCulture);
+                    Require(",");
+                    identity = new(seed, long.Parse(Next(), CultureInfo.InvariantCulture));
+                    Require(")");
+                }
+            }
             bool nullable = !Take("NOT");
             if (nullable) Take("NULL"); else Require("NULL");
+            if (identity != null) nullable = false;
             if (Key(name) is { } inline) keys.Add(inline);
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
             else { offset = fixedBytes; fixedBytes += size; }
-            columns.Add(new Column(name, code, size, offset, nullable, precision, scale));
+            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity));
         } while (Take(","));
         if (!alter) Require(")");
         Take(";");
@@ -348,6 +361,16 @@ internal sealed partial class Statement
                 else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);
                 return (new DataTable(), -1);
+            case "SELECT" when Take("@@IDENTITY"):
+                connection.Snapshot(command.Transaction, false);
+                string label = Take("AS") ? Identifier() : "";
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                var result = new DataTable();
+                result.Columns.Add(label, typeof(decimal)).ExtendedProperties["Column"] =
+                    new Column(label, CeType.Numeric, 19, 0, true, 38);
+                if (!schemaOnly) result.Rows.Add(connection.LastIdentity);
+                return (result, -1);
             case "SELECT":
                 var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
                 Take(";");
@@ -381,6 +404,7 @@ internal sealed partial class Statement
             do
             {
                 int i = heap.Index(Identifier());
+                if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
                 changes.Add(i, Value(heap.Columns[i]));
             } while (Take(","));
@@ -397,8 +421,12 @@ internal sealed partial class Statement
             var row = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
             foreach (var (index, value) in changes) row[index] = value;
             using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
+            using var reservation = connection.GenerateIdentity(db, heap, row);
+            foreach (int i in changes.Keys)
+                if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
             var encoded = heap.Encode(row);
             connection.Insert(db, heap, encoded, batch ? heap.Decode(encoded) : row);
+            reservation?.Accept();
             allocations?.Accept();
             return (new DataTable(), 1);
         }

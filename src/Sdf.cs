@@ -181,12 +181,12 @@ internal sealed partial class Sdf
         bool Matches(string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
         var table = catalog.Single(r => Short(r, 15) == 1 && Matches(Name(r, 1)));
         int owner = Int(table, 31);
+        if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
+            throw new InvalidDataException("Invalid table root.");
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 29))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0, r[49], r[50])).ToArray();
-        if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
-            throw new InvalidDataException("Invalid table root.");
+                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root))).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name,
@@ -196,7 +196,7 @@ internal sealed partial class Sdf
         heap.LongValues?.ValidateOwnership(heap);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
-                Short(r, 15) == 4 && Short(r, 51) != 1000) ||
+                Short(r, 15) == 4 && Short(r, 51) != 1000 && Identity.Read(r, root) == null) ||
             catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2)))
             throw new NotSupportedException("Unsupported constraint or generated column.");
         heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();

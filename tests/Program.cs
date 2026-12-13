@@ -29,6 +29,14 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 if (args is ["--after-native", var nativePath])
 {
     LargeValueTests.AfterNative(nativePath);
+    using (var copy = new SqlCeConnection("Data Source=" + nativePath + ".schema.sdf.compact.sdf;Password=RoundTrip123"))
+    {
+        copy.Open();
+        using var insert = new SqlCeCommand("INSERT INTO Tickets(Payload) VALUES(50)", copy);
+        insert.ExecuteNonQuery();
+        insert.CommandText = "SELECT @@IDENTITY";
+        Check(insert.ExecuteScalar() is 29m, "Identity after native insert.");
+    }
     using var upgraded = new SqlCeConnection("Data Source=" + nativePath + ".upgrade.sdf");
     upgraded.Open();
     using var migrated = new SqlCeCommand("SELECT COUNT(*) FROM Entries", upgraded);
@@ -407,30 +415,30 @@ try
     Check((string)ddl.ExecuteScalar()! == "茶", "Lost managed schema after reopen.");
     ddl.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1";
     Check((decimal)ddl.ExecuteScalar()! == 0.75m, "Second managed table.");
-    void ExecuteIndexSql(string sql)
+    void ExecuteDdlOrDml(string sql)
     {
         ddl.CommandText = sql;
         ddl.ExecuteNonQuery();
     }
-    ExecuteIndexSql("CREATE TABLE Ranks (Id int, GroupId int, Score int, CONSTRAINT PK_Ranks PRIMARY KEY(Id))");
-    ExecuteIndexSql("INSERT INTO Ranks VALUES (1, 2, 5)");
-    ExecuteIndexSql("INSERT INTO Ranks VALUES (2, 1, 7)");
-    ExecuteIndexSql("INSERT INTO Ranks VALUES (3, 1, 9)");
-    try { ExecuteIndexSql("CREATE UNIQUE INDEX IX_Group ON Ranks(GroupId)"); throw new Exception("Duplicate index accepted."); }
+    ExecuteDdlOrDml("CREATE TABLE Ranks (Id int, GroupId int, Score int, CONSTRAINT PK_Ranks PRIMARY KEY(Id))");
+    ExecuteDdlOrDml("INSERT INTO Ranks VALUES (1, 2, 5)");
+    ExecuteDdlOrDml("INSERT INTO Ranks VALUES (2, 1, 7)");
+    ExecuteDdlOrDml("INSERT INTO Ranks VALUES (3, 1, 9)");
+    try { ExecuteDdlOrDml("CREATE UNIQUE INDEX IX_Group ON Ranks(GroupId)"); throw new Exception("Duplicate index accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25016) { }
-    ExecuteIndexSql("CREATE INDEX IX_Group ON Ranks(GroupId)");
-    ExecuteIndexSql("CREATE INDEX IX_Order ON Ranks(GroupId ASC, Score DESC)");
-    ExecuteIndexSql("DROP INDEX Ranks.IX_Group");
-    ExecuteIndexSql("CREATE UNIQUE INDEX UX_Score ON Ranks(Score DESC)");
-    try { ExecuteIndexSql("DROP INDEX Ranks.PK_Ranks"); throw new Exception("Dropped primary key."); }
+    ExecuteDdlOrDml("CREATE INDEX IX_Group ON Ranks(GroupId)");
+    ExecuteDdlOrDml("CREATE INDEX IX_Order ON Ranks(GroupId ASC, Score DESC)");
+    ExecuteDdlOrDml("DROP INDEX Ranks.IX_Group");
+    ExecuteDdlOrDml("CREATE UNIQUE INDEX UX_Score ON Ranks(Score DESC)");
+    try { ExecuteDdlOrDml("DROP INDEX Ranks.PK_Ranks"); throw new Exception("Dropped primary key."); }
     catch (InvalidOperationException) { }
-    try { ExecuteIndexSql("INSERT INTO Ranks VALUES (4, 2, 7)"); throw new Exception("Duplicate accepted."); }
+    try { ExecuteDdlOrDml("INSERT INTO Ranks VALUES (4, 2, 7)"); throw new Exception("Duplicate accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25016) { }
-    ExecuteIndexSql("INSERT INTO Ranks VALUES (4, 2, 8)");
+    ExecuteDdlOrDml("INSERT INTO Ranks VALUES (4, 2, 8)");
     using (var tx = ddl.Connection!.BeginTransaction())
     {
         ddl.Transaction = tx;
-        ExecuteIndexSql("DROP INDEX Ranks.IX_Order");
+        ExecuteDdlOrDml("DROP INDEX Ranks.IX_Order");
         tx.Rollback();
     }
     ddl.Transaction = null;
@@ -438,6 +446,49 @@ try
     using (var rows = ordered.ExecuteReader())
         foreach (int id in new[] { 3, 2, 4, 1 })
             Check(rows.Read() && rows.GetInt32(0) == id, "Mixed index order after rollback.");
+    ExecuteDdlOrDml("CREATE TABLE Tickets (Id int IDENTITY(17,3) PRIMARY KEY, Payload int)");
+    ExecuteDdlOrDml("CREATE TABLE Countdown (Payload int, Id bigint IDENTITY(5000000000,-2))");
+    object? Scalar(string sql)
+    {
+        ddl.CommandText = sql;
+        return ddl.ExecuteScalar();
+    }
+    Check(Scalar("SELECT @@IDENTITY") is DBNull, "Unexpected initial identity.");
+    ExecuteDdlOrDml("INSERT INTO Tickets(Payload) VALUES(10)");
+    Check(Scalar("SELECT @@IDENTITY AS LastId") is 17m, "First identity.");
+    using (var tx = ddl.Connection!.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        Check(Scalar("SELECT @@IDENTITY") is DBNull, "Transaction inherited session identity.");
+        ExecuteDdlOrDml("INSERT INTO Tickets(Payload) VALUES(20)");
+        Check(Scalar("SELECT @@IDENTITY") is 20m, "Transaction identity.");
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
+    Check(Scalar("SELECT @@IDENTITY") is 17m, "Session identity changed on rollback.");
+    ExecuteDdlOrDml("INSERT INTO Tickets(Payload) VALUES(30)");
+    Check(Scalar("SELECT @@IDENTITY") is 23m, "Reused rolled back identity.");
+    ExecuteDdlOrDml("DELETE Tickets WHERE Id=23");
+    Check(Scalar("SELECT AUTOINC_NEXT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='Tickets' AND COLUMN_NAME='Id'")
+        is 26L, "Identity metadata after delete.");
+    ddl.CommandText = "SELECT * FROM Countdown";
+    using (var cursor = ddl.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+    {
+        var record = cursor.CreateRecord();
+        record.SetInt32(0, 7);
+        cursor.Insert(record, DbInsertOptions.PositionOnInsertedRow);
+        Check(cursor.GetInt64(1) == 5000000000L, "Cursor identity.");
+        var metadata = cursor.GetSchemaTable()!.Rows[1];
+        Check((bool)metadata["IsIdentity"] && (bool)metadata["IsReadOnly"] && (bool)metadata["IsAutoIncrement"],
+            "Generated column schema.");
+        cursor.SetInt32(0, 8);
+        cursor.Update();
+    }
+    try { ExecuteDdlOrDml("INSERT INTO Countdown(Id) VALUES(5)"); throw new Exception("Explicit identity accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25004) { }
+    Check(Scalar("SELECT @@IDENTITY") is 4999999998m, "Failed statement identity.");
+    try { ExecuteDdlOrDml("UPDATE Countdown SET Id=9"); throw new Exception("Identity update accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25546) { }
     ddl.Connection!.Close();
     string compact = schema + ".compact.sdf";
     string protectedCopy = "Data Source=" + compact + ";Password=RoundTrip123";

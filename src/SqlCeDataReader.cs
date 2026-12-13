@@ -120,8 +120,8 @@ public class SqlCeDataReader : DbDataReader
             var properties = table.Columns[i].ExtendedProperties;
             schema.Rows.Add(label, i, size, precision, scale, properties["IsUnique"] ?? DBNull.Value,
                 properties["IsKey"] ?? DBNull.Value, c.Name,
-                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, false,
-                false, false, c.Long, expression);
+                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, c.Identity != null,
+                c.Identity != null, false, c.Long, expression || c.Identity != null);
         }
         schema.AcceptChanges();
         return schema;

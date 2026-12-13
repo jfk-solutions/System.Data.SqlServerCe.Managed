@@ -503,6 +503,15 @@ try {
     [void]$command.ExecuteNonQuery()
     $command.CommandText = 'INSERT INTO Ranks VALUES (5, 3, 8)'
     [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'INSERT INTO Tickets(Payload) VALUES(40)'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'SELECT @@IDENTITY'
+    if ($command.ExecuteScalar() -ne 26) { throw 'Identity sequence changed during compact.' }
+    $command.CommandText = 'INSERT INTO Countdown(Payload) VALUES(9)'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'SELECT @@IDENTITY'
+    if ($command.ExecuteScalar() -ne 4999999996) { throw 'Descending identity mismatch.' }
+    Write-Output 'Native int and bigint identity generation passed.'
     Write-Output 'Native verification, standalone indexes and cascade after compact and shrink passed.'
 }
 finally {

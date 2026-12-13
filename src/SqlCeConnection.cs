@@ -118,6 +118,7 @@ public sealed partial class SqlCeConnection : DbConnection
             file?.Dispose();
             file = null;
             database = null;
+            sessionIdentity = null;
             DatabaseIdentifier = null;
             OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
         }
@@ -228,6 +229,13 @@ public sealed partial class SqlCeConnection : DbConnection
             CheckSize(pending.Image.Length);
             Publish(new Sdf(pending.Image, settings));
         }
+        if (!commit && reserved.Count != 0 && file != null)
+        {
+            var restored = new Sdf((byte[])database!.Image.Clone(), settings);
+            if (restored.RestoreCounters(reserved)) Publish(restored);
+        }
+        reserved.Clear();
+        transactionIdentity = null;
         pending = null;
         transaction = null;
     }

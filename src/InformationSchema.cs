@@ -61,7 +61,7 @@ internal sealed partial class Sdf
             var fieldsById = objects.Where(r => Short(r, 15) == 4).OrderBy(r => Short(r, 29)).ToArray();
             if (view == "COLUMNS")
             {
-                foreach (var field in fieldsById) rows.Add(ColumnMetadata(name, field));
+                foreach (var field in fieldsById) rows.Add(ColumnMetadata(name, field, pages[Int(t, 31)]));
                 continue;
             }
             foreach (var r in objects.Where(r => Short(r, 15) == (view == "INDEXES" ? 2 : 8))
@@ -113,7 +113,7 @@ internal sealed partial class Sdf
         return (columns, rows);
     }
 
-    static object[] ColumnMetadata(string table, byte[] r)
+    static object[] ColumnMetadata(string table, byte[] r, byte[] root)
     {
         var type = (CeType)Short(r, 45);
         var n = DBNull.Value;
@@ -143,8 +143,14 @@ internal sealed partial class Sdf
             case CeType.Real: precision = (short)24; break;
             case CeType.Float: precision = (short)53; break;
         }
+        var identity = Identity.Read(r, root);
+        if (identity != null) flags = 18;
         return [n, n, table, Name(r, 1), n, n, (int)Short(r, 29), false, n, flags, nullable ? "YES" : "NO",
             type.ToString().ToLowerInvariant(), n, length, bytes, precision, scale, date,
-            n, n, n, n, n, n, n, n, n, n, n, n, n, n, n];
+            n, n, n, n, n, n, n, n, n, n,
+            identity == null ? n : type == CeType.Int ? int.MinValue : long.MinValue,
+            identity == null ? n : type == CeType.Int ? int.MaxValue : long.MaxValue,
+            identity == null ? n : Identity.Next(root), identity == null ? n : identity.Seed,
+            identity == null ? n : identity.Increment];
     }
 }

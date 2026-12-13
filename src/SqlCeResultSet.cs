@@ -268,6 +268,10 @@ public partial class SqlCeResultSet : SqlCeDataReader
         var heap = Target(db, batch);
         var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
         CopyFields(record, values);
+        for (int i = 0; i < values.Length; i++)
+            if (heap.Columns[i].Identity != null && values[i] is not DBNull)
+                throw Identity.ReadOnly(heap.Columns[i], false);
+        using var reservation = connection.GenerateIdentity(db, heap, values);
         using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
         var bytes = heap.Encode(values);
         var stored = heap.Decode(bytes);
@@ -278,6 +282,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             throw new SqlCeException(new SqlCeError(25001, -2147467259,
                 "Either the cursor is not on a row or there are no rows left.", ["", "", ""]));
         connection.Insert(db, heap, bytes, stored);
+        reservation?.Accept();
         allocations?.Accept();
         if (target < 0) return;
         var row = table.NewRow();
@@ -328,6 +333,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
         else
         {
             var values = heap.Decode(source.Bytes);
+            for (int i = 0; i < FieldCount; i++)
+            {
+                int ordinal = binding.Ordinals[i];
+                if (heap.Columns[ordinal].Identity != null && !Equals(edit!.Stored(i), values[ordinal]))
+                    throw Identity.ReadOnly(heap.Columns[ordinal], true);
+            }
             CopyFields(edit!, values);
             heap.Rows[source.Index] = heap.Encode(values);
         }
