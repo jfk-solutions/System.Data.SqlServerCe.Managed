@@ -9,8 +9,23 @@ static void Check(bool success, string message)
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
+if (args is ["--after-native", var nativePath])
+{
+    using var reopened = new SqlCeConnection("Data Source=" + nativePath);
+    reopened.Open();
+    using var query = new SqlCeCommand("SELECT COUNT(*) FROM Items", reopened);
+    Check((int)query.ExecuteScalar()! == 3, "Row count after native insert.");
+    query.CommandText = "SELECT Name, Qty, Extra FROM Items WHERE Id = 99";
+    using var result = query.ExecuteReader();
+    Check(result.Read() && result.GetString(0) == "native" && result.GetInt32(1) == 5 &&
+        result.IsDBNull(2) && !result.Read(), "Native insert was not visible.");
+    Console.WriteLine("Managed reopen after native changes passed.");
+    return;
+}
+
 var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf");
 string path = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0];
+var source = File.ReadAllBytes(fixture);
 File.Copy(fixture, path);
 try
 {
@@ -62,7 +77,37 @@ try
     Check((string)cmd.ExecuteScalar()! == "世界", "Insert lost.");
     cmd.Parameters["@id"].Value = 42;
     Check((string)cmd.ExecuteScalar()! == "O'Brien", "Update lost.");
-    Console.WriteLine("Native reads, managed DML, commit, rollback and reopen passed.");
+
+    using (var tx = connection.BeginTransaction())
+    {
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO Items (Id, Name) VALUES(15, @name)";
+        cmd.Parameters["@name"].Value = new string('a', 60);
+        int inserted = 0;
+        try
+        {
+            for (; inserted < 100; inserted++) cmd.ExecuteNonQuery();
+            throw new Exception("Expected page capacity failure.");
+        }
+        catch (NotSupportedException) when (inserted > 0) { }
+        cmd.CommandText = "SELECT COUNT(*) FROM Items";
+        Check((int)cmd.ExecuteScalar()! == inserted + 2, "Failed insert changed transaction.");
+    }
+    cmd.Transaction = null;
+    Check((int)cmd.ExecuteScalar()! == 2, "Dispose did not roll back.");
+    connection.Close();
+    Check(source.SequenceEqual(File.ReadAllBytes(fixture)), "Fixture changed.");
+    Console.WriteLine("Native reads, managed DML, commit, rollback, capacity and reopen passed.");
+
+    if (args.Length == 0)
+    {
+        var corrupt = File.ReadAllBytes(path);
+        corrupt[100] ^= 1;
+        File.WriteAllBytes(path, corrupt);
+        try { connection.Open(); throw new Exception("Bad checksum accepted."); }
+        catch (InvalidDataException) { }
+        Check(connection.State == ConnectionState.Closed, "Failed Open left a handle.");
+    }
 }
 finally
 {

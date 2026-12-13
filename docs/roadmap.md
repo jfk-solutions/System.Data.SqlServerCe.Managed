@@ -4,7 +4,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 
 ## 1. Reference and storage
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
-- [ ] Generate original-provider databases with known contents and verify reads in both directions.
+- [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
+- [ ] Expand native fixtures to multiple collations, versions, indexed schemas, large tables and encrypted files.
 - [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.
 - [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
@@ -31,4 +32,3 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
 - [ ] Run managed tests on Windows, Linux and macOS across x64 and Arm64. Include randomized, malformed-input and performance regression tests.
 - [ ] Ship a managed-only NuGet package, migration guide, tested examples and versioned compatibility matrix. Document any remaining limitations before release.
-
