@@ -100,6 +100,8 @@ The writer supports plain heaps with an inline directory or one page bitmap and 
 
 Independent Read Write connections in one process share a database identifier and the last committed image for the same absolute path. Each connection verifies its own credentials. Readers see committed changes on the next statement. An open cursor can retain an earlier snapshot. Use a separate connection for each concurrent operation.
 
+BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest committed data. RepeatableRead protects queried tables against updates and deletes until transaction completion while permitting inserts. Serializable also prevents inserts into those tables. These locks cover the entire table even for a filtered query. This can block updates to rows outside the filter. ReadUncommitted, Snapshot and Chaos are rejected.
+
 Writes serialize per file. A transaction holds the writer slot from its first staged write through commit or rollback. Opt-in cursor batches hold it until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
 Exclusive mode requires sole access. Shared Read permits one writer and Read Only connections. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout handles OS file sharing violations in seconds (0 to 30). On Windows the default mode permits copying an open file between writes. Unix writers retain an exclusive advisory lock.

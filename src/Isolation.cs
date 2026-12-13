@@ -1,0 +1,127 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Sdf
+{
+    // Deletes can remove rows from further tables through foreign keys.
+    internal HashSet<string> DeleteTargets(string table)
+    {
+        var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { table };
+        var pending = new Queue<string>();
+        pending.Enqueue(table);
+        while (pending.TryDequeue(out var parent))
+        {
+            foreach (var fk in catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
+                         Int(r, 65) == 1 && Same(Name(r, 7), parent)))
+            {
+                string child = Name(fk, 0);
+                if (affected.Add(child)) pending.Enqueue(child);
+            }
+        }
+        return affected;
+    }
+}
+
+public sealed partial class SqlCeConnection
+{
+    // Only session numbers are retained here. An abandoned session must still
+    // be collectible so its finalizer can release any outstanding locks.
+    sealed class TableLocks
+    {
+        readonly Dictionary<int, Dictionary<string, IsolationLevel>> readers = [];
+        readonly HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
+        int writer;
+
+        internal void Release(int session, bool endTransaction)
+        {
+            lock (this)
+            {
+                bool notify = endTransaction && readers.Remove(session);
+                if (writer == session)
+                {
+                    written.Clear();
+                    writer = 0;
+                    notify = true;
+                }
+                if (notify) Monitor.PulseAll(this);
+            }
+        }
+
+        void Wait(Session session, long deadline, string table, string conflict)
+        {
+            long remaining = deadline - Environment.TickCount64;
+            if (remaining > 0 && Monitor.Wait(this, (int)remaining)) return;
+            var error = new SqlCeError(25090, -2147467259,
+                $"SQL Server Compact timed out waiting for a lock. [ Table name = {table},Conflict type = {conflict} ]",
+                [table, conflict, "TAB"]);
+            error.NumericErrorParameters[0] = session.Number;
+            error.NumericErrorParameters[1] = Environment.CurrentManagedThreadId;
+            error.NumericErrorParameters[2] = Environment.ProcessId;
+            throw new SqlCeLockTimeoutException(error);
+        }
+
+        internal void Read(Session session, string table, IsolationLevel level, int timeout)
+        {
+            lock (this)
+            {
+                long deadline = Environment.TickCount64 + timeout;
+                while (writer != session.Number && written.Contains(table))
+                    Wait(session, deadline, table, "s lock (x blocks)");
+                if (!readers.TryGetValue(session.Number, out var held))
+                    readers.Add(session.Number, held = new(StringComparer.OrdinalIgnoreCase));
+                held[table] = level;
+            }
+        }
+
+        internal void Write(SqlCeConnection owner, string table, bool insert, bool delete)
+        {
+            var session = owner.file!;
+            lock (this)
+            {
+                long deadline = Environment.TickCount64 + owner.settings.DefaultLockTimeout;
+                while (true)
+                {
+                    if (writer != 0 && writer != session.Number)
+                    {
+                        Wait(session, deadline, table, "u lock (x blocks)");
+                        continue;
+                    }
+                    // A previous writer may have committed a different schema
+                    // while we waited. Resolve cascades against the new image.
+                    if (!session.Writing) owner.RefreshCommitted();
+                    var affected = delete ? (owner.pending ?? owner.database!).DeleteTargets(table) : null;
+                    string? blocked = null;
+                    foreach (var pair in readers)
+                    {
+                        if (pair.Key == session.Number) continue;
+                        if (pair.Value.TryGetValue(table, out var level) &&
+                            (!insert || level == IsolationLevel.Serializable))
+                            blocked = table;
+                        else if (affected != null) blocked = affected.FirstOrDefault(pair.Value.ContainsKey);
+                        if (blocked != null) break;
+                    }
+                    if (blocked != null)
+                    {
+                        Wait(session, deadline, blocked, insert ? "ix lock (s blocks)" : "x lock (s blocks)");
+                        continue;
+                    }
+                    writer = session.Number;
+                    session.Writing = true;
+                    written.Add(table);
+                    if (affected != null) written.UnionWith(affected);
+                    return;
+                }
+            }
+        }
+    }
+
+    internal bool ProtectRead(string table)
+    {
+        if (transaction?.IsolationLevel is not (IsolationLevel.Serializable or IsolationLevel.RepeatableRead))
+            return true;
+        var session = file!;
+        session.Shared.Locks.Read(session, table, transaction.IsolationLevel, settings.DefaultLockTimeout);
+        // Re-run the projection if a writer committed while this statement was
+        // acquiring its locks. All previously acquired read locks stay held.
+        return session.Writing || session.Shared.Image == database!.Image;
+    }
+}

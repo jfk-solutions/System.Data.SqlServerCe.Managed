@@ -142,9 +142,11 @@ public sealed partial class SqlCeConnection : DbConnection
     public new SqlCeTransaction BeginTransaction(IsolationLevel isolationLevel)
     {
         if (file == null || transaction != null) throw new InvalidOperationException();
-        if (isolationLevel != IsolationLevel.ReadCommitted) throw new NotSupportedException();
+        if (isolationLevel is not (IsolationLevel.Unspecified or IsolationLevel.ReadCommitted or
+            IsolationLevel.RepeatableRead or IsolationLevel.Serializable))
+            throw new ArgumentException($"The IsolationLevel value {isolationLevel} is invalid.");
         FlushDeferred();
-        return transaction = new SqlCeTransaction(this);
+        return transaction = new SqlCeTransaction(this, isolationLevel);
     }
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => BeginTransaction(isolationLevel);
@@ -255,7 +257,7 @@ public sealed partial class SqlCeConnection : DbConnection
         transactionTarget = null;
         pending = null;
         transaction = null;
-        file?.Release();
+        file?.Release(endTransaction: true);
     }
 
     static bool MatchesImage(FileStream stream, byte[] image)
@@ -354,11 +356,15 @@ public enum CommitMode { Deferred = 0, Immediate = 1 }
 
 public sealed class SqlCeTransaction : DbTransaction
 {
-    internal SqlCeTransaction(SqlCeConnection owner) => this.owner = owner;
+    internal SqlCeTransaction(SqlCeConnection owner, IsolationLevel isolationLevel)
+    {
+        this.owner = owner;
+        IsolationLevel = isolationLevel;
+    }
     SqlCeConnection? owner;
     internal void Detach() => owner = null;
     protected override DbConnection? DbConnection => owner;
-    public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+    public override IsolationLevel IsolationLevel { get; }
     public new void Dispose() => base.Dispose();
     public override void Commit() => Finish(true);
     public void Commit(CommitMode mode)

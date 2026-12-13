@@ -27,7 +27,7 @@ public sealed partial class SqlCeConnection
     sealed class SharedFile
     {
         internal readonly string Identifier = Guid.NewGuid().ToString();
-        internal readonly SemaphoreSlim Writer = new(1, 1);
+        internal readonly TableLocks Locks = new();
         internal FileStream? Stream;
         internal volatile byte[] Image = [];
         internal int Users, Writers, SessionNumber;
@@ -57,11 +57,11 @@ public sealed partial class SqlCeConnection
             }
         }
 
-        internal void Release()
+        internal void Release(bool endTransaction = false)
         {
-            if (!Writing) return;
+            if (!Writing && !endTransaction) return;
+            Shared.Locks.Release(Number, endTransaction);
             Writing = false;
-            Shared.Writer.Release();
         }
 
         ~Session() => Dispose();
@@ -69,7 +69,7 @@ public sealed partial class SqlCeConnection
         public void Dispose()
         {
             GC.SuppressFinalize(this);
-            Release();
+            Release(endTransaction: true);
             lock (Shared)
             {
                 if (writable && --Shared.Writers == 0) Shared.WriterMode = null;
@@ -158,28 +158,13 @@ public sealed partial class SqlCeConnection
 
     // Writer ownership belongs to the session, not a thread. A transaction
     // may start and finish on different threads. Readers use the last commit.
-    internal WriteScope BeginWrite(SqlCeTransaction? tx, string table, object? owner = null)
+    internal WriteScope BeginWrite(SqlCeTransaction? tx, string table, object? owner = null,
+        bool insert = false, bool delete = false)
     {
         CheckTransaction(tx);
         EnsureWritable();
         if (owner == null || owner != deferredOwner) FlushDeferred();
-        var session = file!;
-        if (!session.Writing)
-        {
-            if (!session.Shared.Writer.Wait(settings.DefaultLockTimeout))
-            {
-                var error = new SqlCeError(25090, -2147467259,
-                    $"SQL Server Compact timed out waiting for a lock. [ Table name = {table} ]",
-                    [table, "write lock", "database"]);
-                error.NumericErrorParameters[0] = session.Number;
-                error.NumericErrorParameters[1] = Environment.CurrentManagedThreadId;
-                error.NumericErrorParameters[2] = Environment.ProcessId;
-                throw new SqlCeLockTimeoutException(error);
-            }
-            session.Writing = true;
-            try { RefreshCommitted(); }
-            catch { session.Release(); throw; }
-        }
+        file!.Shared.Locks.Write(this, table, insert, delete);
         return new(this);
     }
 

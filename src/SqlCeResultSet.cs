@@ -280,7 +280,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         EnsureWritable();
         if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
             throw new ArgumentException("Invalid insert record or option.");
-        using var write = connection.BeginWrite(transaction, table.TableName, batchOwner);
+        using var write = connection.BeginWrite(transaction, table.TableName, batchOwner, insert: true);
         var db = connection.ForInsert(transaction, batchOwner);
         bool batch = transaction != null || batchOwner != null;
         var heap = Target(db, batch);
@@ -349,7 +349,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");
         if (!delete && edit == null) return;
         var source = binding.Rows[position];
-        using var write = connection.BeginWrite(transaction, table.TableName);
+        using var write = connection.BeginWrite(transaction, table.TableName, delete: delete);
         var db = connection.Snapshot(transaction, true);
         var heap = Target(db);
         if (source.Index >= heap.Rows.Count || !source.Bytes.AsSpan().SequenceEqual(heap.Rows[source.Index]))

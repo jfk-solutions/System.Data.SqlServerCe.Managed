@@ -27,6 +27,39 @@ try {
     }
     if ($reader.Read()) { throw 'Native DELETE result mismatch.' }
     $reader.Dispose()
+    $other = New-Object System.Data.SqlServerCe.SqlCeConnection "$connectionString;Default Lock Timeout=100"
+    try {
+        $other.Open()
+        $writer = $other.CreateCommand()
+        foreach ($level in 'Unspecified','ReadCommitted','RepeatableRead','Serializable') {
+            $tx = $connection.BeginTransaction([System.Data.IsolationLevel]$level)
+            try {
+                $command.Transaction = $tx
+                $command.CommandText = 'SELECT Qty FROM Items WHERE Id=6'
+                if ($tx.IsolationLevel -ne $level -or $command.ExecuteScalar() -ne 7) { throw 'Isolation read failed.' }
+                foreach ($sql in 'UPDATE Items SET Qty=9 WHERE Id=6','INSERT INTO Items(Id,Qty) VALUES(88,5)') {
+                    $attempt = $other.BeginTransaction()
+                    try {
+                        $writer.Transaction = $attempt
+                        $writer.CommandText = $sql
+                        $blocked = $level -eq 'Serializable' -or ($level -eq 'RepeatableRead' -and $sql.StartsWith('UPDATE'))
+                        try {
+                            if ($writer.ExecuteNonQuery() -ne 1 -or $blocked) { throw "Unexpected write at $level" }
+                        }
+                        catch {
+                            $errorDetail = $_.Exception.GetBaseException()
+                            if (!$blocked -or $errorDetail -isnot [System.Data.SqlServerCe.SqlCeLockTimeoutException] -or
+                                $errorDetail.NativeError -ne 25090) { throw }
+                        }
+                    }
+                    finally { $attempt.Rollback(); $attempt.Dispose() }
+                }
+            }
+            finally { $tx.Rollback(); $tx.Dispose(); $command.Transaction = $null }
+        }
+        Write-Output 'Native isolation levels and lock conflicts passed.'
+    }
+    finally { $other.Dispose() }
     $command.CommandText = "INSERT INTO Items VALUES(99, 'native', 5, NULL)"
     if ($command.ExecuteNonQuery() -ne 1) { throw 'Native insert failed.' }
     $connection.Close()

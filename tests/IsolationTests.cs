@@ -1,0 +1,116 @@
+using System.Data;
+using System.Data.SqlServerCe;
+
+static class IsolationTests
+{
+    static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+    }
+
+    static void Timeout(Action operation, string table)
+    {
+        try { operation(); throw new Exception("Conflicting operation succeeded."); }
+        catch (SqlCeLockTimeoutException e) when (e.NativeError == 25090 &&
+            e.Errors[0].ErrorParameters[0] == table) { }
+    }
+
+    internal static void Run()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = $"Data Source={path};Default Lock Timeout=30";
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var a = new SqlCeConnection(cs);
+            using var b = new SqlCeConnection(cs);
+            a.Open();
+            b.Open();
+            using var q = a.CreateCommand();
+            using var other = b.CreateCommand();
+            void Execute(string sql)
+            {
+                other.CommandText = sql;
+                other.ExecuteNonQuery();
+            }
+
+            Execute("CREATE TABLE Parents (Id int PRIMARY KEY, V int)");
+            Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE)");
+            Execute("INSERT INTO Parents VALUES(1,10)");
+            Execute("INSERT INTO Children VALUES(1,1)");
+            foreach (var level in new[] { IsolationLevel.ReadUncommitted, IsolationLevel.Chaos, IsolationLevel.Snapshot })
+            {
+                try { using var invalid = a.BeginTransaction(level); throw new Exception("Invalid isolation accepted."); }
+                catch (ArgumentException) { }
+            }
+
+            foreach (var level in new[] { IsolationLevel.Unspecified, IsolationLevel.ReadCommitted,
+                                          IsolationLevel.RepeatableRead, IsolationLevel.Serializable })
+            {
+                using var tx = a.BeginTransaction(level);
+                Check(tx.IsolationLevel == level, "Transaction level.");
+                q.Transaction = tx;
+                q.CommandText = "SELECT COUNT(*) FROM Parents";
+                Check(q.ExecuteScalar() is 1, "Initial transaction read.");
+                const string update = "UPDATE Parents SET V=12 WHERE Id=1";
+                const string insert = "INSERT INTO Parents VALUES(2,20)";
+                if (level is IsolationLevel.Serializable or IsolationLevel.RepeatableRead)
+                    Timeout(() => Execute(update), "Parents");
+                else Execute(update);
+                if (level == IsolationLevel.Serializable) Timeout(() => Execute(insert), "Parents");
+                else Execute(insert);
+                Check((int)q.ExecuteScalar()! == (level == IsolationLevel.Serializable ? 1 : 2),
+                    "Unexpected phantom visibility.");
+                Execute("UPDATE Children SET P=1 WHERE Id=1");
+                q.CommandText = "UPDATE Parents SET V=30 WHERE Id=1";
+                Check(q.ExecuteNonQuery() == 1, "Read-to-write upgrade.");
+                tx.Rollback();
+                Execute("DELETE FROM Parents WHERE Id=2");
+            }
+
+            using (var tx = a.BeginTransaction(IsolationLevel.Serializable))
+            {
+                q.Transaction = tx;
+                q.CommandText = "SELECT P FROM Children WHERE Id=1";
+                Check(q.ExecuteScalar() is 1, "Child missing.");
+                Timeout(() => Execute("DELETE FROM Parents WHERE Id=1"), "Children");
+                tx.Commit();
+            }
+
+            using (var tx = b.BeginTransaction())
+            {
+                other.Transaction = tx;
+                Execute("UPDATE Parents SET V=55 WHERE Id=1");
+                using var read = a.BeginTransaction(IsolationLevel.RepeatableRead);
+                q.Transaction = read;
+                q.CommandText = "SELECT V FROM Parents WHERE Id=1";
+                Timeout(() => q.ExecuteScalar(), "Parents");
+                tx.Commit();
+                Check(q.ExecuteScalar() is 55, "Committed writer not visible after timeout.");
+                read.Commit();
+            }
+
+            using var waiter = new SqlCeConnection("Data Source=" + path);
+            waiter.Open();
+            using (var tx = b.BeginTransaction())
+            {
+                other.Transaction = tx;
+                Execute("UPDATE Parents SET V=66 WHERE Id=1");
+                using var read = waiter.BeginTransaction(IsolationLevel.Serializable);
+                using var select = new SqlCeCommand("SELECT V FROM Parents WHERE Id=?", waiter, read);
+                select.Parameters.AddWithValue("@id", 1);
+                var result = Task.Run(() => select.ExecuteScalar());
+                try { Check(!result.Wait(100), "Reader passed an uncommitted writer."); }
+                finally { tx.Commit(); }
+                Check(result.GetAwaiter().GetResult() is 66, "Reader retained a stale snapshot.");
+                read.Rollback();
+            }
+            other.Transaction = null;
+            Execute("DELETE FROM Parents WHERE Id=1");
+            other.CommandText = "SELECT COUNT(*) FROM Children";
+            Check(other.ExecuteScalar() is 0, "Cascading delete after read lock release.");
+        }
+        finally { File.Delete(path); }
+    }
+}

@@ -402,17 +402,29 @@ internal sealed partial class Statement
                 if (!schemaOnly) result.Rows.Add(connection.LastIdentity);
                 return (result, -1);
             case "SELECT":
-                var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
-                Take(";");
-                if (position != tokens.Count) throw Syntax();
-                return (query, -1);
+                while (true)
+                {
+                    try
+                    {
+                        var query = Select(connection.Snapshot(command.Transaction, false), behavior, forResultSet);
+                        Take(";");
+                        if (position != tokens.Count) throw Syntax();
+                        return (query, -1);
+                    }
+                    catch (RefreshQueryException)
+                    {
+                        position = 1;
+                        parameterIndex = 0;
+                    }
+                }
             case "INSERT": Require("INTO"); break;
             case "UPDATE": break;
             case "DELETE": Take("FROM"); break;
             default: throw Syntax();
         }
         string tableName = Identifier();
-        using var write = connection.BeginWrite(command.Transaction, tableName);
+        using var write = connection.BeginWrite(command.Transaction, tableName,
+            insert: verb == "INSERT", delete: verb == "DELETE");
         bool batch = verb == "INSERT" && command.Transaction != null;
         var db = batch ? connection.ForInsert(command.Transaction) : connection.Snapshot(command.Transaction, true);
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);

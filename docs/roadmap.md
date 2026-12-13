@@ -45,7 +45,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.
 - [x] Share committed images across local connections, serialize writers per file and test lock timeouts, rollback and concurrent encrypted inserts.
-- [ ] Match remaining isolation levels, commit modes, row locks, cross-process access and overlapping transactions on a single connection.
+- [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
+- [ ] Match native lock granularity, commit modes, cross-process access and overlapping transactions on a single connection.
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.

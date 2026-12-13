@@ -45,6 +45,8 @@ internal sealed partial class Statement
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
+    sealed class RefreshQueryException : Exception { }
+
     Source ReadSource(Sdf db)
     {
         string table = Identifier();
@@ -54,6 +56,7 @@ internal sealed partial class Statement
             var (columns, rows) = db.SchemaView(view);
             return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null);
         }
+        if (!command.Connection!.ProtectRead(table)) throw new RefreshQueryException();
         var heap = db.Table(table, false);
         return new(Fields(Alias() ?? table, heap.Columns),
             heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
