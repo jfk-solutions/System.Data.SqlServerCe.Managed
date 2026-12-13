@@ -75,6 +75,12 @@ CREATE TABLE currently supports simple column declarations with explicit nullabi
 
 The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. IMAGE and NTEXT use inline, direct and indirect long-value storage. The tests include an encrypted 7 MB image. Writes currently support one ownership bitmap group per table. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Other DDL, deeper index trees, legacy encryption modes and replication remain open.
 
+## Work with result sets
+
+A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
+
+The provider materializes rows in memory. Sensitivity reports the selected cursor mode, but changes from other commands are not automatically reflected. Sorted and filtered projections do not automatically reapply their ordering or predicates after edits.
+
 ## Upgrade an older file
 
 Opening the tested CE 3.5 SP2 format raises SqlCeException with NativeError 25138. Use a separate destination to retain the original. The parameterless Upgrade method replaces the source on success. A CE 4 file returns error 25169.

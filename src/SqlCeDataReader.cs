@@ -32,11 +32,21 @@ public class SqlCeDataReader : DbDataReader
     public override bool IsClosed => reader.IsClosed;
     public override object this[int ordinal] => reader[ordinal];
     public override object this[string name] => reader[name];
-    public override bool Read() => reader.Read();
+    private protected virtual void BeforeMove() { }
+    private protected virtual void AfterRead(bool found) { }
+
+    public override bool Read()
+    {
+        BeforeMove();
+        bool found = reader.Read();
+        AfterRead(found);
+        return found;
+    }
     public override bool NextResult() => reader.NextResult();
     public override void Close()
     {
         if (reader.IsClosed) return;
+        BeforeMove();
         reader.Close();
         close?.Close();
     }
@@ -102,19 +112,19 @@ public class SqlCeDataReader : DbDataReader
         _ => throw new NotSupportedException()
     };
 
-    public SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
-    public SqlInt16 GetSqlInt16(int ordinal) => IsDBNull(ordinal) ? SqlInt16.Null : new SqlInt16(GetInt16(ordinal));
-    public SqlInt32 GetSqlInt32(int ordinal) => IsDBNull(ordinal) ? SqlInt32.Null : new SqlInt32(GetInt32(ordinal));
-    public SqlInt64 GetSqlInt64(int ordinal) => IsDBNull(ordinal) ? SqlInt64.Null : new SqlInt64(GetInt64(ordinal));
-    public SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
-    public SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
-    public SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
-    public SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
-    public SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
-    public SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
-    public SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
-    public SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
-    public SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
+    public virtual SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
+    public virtual SqlInt16 GetSqlInt16(int ordinal) => IsDBNull(ordinal) ? SqlInt16.Null : new SqlInt16(GetInt16(ordinal));
+    public virtual SqlInt32 GetSqlInt32(int ordinal) => IsDBNull(ordinal) ? SqlInt32.Null : new SqlInt32(GetInt32(ordinal));
+    public virtual SqlInt64 GetSqlInt64(int ordinal) => IsDBNull(ordinal) ? SqlInt64.Null : new SqlInt64(GetInt64(ordinal));
+    public virtual SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
+    public virtual SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
+    public virtual SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
+    public virtual SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
+    public virtual SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
+    public virtual SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
+    public virtual SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
+    public virtual SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
+    public virtual SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
 
     public override int GetOrdinal(string name) => reader.GetOrdinal(name);
     public override int GetValues(object[] values) => reader.GetValues(values);

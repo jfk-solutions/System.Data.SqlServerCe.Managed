@@ -37,9 +37,21 @@ public sealed class SqlCeCommand : DbCommand
     public SqlCeResultSet ExecuteResultSet(ResultSetOptions options)
     {
         if ((options & ~(ResultSetOptions.Updatable | ResultSetOptions.Scrollable |
-            ResultSetOptions.Sensitive | ResultSetOptions.Insensitive)) != 0 ||
-            (options.HasFlag(ResultSetOptions.Sensitive) && options.HasFlag(ResultSetOptions.Insensitive)))
+            ResultSetOptions.Sensitive | ResultSetOptions.Insensitive)) != 0)
             throw new ArgumentOutOfRangeException(nameof(options));
+        if (options.HasFlag(ResultSetOptions.Insensitive))
+        {
+            if (options.HasFlag(ResultSetOptions.Sensitive))
+                throw new InvalidOperationException("Conflicting result set sensitivity options.");
+            if (options.HasFlag(ResultSetOptions.Updatable))
+            {
+                var error = new SqlCeError(25590, -2147217900,
+                    $"The combination of cursor options is not valid. [ Options specified = {(int)options} ]",
+                    ["", "", ""]);
+                error.NumericErrorParameters[0] = (int)options;
+                throw new SqlCeException(error);
+            }
+        }
         var statement = new Statement(this);
         var result = statement.Run(forResultSet: true);
         return new SqlCeResultSet(this, result.Result, options);

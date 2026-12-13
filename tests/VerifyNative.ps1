@@ -126,7 +126,29 @@ try {
         throw 'Mixed record did not survive managed update.'
     }
     $reader.Dispose()
-    Write-Output "Managed mixed-type update passed native verification."
+    $command.CommandText = "SELECT * FROM Mixed"
+    $cursor = $command.ExecuteResultSet([System.Data.SqlServerCe.ResultSetOptions]3)
+    try {
+        $record = $cursor.CreateRecord()
+        if (!$record.IsDBNull(2) -or $record.IsSetAsDefault(2)) { throw "New record mismatch." }
+        $record.SetValue(2, "123")
+        if ($record.GetInt32(2) -ne 123) { throw "Record conversion mismatch." }
+        $record.SetString(14, "abcdef")
+        $record.SetChars(14, 2, [char[]]"XY", 0, 2)
+        $record.SetValue(7, [byte[]](10,20,30))
+        $record.SetBytes(7, 1, [byte[]](1,2,3), 1, 1)
+        if ($record.GetString(14) -cne "abXYef" -or $record.GetSqlBinary(7).Value[1] -ne 2) {
+            throw "Partial record update mismatch."
+        }
+        if (!$cursor.ReadFirst()) { throw "Missing mixed record." }
+        $before = $cursor.GetInt32(2)
+        $cursor.SetSqlInt32(2, [System.Data.SqlTypes.SqlInt32]123)
+        if ($cursor.GetSqlInt32(2).Value -ne 123 -or !$cursor.ReadFirst() -or $cursor.GetInt32(2) -ne $before) {
+            throw "Pending edit mismatch."
+        }
+    }
+    finally { $cursor.Dispose() }
+    Write-Output "Managed mixed-type update and cursor behavior passed native verification."
 }
 finally {
     $connection.Dispose()

@@ -434,6 +434,7 @@ try
     using var db = new SqlCeConnection("Data Source=" + mixed);
     db.Open();
     using var command = new SqlCeCommand("SELECT * FROM Mixed", db);
+    ResultSetTests.Run(db);
     using (var metadata = command.ExecuteReader(CommandBehavior.SchemaOnly))
     {
         var info = metadata.GetSchemaTable();

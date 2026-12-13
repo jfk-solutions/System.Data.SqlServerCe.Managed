@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Data.SqlTypes;
+
 namespace System.Data.SqlServerCe;
 
 [Flags]
@@ -20,22 +23,57 @@ internal sealed class RowBinding(int[] ordinals, Column[] columns)
     internal Column[] Columns => columns;
 }
 
-public class SqlCeUpdatableRecord : IDataRecord
+public partial class SqlCeUpdatableRecord : IDataRecord
 {
-    internal readonly DataRow Row;
-    internal SqlCeUpdatableRecord(DataTable table) => Row = table.NewRow();
+    internal readonly DataTable Table;
+    readonly object?[] fields;
+    readonly bool[] defaults;
+
+    internal SqlCeUpdatableRecord(DataTable table)
+    {
+        Table = table;
+        fields = new object?[table.Columns.Count];
+        defaults = new bool[fields.Length];
+    }
+
+    internal object Stored(int ordinal) => defaults[ordinal] ? DBNull.Value :
+        RecordValues.Unwrap(fields[ordinal]) ?? DBNull.Value;
+
+    public void SetDefault(int ordinal) => defaults[ordinal] = true;
+    public bool IsSetAsDefault(int ordinal) => defaults[ordinal];
+
+    public void SetObjectRef(int ordinal, object value)
+    {
+        if (value is not (byte[] or char[])) throw new ArgumentException("Expected a byte or character array.");
+        fields[ordinal] = value;
+        defaults[ordinal] = false;
+    }
+
+    public SqlChars GetSqlCharsRef(int ordinal) => (SqlChars)GetValue(ordinal);
+    public SqlBytes GetSqlBytesRef(int ordinal) => (SqlBytes)GetValue(ordinal);
 
     public bool Updatable => true;
-    public int FieldCount => Row.Table.Columns.Count;
+    public int FieldCount => Table.Columns.Count;
     public int HiddenFieldCount => 0;
     public object this[int ordinal] { get => GetValue(ordinal); set => SetValue(ordinal, value); }
-    public object this[string name] { get => Row[name]; set => SetValue(GetOrdinal(name), value); }
-    public object GetValue(int ordinal) => Row[ordinal];
-    public void SetValue(int ordinal, object? value) => Row[ordinal] = value ?? DBNull.Value;
+    public object this[string name] { get => GetValue(GetOrdinal(name)); set => SetValue(GetOrdinal(name), value); }
+    public object GetValue(int ordinal) => fields[ordinal]!;
+    public void SetValue(int ordinal, object? value)
+    {
+        if (value is char[]) throw new ArgumentException("Use SetObjectRef for character arrays.");
+        object? converted = value is SqlChars or SqlBytes ? value : RecordValues.Unwrap(value);
+        Type type = GetFieldType(ordinal);
+        if (converted is not (null or DBNull or SqlChars or SqlBytes) && !type.IsInstanceOfType(converted))
+            converted = type == typeof(Guid) && converted is string text
+                ? Guid.Parse(text) : Convert.ChangeType(converted, type, Globalization.CultureInfo.InvariantCulture);
+        fields[ordinal] = converted;
+        defaults[ordinal] = false;
+    }
+
     public int GetValues(object[] values)
     {
         int n = Math.Min(values.Length, FieldCount);
-        Array.Copy(Row.ItemArray, values, n);
+        Array.Copy(fields, values, n);
         return n;
     }
 
@@ -46,20 +84,20 @@ public class SqlCeUpdatableRecord : IDataRecord
         return n;
     }
 
-    public bool IsDBNull(int ordinal) => Row.IsNull(ordinal);
-    public string GetName(int ordinal) => Row.Table.Columns[ordinal].ColumnName;
-    public Type GetFieldType(int ordinal) => Row.Table.Columns[ordinal].DataType;
+    public bool IsDBNull(int ordinal) => fields[ordinal] is null or DBNull or INullable { IsNull: true };
+    public string GetName(int ordinal) => Table.Columns[ordinal].ColumnName;
+    public Type GetFieldType(int ordinal) => Table.Columns[ordinal].DataType;
     public string GetDataTypeName(int ordinal) =>
-        ((Column)Row.Table.Columns[ordinal].ExtendedProperties["Column"]!).Code.ToString();
+        ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Code.ToString();
     public int GetOrdinal(string name)
     {
-        int i = Row.Table.Columns.IndexOf(name);
+        int i = Table.Columns.IndexOf(name);
         return i < 0 ? throw new IndexOutOfRangeException(name) : i;
     }
 
     public IDataReader GetData(int ordinal) => throw new NotSupportedException();
     public long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
-        Copy((byte[])Row[ordinal], offset, buffer, index, length);
+        Copy((byte[])RecordValues.Unwrap(GetValue(ordinal))!, offset, buffer, index, length);
     public long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
         Copy(GetString(ordinal).ToCharArray(), offset, buffer, index, length);
     static long Copy<T>(T[] data, long offset, T[]? buffer, int index, int length)
@@ -80,7 +118,7 @@ public class SqlCeUpdatableRecord : IDataRecord
     public decimal GetDecimal(int ordinal) => (decimal)GetValue(ordinal);
     public DateTime GetDateTime(int ordinal) => (DateTime)GetValue(ordinal);
     public Guid GetGuid(int ordinal) => (Guid)GetValue(ordinal);
-    public string GetString(int ordinal) => (string)GetValue(ordinal);
+    public string GetString(int ordinal) => (string)RecordValues.Unwrap(GetValue(ordinal))!;
     public char GetChar(int ordinal) => (char)GetValue(ordinal);
 
     public void SetBoolean(int ordinal, bool value) => SetValue(ordinal, value);
@@ -97,21 +135,25 @@ public class SqlCeUpdatableRecord : IDataRecord
     public void SetChar(int ordinal, char value) => SetValue(ordinal, value);
 }
 
-public class SqlCeResultSet : SqlCeDataReader
+public partial class SqlCeResultSet : SqlCeDataReader
 {
     readonly SqlCeConnection connection;
     readonly SqlCeTransaction? transaction;
     readonly RowBinding binding;
     int position = -1;
-    bool editing;
+    SqlCeUpdatableRecord? edit;
 
     internal SqlCeResultSet(SqlCeCommand command, DataTable data, ResultSetOptions options)
         : base(data, -1, null)
     {
         connection = command.Connection!;
         transaction = command.Transaction;
+        Sensitivity = options.HasFlag(ResultSetOptions.Insensitive)
+            ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
         binding = data.ExtendedProperties["Binding"] as RowBinding ??
-            throw new NotSupportedException("Result sets require a single table projection.");
+            (options.HasFlag(ResultSetOptions.Updatable)
+                ? throw new NotSupportedException("Updates require a single table projection.")
+                : new RowBinding([], []));
         Updatable = options.HasFlag(ResultSetOptions.Updatable);
         Scrollable = options.HasFlag(ResultSetOptions.Scrollable);
     }
@@ -124,30 +166,26 @@ public class SqlCeResultSet : SqlCeDataReader
         if (IsClosed || !Updatable) throw new InvalidOperationException("The result set is not writable.");
     }
 
-    void CancelEdit()
+    public ResultSetSensitivity Sensitivity { get; }
+
+    private protected override void BeforeMove() => edit = null;
+    private protected override void AfterRead(bool found) => position = found ? position + 1 : table.Rows.Count;
+
+    public override IEnumerator GetEnumerator() => new ResultSetEnumerator(this);
+
+    internal SqlCeUpdatableRecord SnapshotRecord()
     {
-        if (editing) table.Rows[position].CancelEdit();
-        editing = false;
+        var record = new SqlCeUpdatableRecord(table);
+        var values = new object[FieldCount];
+        GetValues(values);
+        record.SetValues(values);
+        return record;
     }
 
-    public override bool Read()
-    {
-        CancelEdit();
-        bool found = base.Read();
-        position = found ? position + 1 : table.Rows.Count;
-        return found;
-    }
-
-    public override void Close()
-    {
-        CancelEdit();
-        base.Close();
-    }
-
-    bool Move(int target)
+    internal bool Move(int target)
     {
         if (IsClosed) throw new InvalidOperationException();
-        CancelEdit();
+        BeforeMove();
         reader.Close();
         reader = table.CreateDataReader();
         position = -1;
@@ -178,14 +216,17 @@ public class SqlCeResultSet : SqlCeDataReader
         return new SqlCeUpdatableRecord(table);
     }
 
-    public void SetValue(int ordinal, object? value)
+    SqlCeUpdatableRecord Edit()
     {
         EnsureWritable();
-        var row = table.Rows[position];
-        if (!editing) row.BeginEdit();
-        editing = true;
-        row[ordinal] = value ?? DBNull.Value;
+        if (position < 0 || position >= table.Rows.Count) throw new InvalidOperationException("No current row.");
+        return edit ??= SnapshotRecord();
     }
+
+    public void SetValue(int ordinal, object? value) => Edit().SetValue(ordinal, value);
+    public void SetObjectRef(int ordinal, object value) => Edit().SetObjectRef(ordinal, value);
+    public void SetDefault(int ordinal) => Edit().SetDefault(ordinal);
+    public bool IsSetAsDefault(int ordinal) => edit?.IsSetAsDefault(ordinal) ?? false;
 
     public int SetValues(params object[] values)
     {
@@ -212,18 +253,18 @@ public class SqlCeResultSet : SqlCeDataReader
     public void Insert(SqlCeUpdatableRecord record, DbInsertOptions options)
     {
         EnsureWritable();
-        if (record.Row.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
+        if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
             throw new ArgumentException("Invalid insert record or option.");
         var db = connection.Snapshot(transaction, true);
         var heap = Target(db);
         var values = Enumerable.Repeat<object>(DBNull.Value, heap.Columns.Length).ToArray();
-        CopyFields(record.Row, values);
+        CopyFields(record, values);
         var bytes = heap.Encode(values);
         heap.Rows.Add(bytes);
         db.Save(heap);
         connection.Apply(db);
         binding.Rows.Add(new(heap.Rows.Count - 1, bytes));
-        table.Rows.Add(record.Row.ItemArray);
+        table.Rows.Add(Project(heap, bytes));
         if (options == DbInsertOptions.PositionOnInsertedRow) Move(table.Rows.Count - 1);
     }
 
@@ -234,9 +275,15 @@ public class SqlCeResultSet : SqlCeDataReader
         return heap;
     }
 
-    void CopyFields(DataRow row, object[] values)
+    object[] Project(Heap heap, byte[] bytes)
     {
-        for (int i = 0; i < FieldCount; i++) values[binding.Ordinals[i]] = row[i];
+        var stored = heap.Decode(bytes);
+        return binding.Ordinals.Select(i => stored[i]).ToArray();
+    }
+
+    void CopyFields(SqlCeUpdatableRecord row, object[] values)
+    {
+        for (int i = 0; i < FieldCount; i++) values[binding.Ordinals[i]] = row.Stored(i);
     }
 
     public void Update() => SaveRow(false);
@@ -245,6 +292,8 @@ public class SqlCeResultSet : SqlCeDataReader
     void SaveRow(bool delete)
     {
         EnsureWritable();
+        if (position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");
+        if (!delete && edit == null) return;
         var source = binding.Rows[position];
         var db = connection.Snapshot(transaction, true);
         var heap = Target(db);
@@ -254,14 +303,14 @@ public class SqlCeResultSet : SqlCeDataReader
         else
         {
             var values = heap.Decode(source.Bytes);
-            CopyFields(table.Rows[position], values);
+            CopyFields(edit!, values);
             heap.Rows[source.Index] = heap.Encode(values);
         }
         db.Save(heap, delete);
         connection.Apply(db);
         if (delete)
         {
-            CancelEdit();
+            BeforeMove();
             binding.Rows.RemoveAt(position);
             for (int i = 0; i < binding.Rows.Count; i++)
                 if (binding.Rows[i].Index > source.Index)
@@ -271,8 +320,11 @@ public class SqlCeResultSet : SqlCeDataReader
         }
         else
         {
-            table.Rows[position].EndEdit();
-            editing = false;
+            table.Rows[position].ItemArray = Project(heap, heap.Rows[source.Index]);
+            var saved = edit!;
+            edit = null;
+            for (int i = 0; i < FieldCount; i++)
+                if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);
             binding.Rows[position] = new(source.Index, heap.Rows[source.Index]);
         }
     }

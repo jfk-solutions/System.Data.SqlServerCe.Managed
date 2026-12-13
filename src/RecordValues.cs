@@ -1,0 +1,185 @@
+using System.Collections;
+using System.Data.SqlTypes;
+
+namespace System.Data.SqlServerCe;
+
+public enum ResultSetSensitivity { Asensitive, Insensitive, Sensitive }
+
+public class ResultSetEnumerator : IEnumerator
+{
+    readonly SqlCeResultSet result;
+    public ResultSetEnumerator(SqlCeResultSet result)
+    {
+        this.result = result;
+        Reset();
+    }
+
+    SqlCeUpdatableRecord? current;
+    public SqlCeUpdatableRecord Current => current!;
+    object IEnumerator.Current => Current;
+
+    public bool MoveNext()
+    {
+        current = result.Read() ? result.SnapshotRecord() : null;
+        return current != null;
+    }
+
+    public void Reset()
+    {
+        if (!result.Scrollable) throw new InvalidOperationException("The cursor is not scrollable.");
+        result.Move(-1);
+        current = null;
+    }
+}
+
+internal static class RecordValues
+{
+    internal static object? Unwrap(object? value) => value switch
+    {
+        INullable { IsNull: true } => DBNull.Value,
+        SqlByte v => v.Value,
+        SqlInt16 v => v.Value,
+        SqlInt32 v => v.Value,
+        SqlInt64 v => v.Value,
+        SqlSingle v => v.Value,
+        SqlDouble v => v.Value,
+        SqlMoney v => v.Value,
+        SqlDecimal v => v.Value,
+        SqlDateTime v => v.Value,
+        SqlBoolean v => v.Value,
+        SqlGuid v => v.Value,
+        SqlString v => v.Value,
+        SqlBinary v => v.Value,
+        SqlBytes bytes => bytes.Value,
+        SqlChars chars => new string(chars.Value),
+        char[] chars => new string(chars),
+        _ => value
+    };
+
+    internal static T[] Patch<T>(T[]? original, long offset, T[] buffer, int index, int length)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        var source = buffer.AsSpan(index, length);
+        int start = checked((int)offset);
+        int size = Math.Max(original?.Length ?? 0, checked(start + length));
+        var result = new T[size];
+        original?.CopyTo(result, 0);
+        source.CopyTo(result.AsSpan(start));
+        return result;
+    }
+}
+
+public partial class SqlCeUpdatableRecord
+{
+    public void SetBytes(int ordinal, long offset, byte[] buffer, int index, int length)
+    {
+        var original = IsDBNull(ordinal) ? null : (byte[])RecordValues.Unwrap(GetValue(ordinal))!;
+        SetValue(ordinal, RecordValues.Patch(original, offset, buffer, index, length));
+    }
+
+    public void SetChars(int ordinal, long offset, char[] buffer, int index, int length)
+    {
+        var original = IsDBNull(ordinal) ? null : GetString(ordinal).ToCharArray();
+        SetValue(ordinal, new string(RecordValues.Patch(original, offset, buffer, index, length)));
+    }
+
+    public SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
+    public SqlInt16 GetSqlInt16(int ordinal) => IsDBNull(ordinal) ? SqlInt16.Null : new SqlInt16(GetInt16(ordinal));
+    public SqlInt32 GetSqlInt32(int ordinal) => IsDBNull(ordinal) ? SqlInt32.Null : new SqlInt32(GetInt32(ordinal));
+    public SqlInt64 GetSqlInt64(int ordinal) => IsDBNull(ordinal) ? SqlInt64.Null : new SqlInt64(GetInt64(ordinal));
+    public SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
+    public SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
+    public SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
+    public SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
+    public SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
+    public SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
+    public SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
+    public SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
+    public SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])RecordValues.Unwrap(GetValue(ordinal))!);
+
+    public void SetSqlByte(int ordinal, SqlByte value) => SetValue(ordinal, value);
+    public void SetSqlInt16(int ordinal, SqlInt16 value) => SetValue(ordinal, value);
+    public void SetSqlInt32(int ordinal, SqlInt32 value) => SetValue(ordinal, value);
+    public void SetSqlInt64(int ordinal, SqlInt64 value) => SetValue(ordinal, value);
+    public void SetSqlSingle(int ordinal, SqlSingle value) => SetValue(ordinal, value);
+    public void SetSqlDouble(int ordinal, SqlDouble value) => SetValue(ordinal, value);
+    public void SetSqlMoney(int ordinal, SqlMoney value) => SetValue(ordinal, value);
+    public void SetSqlDecimal(int ordinal, SqlDecimal value) => SetValue(ordinal, value);
+    public void SetSqlDateTime(int ordinal, SqlDateTime value) => SetValue(ordinal, value);
+    public void SetSqlBoolean(int ordinal, SqlBoolean value) => SetValue(ordinal, value);
+    public void SetSqlGuid(int ordinal, SqlGuid value) => SetValue(ordinal, value);
+    public void SetSqlString(int ordinal, SqlString value) => SetValue(ordinal, value);
+    public void SetSqlBinary(int ordinal, SqlBinary value) => SetValue(ordinal, value);
+}
+
+public partial class SqlCeResultSet
+{
+    // A pending default is a write instruction. Its value is only available after refetch.
+    SqlCeUpdatableRecord? Pending(int ordinal)
+    {
+        if (IsSetAsDefault(ordinal)) throw new InvalidOperationException("Cannot fetch a pending default value.");
+        return edit;
+    }
+
+    public override object this[int ordinal] => GetValue(ordinal);
+    public override object this[string name] => GetValue(GetOrdinal(name));
+    public override object GetValue(int ordinal) => Pending(ordinal) is { } row ? row.GetValue(ordinal) : base.GetValue(ordinal);
+    public override bool IsDBNull(int ordinal) => Pending(ordinal)?.IsDBNull(ordinal) ?? base.IsDBNull(ordinal);
+    public override int GetValues(object[] values)
+    {
+        if (edit == null) return base.GetValues(values);
+        int count = Math.Min(values.Length, FieldCount);
+        for (int i = 0; i < count; i++) values[i] = GetValue(i);
+        return count;
+    }
+
+    public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
+        Pending(ordinal)?.GetBytes(ordinal, offset, buffer, index, length) ?? base.GetBytes(ordinal, offset, buffer, index, length);
+    public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
+        Pending(ordinal)?.GetChars(ordinal, offset, buffer, index, length) ?? base.GetChars(ordinal, offset, buffer, index, length);
+    public void SetBytes(int ordinal, long offset, byte[] buffer, int index, int length) =>
+        Edit().SetBytes(ordinal, offset, buffer, index, length);
+    public void SetChars(int ordinal, long offset, char[] buffer, int index, int length) =>
+        Edit().SetChars(ordinal, offset, buffer, index, length);
+
+    public override byte GetByte(int ordinal) => Pending(ordinal)?.GetByte(ordinal) ?? base.GetByte(ordinal);
+    public override short GetInt16(int ordinal) => Pending(ordinal)?.GetInt16(ordinal) ?? base.GetInt16(ordinal);
+    public override int GetInt32(int ordinal) => Pending(ordinal)?.GetInt32(ordinal) ?? base.GetInt32(ordinal);
+    public override long GetInt64(int ordinal) => Pending(ordinal)?.GetInt64(ordinal) ?? base.GetInt64(ordinal);
+    public override float GetFloat(int ordinal) => Pending(ordinal)?.GetFloat(ordinal) ?? base.GetFloat(ordinal);
+    public override double GetDouble(int ordinal) => Pending(ordinal)?.GetDouble(ordinal) ?? base.GetDouble(ordinal);
+    public override decimal GetDecimal(int ordinal) => Pending(ordinal)?.GetDecimal(ordinal) ?? base.GetDecimal(ordinal);
+    public override DateTime GetDateTime(int ordinal) => Pending(ordinal)?.GetDateTime(ordinal) ?? base.GetDateTime(ordinal);
+    public override bool GetBoolean(int ordinal) => Pending(ordinal)?.GetBoolean(ordinal) ?? base.GetBoolean(ordinal);
+    public override Guid GetGuid(int ordinal) => Pending(ordinal)?.GetGuid(ordinal) ?? base.GetGuid(ordinal);
+    public override string GetString(int ordinal) => Pending(ordinal)?.GetString(ordinal) ?? base.GetString(ordinal);
+
+    public override SqlByte GetSqlByte(int ordinal) => base.GetSqlByte(ordinal);
+    public override SqlInt16 GetSqlInt16(int ordinal) => base.GetSqlInt16(ordinal);
+    public override SqlInt32 GetSqlInt32(int ordinal) => base.GetSqlInt32(ordinal);
+    public override SqlInt64 GetSqlInt64(int ordinal) => base.GetSqlInt64(ordinal);
+    public override SqlSingle GetSqlSingle(int ordinal) => base.GetSqlSingle(ordinal);
+    public override SqlDouble GetSqlDouble(int ordinal) => base.GetSqlDouble(ordinal);
+    public override SqlMoney GetSqlMoney(int ordinal) => base.GetSqlMoney(ordinal);
+    public override SqlDecimal GetSqlDecimal(int ordinal) => base.GetSqlDecimal(ordinal);
+    public override SqlDateTime GetSqlDateTime(int ordinal) => base.GetSqlDateTime(ordinal);
+    public override SqlBoolean GetSqlBoolean(int ordinal) => base.GetSqlBoolean(ordinal);
+    public override SqlGuid GetSqlGuid(int ordinal) => base.GetSqlGuid(ordinal);
+    public override SqlString GetSqlString(int ordinal) => base.GetSqlString(ordinal);
+    public override SqlBinary GetSqlBinary(int ordinal) => base.GetSqlBinary(ordinal);
+
+    public void SetSqlByte(int ordinal, SqlByte value) => SetValue(ordinal, value);
+    public void SetSqlInt16(int ordinal, SqlInt16 value) => SetValue(ordinal, value);
+    public void SetSqlInt32(int ordinal, SqlInt32 value) => SetValue(ordinal, value);
+    public void SetSqlInt64(int ordinal, SqlInt64 value) => SetValue(ordinal, value);
+    public void SetSqlSingle(int ordinal, SqlSingle value) => SetValue(ordinal, value);
+    public void SetSqlDouble(int ordinal, SqlDouble value) => SetValue(ordinal, value);
+    public void SetSqlMoney(int ordinal, SqlMoney value) => SetValue(ordinal, value);
+    public void SetSqlDecimal(int ordinal, SqlDecimal value) => SetValue(ordinal, value);
+    public void SetSqlDateTime(int ordinal, SqlDateTime value) => SetValue(ordinal, value);
+    public void SetSqlBoolean(int ordinal, SqlBoolean value) => SetValue(ordinal, value);
+    public void SetSqlGuid(int ordinal, SqlGuid value) => SetValue(ordinal, value);
+    public void SetSqlString(int ordinal, SqlString value) => SetValue(ordinal, value);
+    public void SetSqlBinary(int ordinal, SqlBinary value) => SetValue(ordinal, value);
+}

@@ -47,6 +47,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Extend metadata to generated columns and advanced indexes, support correlated IN and compare collation behavior.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
+- [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.
+- [ ] Refresh sensitive cursors and preserve ordering and filters during changes.
 - [ ] Implement remaining transactions, result sets, updatable records, table-direct access, ranges and seeks.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
