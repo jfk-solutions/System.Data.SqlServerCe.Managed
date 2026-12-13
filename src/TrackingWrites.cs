@@ -48,10 +48,15 @@ internal sealed partial class Sdf
     {
         var definition = ActiveTracking(heap);
         if (definition == null || !definition.Options.HasFlag(TrackingOptions.Delete)) return;
-        if (definition.Type != TrackingKeyType.PrimaryKey)
-            throw new NotSupportedException("Only primary-key tracking supports deletes.");
-        var parts = heap.Indexes.Single(i => i.Primary).Parts;
-        var codec = new TombstoneCodec(parts.Select(p => heap.Columns[p.Ordinal]).ToArray());
+        int[] ordinals = definition.Type switch
+        {
+            TrackingKeyType.Guid => [Array.FindIndex(heap.Columns, c => c.RowGuid)],
+            TrackingKeyType.PrimaryKey => heap.Indexes.Single(i => i.Primary).Parts.Select(p => (int)p.Ordinal).ToArray(),
+            _ => throw new NotSupportedException("Unsupported tracking key.")
+        };
+        if (ordinals.Contains(-1)) throw new InvalidDataException("Missing ROWGUIDCOL.");
+        var codec = new TombstoneCodec(definition.Type == TrackingKeyType.Guid
+            ? null : ordinals.Select(i => heap.Columns[i]).ToArray());
         var deleted = Table(DeletedRows, true);
         var sequence = Table(SequenceTable, false);
         var commits = sequence.Rows.Select(sequence.Decode).ToDictionary(v => (long)v[0], v => (long)v[1]);
@@ -61,8 +66,10 @@ internal sealed partial class Sdf
             var values = heap.Decode(heap.Rows[i]);
             long insert = definition.FirstColumn > 0 && values[definition.FirstColumn + 1] is long bsn ? bsn : 0;
             if (insert == WriteBsn) continue;
-            var key = codec.Pack(parts.Select(p => values[p.Ordinal]).ToArray());
-            deleted.Rows.Add(deleted.Encode([heap.Name!, key, WriteBsn, commits.GetValueOrDefault(insert, insert),
+            var key = codec.Pack(ordinals.Select(index => values[index]).ToArray());
+            object inserted = insert == 0 && definition.FirstColumn > 0
+                ? DBNull.Value : commits.GetValueOrDefault(insert, insert);
+            deleted.Rows.Add(deleted.Encode([definition.Table, key, WriteBsn, inserted,
                 now, ContextValue]));
             TrackingDirty = true;
         }

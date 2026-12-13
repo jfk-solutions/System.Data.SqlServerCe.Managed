@@ -147,6 +147,7 @@ internal sealed partial class Sdf
         }
         var identity = Identity.Read(r, root);
         if (identity != null) flags = 18;
+        if (IsRowGuid(r)) flags |= 256;
         string? expression = ReadDefault(r);
         return [n, n, table, Name(r, 1), n, n, (int)Short(r, 29), expression != null, (object?)expression ?? n, flags, nullable ? "YES" : "NO",
             type.ToString().ToLowerInvariant(), n, length, bytes, precision, scale, date,

@@ -74,7 +74,7 @@ internal sealed partial class Sdf
             throw new SqlCeException(new SqlCeError(25148, -2147217917,
                 $"The table is already being tracked for changes. [ Table name = {name} ]", [name, "", ""]));
         var heap = Table(name, true);
-        if (type != TrackingKeyType.PrimaryKey || !heap.Indexes.Any(ix => ix.Primary))
+        if (type == TrackingKeyType.Guid ? !heap.Columns.Any(c => c.RowGuid) : !heap.Indexes.Any(ix => ix.Primary))
             throw new SqlCeException(new SqlCeError(29010, -2147217917,
                 $"The table does not have a primary key. [ Table name = {name} ]", [name, "", ""]));
         name = Name(catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), name)), 1);

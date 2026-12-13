@@ -107,3 +107,9 @@ The registry in `__sysOCSTrackedObjects` stores the table name, option bits shif
 Primary-key tombstones contain a little-endian 32-bit component count followed by length-prefixed values in primary-key order. Strings use UTF-16LE. GUID tracking uses 16 bytes without a prefix. A varbinary index component starts with 45 71 hex, followed by padded eight-byte blocks. A ninth byte is 9 for continuation or the count of significant bytes in the last block. Empty binary values use 45 70 hex.
 
 For the tested CE 4 files, the header at byte 176 contains the next commit sequence number. Commits with a begin sequence number below the next available commit number add a mapping to `__sysTxCommitSequence`. Reopening a managed file with CE 4 checks the stored context, sequence numbers and deleted key. The managed provider allocates local sequence numbers and does not reproduce gaps introduced by internal native transactions.
+
+### GUID tracking
+
+A uniqueidentifier column with ROWGUIDCOL has a 16-bit special column code of 1 at catalog offset 51. The column flags in INFORMATION_SCHEMA.COLUMNS include bit 256. The implicit GUID generator does not create a default constraint. A GUID tombstone contains the 16 bytes returned by Guid.ToByteArray() without the count and length prefixes used for primary keys.
+
+Native files can mix row layouts after tracking is enabled. A record whose column count predates the three trailing tracking fields still has its original null bitmap, fixed data and variable directory. The reader expands that layout in memory before decoding values and keeps existing long-value pointers intact.

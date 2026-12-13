@@ -13,7 +13,7 @@ internal enum CeType
 }
 
 internal sealed record Column(string Name, CeType Code, int Size, int Position, bool Nullable,
-    byte Precision = 0, byte Scale = 0, Identity? Identity = null, string? Default = null, bool SystemColumn = false)
+    byte Precision = 0, byte Scale = 0, Identity? Identity = null, string? Default = null, bool SystemColumn = false, bool RowGuid = false)
 {
     internal bool Long => Code is CeType.Image or CeType.NText;
     internal bool Variable => Long || Code is CeType.NVarChar or CeType.VarBinary;
@@ -106,6 +106,23 @@ internal sealed class Heap
         payload = directory + 2 * variables;
     }
 
+    // CE appends tracking columns without rewriting records that predate tracking.
+    // Normalize those records before reading null bits or long-value pointers.
+    internal void ExpandTrackedRows()
+    {
+        int count = Columns.Length - 3;
+        if (count < 1 || Columns[count].Name != "__sysChangeTxBsn" ||
+            Columns[count + 1].Name != "__sysInsertTxBsn" || Columns[count + 2].Name != "__sysTrackingContext" ||
+            !Columns.Skip(count).All(c => c.SystemColumn && c.Nullable)) return;
+        Heap? original = null;
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            var row = Rows[i];
+            if (row.Length >= 8 && ReadInt32LittleEndian(row.AsSpan(4)) == count)
+                Rows[i] = Expand(original ??= new Heap(Columns[..count], [], null), row);
+        }
+    }
+
     // The eight-byte record header precedes the 8,060-byte row budget.
     static void CheckLength(int length)
     {
@@ -116,6 +133,10 @@ internal sealed class Heap
 
     internal static void ValidateLayout(List<Column> columns)
     {
+        if (columns.Where(c => c.RowGuid).Skip(1).FirstOrDefault() is { } duplicate)
+            throw new SqlCeException(new SqlCeError(25064, -2147467259,
+                $"Another column of same special column type found. [ Object name = {duplicate.Name} ]",
+                [duplicate.Name, "", ""]));
         if (columns.Count > 1024) throw new NotSupportedException("Too many columns.");
         int length = 8 + (columns.Count + 7) / 8 + (columns.Count(c => c.Bit) + 7) / 8;
         CheckLength(length + columns.Sum(c => c.Bit ? 0 : c.Variable ? 2 : c.Size));

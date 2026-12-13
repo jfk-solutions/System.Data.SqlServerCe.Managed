@@ -296,6 +296,7 @@ internal sealed partial class Statement
                 CeType.Image or CeType.NText => 8000,
                 _ => throw Syntax()
             };
+            bool rowGuid = code == CeType.UniqueIdentifier && Take("ROWGUIDCOL");
             Identity? identity = null;
             if (Take("IDENTITY"))
             {
@@ -318,7 +319,7 @@ internal sealed partial class Statement
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
             else { offset = fixedBytes; fixedBytes += size; }
-            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity, expression));
+            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity, expression, RowGuid: rowGuid));
         } while (Take(","));
         if (!alter) Require(")");
         Take(";");

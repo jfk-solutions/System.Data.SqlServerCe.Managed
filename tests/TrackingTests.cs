@@ -76,16 +76,23 @@ public static class TrackingTests
             using (var q = c.CreateCommand())
             {
                 foreach (var sql in new[] { "CREATE TABLE Records (Id int PRIMARY KEY, Payload int)",
+                        "CREATE TABLE ByGuid (Id int, K uniqueidentifier ROWGUIDCOL NOT NULL)",
+                        "INSERT INTO ByGuid(Id) VALUES(0)",
                         "CREATE TABLE Plain (Id int)", "CREATE TABLE KeysOnly (A bigint,B nvarchar(10),PRIMARY KEY(B,A))" })
                 {
                     q.CommandText = sql;
                     q.ExecuteNonQuery();
                 }
                 tracker.EnableTracking("Records", TrackingKeyType.PrimaryKey, TrackingOptions.All);
+                tracker.EnableTracking("ByGuid", TrackingKeyType.Guid, TrackingOptions.All);
                 tracker.EnableTracking("KeysOnly", TrackingKeyType.PrimaryKey, TrackingOptions.Delete);
                 using (var tx = c.BeginTransaction())
                 {
                     q.Transaction = tx;
+                    q.CommandText = "INSERT INTO ByGuid(Id,K) VALUES(1,@key)";
+                    q.Parameters.AddWithValue("@key", Context);
+                    q.ExecuteNonQuery();
+                    q.Parameters.Clear();
                     q.CommandText = "INSERT INTO Records (Id,Payload) VALUES(1,10)";
                     q.ExecuteNonQuery();
                     tx.Commit(CommitMode.Immediate);
@@ -112,6 +119,11 @@ public static class TrackingTests
                     q.Transaction = tx;
                     q.CommandText = "INSERT INTO Records(Id,Payload) VALUES(2,20)";
                     q.ExecuteNonQuery();
+                    q.CommandText = "SELECT K FROM ByGuid WHERE Id=0";
+                    object generated = q.ExecuteScalar() ?? DBNull.Value;
+                    Check(generated is Guid && (Guid)generated != Guid.Empty, "Missing generated row GUID.");
+                    q.CommandText = "DELETE FROM byguid WHERE Id=1";
+                    Check(q.ExecuteNonQuery() == 1, "GUID delete.");
                     q.CommandText = "DELETE FROM Records WHERE Id=1";
                     Check(q.ExecuteNonQuery() == 1, "Tracked delete.");
                     if (commit) tx.Commit(CommitMode.Immediate);
@@ -226,11 +238,24 @@ public static class TrackingTests
                         r.GetGuid(3) == Context && BitConverter.ToString((byte[])r[0]) ==
                         "01-00-00-00-04-00-00-00-01-00-00-00" && !r.Read(), "Tombstone mismatch.");
                 }
+                q.CommandText = "SELECT __sysRK,__sysDeleteTxBsn,__sysTrackingContext " +
+                    "FROM __sysOCSDeletedRows WHERE __sysTName='ByGuid'";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.Read() && r.GetInt64(1) == inserted && r.GetGuid(2) == Context, "GUID tracking context.");
+                    byte[] key = (byte[])r[0];
+                    Check(new Guid(key) == Context && !r.Read(), "GUID tombstone mismatch.");
+                    Check((Guid)tracker.UnpackTombstoneKey("ByGuid", key)[0] == Context &&
+                        new Guid(tracker.PackTombstoneKey("ByGuid", new object[] { Context })) == Context,
+                        "GUID key codec.");
+                }
+                tracker.PurgeTombstoneTableData("ByGuid", PurgeType.CsnBased, last);
+                tracker.DisableTracking("ByGuid");
                 CheckOverlap(cs);
                 tracker.DisableTracking("Records");
                 TrackingOptions options;
                 Check(!tracker.GetTrackingOptions("Records", out options), "Disable tracking.");
-                q.CommandText = "SELECT * FROM Records";
+                q.CommandText = "SELECT * FROM Records WHERE Id=2";
                 using (var r = q.ExecuteReader())
                     Check(r.FieldCount == 2 && r.Read() && r.GetInt32(1) == 21, "Disable lost data.");
             }

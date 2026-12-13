@@ -235,12 +235,13 @@ internal sealed partial class Sdf
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 29))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0)).ToArray();
+                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r))).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
+        heap.ExpandTrackedRows();
         if (!write) return heap;
         if (repair != null)
         {
@@ -251,7 +252,7 @@ internal sealed partial class Sdf
         if (!PartialRecovery) heap.LongValues?.ValidateOwnership(heap);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
-                Short(r, 15) == 4 && Short(r, 51) != 1000 && Identity.Read(r, root) == null) ||
+                Short(r, 15) == 4 && Short(r, 51) != 1000 && !IsRowGuid(r) && Identity.Read(r, root) == null) ||
             catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2 or 3)))
             throw new NotSupportedException("Unsupported constraint or generated column.");
         heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();

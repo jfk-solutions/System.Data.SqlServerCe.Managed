@@ -29,7 +29,7 @@ internal sealed partial class Statement
 
     internal static object DefaultValue(Column column)
     {
-        if (column.Default == null) return DBNull.Value;
+        if (column.Default == null) return column.RowGuid ? Guid.NewGuid() : DBNull.Value;
         using var command = new SqlCeCommand(column.Default);
         var expression = new Statement(command);
         while (expression.Take("(")) { }

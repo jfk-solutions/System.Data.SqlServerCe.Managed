@@ -56,6 +56,9 @@ internal sealed partial class Sdf
         SaveCatalog(objectId);
     }
 
+    static bool IsRowGuid(byte[] descriptor) =>
+        (CeType)Short(descriptor, 45) == CeType.UniqueIdentifier && Short(descriptor, 51) == 1;
+
     internal void AppendColumns(string name, List<Column> additions, bool system = false)
     {
         ValidateCatalog();
@@ -71,7 +74,7 @@ internal sealed partial class Sdf
             if (column.Identity != null) throw new NotSupportedException("Cannot append an identity column.");
             if (column.Name.Length is 0 or > 128 || columns.Any(c => Same(c.Name, column.Name)))
                 throw new ArgumentException("Invalid or duplicate column name.");
-            if (!column.Nullable && column.Default == null && original.Rows.Count != 0)
+            if (!column.Nullable && column.Default == null && !column.RowGuid && original.Rows.Count != 0)
                 throw new NoNullAllowedException(column.Name);
             int position = column.Bit ? bits : column.Variable ? variables : bytes;
             columns.Add(column with { Position = position + column.Position });
@@ -84,7 +87,7 @@ internal sealed partial class Sdf
             Indexes = original.Indexes,
             LongValues = original.LongValues
         };
-        bool fill = additions.Any(c => c.Default != null);
+        bool fill = additions.Any(c => c.Default != null || c.RowGuid);
         foreach (var row in original.Rows)
         {
             if (fill)
@@ -136,7 +139,7 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
             r[49] = c.Precision;
             r[50] = c.Scale;
-            if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), 1000);
+            if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), c.RowGuid ? (ushort)1 : (ushort)1000);
             else r[13] = 8;
             WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
             if (c.Default != null) AddDefault(name, c, ref r, ref objectId);

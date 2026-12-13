@@ -75,7 +75,7 @@ public sealed partial class SqlCeChangeTracking : IDisposable
     }
 }
 
-internal sealed record TrackingDefinition(TrackingOptions Options, TrackingKeyType Type, int FirstColumn);
+internal sealed record TrackingDefinition(string Table, TrackingOptions Options, TrackingKeyType Type, int FirstColumn);
 
 internal sealed partial class Sdf
 {
@@ -92,7 +92,7 @@ internal sealed partial class Sdf
         {
             var values = metadata.Decode(row);
             if (!Same((string)values[0], table)) continue;
-            return new((TrackingOptions)((int)values[1] >> 4), (TrackingKeyType)values[2], (int)values[3]);
+            return new((string)values[0], (TrackingOptions)((int)values[1] >> 4), (TrackingKeyType)values[2], (int)values[3]);
         }
         return null;
     }
