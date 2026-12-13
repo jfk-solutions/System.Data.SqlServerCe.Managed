@@ -32,6 +32,8 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
+    ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
     LargeValueTests.AfterNative(nativePath);
     using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
     {
@@ -95,6 +97,17 @@ if (args is ["--after-native", var nativePath])
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
+
+string references = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".refs.sdf";
+try
+{
+    ReferenceActionTests.Create(references);
+    ReferenceActionTests.Exercise(references, 1);
+    using var engine = new SqlCeEngine("Data Source=" + references);
+    engine.Compact(null);
+    if (args.Length == 0) ReferenceActionTests.Exercise(references, 2);
+}
+finally { if (args.Length == 0) File.Delete(references); }
 
 string generated = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".generated.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), generated);

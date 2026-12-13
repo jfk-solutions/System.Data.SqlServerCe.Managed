@@ -218,14 +218,24 @@ internal sealed partial class Statement
         Require("(");
         var targets = Names();
         Require(")");
-        bool cascade = false;
-        if (Take("ON"))
+        ReferenceAction? delete = null, update = null;
+        while (Take("ON"))
         {
-            Require("DELETE");
-            if (Take("CASCADE")) cascade = true;
-            else { Require("NO"); Require("ACTION"); }
+            bool deleting = Take("DELETE");
+            if (!deleting) Require("UPDATE");
+            if ((deleting ? delete : update) != null) throw Syntax();
+            ReferenceAction action;
+            if (Take("CASCADE")) action = ReferenceAction.Cascade;
+            else if (Take("SET"))
+            {
+                if (Take("NULL")) action = ReferenceAction.SetNull;
+                else { Require("DEFAULT"); action = ReferenceAction.SetDefault; }
+            }
+            else { Require("NO"); Require("ACTION"); action = ReferenceAction.NoAction; }
+            if (deleting) delete = action;
+            else update = action;
         }
-        return new(name, columns, parent, targets, cascade);
+        return new(name, columns, parent, targets, delete ?? ReferenceAction.NoAction, update ?? ReferenceAction.NoAction);
     }
 
     void DefineTable(SqlCeConnection connection, bool alter)
@@ -505,7 +515,7 @@ internal sealed partial class Statement
         }
         if (affected != 0)
         {
-            db.Save(heap, verb == "DELETE");
+            db.Save(heap, verb == "DELETE", updating: verb == "UPDATE");
             connection.Apply(db);
         }
         return (new DataTable(), affected);

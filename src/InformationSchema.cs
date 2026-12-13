@@ -80,6 +80,7 @@ internal sealed partial class Sdf
                 if (view == "REFERENTIAL_CONSTRAINTS")
                 {
                     static string Rule(int value) => value switch { 0 => "NO ACTION", 1 => "CASCADE",
+                        2 => "SET NULL", 3 => "SET DEFAULT",
                         _ => throw new NotSupportedException("Unsupported referential action.") };
                     if (kind == 2) rows.Add([n, n, name, key, n, n, Name(r, 7), Name(r, 6), n,
                         Rule(Int(r, 69)), Rule(Int(r, 65)), n]);

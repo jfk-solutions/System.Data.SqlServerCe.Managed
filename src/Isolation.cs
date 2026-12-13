@@ -2,19 +2,21 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    // Deletes can remove rows from further tables through foreign keys.
-    internal HashSet<string> DeleteTargets(string table)
+    // SET NULL and SET DEFAULT turn a delete into an update downstream.
+    internal HashSet<string> CascadeTargets(string table, bool deleting)
     {
         var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { table };
-        var pending = new Queue<string>();
-        pending.Enqueue(table);
+        var pending = new Queue<(string Name, bool Delete)>();
+        pending.Enqueue((table, deleting));
         while (pending.TryDequeue(out var parent))
         {
             foreach (var fk in catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
-                         Int(r, 65) == 1 && Same(Name(r, 7), parent)))
+                         Same(Name(r, 7), parent.Name)))
             {
+                int action = Int(fk, parent.Delete ? 65 : 69);
+                if (action == 0) continue;
                 string child = Name(fk, 0);
-                if (affected.Add(child)) pending.Enqueue(child);
+                if (affected.Add(child)) pending.Enqueue((child, parent.Delete && action == 1));
             }
         }
         return affected;
@@ -88,7 +90,7 @@ public sealed partial class SqlCeConnection
                     // A previous writer may have committed a different schema
                     // while we waited. Resolve cascades against the new image.
                     if (!session.Writing) owner.RefreshCommitted();
-                    var affected = delete ? (owner.pending ?? owner.database!).DeleteTargets(table) : null;
+                    var affected = insert ? null : (owner.pending ?? owner.database!).CascadeTargets(table, delete);
                     string? blocked = null;
                     foreach (var pair in readers)
                     {

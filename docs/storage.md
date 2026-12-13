@@ -56,7 +56,7 @@ Protected.sdf is a synthetic CE 4 database created by the original provider with
 
 ## Foreign keys
 
-Relations.sdf contains two native tables with bigint primary keys and a nullable foreign key from B.Ref to A.Id. The managed tests check error 25025 on restricted deletion and 25026 on orphan creation. For managed DDL, the Windows tests insert into a referenced table and verify ON DELETE CASCADE using the reference engine. Managed constraint checks operate on unpublished statement images, including changes in dependent tables. This implementation scans referenced tables during writes and currently requires supported indexes.
+Relations.sdf contains two native tables with bigint primary keys and a nullable foreign key from B.Ref to A.Id. The managed tests check error 25025 on restricted deletion and 25026 on orphan creation. For managed DDL, the Windows tests insert into a referenced table and verify ON DELETE CASCADE using the reference engine. The foreign key descriptor stores the delete rule at byte 65 and the update rule at byte 69 as little-endian integers (0 NO ACTION, 1 CASCADE, 2 SET NULL, 3 SET DEFAULT). Key updates capture the old parent keys before repacking records. SET NULL and SET DEFAULT can trigger downstream update actions even during a delete. Managed constraint checks operate on unpublished statement images, including changes in dependent tables. This implementation scans referenced tables during writes and currently requires supported indexes.
 
 ## Multi-page indexes
 

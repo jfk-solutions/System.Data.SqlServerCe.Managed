@@ -659,3 +659,10 @@ Add-Type -Path "$PSScriptRoot/AggregateTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 [AggregateTests]::Run("Data Source=$Database")
 Write-Output 'Native grouped aggregates passed.'
+
+Add-Type -Path "$PSScriptRoot/ReferenceActionTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[ReferenceActionTests]::Exercise("$Database.refs.sdf", 2)
+[ReferenceActionTests]::Create("$Database.native-refs.sdf")
+[ReferenceActionTests]::Exercise("$Database.native-refs.sdf", 1)
+Write-Output 'Native foreign key actions passed.'

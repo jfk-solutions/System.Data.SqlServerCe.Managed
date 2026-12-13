@@ -430,7 +430,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             target = cursor.InsertionPoint(table, projected);
             if (target > position) target--;
         }
-        db.Save(heap, delete);
+        db.Save(heap, delete, updating: !delete);
         connection.Apply(db);
         if (delete)
         {

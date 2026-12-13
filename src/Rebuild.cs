@@ -64,7 +64,7 @@ internal sealed partial class Sdf
                     keys.Add(new(ix.Name, ix.Primary, ix.Parts.Select(p => source.Columns[p.Ordinal].Name).ToList()));
                     continue;
                 }
-                if (Int(r, 65) is not (0 or 1) || Int(r, 69) != 0)
+                if (Int(r, 65) is < 0 or > 3 || Int(r, 69) is < 0 or > 3)
                     throw new NotSupportedException("Unsupported referential action.");
                 var parent = Same(table, Name(r, 7)) ? source : result.Table(Name(r, 7), true);
                 var index = parent.Indexes.Single(i => Same(i.Name, Name(r, 6)));
@@ -74,7 +74,8 @@ internal sealed partial class Sdf
                 var columns = Enumerable.Range(0, index.Parts.Length)
                     .Select(i => source.Columns[Int(r, start + 20 * i) & 4095].Name).ToList();
                 references.Add(new(Name(r, 1), columns, Name(r, 7),
-                    index.Parts.Select(p => parent.Columns[p.Ordinal].Name).ToList(), Int(r, 65) == 1));
+                    index.Parts.Select(p => parent.Columns[p.Ordinal].Name).ToList(),
+                    (ReferenceAction)Int(r, 65), (ReferenceAction)Int(r, 69)));
             }
             foreach (var ix in source.Indexes.Where(ix => !keys.Any(k => Same(k.Name!, ix.Name))))
             {

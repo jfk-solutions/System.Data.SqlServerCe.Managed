@@ -41,7 +41,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Generate int and bigint identities for SQL and cursor inserts. Verify transaction scope, gaps, negative increments, metadata and compacted counters with native inserts.
 - [x] Apply literal, GETDATE() and NEWID() defaults in SQL, cursor writes and added columns. Verify CE 3.5 upgrade and CE 4 compaction with native inserts.
 - [x] Support SET IDENTITY_INSERT for one table per session or explicit transaction. Verify native generation after explicit inserts.
-- [ ] Implement remaining creation options, DDL, self-referencing cascades, update cascades, generated values and change tracking.
+- [x] Verify composite ON UPDATE and ON DELETE actions, downstream lock conflicts, rollback, compaction and native rejection of cascading self references and duplicate paths.
+- [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.
 - [x] Share committed images across local connections, serialize writers per file and test lock timeouts, rollback and concurrent encrypted inserts.

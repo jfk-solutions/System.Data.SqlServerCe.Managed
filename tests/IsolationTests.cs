@@ -36,7 +36,7 @@ static class IsolationTests
             }
 
             Execute("CREATE TABLE Parents (Id int PRIMARY KEY, V int)");
-            Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE)");
+            Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE ON UPDATE CASCADE)");
             Execute("INSERT INTO Parents VALUES(1,10)");
             Execute("INSERT INTO Children VALUES(1,1)");
             foreach (var level in new[] { IsolationLevel.ReadUncommitted, IsolationLevel.Chaos, IsolationLevel.Snapshot })
@@ -75,6 +75,7 @@ static class IsolationTests
                 q.CommandText = "SELECT P FROM Children WHERE Id=1";
                 Check(q.ExecuteScalar() is 1, "Child missing.");
                 Timeout(() => Execute("DELETE FROM Parents WHERE Id=1"), "Children");
+                Timeout(() => Execute("UPDATE Parents SET Id=3 WHERE Id=1"), "Children");
                 tx.Commit();
             }
 
@@ -110,6 +111,25 @@ static class IsolationTests
             Execute("DELETE FROM Parents WHERE Id=1");
             other.CommandText = "SELECT COUNT(*) FROM Children";
             Check(other.ExecuteScalar() is 0, "Cascading delete after read lock release.");
+
+            Execute("CREATE TABLE MiddleKeys (Id int DEFAULT 0 PRIMARY KEY, " +
+                "FOREIGN KEY(Id) REFERENCES Parents(Id) ON DELETE SET DEFAULT)");
+            Execute("CREATE TABLE EndKeys (Id int, FOREIGN KEY(Id) REFERENCES MiddleKeys(Id) ON UPDATE CASCADE)");
+            Execute("INSERT INTO Parents VALUES(0,0)");
+            Execute("INSERT INTO Parents VALUES(1,1)");
+            Execute("INSERT INTO MiddleKeys VALUES(1)");
+            Execute("INSERT INTO EndKeys VALUES(1)");
+            using (var tx = a.BeginTransaction(IsolationLevel.RepeatableRead))
+            {
+                q.Transaction = tx;
+                q.CommandText = "SELECT Id FROM EndKeys";
+                Check(q.ExecuteScalar() is 1, "Initial descendant key.");
+                Timeout(() => Execute("DELETE FROM Parents WHERE Id=1"), "EndKeys");
+                tx.Commit();
+            }
+            Execute("DELETE FROM Parents WHERE Id=1");
+            other.CommandText = "SELECT Id FROM EndKeys";
+            Check(other.ExecuteScalar() is 0, "SET DEFAULT did not propagate through ON UPDATE CASCADE.");
         }
         finally { File.Delete(path); }
     }

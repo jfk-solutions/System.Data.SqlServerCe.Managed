@@ -384,9 +384,10 @@ internal sealed partial class Sdf
         Store(bitmap);
     }
 
-    internal List<int> Save(Heap heap, bool deleting = false, HashSet<string>? path = null)
+    internal List<int> Save(Heap heap, bool deleting = false, HashSet<string>? path = null, bool updating = false)
     {
         byte[] root = heap.Root ?? throw new InvalidOperationException();
+        var changes = updating ? UpdatedKeys(heap) : null;
         if (deleting && path == null && heap.Name != null)
             CheckReferences(heap.Name, false, new(StringComparer.OrdinalIgnoreCase));
         int owner = Int(root, 4) & Mask;
@@ -466,7 +467,7 @@ internal sealed partial class Sdf
         Store(root);
         RebuildIndexes(heap, pointers);
         if (heap.Name != null)
-            CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase));
+            CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase), changes);
         return pointers;
     }
 }
