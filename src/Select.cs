@@ -209,7 +209,7 @@ internal sealed partial class Statement
         string token = tokens[position];
         int j = -1;
         object literal = DBNull.Value;
-        if (token[0] is '[' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL"))
+        if (token[0] is '[' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL") && !Same(token, "GETDATE"))
             j = Resolve(fields, ReadReference());
         else literal = Value(column);
         return row =>

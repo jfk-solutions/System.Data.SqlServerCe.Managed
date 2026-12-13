@@ -268,6 +268,37 @@ try
         Check(meta.ExecuteNonQuery() == 1, "Delete without a matching child.");
         tx.Rollback();
     }
+    ddl.CommandText = "CREATE TABLE Journal (Id bigint PRIMARY KEY, Started datetime, Title nvarchar(4000), " +
+        "Note nvarchar(4000), Summary nvarchar(3200))";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO Journal (Id, Started) VALUES (1, GETDATE())";
+    var before = DateTime.Now.AddSeconds(-1);
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "ALTER TABLE Journal ADD Archived bit, Code integer, Token uniqueidentifier";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "SELECT Started FROM Journal WHERE Id = 1";
+    var time = (DateTime)ddl.ExecuteScalar()!;
+    Check(time >= before && time <= DateTime.Now.AddSeconds(1), "Server timestamp.");
+    ddl.CommandText = "INSERT INTO Journal (Id, Started, Title, Note) VALUES (2, GETDATE(), @text, @text)";
+    ddl.Parameters.AddWithValue("@text", new string('x', 4000));
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "SELECT Note FROM Journal WHERE Id = 2 AND Started <= GETDATE()";
+    Check((string)ddl.ExecuteScalar()! == new string('x', 4000), "Compressed text spanning pages.");
+    ddl.CommandText = "UPDATE Journal SET Title = @text, Note = @text WHERE Id = 2";
+    ddl.Parameters["@text"].Value = new string('界', 4000);
+    try { ddl.ExecuteNonQuery(); throw new Exception("Oversized row accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25027) { }
+    ddl.Parameters.Clear();
+    ddl.CommandText = "CREATE TABLE Boundary (Id bigint, Content varbinary(8000), Tail varbinary(100))";
+    ddl.ExecuteNonQuery();
+    ddl.CommandText = "INSERT INTO Boundary VALUES (1, @bytes, @end)";
+    ddl.Parameters.AddWithValue("@bytes", new byte[8000]);
+    ddl.Parameters.AddWithValue("@end", new byte[47]);
+    ddl.ExecuteNonQuery();
+    ddl.Parameters["@end"].Value = new byte[48];
+    try { ddl.ExecuteNonQuery(); throw new Exception("One byte over row limit accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25027) { }
+    ddl.Parameters.Clear();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(3, 5, 0.25)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Orphan record accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25026) { }

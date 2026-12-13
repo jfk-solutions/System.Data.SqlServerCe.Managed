@@ -77,6 +77,7 @@ internal sealed partial class Statement
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
     int position;
+    DateTime? timestamp;
 
     internal Statement(SqlCeCommand command)
     {
@@ -124,12 +125,20 @@ internal sealed partial class Statement
     object Value(Column column)
     {
         if (Take("NULL")) return DBNull.Value;
+        if (Take("GETDATE"))
+        {
+            Require("(");
+            Require(")");
+            if (column.Code != CeType.DateTime) throw Syntax();
+            return timestamp ??= new SqlTypes.SqlDateTime(DateTime.Now).Value;
+        }
         string token = Next();
         object value;
         if (token[0] == '@') value = command.Parameters[token].Value ?? throw new InvalidOperationException(token);
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
         else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
         else throw Syntax();
+        value = RecordValues.Unwrap(value) ?? DBNull.Value;
         if (value is DBNull || column.Type.IsInstanceOfType(value)) return value;
         if (column.Bit && value is "0" or "1") return (string)value == "1";
         if (column.Type == typeof(Guid)) return Guid.Parse((string)value);
@@ -253,7 +262,7 @@ internal sealed partial class Statement
         } while (Take(","));
         if (!alter) Require(")");
         Take(";");
-        if (position != tokens.Count || columns.Sum(c => c.Long ? 256 : c.Size) > 8000) throw Syntax();
+        if (position != tokens.Count) throw Syntax();
         var db = connection.Snapshot(command.Transaction, true);
         if (alter)
         {

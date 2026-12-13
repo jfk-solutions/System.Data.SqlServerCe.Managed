@@ -173,6 +173,16 @@ try {
         $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
         if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }
     }
+    $command.CommandText = "SELECT Started, Title, Note FROM Journal WHERE Id = 2"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.IsDBNull(0) -or $reader.GetString(1) -cne ('x' * 4000) -or
+        $reader.GetString(2) -cne ('x' * 4000)) { throw "Compressed wide row mismatch." }
+    $reader.Dispose()
+    $command.CommandText = "SELECT Content, Tail FROM Boundary WHERE Id = 1"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetValue(0).Length -ne 8000 -or $reader.GetValue(1).Length -ne 47 -or
+        $reader.Read()) { throw "Row size boundary mismatch." }
+    $reader.Dispose()
     $command.CommandText = "SELECT Flag, Note, Stamp, Later FROM Batch0 WHERE Id = 0"
     $reader = $command.ExecuteReader()
     if (!$reader.Read() -or !$reader.GetBoolean(0) -or $reader.GetString(1) -cne "appended" -or

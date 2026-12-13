@@ -106,6 +106,21 @@ internal sealed class Heap
         payload = directory + 2 * variables;
     }
 
+    // The eight-byte record header precedes the 8,060-byte row budget.
+    static void CheckLength(int length)
+    {
+        if (length > 8068)
+            throw new SqlCeException(new SqlCeError(25027, -2147467259,
+                "The table definition or the row size exceeds the maximum row size of 8060 bytes.", ["", "", ""]));
+    }
+
+    internal static void ValidateLayout(List<Column> columns)
+    {
+        if (columns.Count > 1024) throw new NotSupportedException("Too many columns.");
+        int length = 8 + (columns.Count + 7) / 8 + (columns.Count(c => c.Bit) + 7) / 8;
+        CheckLength(length + columns.Sum(c => c.Bit ? 0 : c.Variable ? 2 : c.Size));
+    }
+
     internal int Index(string name)
     {
         int i = Array.FindIndex(Columns, c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -167,16 +182,21 @@ internal sealed class Heap
     // Copy the payload verbatim to retain compressed strings and long-value page IDs.
     internal byte[] Expand(Heap source, byte[] row)
     {
-        if (row.Length < source.payload || ReadInt32LittleEndian(row.AsSpan(4)) != source.Columns.Length)
+        bool omitted = row.Length == source.directory && source.Columns.Select((c, i) =>
+            !c.Variable || (row[8 + i / 8] & (1 << (i % 8))) != 0).All(x => x);
+        if ((!omitted && row.Length < source.payload) || ReadInt32LittleEndian(row.AsSpan(4)) != source.Columns.Length)
             throw new InvalidDataException("Unexpected row layout.");
-        int length = row.Length - source.payload;
-        var result = new byte[payload + length];
+        int length = omitted ? 0 : row.Length - source.payload;
+        int size = omitted ? directory : payload + length;
+        CheckLength(size);
+        var result = new byte[size];
         WriteInt32LittleEndian(result.AsSpan(4), Columns.Length);
         row.AsSpan(8, source.bitStart - 8).CopyTo(result.AsSpan(8));
         for (int i = source.Columns.Length; i < Columns.Length; i++)
             result[8 + i / 8] |= (byte)(1 << (i % 8));
         row.AsSpan(source.bitStart, source.fixedStart - source.bitStart).CopyTo(result.AsSpan(bitStart));
         row.AsSpan(source.fixedStart, source.directory - source.fixedStart).CopyTo(result.AsSpan(fixedStart));
+        if (omitted) return result;
         int entries = source.payload - source.directory;
         row.AsSpan(source.directory, entries).CopyTo(result.AsSpan(directory));
         for (int pos = directory + entries; pos < payload; pos += 2)
@@ -211,10 +231,17 @@ internal sealed class Heap
                 c.Encode(row.AsSpan(fixedStart + c.Position, c.Size), value);
             else
             {
-                byte[] bytes = value is string s ? Encoding.Unicode.GetBytes(s) : (byte[])value;
+                byte[] bytes;
+                if (c.Code == CeType.NVarChar && value is string text && text.All(ch => ch <= 255))
+                {
+                    if (text.Length > c.Size / 2) throw new ArgumentException($"Value too long for {c.Name}.");
+                    bytes = Encoding.Latin1.GetBytes(text);
+                    WriteUInt16LittleEndian(row.AsSpan(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
+                }
+                else bytes = value is string s ? Encoding.Unicode.GetBytes(s) : (byte[])value;
                 if (c.Long) bytes = LongValues!.Write(bytes);
                 if (bytes.Length > c.Size) throw new ArgumentException($"Value too long for {c.Name}.");
-                if (end + bytes.Length > row.Length) throw new NotSupportedException("Row requires overflow storage.");
+                CheckLength(end + bytes.Length);
                 bytes.CopyTo(row, end);
                 end += bytes.Length;
             }
@@ -222,6 +249,7 @@ internal sealed class Heap
         // Native CE omits the entire directory when every variable value is NULL.
         if (end == payload && !Columns.Where((c, i) => c.Variable && values[i] != DBNull.Value).Any())
             end = directory;
+        CheckLength(end);
         return row[..end];
     }
 }

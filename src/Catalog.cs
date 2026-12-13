@@ -27,6 +27,7 @@ internal sealed partial class Sdf
                 columns[i] = columns[i] with { Nullable = false };
             }
 
+        Heap.ValidateLayout(columns);
         ValidateCatalog();
         var root = AllocatePage(3, 0);
         int objectId = Int(pages[0], 24);
@@ -68,8 +69,7 @@ internal sealed partial class Sdf
             int position = column.Bit ? bits : column.Variable ? variables : bytes;
             columns.Add(column with { Position = position + column.Position });
         }
-        if (columns.Count > 1024 || columns.Sum(c => c.Long ? 256 : c.Size) > 8000)
-            throw new NotSupportedException("Table exceeds supported row size.");
+        Heap.ValidateLayout(columns);
 
         var expanded = new Heap(columns.ToArray(), [], original.Root)
         {
