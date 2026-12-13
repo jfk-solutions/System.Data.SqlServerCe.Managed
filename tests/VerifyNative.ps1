@@ -101,3 +101,28 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$( (Resolve-Path "$Database.mixed.sdf").Path )"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify()) { throw "Verification of mixed records failed." }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = "SELECT * FROM Mixed WHERE C = 321"
+    $reader = $command.ExecuteReader()
+    if (!$reader.Read() -or $reader.GetByte(0) -ne 250 -or $reader.GetInt16(1) -ne -234 -or
+        $reader.GetInt64(3) -ne 1234567890123 -or $reader.GetFloat(4) -ne 1.5 -or
+        $reader.GetDouble(5) -ne -2.25 -or $reader.GetGuid(6) -ne [guid]'00112233-4455-6677-8899-aabbccddeeff' -or
+        $reader[7][1] -ne 171 -or $reader.GetBoolean(8) -or $reader.GetDecimal(9) -ne -1.2345 -or
+        $reader.GetDateTime(10) -ne [datetime]'2000-01-02T03:04:05' -or $reader.GetString(11) -ne 'Hi      ' -or
+        $reader[12][1] -ne 52 -or $reader.GetDecimal(13) -ne 123.458 -or $reader.GetString(14) -cne 'Abc') {
+        throw 'Mixed record did not survive managed update.'
+    }
+    $reader.Dispose()
+    Write-Output "Managed mixed-type update passed native verification."
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

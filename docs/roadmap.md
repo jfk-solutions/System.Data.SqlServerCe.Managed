@@ -35,3 +35,6 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
 - [ ] Run managed tests on Windows, Linux and macOS across x64 and Arm64. Include randomized, malformed-input and performance regression tests.
 - [ ] Ship a managed-only NuGet package, migration guide, tested examples and versioned compatibility matrix. Document any remaining limitations before release.
+
+## Open reliability issues
+- [ ] Investigate an intermittent Windows access denied error when replacing the database on consecutive commits. Verify recovery and concurrent access before production use.

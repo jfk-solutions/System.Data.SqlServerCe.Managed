@@ -1,25 +1,45 @@
+using System.Data.SqlTypes;
 using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
 
-internal sealed record Column(string Name, int Code, int Size, int Position, bool Nullable)
+// The native SQL type at catalog offset 45 distinguishes types sharing a storage code.
+internal enum CeType
 {
-    internal bool Variable => Code is 31 or 63;
+    TinyInt = 0, SmallInt = 1, Int = 3, BigInt = 5, NChar = 7, NVarChar = 8,
+    Binary = 10, VarBinary = 11, DateTime = 13, UniqueIdentifier = 14, Bit = 15,
+    Real = 16, Float = 17, Money = 18, Numeric = 19
+}
+
+internal sealed record Column(string Name, CeType Code, int Size, int Position, bool Nullable,
+    byte Precision = 0, byte Scale = 0)
+{
+    internal bool Variable => Code is CeType.NVarChar or CeType.VarBinary;
+    internal bool Bit => Code == CeType.Bit;
     internal Type Type => Code switch
     {
-        1 => typeof(byte), 2 => typeof(short), 3 => typeof(int), 4 => typeof(long),
-        5 => typeof(double), 6 => typeof(float), 31 => typeof(string),
-        63 => typeof(byte[]), 101 => typeof(Guid),
+        CeType.TinyInt => typeof(byte), CeType.SmallInt => typeof(short),
+        CeType.Int => typeof(int), CeType.BigInt => typeof(long),
+        CeType.Float => typeof(double), CeType.Real => typeof(float),
+        CeType.NChar or CeType.NVarChar => typeof(string),
+        CeType.Binary or CeType.VarBinary => typeof(byte[]),
+        CeType.UniqueIdentifier => typeof(Guid), CeType.Bit => typeof(bool),
+        CeType.Money or CeType.Numeric => typeof(decimal), CeType.DateTime => typeof(DateTime),
         _ => throw new NotSupportedException($"Unsupported SQL CE type {Code}.")
     };
 
     internal object Decode(ReadOnlySpan<byte> data, bool compressed) => Code switch
     {
-        1 => data[0], 2 => ReadInt16LittleEndian(data), 3 => ReadInt32LittleEndian(data),
-        4 => ReadInt64LittleEndian(data), 5 => ReadDoubleLittleEndian(data),
-        6 => ReadSingleLittleEndian(data), 63 => data.ToArray(), 101 => new Guid(data),
-        31 => (compressed ? Encoding.Latin1 : Encoding.Unicode).GetString(data),
+        CeType.TinyInt => data[0], CeType.SmallInt => ReadInt16LittleEndian(data),
+        CeType.Int => ReadInt32LittleEndian(data), CeType.BigInt => ReadInt64LittleEndian(data),
+        CeType.Float => ReadDoubleLittleEndian(data), CeType.Real => ReadSingleLittleEndian(data),
+        CeType.Binary or CeType.VarBinary => data.ToArray(), CeType.UniqueIdentifier => new Guid(data),
+        CeType.NChar or CeType.NVarChar => (compressed ? Encoding.Latin1 : Encoding.Unicode).GetString(data),
+        CeType.Money => ReadInt64LittleEndian(data) / 10000m,
+        CeType.DateTime => new SqlDateTime(ReadInt32LittleEndian(data[4..]), ReadInt32LittleEndian(data)).Value,
+        CeType.Numeric => new SqlDecimal(data[0], data[1], data[2] == 1, ReadInt32LittleEndian(data[3..]),
+            ReadInt32LittleEndian(data[7..]), ReadInt32LittleEndian(data[11..]), ReadInt32LittleEndian(data[15..])).Value,
         _ => throw new NotSupportedException()
     };
 
@@ -27,13 +47,30 @@ internal sealed record Column(string Name, int Code, int Size, int Position, boo
     {
         switch (Code)
         {
-            case 1: data[0] = (byte)value; break;
-            case 2: WriteInt16LittleEndian(data, (short)value); break;
-            case 3: WriteInt32LittleEndian(data, (int)value); break;
-            case 4: WriteInt64LittleEndian(data, (long)value); break;
-            case 5: WriteDoubleLittleEndian(data, (double)value); break;
-            case 6: WriteSingleLittleEndian(data, (float)value); break;
-            case 101: ((Guid)value).ToByteArray().CopyTo(data); break;
+            case CeType.TinyInt: data[0] = (byte)value; break;
+            case CeType.SmallInt: WriteInt16LittleEndian(data, (short)value); break;
+            case CeType.Int: WriteInt32LittleEndian(data, (int)value); break;
+            case CeType.BigInt: WriteInt64LittleEndian(data, (long)value); break;
+            case CeType.Float: WriteDoubleLittleEndian(data, (double)value); break;
+            case CeType.Real: WriteSingleLittleEndian(data, (float)value); break;
+            case CeType.UniqueIdentifier: ((Guid)value).TryWriteBytes(data); break;
+            case CeType.Binary: ((byte[])value).CopyTo(data); break;
+            case CeType.NChar: Encoding.Unicode.GetBytes(((string)value).PadRight(Size / 2), data); break;
+            case CeType.Money:
+                WriteInt64LittleEndian(data, (long)decimal.Round((decimal)value * 10000m, MidpointRounding.AwayFromZero));
+                break;
+            case CeType.DateTime:
+                var date = new SqlDateTime((DateTime)value);
+                WriteInt32LittleEndian(data, date.TimeTicks);
+                WriteInt32LittleEndian(data[4..], date.DayTicks);
+                break;
+            case CeType.Numeric:
+                var number = SqlDecimal.ConvertToPrecScale(new SqlDecimal((decimal)value), Precision, Scale);
+                data[0] = Precision;
+                data[1] = Scale;
+                data[2] = number.IsPositive ? (byte)1 : (byte)0;
+                number.BinData.CopyTo(data[3..]);
+                break;
             default: throw new NotSupportedException();
         }
     }
@@ -44,22 +81,23 @@ internal sealed class Heap
     internal readonly Column[] Columns;
     internal readonly List<byte[]> Rows;
     internal readonly byte[]? Root;
-    readonly int fixedStart, directory, payload;
+    readonly int bitStart, fixedStart, directory, payload;
 
     internal Heap(Column[] columns, List<byte[]> rows, byte[]? root)
     {
         Columns = columns;
         Rows = rows;
         Root = root;
-        fixedStart = 8 + (columns.Length + 7) / 8;
+        bitStart = 8 + (columns.Length + 7) / 8;
+        fixedStart = bitStart + (columns.Count(c => c.Bit) + 7) / 8;
         directory = fixedStart;
-        int variables = 0;
+        int variables = 0, bits = 0;
         foreach (var c in columns)
         {
             _ = c.Type;
-            if (c.Position != (c.Variable ? variables++ : directory - fixedStart))
+            if (c.Position != (c.Bit ? bits++ : c.Variable ? variables++ : directory - fixedStart))
                 throw new NotSupportedException("Unsupported column layout.");
-            if (!c.Variable) directory += c.Size;
+            if (!c.Variable && !c.Bit) directory += c.Size;
         }
         payload = directory + 2 * variables;
     }
@@ -72,7 +110,7 @@ internal sealed class Heap
 
     internal object[] Decode(byte[] row)
     {
-        if (row.Length < payload || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
+        if (row.Length < directory || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
             throw new InvalidDataException("Unexpected row layout.");
         var values = new object[Columns.Length];
         for (int i = 0; i < values.Length; i++)
@@ -80,10 +118,13 @@ internal sealed class Heap
             var c = Columns[i];
             if ((row[8 + i / 8] & (1 << (i % 8))) != 0)
                 values[i] = DBNull.Value;
+            else if (c.Bit)
+                values[i] = (row[bitStart + c.Position / 8] & (1 << (c.Position % 8))) != 0;
             else if (!c.Variable)
                 values[i] = c.Decode(row.AsSpan(fixedStart + c.Position, c.Size), false);
             else
             {
+                if (row.Length < payload) throw new InvalidDataException("Missing variable column directory.");
                 int offset = directory + c.Position * 2;
                 int entry = ReadUInt16LittleEndian(row.AsSpan(offset));
                 int start = payload + (entry & 32767);
@@ -99,7 +140,7 @@ internal sealed class Heap
     {
         var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Size))];
         WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
-        row.AsSpan(8, fixedStart - 8).Fill(255);
+        row.AsSpan(8, bitStart - 8).Fill(255);
         int end = payload;
         for (int i = 0; i < values.Length; i++)
         {
@@ -113,7 +154,11 @@ internal sealed class Heap
                 continue;
             }
             row[8 + i / 8] &= (byte)~(1 << (i % 8));
-            if (!c.Variable)
+            if (c.Bit)
+            {
+                if ((bool)value) row[bitStart + c.Position / 8] |= (byte)(1 << (c.Position % 8));
+            }
+            else if (!c.Variable)
                 c.Encode(row.AsSpan(fixedStart + c.Position, c.Size), value);
             else
             {
@@ -124,6 +169,9 @@ internal sealed class Heap
                 end += bytes.Length;
             }
         }
+        // Native CE omits the entire directory when every variable value is NULL.
+        if (end == payload && !Columns.Where((c, i) => c.Variable && values[i] != DBNull.Value).Any())
+            end = directory;
         return row[..end];
     }
 }

@@ -94,6 +94,30 @@ try
 }
 finally { File.Delete(chainedCopy); }
 
+string mixed = path + ".mixed.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Mixed.sdf"), mixed);
+try
+{
+    using var db = new SqlCeConnection("Data Source=" + mixed);
+    db.Open();
+    using var command = new SqlCeCommand("SELECT * FROM Mixed", db);
+    using (var row = command.ExecuteReader())
+    {
+        Check(row.Read() && row.GetByte(0) == 250 && row.GetInt16(1) == -123 && row.GetInt32(2) == 321 &&
+            row.GetInt64(3) == 1234567890123 && row.GetFloat(4) == 1.5f && row.GetDouble(5) == -2.25 &&
+            row.GetGuid(6) == Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"), "Numeric and GUID fields.");
+        Check(((byte[])row[7]).SequenceEqual(new byte[] { 16, 171 }) && row.GetBoolean(8) &&
+            row.GetDecimal(9) == -1.2345m && row.GetDateTime(10) == new DateTime(2000, 1, 2, 3, 4, 5) &&
+            row.GetString(11) == "Hi      " && ((byte[])row[12]).Length == 9 &&
+            row.GetDecimal(13) == -123.456m && row.GetString(14) == "Abc", "Mixed native types.");
+        Check(row.Read() && row.IsDBNull(0) && !row.GetBoolean(8) && row.GetDecimal(13) == 42.005m,
+            "Null and bit maps.");
+    }
+    command.CommandText = "UPDATE Mixed SET B = -234, I = 0, N = 123.458 WHERE C = 321";
+    Check(command.ExecuteNonQuery() == 1, "Mixed update.");
+}
+finally { if (args.Length == 0) File.Delete(mixed); }
+
 string wide = path + ".wide.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Wide.sdf"), wide);
 try

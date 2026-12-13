@@ -161,8 +161,8 @@ internal sealed class Sdf
         int owner = Int(table, 31);
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 29))
-            .Select(r => new Column(Name(r, 1), Short(r, 27), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0)).ToArray();
+            .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
+                (r[13] & 16) != 0, r[49], r[50])).ToArray();
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
         if (write && catalog.Any(r => Short(r, 15) is not (1 or 4)

@@ -101,6 +101,7 @@ internal sealed class Statement
         else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
         else throw Syntax();
         if (value is DBNull || column.Type.IsInstanceOfType(value)) return value;
+        if (column.Bit && value is "0" or "1") return (string)value == "1";
         if (column.Type == typeof(Guid)) return Guid.Parse((string)value);
         return Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
     }
