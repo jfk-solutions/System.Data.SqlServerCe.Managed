@@ -10,6 +10,7 @@ internal sealed partial class Sdf
     readonly Dictionary<int, byte[]> pages = new();
     readonly Dictionary<int, int> offsets = new();
     readonly List<byte[]> catalog = new();
+    readonly List<int> catalogPointers = new();
     internal byte[] Image { get; private set; }
 
     readonly PageCipher? cipher;
@@ -65,7 +66,7 @@ internal sealed partial class Sdf
                 if (physical != 0) Load(1027 + i * 1527 + j, physical);
             }
         }
-        catalog.AddRange(Records(1027));
+        catalog.AddRange(Records(1027, catalogPointers));
         if (catalog.Any(r => r.Length < 93 || Int(r, 4) != 38))
             throw new NotSupportedException("Unsupported catalog layout.");
     }
@@ -106,7 +107,7 @@ internal sealed partial class Sdf
     IEnumerable<byte[]> Leaves(int owner) =>
         pages.Values.Where(p => Int(p, 4) >> 20 == 4 && (Int(p, 16) & Mask) == owner);
 
-    List<byte[]> Records(int owner)
+    List<byte[]> Records(int owner, List<int>? pointers = null)
     {
         // A record pointer uses the logical page ID above the 12-bit slot number.
         var heads = new List<byte[]>();
@@ -126,7 +127,11 @@ internal sealed partial class Sdf
                 if (length < 4 || start + length > limit)
                     throw new InvalidDataException("Invalid record bounds.");
                 byte[] chunk = page[start..(start + length)];
-                if (flags == 2) heads.Add(chunk);
+                if (flags == 2)
+                {
+                    heads.Add(chunk);
+                    pointers?.Add((Int(page, 4) & Mask) << 12 | i);
+                }
                 else if (flags == 0) fragments.Add(Int(page, 4) << 12 | i, chunk);
                 else throw new NotSupportedException("Unsupported record flags.");
             }
@@ -268,7 +273,7 @@ internal sealed partial class Sdf
         Store(bitmap);
     }
 
-    internal void Save(Heap heap, bool deleting = false, HashSet<string>? path = null)
+    internal List<int> Save(Heap heap, bool deleting = false, HashSet<string>? path = null)
     {
         byte[] root = heap.Root ?? throw new InvalidOperationException();
         if (deleting && path == null && heap.Name != null)
@@ -350,5 +355,6 @@ internal sealed partial class Sdf
         RebuildIndexes(heap, pointers);
         if (heap.Name != null)
             CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase));
+        return pointers;
     }
 }

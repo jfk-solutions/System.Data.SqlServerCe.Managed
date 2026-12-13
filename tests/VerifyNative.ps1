@@ -140,6 +140,10 @@ try {
     if (!$engine.Verify()) { throw "Verification of managed catalog failed." }
     $connection.Open()
     $command = $connection.CreateCommand()
+    foreach ($i in 0..5) {
+        $command.CommandText = "SELECT Description FROM Batch$i WHERE Id = $i"
+        if ($command.ExecuteScalar() -cne "batch") { throw "Catalog page mismatch." }
+    }
     $command.CommandText = "SELECT Title, Price, Available FROM Products WHERE Id = 1"
     $reader = $command.ExecuteReader()
     if (!$reader.Read() -or $reader.GetString(0) -cne [string][char]0x8336 -or

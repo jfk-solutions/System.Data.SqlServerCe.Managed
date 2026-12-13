@@ -145,6 +145,13 @@ try
     }
     ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity), CONSTRAINT FK_Order FOREIGN KEY(Item_Id) REFERENCES Products(Id) ON DELETE CASCADE)";
     ddl.ExecuteNonQuery();
+    for (int i = 0; i < 6; i++)
+    {
+        ddl.CommandText = $"CREATE TABLE Batch{i} (Id bigint PRIMARY KEY, Description nvarchar(32), Value1 smallint, Value2 int)";
+        ddl.ExecuteNonQuery();
+        ddl.CommandText = $"INSERT INTO Batch{i} VALUES({i}, 'batch', 2, 3)";
+        ddl.ExecuteNonQuery();
+    }
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
     ddl.ExecuteNonQuery();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(3, 5, 0.25)";

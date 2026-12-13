@@ -29,16 +29,15 @@ internal sealed partial class Sdf
 
         var index = pages[1028];
         if (Int(index, 4) >> 20 != 6 || Int(index, 24) != catalog.Count ||
-            Leaves(1027).Count() > 1 || catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
-            throw new NotSupportedException("Expected a single catalog leaf and a simple catalog index.");
+            catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
+            throw new NotSupportedException("Expected a single catalog index leaf.");
 
         // Rebuilding an existing index is safe only when the current collation,
         // record positions and key encoding agree with our generated entries.
         if (catalog.Count != 0)
         {
-            int leaf = Int(Leaves(1027).Single(), 4) & Mask;
             var expected = new byte[Size];
-            WriteCatalogIndex(expected, leaf << 12);
+            WriteCatalogIndex(expected, catalogPointers);
             int start = Size - 2 * (catalog.Count + 1);
             int length = Short(expected, start) >> 4;
             if (!expected.AsSpan(32, length).SequenceEqual(index.AsSpan(32, length)) ||
@@ -46,7 +45,6 @@ internal sealed partial class Sdf
                 throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
         }
 
-        int tableSlot = catalog.Count;
         var root = AllocatePage(3, 0);
         int objectId = Int(pages[0], 24);
         var table = CatalogRecord("__SysObjects", name);
@@ -99,16 +97,22 @@ internal sealed partial class Sdf
         foreach (var reference in references)
             AddForeignKey(name, columns, reference, ref objectId);
 
-        if (catalog.Sum(r => r.Length + 4) > Size - 24)
-            throw new NotSupportedException("Catalog requires another data page.");
         WriteInt64BigEndian(table.AsSpan(17), objectId);
         WriteInt32LittleEndian(pages[0].AsSpan(24), checked(objectId + 1));
         Store(pages[0]);
-        Save(new Heap([], catalog, pages[1027]));
-        int first = (Int(Leaves(1027).Single(), 4) & Mask) << 12;
-        WriteInt32LittleEndian(root.AsSpan(304), first | tableSlot);
-        Store(root);
-        WriteCatalogIndex(index, first);
+        var pointers = Save(new Heap([], catalog, pages[1027]));
+        // Repacking can move older records. Both the index and each table's
+        // metadata backlink must use the final physical slot within its logical page.
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            if (Short(catalog[i], 15) != 1) continue;
+            var tableRoot = pages[Int(catalog[i], 31)];
+            WriteInt32LittleEndian(tableRoot.AsSpan(304), pointers[i]);
+            Store(tableRoot);
+        }
+        catalogPointers.Clear();
+        catalogPointers.AddRange(pointers);
+        WriteCatalogIndex(index, pointers);
         Store(index);
     }
 
@@ -156,14 +160,14 @@ internal sealed partial class Sdf
         return key.ToArray();
     }
 
-    void WriteCatalogIndex(byte[] index, int first)
+    void WriteCatalogIndex(byte[] index, List<int> pointers)
     {
         var entries = new List<(int Pointer, byte[] Key)>();
         for (int i = 0; i < catalog.Count; i++)
         {
             var row = catalog[i];
             byte[] key = [0x45, 0, row[15], .. CatalogSortKey(Name(row, 0)), .. CatalogSortKey(Name(row, 1))];
-            entries.Add((first | i, key));
+            entries.Add((pointers[i], key));
         }
         WriteEntries(index, entries, null);
     }
