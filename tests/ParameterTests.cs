@@ -79,6 +79,17 @@ static class ParameterTests
             command.CommandText = "SELECT Name FROM Items WHERE Id = ? AND Id = @id";
             try { command.ExecuteScalar(); throw new Exception("Mixed parameters accepted."); }
             catch (SqlCeException e) when (e.NativeError == 25573) { }
+            using var tx = db.BeginTransaction();
+            command.Transaction = tx;
+            command.CommandText = "Delete [Items] WHERE Id = @id";
+            Check(command.ExecuteNonQuery() == 1, "Filtered DELETE without FROM.");
+            command.CommandText = "DELETE Items";
+            Check(command.ExecuteNonQuery() == 1, "Full DELETE without FROM.");
+            command.CommandText = "SELECT COUNT(*) FROM Items";
+            Check((int)command.ExecuteScalar()! == 0, "Delete visibility.");
+            tx.Rollback();
+            command.Transaction = null;
+            Check((int)command.ExecuteScalar()! == 2, "Delete rollback.");
         }
         finally { File.Delete(path); }
     }

@@ -322,7 +322,7 @@ internal sealed partial class Statement
                 return (query, -1);
             case "INSERT": Require("INTO"); break;
             case "UPDATE": break;
-            case "DELETE": Require("FROM"); break;
+            case "DELETE": Take("FROM"); break;
             default: throw Syntax();
         }
         string tableName = Identifier();
