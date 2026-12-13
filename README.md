@@ -174,7 +174,7 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It does not check every index or relationship.
 
-`Compact(destinationConnectionString)` rebuilds supported tables and constraints. Use a new destination path to keep the source. A missing path selects in-place replacement. **Pass null to preserve the source settings. An empty string or a destination without a password removes encryption.** Unsupported default expressions and index types can prevent compaction. The engine validates the new image before replacing the file.
+`Compact(destinationConnectionString)` rebuilds supported tables and constraints. Use a new destination path to keep the source. A missing path selects in-place replacement. **Pass null to preserve the source settings. An empty string or a destination without a password removes encryption.** Unsupported default expressions and index types can prevent compaction. The engine validates the new image before replacing the file. In-place engine operations and commits retry temporary Windows sharing and access failures for at least 500 ms, using File Access Retry Timeout for longer waits. Each attempt checks that the original file contents still match.
 
 ### Repair a damaged file
 

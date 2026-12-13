@@ -124,8 +124,12 @@ public sealed class SqlCeEngine : IDisposable
             output.Write(image);
             output.Flush(true);
             output.Dispose();
-            if (replace) input.Dispose();
-            File.Move(temp, target, replace);
+            if (replace)
+            {
+                input.Dispose();
+                SqlCeConnection.ReplaceFile(temp, target, bytes, source.FileAccessRetryTimeout);
+            }
+            else File.Move(temp, target);
         }
         finally
         {

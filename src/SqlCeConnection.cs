@@ -284,6 +284,30 @@ public sealed partial class SqlCeConnection : DbConnection
         return true;
     }
 
+    // Both commits and engine rewrites release their source handle before the
+    // rename. Recheck the original bytes on every attempt, including retries.
+    internal static void ReplaceFile(string temp, string target, byte[] expected, int timeoutSeconds)
+    {
+        long deadline = Environment.TickCount64 + Math.Max(500, timeoutSeconds * 1000L);
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using (var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, expected))
+                        throw new DBConcurrencyException("Database changed during replacement.");
+                File.Move(temp, target, true);
+                break;
+            }
+            catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
+                (e is UnauthorizedAccessException || e is IOException io && SharingViolation(io)))
+            {
+                // A concurrent file copy can prevent replacement for a short time.
+                Thread.Sleep(10 << Math.Min(attempt, 4));
+            }
+        }
+    }
+
     void Publish(Sdf next)
     {
         var session = file!;
@@ -319,24 +343,7 @@ public sealed partial class SqlCeConnection : DbConnection
         shared.Stream!.Dispose();
         try
         {
-            long deadline = Environment.TickCount64 + Math.Max(500, settings.FileAccessRetryTimeout * 1000);
-            for (int attempt = 0; ; attempt++)
-            {
-                try
-                {
-                    using (var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
-                        if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, shared.Image))
-                            throw new DBConcurrencyException("Database changed during replacement.");
-                    File.Move(temp, target, true);
-                    break;
-                }
-                catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
-                    (e is UnauthorizedAccessException || e is IOException io && SharingViolation(io)))
-                {
-                    // A concurrent file copy can prevent replacement for a short time.
-                    Thread.Sleep(10 << Math.Min(attempt, 4));
-                }
-            }
+            ReplaceFile(temp, target, shared.Image, settings.FileAccessRetryTimeout);
             database = next;
             shared.Image = next.Image;
         }

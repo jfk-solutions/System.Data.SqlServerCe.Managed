@@ -32,6 +32,22 @@ static class FileAccessTests
             }
             if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Read-only file changed.");
             if (!OperatingSystem.IsWindows()) return;
+            using (var blocked = new SqlCeConnection(cs))
+            {
+                blocked.Open();
+                using (var hold = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var edit = new SqlCeCommand("DELETE FROM Items", blocked))
+                {
+                    try { edit.ExecuteNonQuery(); throw new Exception("Replaced a locked database."); }
+                    catch (UnauthorizedAccessException) { }
+                    catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { }
+                }
+                using var count = new SqlCeCommand("SELECT COUNT(*) FROM Items", blocked);
+                if (count.ExecuteScalar() is not 2) throw new Exception("Failed replacement published changes.");
+            }
+            if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Locked database changed.");
+            if (Directory.EnumerateFiles(Path.GetDirectoryName(file)!, Path.GetFileName(file) + ".*.tmp").Any())
+                throw new Exception("Failed replacement left a temporary file.");
             using var writer = new SqlCeConnection(cs + ";File Access Retry Timeout=2");
             writer.Open();
             File.Copy(file, copy);

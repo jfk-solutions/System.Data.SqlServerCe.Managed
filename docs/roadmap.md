@@ -48,7 +48,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
 - [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.
 - [ ] Match native lock granularity, commit modes, cross-process access and overlapping transactions on a single connection.
-- [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation.
+- [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation and unchanged database contents after retry exhaustion.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.
