@@ -7,6 +7,37 @@ static class SharedFileTests
         if (!success) throw new Exception(message);
     }
 
+    static void CheckBookmarks(SqlCeConnection first, SqlCeConnection second)
+    {
+        using var q = new SqlCeCommand("CREATE TABLE Copies (V int)", second);
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Copies VALUES(7)";
+        q.ExecuteNonQuery();
+        q.ExecuteNonQuery();
+        q.CommandText = "SELECT * FROM Copies";
+        using var other = new SqlCeCommand(q.CommandText, first);
+        using var stale = other.ExecuteResultSet(ResultSetOptions.Updatable);
+        using var survivor = other.ExecuteResultSet(ResultSetOptions.Updatable);
+        Check(stale.Read() && survivor.Read() && survivor.Read(), "Missing duplicate rows.");
+        using (var deleting = q.ExecuteResultSet(ResultSetOptions.Updatable))
+        {
+            Check(deleting.Read(), "Missing first row.");
+            deleting.Delete();
+        }
+        stale.SetInt32(0, 9);
+        try { stale.Update(); throw new Exception("Stale cursor changed an identical row."); }
+        catch (System.Data.DBConcurrencyException) { }
+        survivor.SetInt32(0, 8);
+        survivor.Update();
+        Check(q.ExecuteScalar() is 8, "Cursor lost a surviving row after deletion.");
+        q.CommandText = "DELETE FROM Copies";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Copies VALUES(8)";
+        q.ExecuteNonQuery();
+        try { survivor.Delete(); throw new Exception("Deleted a replacement row."); }
+        catch (System.Data.DBConcurrencyException) { }
+    }
+
     internal static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -63,6 +94,7 @@ static class SharedFileTests
                 tx.Rollback();
                 Check((int)read.ExecuteScalar()! == 20, "Rollback changed committed image.");
             }
+            CheckBookmarks(first, second);
             first.Close();
             second.Close();
             using (var shared = new SqlCeConnection(cs + ";Mode=Shared Read"))

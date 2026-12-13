@@ -487,11 +487,12 @@ internal sealed partial class Statement
         }
         else
         {
+            var removed = new HashSet<int>();
             for (int i = heap.Rows.Count - 1; i >= 0; i--)
             {
                 var row = heap.Decode(heap.Rows[i]);
                 if (!matches(row)) continue;
-                if (verb == "DELETE") heap.Rows.RemoveAt(i);
+                if (verb == "DELETE") removed.Add(i);
                 else
                 {
                     foreach (var (index, value) in changes)
@@ -500,6 +501,7 @@ internal sealed partial class Statement
                 }
                 affected++;
             }
+            db.DeleteRows(heap, removed);
         }
         if (affected != 0)
         {

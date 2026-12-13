@@ -77,6 +77,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Reuse result sets across projections and check the overload from a precompiled Framework client.
 - [x] Bind scrollable result sets through IListSource, IBindingList and ITypedList. Exercise row edits, cancellation, insertion, deletion and stale view rejection.
 - [x] Compare 80 cursor option cases across aggregates, schema views and DISTINCT projections. Update a composite key through a forward-only DISTINCT cursor.
+- [x] Keep cursor bookmarks stable across committed deletes and reject stale edits on identical replacement rows.
 - [ ] Refresh sensitive cursors and preserve ordering and filters during changes.
 - [x] Compare six seek modes and a prefix range with native results for a composite key. Exercise insertion, key updates and boundary handling.
 - [ ] Read index trees directly for seeks and ranges and match cursor navigation after key changes.

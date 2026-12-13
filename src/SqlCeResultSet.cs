@@ -16,13 +16,19 @@ public enum DbInsertOptions
 
 internal enum CursorShape { Aggregate, Distinct, Schema }
 
-internal sealed record SourceRow(int Index, byte[] Bytes);
+internal sealed record SourceRow(long Id, byte[] Bytes);
 
-internal sealed class RowBinding(int[] ordinals, Column[] columns)
+internal sealed class RowBinding(int[] ordinals, Column[] columns, int generation = 0)
 {
     internal readonly List<SourceRow> Rows = [];
     internal int[] Ordinals => ordinals;
     internal Column[] Columns => columns;
+    internal RowSlots Slots(Sdf db, string name)
+    {
+        var slots = db.Bookmarks(name);
+        if (slots.Generation != generation) throw new DBConcurrencyException("Table was replaced.");
+        return slots;
+    }
 }
 
 public partial class SqlCeUpdatableRecord : IDataRecord
@@ -340,7 +346,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (target < 0) return;
         var row = table.NewRow();
         row.ItemArray = projected;
-        binding.Rows.Insert(target, new(heap.Rows.Count - 1, bytes));
+        binding.Rows.Insert(target, new(db.Bookmarks(table.TableName).Id(heap.Rows.Count - 1), bytes));
         table.Rows.InsertAt(row, target);
         if (select) Move(target);
         else if (position >= target)
@@ -353,6 +359,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     Heap Target(Sdf db, bool batch = false)
     {
+        binding.Slots(db, table.TableName);
         var heap = batch ? db.InsertTable(table.TableName) : db.Table(table.TableName, true);
         if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
         return heap;
@@ -391,9 +398,10 @@ public partial class SqlCeResultSet : SqlCeDataReader
         using var write = connection.BeginWrite(transaction, table.TableName, delete: delete);
         var db = connection.Snapshot(transaction, true);
         var heap = Target(db);
-        if (source.Index >= heap.Rows.Count || !source.Bytes.AsSpan().SequenceEqual(heap.Rows[source.Index]))
+        int index = db.Bookmarks(table.TableName).Find(source.Id, heap.Rows.Count);
+        if (index < 0 || !source.Bytes.AsSpan().SequenceEqual(heap.Rows[index]))
             throw new DBConcurrencyException("The selected record changed.");
-        if (delete) heap.Rows.RemoveAt(source.Index);
+        if (delete) db.DeleteRows(heap, [index]);
         else
         {
             var values = heap.Decode(source.Bytes);
@@ -404,9 +412,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);
             }
             CopyFields(edit!, values);
-            heap.Rows[source.Index] = heap.Encode(values);
+            heap.Rows[index] = heap.Encode(values);
         }
-        object[]? projected = delete ? null : Project(heap, heap.Rows[source.Index]);
+        object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
         int target = position;
         if (projected != null && Index is { } cursor &&
             !cursor.Key(projected).AsSpan().SequenceEqual(cursor.Key(table.Rows[position].ItemArray!)))
@@ -420,9 +428,6 @@ public partial class SqlCeResultSet : SqlCeDataReader
         {
             BeforeMove();
             binding.Rows.RemoveAt(position);
-            for (int i = 0; i < binding.Rows.Count; i++)
-                if (binding.Rows[i].Index > source.Index)
-                    binding.Rows[i] = binding.Rows[i] with { Index = binding.Rows[i].Index - 1 };
             table.Rows.RemoveAt(position);
             Move(position - 1);
         }
@@ -448,7 +453,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             else table.Rows[position].ItemArray = projected!;
             for (int i = 0; i < FieldCount; i++)
                 if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);
-            binding.Rows[position] = new(source.Index, heap.Rows[source.Index]);
+            binding.Rows[position] = new(source.Id, heap.Rows[index]);
         }
     }
 }

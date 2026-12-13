@@ -100,14 +100,18 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Foreign key descriptor length mismatch.");
             var source = Enumerable.Range(0, target.Length).Select(i => Int(fk, parts + i * 20) & 4095).ToArray();
             var valid = parent.Rows.Select(r => ReferenceKey(parent, target, r)).ToHashSet();
-            int removed = child.Rows.RemoveAll(r =>
+            var removed = new HashSet<int>();
+            for (int i = 0; i < child.Rows.Count; i++)
             {
-                var key = ReferenceKey(child, source, r);
-                if (key == null || valid.Contains(key)) return false;
-                if (parentChanged && deleting && Int(fk, 65) == 1) return true;
-                throw ReferenceError(Name(fk, 1), parentChanged && (deleting || child != parent));
-            });
-            if (removed > 0) Save(child, true, path);
+                var key = ReferenceKey(child, source, child.Rows[i]);
+                if (key == null || valid.Contains(key)) continue;
+                if (!parentChanged || !deleting || Int(fk, 65) != 1)
+                    throw ReferenceError(Name(fk, 1), parentChanged && (deleting || child != parent));
+                removed.Add(i);
+            }
+            if (removed.Count == 0) continue;
+            DeleteRows(child, removed);
+            Save(child, true, path);
         }
         path.Remove(changed);
     }

@@ -89,6 +89,7 @@ internal sealed partial class Sdf
         // Failed statements must not reserve unique keys.
         foreach (var pair in keys) batch.Keys[pair.Key].Add(pair.Value);
         heap.Rows.Add(row);
+        Revision = new object();
         batch.Dirty = true;
     }
 

@@ -526,7 +526,7 @@ internal sealed partial class Statement
             result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
         if (forResultSet && source.Heap != null && (!distinct || db.ProjectsUniqueIndex(source.Heap, indices)))
         {
-            binding = new(indices.ToArray(), source.Heap.Columns);
+            binding = new(indices.ToArray(), source.Heap.Columns, db.Bookmarks(result.TableName).Generation);
             result.ExtendedProperties["Binding"] = binding;
         }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
@@ -536,7 +536,7 @@ internal sealed partial class Statement
         {
             var values = indices.Select(i => row.Values[i]).ToArray();
             if (seen != null && !seen.Add(values)) continue;
-            binding?.Rows.Add(new SourceRow(row.Index, source.Heap!.Rows[row.Index]));
+            binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), source.Heap!.Rows[row.Index]));
             result.Rows.Add(values);
             if (result.Rows.Count == limit) break;
         }

@@ -186,7 +186,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             image.FlushInserts();
             CheckSize(image.Image.Length);
-            Publish(new Sdf(image.Image, settings));
+            Publish(new Sdf(image.Version, settings));
         }
         finally { file?.Release(); }
     }
@@ -195,12 +195,12 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         CheckTransaction(tx);
         EnsureWritable();
-        if (tx != null) return pending ??= new Sdf((byte[])database!.Image.Clone(), settings);
+        if (tx != null) return pending ??= database!.CopyForWrite(settings);
         if (owner == null) return Snapshot(null, true);
         if (deferredOwner != owner)
         {
             FlushDeferred();
-            deferred = new Sdf((byte[])database!.Image.Clone(), settings);
+            deferred = database!.CopyForWrite(settings);
             deferredOwner = owner;
         }
         return deferred!;
@@ -215,7 +215,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (!write) return current;
         EnsureWritable();
         current.FlushInserts();
-        return new Sdf((byte[])current.Image.Clone(), settings);
+        return current.CopyForWrite(settings);
     }
 
     internal void Insert(Sdf db, Heap heap, byte[] row, object[] values)
@@ -252,11 +252,11 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             pending.FlushInserts();
             CheckSize(pending.Image.Length);
-            Publish(new Sdf(pending.Image, settings));
+            Publish(new Sdf(pending.Version, settings));
         }
         if (!commit && reserved.Count != 0 && file != null)
         {
-            var restored = new Sdf((byte[])database!.Image.Clone(), settings);
+            var restored = database!.CopyForWrite(settings);
             if (restored.RestoreCounters(reserved)) Publish(restored);
         }
         ResetTransaction();
@@ -357,7 +357,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             var retry = ReplaceFile(temp, target, shared.Image, settings.FileAccessRetryTimeout);
             database = next;
-            shared.Image = next.Image;
+            shared.Version = next.Version;
             return retry;
         }
         finally

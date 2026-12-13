@@ -29,7 +29,8 @@ public sealed partial class SqlCeConnection
         internal readonly string Identifier = Guid.NewGuid().ToString();
         internal readonly TableLocks Locks = new();
         internal FileStream? Stream;
-        internal volatile byte[] Image = [];
+        internal volatile FileVersion Version = new(Array.Empty<byte>());
+        internal byte[] Image => Version.Image;
         internal int Users, Writers, SessionNumber;
         internal string? WriterMode;
         internal volatile bool Faulted;
@@ -104,10 +105,10 @@ public sealed partial class SqlCeConnection
                         CheckSize(shared.Stream.Length);
                         var bytes = new byte[checked((int)shared.Stream.Length)];
                         shared.Stream.ReadExactly(bytes);
-                        shared.Image = bytes;
+                        shared.Version = new(bytes);
                     }
                     CheckSize(shared.Image.Length);
-                    var snapshot = new Sdf(shared.Image, settings);
+                    var snapshot = new Sdf(shared.Version, settings);
                     if (!ReadOnly && !shared.Stream!.CanWrite)
                     {
                         shared.Stream.Dispose();
@@ -150,10 +151,10 @@ public sealed partial class SqlCeConnection
     {
         var shared = file!.Shared;
         if (shared.Faulted) throw new DBConcurrencyException("Database must be reopened.");
-        var image = shared.Image;
-        if (database!.Image == image) return;
-        CheckSize(image.Length);
-        database = new Sdf(image, settings);
+        var version = shared.Version;
+        if (database!.Image == version.Image) return;
+        CheckSize(version.Image.Length);
+        database = new Sdf(version, settings);
     }
 
     // Writer ownership belongs to the session, not a thread. A transaction

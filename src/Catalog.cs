@@ -154,6 +154,7 @@ internal sealed partial class Sdf
         var leaves = Leaves(rootId).ToList();
         var bitmap = DirectoryBitmap(heap.Root!, leaves);
         // Release long-value pages through the same ownership checks used by DELETE.
+        ForgetTable(name);
         heap.Rows.Clear();
         heap.LongValues?.Save(heap);
         foreach (var ix in heap.Indexes) ReleaseIndex(ix);
