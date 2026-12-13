@@ -35,7 +35,7 @@ internal sealed partial class Sdf
     }
 
     // Reconstruct supported tables in dependency order. Never silently omit a
-    // standalone index, generated column or constraint from the destination.
+    // index, generated column or constraint from the destination.
     internal byte[] Rebuild(SqlCeConnectionStringBuilder options)
     {
         if (catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
@@ -76,8 +76,12 @@ internal sealed partial class Sdf
                 references.Add(new(Name(r, 1), columns, Name(r, 7),
                     index.Parts.Select(p => parent.Columns[p.Ordinal].Name).ToList(), Int(r, 65) == 1));
             }
-            if (source.Indexes.Length != keys.Count)
-                throw new NotSupportedException("Standalone indexes cannot be rebuilt.");
+            foreach (var ix in source.Indexes.Where(ix => !keys.Any(k => Same(k.Name!, ix.Name))))
+            {
+                if (ix.Primary) throw new InvalidDataException("Missing primary key constraint.");
+                keys.Add(new(ix.Name, false, ix.Parts.Select(p => source.Columns[p.Ordinal].Name).ToList(),
+                    ix.Unique, ix.Parts.Select(p => p.Descending).ToList(), Constraint: false));
+            }
             result.CreateTable(table, source.Columns.ToList(), keys, references);
             var target = result.Table(table, true);
             foreach (var row in source.Rows)

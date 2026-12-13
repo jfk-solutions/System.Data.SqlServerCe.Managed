@@ -8,13 +8,55 @@ internal sealed record TableIndex(string Table, string Name, int Page, bool Uniq
 
 internal sealed partial class Sdf
 {
+    internal void CreateIndex(string table, KeyDefinition definition)
+    {
+        ValidateCatalog();
+        var pointers = new List<int>();
+        var heap = Table(table, true, pointers);
+        int objectId = Int(pages[0], 24);
+        string name = Name(catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), table)), 1);
+        AddKey(name, heap.Columns.ToList(), definition, heap.Indexes.Length, ref objectId);
+        WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
+        heap.Indexes = [ReadIndex(catalog[^1], heap.Columns)];
+        RebuildIndexes(heap, pointers);
+        SaveCatalog(objectId);
+    }
+
+    void ReleaseIndex(TableIndex index)
+    {
+        var root = pages[index.Page];
+        foreach (var page in IndexLeaves(root))
+            if (page != root) ReleasePage(Int(page, 4) & Mask);
+        ReleasePage(index.Page);
+    }
+
+    internal void DropIndex(string table, string name)
+    {
+        ValidateCatalog();
+        var heap = Table(table, true);
+        var index = heap.Indexes.Single(i => Same(i.Name, name));
+        var row = catalog.Single(r => Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), name));
+        if (row[14] != 0 || index.Primary || catalog.Any(r => Short(r, 15) == 8 &&
+            (Int(r, 61) == 2 ? Same(Name(r, 7), table) && Same(Name(r, 6), name)
+                             : Same(Name(r, 0), table) && Same(Name(r, 5), name))))
+            throw new InvalidOperationException("The index is required by a constraint.");
+        ReleaseIndex(index);
+        catalog.Remove(row);
+        int ordinal = 0;
+        foreach (var other in catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), table)).OrderBy(r => Short(r, 25)))
+            WriteUInt16LittleEndian(other.AsSpan(25), checked((ushort)ordinal++));
+        WriteInt32LittleEndian(heap.Root!.AsSpan(308), ordinal);
+        SaveCatalog(Int(pages[0], 24));
+    }
+
     void AddKey(string table, List<Column> columns, KeyDefinition key, int ordinal, ref int objectId)
     {
         var prefix = key.Primary ? "PK" : "UQ";
         string name = key.Name ?? $"{prefix}__{table}__{++objectId:X16}";
-        if (name.Length > 128 || catalog.Any(r => Short(r, 15) == 8 &&
-            Name(r, 1).Equals(name, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("Invalid or duplicate constraint name.");
+        if (name.Length is 0 or > 128 || catalog.Any(r =>
+            (Short(r, 15) == 2 && Same(Name(r, 0), table) || key.Constraint && Short(r, 15) == 8) &&
+            Same(Name(r, 1), name)))
+            throw new ArgumentException("Invalid or duplicate index or constraint name.");
         if (key.Columns.Count is < 1 or > 16 ||
             key.Columns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != key.Columns.Count)
             throw new ArgumentException("Invalid key column list.");
@@ -29,7 +71,7 @@ internal sealed partial class Sdf
             int id = columns.FindIndex(c => c.Name.Equals(key.Columns[i], StringComparison.OrdinalIgnoreCase));
             if (id < 0) throw new ArgumentException("Unknown key column.");
             var c = columns[id];
-            WriteInt32LittleEndian(parts.AsSpan(20 * i), id | (int)c.Code << 14);
+            WriteInt32LittleEndian(parts.AsSpan(20 * i), id | (key.Descending?[i] == true ? 4096 : 0) | (int)c.Code << 14);
             WriteInt32LittleEndian(parts.AsSpan(20 * i + 8), 0x30001);
             WriteSingleLittleEndian(stats.AsSpan(72 + i * 8), 1f);
             if (i == 0)
@@ -53,8 +95,8 @@ internal sealed partial class Sdf
         record[8] = 128;
         record[9] = record[10] = record[12] = 255;
         record[11] = 192;
-        record[13] = 128;
-        record[14] = 1;
+        record[13] = key.Unique ? (byte)128 : (byte)0;
+        record[14] = key.Constraint ? (byte)1 : (byte)0;
         record[15] = 2;
         WriteInt64BigEndian(record.AsSpan(17), objectId + 3);
         WriteUInt16LittleEndian(record.AsSpan(25), (ushort)ordinal);
@@ -67,6 +109,11 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(record.AsSpan(i), (ushort)(record.Length - 93));
         catalog.Add(record);
 
+        if (!key.Constraint)
+        {
+            objectId += 4;
+            return;
+        }
         var constraint = CatalogRecord(table, name);
         start = constraint.Length;
         Array.Resize(ref constraint, start + name.Length + 1);

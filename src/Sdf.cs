@@ -175,7 +175,7 @@ internal sealed partial class Sdf
             .GetString(r, start, end - start).TrimEnd('\0');
     }
 
-    internal Heap Table(string name, bool write)
+    internal Heap Table(string name, bool write, List<int>? pointers = null)
     {
         if (batches.TryGetValue(name, out var batch)) return batch.Heap;
         bool Matches(string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
@@ -187,7 +187,7 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50])).ToArray();
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
-        var heap = new Heap(columns, Records(owner), write ? root : null)
+        var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null

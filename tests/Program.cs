@@ -66,6 +66,10 @@ if (args is ["--after-native", var nativePath])
     Check((int)schemaQuery.ExecuteScalar()! == 0, "Native cascade persisted.");
     schemaQuery.CommandText = "SELECT KeyId FROM NativeExtension";
     Check((int)schemaQuery.ExecuteScalar()! == 12345, "Native extension of managed catalog.");
+    schemaQuery.CommandText = "DROP INDEX Ranks.IX_Native";
+    schemaQuery.ExecuteNonQuery();
+    schemaQuery.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_NAME = 'Ranks'";
+    Check((int)schemaQuery.ExecuteScalar()! == 4, "Drop native standalone index.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
@@ -403,6 +407,37 @@ try
     Check((string)ddl.ExecuteScalar()! == "茶", "Lost managed schema after reopen.");
     ddl.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1";
     Check((decimal)ddl.ExecuteScalar()! == 0.75m, "Second managed table.");
+    void ExecuteIndexSql(string sql)
+    {
+        ddl.CommandText = sql;
+        ddl.ExecuteNonQuery();
+    }
+    ExecuteIndexSql("CREATE TABLE Ranks (Id int, GroupId int, Score int, CONSTRAINT PK_Ranks PRIMARY KEY(Id))");
+    ExecuteIndexSql("INSERT INTO Ranks VALUES (1, 2, 5)");
+    ExecuteIndexSql("INSERT INTO Ranks VALUES (2, 1, 7)");
+    ExecuteIndexSql("INSERT INTO Ranks VALUES (3, 1, 9)");
+    try { ExecuteIndexSql("CREATE UNIQUE INDEX IX_Group ON Ranks(GroupId)"); throw new Exception("Duplicate index accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25016) { }
+    ExecuteIndexSql("CREATE INDEX IX_Group ON Ranks(GroupId)");
+    ExecuteIndexSql("CREATE INDEX IX_Order ON Ranks(GroupId ASC, Score DESC)");
+    ExecuteIndexSql("DROP INDEX Ranks.IX_Group");
+    ExecuteIndexSql("CREATE UNIQUE INDEX UX_Score ON Ranks(Score DESC)");
+    try { ExecuteIndexSql("DROP INDEX Ranks.PK_Ranks"); throw new Exception("Dropped primary key."); }
+    catch (InvalidOperationException) { }
+    try { ExecuteIndexSql("INSERT INTO Ranks VALUES (4, 2, 7)"); throw new Exception("Duplicate accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25016) { }
+    ExecuteIndexSql("INSERT INTO Ranks VALUES (4, 2, 8)");
+    using (var tx = ddl.Connection!.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        ExecuteIndexSql("DROP INDEX Ranks.IX_Order");
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
+    using (var ordered = new SqlCeCommand("Ranks", ddl.Connection) { CommandType = CommandType.TableDirect, IndexName = "IX_Order" })
+    using (var rows = ordered.ExecuteReader())
+        foreach (int id in new[] { 3, 2, 4, 1 })
+            Check(rows.Read() && rows.GetInt32(0) == id, "Mixed index order after rollback.");
     ddl.Connection!.Close();
     string compact = schema + ".compact.sdf";
     string protectedCopy = "Data Source=" + compact + ";Password=RoundTrip123";

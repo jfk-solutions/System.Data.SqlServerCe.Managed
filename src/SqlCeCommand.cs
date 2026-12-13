@@ -303,16 +303,49 @@ internal sealed partial class Statement
         switch (verb)
         {
             case "CREATE":
+                bool unique = Take("UNIQUE");
+                if (!unique && !Take("INDEX"))
+                {
+                    DefineTable(connection, false);
+                    return (new DataTable(), -1);
+                }
+                if (unique) Require("INDEX");
+                string index = Identifier();
+                Require("ON");
+                string owner = Identifier();
+                Require("(");
+                var columns = new List<string>();
+                var descending = new List<bool>();
+                do
+                {
+                    columns.Add(Identifier());
+                    descending.Add(!Take("ASC") && Take("DESC"));
+                } while (Take(","));
+                Require(")");
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                var indexed = connection.Snapshot(command.Transaction, true);
+                indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
+                connection.Apply(indexed);
+                return (new DataTable(), -1);
             case "ALTER":
-                DefineTable(connection, verb == "ALTER");
+                DefineTable(connection, true);
                 return (new DataTable(), -1);
             case "DROP":
-                Require("TABLE");
+                bool dropIndex = Take("INDEX");
+                if (!dropIndex) Require("TABLE");
                 string dropped = Identifier();
+                string? indexName = null;
+                if (dropIndex)
+                {
+                    Require(".");
+                    indexName = Identifier();
+                }
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
                 var snapshot = connection.Snapshot(command.Transaction, true);
-                snapshot.DropTable(dropped);
+                if (indexName == null) snapshot.DropTable(dropped);
+                else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);
                 return (new DataTable(), -1);
             case "SELECT":

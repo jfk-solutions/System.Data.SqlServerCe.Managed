@@ -3,7 +3,8 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
 
-internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Columns);
+internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Columns,
+    bool Unique = true, List<bool>? Descending = null, bool Constraint = true);
 
 internal sealed partial class Sdf
 {
@@ -139,13 +140,7 @@ internal sealed partial class Sdf
         // Release long-value pages through the same ownership checks used by DELETE.
         heap.Rows.Clear();
         heap.LongValues?.Save(heap);
-        foreach (var ix in heap.Indexes)
-        {
-            var root = pages[ix.Page];
-            foreach (var page in IndexLeaves(root))
-                if (page != root) ReleasePage(Int(page, 4) & Mask);
-            ReleasePage(ix.Page);
-        }
+        foreach (var ix in heap.Indexes) ReleaseIndex(ix);
         foreach (var leaf in leaves) ReleasePage(Int(leaf, 4) & Mask);
         if (bitmap != null) ReleasePage(Int(bitmap, 4) & Mask);
         ReleasePage(rootId);

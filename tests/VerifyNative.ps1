@@ -163,6 +163,19 @@ finally {
     $engine.Dispose()
 }
 
+function Assert-RankOrder($connection) {
+    $command = $connection.CreateCommand()
+    $command.CommandType = [System.Data.CommandType]::TableDirect
+    $command.CommandText = 'Ranks'
+    $command.IndexName = 'IX_Order'
+    $reader = $command.ExecuteReader()
+    foreach ($id in 3,2,4,1) {
+        if (!$reader.Read() -or $reader.GetInt32(0) -ne $id) { throw 'Composite index order mismatch.' }
+    }
+    $reader.Dispose()
+    $command.Dispose()
+}
+
 $connectionString = "Data Source=$( (Resolve-Path "$Database.schema.sdf").Path )"
 $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
 $connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
@@ -170,6 +183,9 @@ try {
     if (!$engine.Verify()) { throw "Verification of managed catalog failed." }
     $connection.Open()
     $command = $connection.CreateCommand()
+    Assert-RankOrder $connection
+    $command.CommandText = 'CREATE INDEX IX_Native ON Ranks(Score DESC, Id)'
+    [void]$command.ExecuteNonQuery()
     $command.CommandText = Get-Content -Raw "$PSScriptRoot/Relationships.sql"
     $reader = $command.ExecuteReader()
     $relations = @()
@@ -478,7 +494,16 @@ try {
     [void]$command.ExecuteNonQuery()
     $command.CommandText = 'SELECT COUNT(*) FROM [Order Details]'
     if ($command.ExecuteScalar() -ne 0) { throw 'Lost cascade during compact.' }
-    Write-Output 'Native verification and cascade after compact and shrink passed.'
+    Assert-RankOrder $connection
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'INSERT INTO Ranks VALUES (5, 3, 8)'
+    try { [void]$command.ExecuteNonQuery(); throw 'Duplicate score accepted.' }
+    catch { if ($_.Exception.GetBaseException().NativeError -ne 25016) { throw } }
+    $command.CommandText = 'DROP INDEX Ranks.UX_Score'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'INSERT INTO Ranks VALUES (5, 3, 8)'
+    [void]$command.ExecuteNonQuery()
+    Write-Output 'Native verification, standalone indexes and cascade after compact and shrink passed.'
 }
 finally {
     $connection.Dispose()
