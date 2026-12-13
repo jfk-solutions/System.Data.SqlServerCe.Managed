@@ -644,3 +644,8 @@ Add-Type -Path "$PSScriptRoot/Framework/Client.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll', 'System.Transactions.dll')
 [Client]::CheckScopes("Data Source=$Database")
 Write-Output 'Native transaction scopes and explicit enlistment passed.'
+
+Add-Type -Path "$PSScriptRoot/PredicateTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[PredicateTests]::Run("Data Source=$Database")
+Write-Output 'Native predicate comparisons passed.'

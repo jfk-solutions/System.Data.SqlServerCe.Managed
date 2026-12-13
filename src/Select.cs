@@ -90,25 +90,53 @@ internal sealed partial class Statement
         return ((IComparable)a).CompareTo(b);
     }
 
+    // Only TRUE qualifies a row. Preserve UNKNOWN through NOT and grouped expressions.
+    delegate bool? Test(object[] row);
+
     Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0)
     {
+        var test = Expression(db, fields, depth);
+        return row => test(row) == true;
+    }
+
+    Test Expression(Sdf db, Field[] fields, int depth)
+    {
         if (depth > 64) throw Syntax();
-        var alternatives = new List<List<Func<object[], bool>>>();
+        var alternatives = new List<List<Test>>();
         do
         {
-            var terms = new List<Func<object[], bool>>();
+            var terms = new List<Test>();
             do
             {
+                bool invert = false;
+                while (Take("NOT")) invert = !invert;
+                Test term;
                 if (Take("("))
                 {
-                    terms.Add(Predicate(db, fields, depth + 1));
+                    term = Expression(db, fields, depth + 1);
                     Require(")");
                 }
-                else terms.Add(Condition(db, fields, depth));
+                else term = Condition(db, fields, depth);
+                terms.Add(invert ? row => !term(row) : term);
             } while (Take("AND"));
             alternatives.Add(terms);
         } while (Take("OR"));
-        return row => alternatives.Any(group => group.All(term => term(row)));
+        return row =>
+        {
+            bool? result = false;
+            foreach (var group in alternatives)
+            {
+                bool? match = true;
+                foreach (var term in group)
+                {
+                    match &= term(row);
+                    if (match == false) break;
+                }
+                if (match == true) return true;
+                result |= match;
+            }
+            return result;
+        };
     }
 
     Source From(Sdf db, int depth)
@@ -138,7 +166,7 @@ internal sealed partial class Statement
         return source;
     }
 
-    Func<object[], bool> Exists(Sdf db, Field[] outer, int depth, bool negate)
+    Test Exists(Sdf db, Field[] outer, int depth)
     {
         if (depth > 64) throw Syntax();
         Require("(");
@@ -169,17 +197,70 @@ internal sealed partial class Statement
             foreach (var candidate in candidates)
             {
                 candidate.Values.CopyTo(values, 0);
-                if (predicate(values)) return !negate;
+                if (predicate(values)) return true;
             }
-            return negate;
+            return false;
         };
     }
 
-    Func<object[], bool> Condition(Sdf db, Field[] fields, int depth)
+    Func<object[], object> Operand(Field[] fields, Column column)
     {
-        bool not = Take("NOT");
-        if (Take("EXISTS")) return Exists(db, fields, depth + 1, not);
-        if (not) throw Syntax();
+        if (position == tokens.Count) throw Syntax();
+        string token = tokens[position];
+        if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
+            !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
+        {
+            int index = Resolve(fields, ReadReference());
+            return row => row[index];
+        }
+        object value = Value(column);
+        return _ => value;
+    }
+
+    static bool? Like(object value, object pattern, object? escape)
+    {
+        char? marker = null;
+        if (escape != null)
+        {
+            string token = escape.ToString()!;
+            if (token.Length != 1)
+                throw new SqlCeException(new SqlCeError(25539, -2147217900,
+                    $"The escape character for the LIKE predicate is not valid. [ Escape character = {token} ]",
+                    [token, "", ""]));
+            marker = token[0];
+        }
+        if (pattern is DBNull || value is DBNull) return null;
+        string text = Convert.ToString(value, Globalization.CultureInfo.InvariantCulture)!;
+        string mask = (string)pattern;
+        if (marker.HasValue)
+            for (int i = 0; i < mask.Length; i++)
+                if (mask[i] == marker && ++i == mask.Length)
+                    throw new SqlCeException(new SqlCeError(25945, -2147467259,
+                        "The escape sequence used in the LIKE predicate is not valid.", ["", "", ""]));
+
+        // Retry only from the most recent percent wildcard. Brackets are literal in CE.
+        int next = 0, pos = 0, retry = -1, start = 0;
+        while (pos < text.Length)
+        {
+            if (next < mask.Length)
+            {
+                char c = mask[next++];
+                if (c == marker) c = mask[next++];
+                else if (c == '%') { retry = next; start = pos; continue; }
+                else if (c == '_') { pos++; continue; }
+                if (char.ToUpperInvariant(c) == char.ToUpperInvariant(text[pos])) { pos++; continue; }
+            }
+            if (retry < 0) return false;
+            pos = ++start;
+            next = retry;
+        }
+        while (next < mask.Length && mask[next] == '%' && marker != '%') next++;
+        return next == mask.Length;
+    }
+
+    Test Condition(Sdf db, Field[] fields, int depth)
+    {
+        if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
         // original null state of each nullable concurrency column.
         if (position < tokens.Count && tokens[position].StartsWith('@'))
@@ -188,7 +269,7 @@ internal sealed partial class Statement
             var left = Value(integer);
             Require("=");
             var right = Value(integer);
-            return _ => left is not DBNull && Equals(left, right);
+            return _ => left is DBNull || right is DBNull ? null : Equals(left, right);
         }
         int i = Resolve(fields, ReadReference());
         var column = fields[i].Column;
@@ -199,6 +280,27 @@ internal sealed partial class Statement
             return row => (row[i] is DBNull) != invert;
         }
         bool negate = Take("NOT");
+        if (Take("BETWEEN"))
+        {
+            var lower = Operand(fields, column);
+            Require("AND");
+            var upper = Operand(fields, column);
+            return row =>
+            {
+                if (row[i] is DBNull) return null;
+                object low = lower(row), high = upper(row);
+                bool? above = low is DBNull ? null : Compare(row[i], low) >= 0;
+                bool? below = high is DBNull ? null : Compare(row[i], high) <= 0;
+                return (above & below) ^ negate;
+            };
+        }
+        if (Take("LIKE"))
+        {
+            var text = new Column("", CeType.NVarChar, 4000, 0, true);
+            var pattern = Operand(fields, text);
+            var escape = Take("ESCAPE") ? Operand(fields, text) : null;
+            return row => Like(row[i], pattern(row), escape?.Invoke(row)) ^ negate;
+        }
         if (Take("IN"))
         {
             Require("(");
@@ -212,23 +314,23 @@ internal sealed partial class Statement
             else do choices.Add(Value(column)); while (Take(","));
             Require(")");
             bool hasNull = choices.RemoveAll(v => v is DBNull) > 0;
-            return row => row[i] is not DBNull && !(negate && hasNull) &&
-                choices.Any(v => Compare(row[i], v) == 0) != negate;
+            if (choices.Count == 0 && !hasNull) return _ => negate;
+            return row =>
+            {
+                if (row[i] is DBNull) return null;
+                if (choices.Any(v => Compare(row[i], v) == 0)) return !negate;
+                return hasNull ? null : negate;
+            };
         }
         if (negate) throw Syntax();
         string op = Next();
         if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
             throw Syntax();
-        string token = tokens[position];
-        int j = -1;
-        object literal = DBNull.Value;
-        if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL") && !Same(token, "GETDATE"))
-            j = Resolve(fields, ReadReference());
-        else literal = Value(column);
+        var operand = Operand(fields, column);
         return row =>
         {
-            object right = j < 0 ? literal : row[j];
-            if (row[i] is DBNull || right is DBNull) return false;
+            object right = operand(row);
+            if (row[i] is DBNull || right is DBNull) return null;
             int cmp = Compare(row[i], right);
             return op switch
             {

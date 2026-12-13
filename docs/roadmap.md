@@ -65,6 +65,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
 - [x] Discover composite keys and foreign keys through INFORMATION_SCHEMA. Run the same join and nested IN query on both providers.
 - [x] Test compound predicates for UPDATE and DELETE, qualified projections, aliases, DISTINCT and ORDER BY.
+- [x] Compare LIKE patterns and escapes, BETWEEN, grouped negation and NULL membership with native SELECT, UPDATE and DELETE.
 - [x] Compare correlated NOT EXISTS and LEFT OUTER JOIN on the same parent and child tables. Use EXISTS predicates in managed DML.
 - [ ] Extend metadata to generated columns and advanced indexes, support correlated IN and compare collation behavior.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
