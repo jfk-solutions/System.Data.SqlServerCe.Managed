@@ -148,6 +148,30 @@ internal sealed class Statement
         return new(name, primary, columns);
     }
 
+    ForeignKeyDefinition? ForeignKey()
+    {
+        int before = position;
+        string? name = Take("CONSTRAINT") ? Identifier() : null;
+        if (!Take("FOREIGN")) { position = before; return null; }
+        Require("KEY");
+        Require("(");
+        var columns = Names();
+        Require(")");
+        Require("REFERENCES");
+        string parent = Identifier();
+        Require("(");
+        var targets = Names();
+        Require(")");
+        bool cascade = false;
+        if (Take("ON"))
+        {
+            Require("DELETE");
+            if (Take("CASCADE")) cascade = true;
+            else { Require("NO"); Require("ACTION"); }
+        }
+        return new(name, columns, parent, targets, cascade);
+    }
+
     void CreateTable(SqlCeConnection connection)
     {
         Require("TABLE");
@@ -155,9 +179,15 @@ internal sealed class Statement
         Require("(");
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
+        var references = new List<ForeignKeyDefinition>();
         int bits = 0, variables = 0, fixedBytes = 0;
         do
         {
+            if (ForeignKey() is { } fk)
+            {
+                references.Add(fk);
+                continue;
+            }
             if (Key(null) is { } constraint)
             {
                 keys.Add(constraint);
@@ -212,7 +242,7 @@ internal sealed class Statement
         Take(";");
         if (position != tokens.Count || columns.Sum(c => c.Size) > 8000) throw Syntax();
         var db = connection.Snapshot(command.Transaction, true);
-        db.CreateTable(table, columns, keys);
+        db.CreateTable(table, columns, keys, references);
         connection.Apply(db);
     }
 
@@ -335,7 +365,7 @@ internal sealed class Statement
         }
         if (affected != 0)
         {
-            db.Save(heap);
+            db.Save(heap, verb == "DELETE");
             connection.Apply(db);
         }
         return (result, affected);

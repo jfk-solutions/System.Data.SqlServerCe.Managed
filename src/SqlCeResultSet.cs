@@ -257,7 +257,7 @@ public class SqlCeResultSet : SqlCeDataReader
             CopyFields(table.Rows[position], values);
             heap.Rows[source.Index] = heap.Encode(values);
         }
-        db.Save(heap);
+        db.Save(heap, delete);
         connection.Apply(db);
         if (delete)
         {

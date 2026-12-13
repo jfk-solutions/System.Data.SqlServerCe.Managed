@@ -7,7 +7,8 @@ internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Co
 
 internal sealed partial class Sdf
 {
-    internal void CreateTable(string name, List<Column> columns, List<KeyDefinition> keys)
+    internal void CreateTable(string name, List<Column> columns, List<KeyDefinition> keys,
+        List<ForeignKeyDefinition> references)
     {
         if (name.StartsWith("__", StringComparison.Ordinal) || name.Length is 0 or > 128 ||
             columns.Any(c => c.Name.Length is 0 or > 128) ||
@@ -95,6 +96,8 @@ internal sealed partial class Sdf
         for (int i = 0; i < keys.Count; i++)
             AddKey(name, columns, keys[i], i, ref objectId);
         WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
+        foreach (var reference in references)
+            AddForeignKey(name, columns, reference, ref objectId);
 
         if (catalog.Sum(r => r.Length + 4) > Size - 24)
             throw new NotSupportedException("Catalog requires another data page.");

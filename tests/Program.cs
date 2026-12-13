@@ -51,6 +51,8 @@ if (args is ["--after-native", var nativePath])
     schemaDb.Open();
     using var schemaQuery = new SqlCeCommand("SELECT Title FROM Products WHERE Id = 2", schemaDb);
     Check((string)schemaQuery.ExecuteScalar()! == "native", "Native write to managed table.");
+    schemaQuery.CommandText = "SELECT COUNT(*) FROM [Order Details]";
+    Check((int)schemaQuery.ExecuteScalar()! == 0, "Native cascade persisted.");
     schemaQuery.CommandText = "SELECT KeyId FROM NativeExtension";
     Check((int)schemaQuery.ExecuteScalar()! == 12345, "Native extension of managed catalog.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
@@ -141,11 +143,24 @@ try
         Check(adapter.Fill(filled) == 1 && (string)filled.Rows[0]["Title"] == "changed" &&
             (decimal)filled.Rows[0]["Price"] == 20.25m, "Adapter fill after projected update.");
     }
-    ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity))";
+    ddl.CommandText = "CREATE TABLE [Order Details] (Item_Id bigint, Quantity smallint NOT NULL UNIQUE, Discount numeric(10,2), CONSTRAINT PK_Order PRIMARY KEY(Item_Id,Quantity), CONSTRAINT FK_Order FOREIGN KEY(Item_Id) REFERENCES Products(Id) ON DELETE CASCADE)";
     ddl.ExecuteNonQuery();
     ddl.CommandText = "INSERT INTO [Order Details] VALUES(1, 25, 0.75)";
     ddl.ExecuteNonQuery();
-    ddl.CommandText = "INSERT INTO [Order Details] VALUES(2, 25, 0.25)";
+    ddl.CommandText = "INSERT INTO [Order Details] VALUES(3, 5, 0.25)";
+    try { ddl.ExecuteNonQuery(); throw new Exception("Orphan record accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25026) { }
+    using (var tx = db.BeginTransaction())
+    {
+        ddl.Transaction = tx;
+        ddl.CommandText = "DELETE FROM Products WHERE Id = 1";
+        Check(ddl.ExecuteNonQuery() == 1, "Parent delete.");
+        ddl.CommandText = "SELECT COUNT(*) FROM [Order Details]";
+        Check((int)ddl.ExecuteScalar()! == 0, "Cascading delete.");
+        tx.Rollback();
+    }
+    ddl.Transaction = null;
+    ddl.CommandText = "INSERT INTO [Order Details] VALUES(9000000000, 25, 0.25)";
     try { ddl.ExecuteNonQuery(); throw new Exception("Unique constraint ignored."); }
     catch (SqlCeException e) when (e.NativeError == 25016) { }
     db.Close();
@@ -222,6 +237,25 @@ foreach (bool create in new[] { false, true })
     }
     finally { if (args.Length == 0) File.Delete(secure); }
 }
+
+string relational = path + ".relations.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Relations.sdf"), relational);
+try
+{
+    using var db = new SqlCeConnection("Data Source=" + relational);
+    db.Open();
+    using var query = new SqlCeCommand("DELETE FROM A WHERE Id = 2", db);
+    try { query.ExecuteNonQuery(); throw new Exception("Referenced parent removed."); }
+    catch (SqlCeException e) when (e.NativeError == 25025 && e.Errors[0].ErrorParameters[0] == "FK_B") { }
+    query.CommandText = "UPDATE B SET Ref = 9 WHERE Id = 1";
+    try { query.ExecuteNonQuery(); throw new Exception("Orphan update."); }
+    catch (SqlCeException e) when (e.NativeError == 25026) { }
+    query.CommandText = "UPDATE B SET Ref = NULL WHERE Id = 1";
+    Check(query.ExecuteNonQuery() == 1, "Nullable foreign key.");
+    query.CommandText = "DELETE FROM A WHERE Id = 2";
+    Check(query.ExecuteNonQuery() == 1, "Unreferenced parent delete.");
+}
+finally { File.Delete(relational); }
 
 string indexed = path + ".indexed.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Indexed.sdf"), indexed);

@@ -27,7 +27,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.
 - [x] Verify primary key ordering after managed edits and native duplicate rejection on managed primary and unique constraints.
-- [ ] Implement remaining creation options, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.
+- [x] Verify managed and native foreign key checks, nullable references, restricted deletion and ON DELETE CASCADE with transaction rollback.
+- [ ] Implement remaining creation options, DDL, self references, update cascades, generated values and change tracking.
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [ ] Match SqlCeEngine verification, compact, repair, shrink and upgrade operations.

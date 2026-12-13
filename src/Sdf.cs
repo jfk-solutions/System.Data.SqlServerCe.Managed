@@ -172,16 +172,16 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50])).ToArray();
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
-        var heap = new Heap(columns, Records(owner), write ? root : null);
+        var heap = new Heap(columns, Records(owner), write ? root : null) { Name = name };
         if (!write) return heap;
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
                 Short(r, 15) == 4 && Short(r, 51) != 1000) ||
-            catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1)))
+            catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2)))
             throw new NotSupportedException("Unsupported constraint or generated column.");
         heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();
         if (heap.Indexes.Length != Int(root, 308) ||
-            objects.Where(r => Short(r, 15) == 8).Any(r =>
+            objects.Where(r => Short(r, 15) == 8 && Int(r, 61) != 2).Any(r =>
                 !heap.Indexes.Any(ix => ix.Unique && ix.Name == Name(r, 1))))
             throw new NotSupportedException("Incomplete index or constraint metadata.");
         return heap;
@@ -268,9 +268,11 @@ internal sealed partial class Sdf
         Store(bitmap);
     }
 
-    internal void Save(Heap heap)
+    internal void Save(Heap heap, bool deleting = false, HashSet<string>? path = null)
     {
         byte[] root = heap.Root ?? throw new InvalidOperationException();
+        if (deleting && path == null && heap.Name != null)
+            CheckReferences(heap.Name, false, new(StringComparer.OrdinalIgnoreCase));
         int owner = Int(root, 4) & Mask;
         var leaves = Leaves(owner).ToList();
         var bitmap = DirectoryBitmap(root, leaves);
@@ -346,5 +348,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(root.AsSpan(0x184), heap.Rows.Count);
         Store(root);
         RebuildIndexes(heap, pointers);
+        if (heap.Name != null)
+            CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase));
     }
 }

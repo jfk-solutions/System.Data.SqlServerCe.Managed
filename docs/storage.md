@@ -53,3 +53,7 @@ Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(1
 ## Password-protected files
 
 Protected.sdf is a synthetic CE 4 database created by the original provider with the public test password RoundTrip123. The tests use companion files ending in `.secure.sdf` and `.newsecure.sdf`. They exercise native and managed creation, wrong-password rejection and read/write interoperability. The managed writer encrypts the page payload before storing it in the file image, including images used for transaction snapshots and temporary output. CE 4 compatibility currently covers mode 3 with AES-128 and SHA-256. Other modes are rejected.
+
+## Foreign keys
+
+Relations.sdf contains two native tables with bigint primary keys and a nullable foreign key from B.Ref to A.Id. The managed tests check error 25025 on restricted deletion and 25026 on orphan creation. For managed DDL, the Windows tests insert into a referenced table and verify ON DELETE CASCADE using the reference engine. Managed constraint checks operate on unpublished statement images, including changes in dependent tables. This implementation scans referenced tables during writes and currently requires supported single-leaf indexes.
