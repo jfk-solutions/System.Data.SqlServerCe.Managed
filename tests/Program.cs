@@ -39,7 +39,7 @@ if (args is ["--after-native", var nativePath])
     using var growth = new SqlCeConnection("Data Source=" + nativePath + ".growth.sdf");
     growth.Open();
     using var countRows = new SqlCeCommand("SELECT COUNT(*) FROM Items", growth);
-    Check((int)countRows.ExecuteScalar()! == 403, "Native insert after heap growth.");
+    Check((int)countRows.ExecuteScalar()! == 1103, "Native insert after heap growth.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
@@ -104,7 +104,7 @@ try
     using var insert = new SqlCeCommand("INSERT INTO Items (Id, Name) VALUES (@id, @value)", growth, tx);
     var id = insert.Parameters.Add("@id", SqlDbType.Int);
     insert.Parameters.AddWithValue("@value", new string('x', 60));
-    for (int i = 0; i < 400; i++)
+    for (int i = 0; i < 1100; i++)
     {
         id.Value = 1000 + i;
         insert.ExecuteNonQuery();
@@ -114,8 +114,8 @@ try
     Check(new FileInfo(expanded).Length > source.Length, "Expected extent growth.");
     growth.Open();
     using var count = new SqlCeCommand("SELECT COUNT(*) FROM Items", growth);
-    Check((int)count.ExecuteScalar()! == 402, "Rows missing after growth.");
-    count.CommandText = "SELECT Name FROM Items WHERE Id=1399";
+    Check((int)count.ExecuteScalar()! == 1102, "Rows missing after growth.");
+    count.CommandText = "SELECT Name FROM Items WHERE Id=2099";
     Check((string)count.ExecuteScalar()! == new string('x', 60), "Last allocated page.");
 }
 finally { if (args.Length == 0) File.Delete(expanded); }
@@ -177,13 +177,11 @@ try
         cmd.Transaction = tx;
         cmd.CommandText = "INSERT INTO Items (Id, Name) VALUES(15, @name)";
         cmd.Parameters["@name"].Value = new string('a', 60);
-        int inserted = 0;
-        try
-        {
-            for (; inserted < 1100; inserted++) cmd.ExecuteNonQuery();
-            throw new Exception("Expected page capacity failure.");
-        }
-        catch (NotSupportedException) when (inserted > 0) { }
+        const int inserted = 100;
+        for (int i = 0; i < inserted; i++) cmd.ExecuteNonQuery();
+        cmd.Parameters["@name"].Value = new string('a', 61);
+        try { cmd.ExecuteNonQuery(); throw new Exception("Oversized string accepted."); }
+        catch (ArgumentException) { }
         cmd.CommandText = "SELECT COUNT(*) FROM Items";
         Check((int)cmd.ExecuteScalar()! == inserted + 2, "Failed insert changed transaction.");
     }

@@ -67,10 +67,10 @@ try {
     $connection.Open()
     $command = $connection.CreateCommand()
     $command.CommandText = "SELECT COUNT(*) FROM Items"
-    if ($command.ExecuteScalar() -ne 402) { throw "Native row count after growth failed." }
-    $command.CommandText = "SELECT Name FROM Items WHERE Id = 1399"
+    if ($command.ExecuteScalar() -ne 1102) { throw "Native row count after growth failed." }
+    $command.CommandText = "SELECT Name FROM Items WHERE Id = 2099"
     if ($command.ExecuteScalar() -ne ('x' * 60)) { throw "Native last page failed." }
-    $command.CommandText = "INSERT INTO Items VALUES(2000, 'native', 5, NULL)"
+    $command.CommandText = "INSERT INTO Items VALUES(3000, 'native', 5, NULL)"
     if ($command.ExecuteNonQuery() -ne 1) { throw "Native insert after managed growth failed." }
     $connection.Close()
     if (!$engine.Verify()) { throw "Verification after growth and native insert failed." }

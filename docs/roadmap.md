@@ -13,6 +13,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 
 ## 2. Writes and recovery
 - [x] Round-trip INSERT, UPDATE and DELETE on the single-page Items heap through native verification.
+- [x] Grow an unindexed heap across extents and convert its inline page list into a bitmap. Verify all 1,102 rows by count and read the last value natively.
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [ ] Implement remaining creation options, DDL, foreign keys, cascades, uniqueness, generated values and change tracking.

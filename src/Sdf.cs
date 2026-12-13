@@ -185,7 +185,7 @@ internal sealed class Sdf
         page.CopyTo(Image, offsets[Int(page, 4) & Mask]);
     }
 
-    byte[] AllocateLeaf(int owner)
+    byte[] AllocatePage(int kind, int owner)
     {
         // Grow inside the first secondary map. Leave old physical page copies untouched.
         var map = pages[2];
@@ -202,7 +202,7 @@ internal sealed class Sdf
         }
         if (offset / Size > Mask) throw new NotSupportedException("SDF page limit reached.");
         var page = new byte[Size];
-        WriteInt32LittleEndian(page.AsSpan(4), 4 << 20 | logical);
+        WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
         WriteInt32LittleEndian(page.AsSpan(16), owner);
         pages.Add(logical, page);
         offsets.Add(logical, offset);
@@ -212,25 +212,59 @@ internal sealed class Sdf
         return page;
     }
 
+    byte[]? DirectoryBitmap(byte[] root, List<byte[]> leaves)
+    {
+        if (Int(root, 16) != leaves.Count)
+            throw new InvalidDataException("Heap directory count mismatch.");
+        var ids = leaves.Select(p => Int(p, 4) & Mask).ToHashSet();
+        if (Int(root, 20) == 0)
+        {
+            if (leaves.Count > 33 || !ids.SetEquals(
+                Enumerable.Range(0, leaves.Count).Select(i => Address(root, 3 + i))))
+                throw new InvalidDataException("Invalid inline heap directory.");
+            return null;
+        }
+        if (Int(root, 20) != 1 || !pages.TryGetValue(Address(root, 3), out var bitmap) ||
+            Int(bitmap, 4) >> 20 != 8 || ids.Any(id => id >= (Size - 32) * 8))
+            throw new NotSupportedException("Unsupported heap directory.");
+        if (Short(bitmap, 16) != ids.Count || ids.Any(id => (bitmap[32 + id / 8] & (1 << (id % 8))) == 0))
+            throw new InvalidDataException("Heap bitmap mismatch.");
+        return bitmap;
+    }
+
+    void SaveDirectory(byte[] root, List<byte[]> leaves, byte[]? bitmap)
+    {
+        WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
+        if (leaves.Count <= 32 && bitmap == null) return;
+        bitmap ??= AllocatePage(8, 0);
+        Array.Clear(root, 24, 88);
+        WriteInt32LittleEndian(root.AsSpan(20), 1);
+        SetAddress(root, 3, Int(bitmap, 4) & Mask);
+        var ids = leaves.Select(p => Int(p, 4) & Mask).ToArray();
+        if (ids.Max() >= (Size - 32) * 8) throw new NotSupportedException("Additional heap bitmap required.");
+        Array.Clear(bitmap, 16, Size - 16);
+        WriteUInt16LittleEndian(bitmap.AsSpan(16), (ushort)ids.Length);
+        WriteUInt16LittleEndian(bitmap.AsSpan(18), (ushort)ids.Min());
+        WriteUInt16LittleEndian(bitmap.AsSpan(20), (ushort)ids.Max());
+        foreach (int id in ids) bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
+        Store(bitmap);
+    }
+
     internal void Save(Heap heap)
     {
         byte[] root = heap.Root ?? throw new InvalidOperationException();
         int owner = Int(root, 4) & Mask;
         var leaves = Leaves(owner).ToList();
-        if (leaves.Count > 32 || Int(root, 16) != leaves.Count ||
-            !leaves.Select(p => Int(p, 4) & Mask).ToHashSet().SetEquals(
-                Enumerable.Range(0, leaves.Count).Select(i => Address(root, 3 + i))))
-            throw new NotSupportedException("Unsupported heap page directory.");
+        var bitmap = DirectoryBitmap(root, leaves);
 
         int row = 0;
         for (int i = 0; row < heap.Rows.Count || i < leaves.Count; i++)
         {
-            if (i >= 32) throw new NotSupportedException("Extended heap directories are not supported.");
             if (i == leaves.Count)
             {
-                var page = AllocateLeaf(owner);
+                var page = AllocatePage(4, owner);
                 leaves.Add(page);
-                SetAddress(root, 3 + i, Int(page, 4) & Mask);
+                if (bitmap == null && i < 32) SetAddress(root, 3 + i, Int(page, 4) & Mask);
             }
             int first = row, remaining = Size - 24;
             while (row < heap.Rows.Count && heap.Rows[row].Length + 4 <= remaining)
@@ -239,7 +273,7 @@ internal sealed class Sdf
                 throw new NotSupportedException("Writing a row larger than one page requires fragmentation.");
             Pack(leaves[i], heap.Rows.GetRange(first, row - first));
         }
-        WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
+        SaveDirectory(root, leaves, bitmap);
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);

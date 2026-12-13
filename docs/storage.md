@@ -18,4 +18,6 @@ The writer repacks heap data pages and recomputes their checksums. It grows file
 
 Chained.sdf contains the same Items schema with 160 copies of (1, REPLICATE('a',60), 10, NULL) inserted by the original provider. It includes records split across pages. Each chunk begins with a 32-bit pointer to the next chunk. The high 20 bits select the logical page and the low 12 bits select the slot. The reader rejects missing, reused and cyclic links.
 
-The managed growth test begins with Items.sdf and inserts 400 rows in a transaction. The native test checks the row count and final value, inserts a row and verifies the file before returning it to the managed reader.
+The managed growth test begins with Items.sdf and inserts 1100 rows in a transaction. The native test checks the row count and final value, inserts a row and verifies the file before returning it to the managed reader.
+
+When an inline directory fills, the table root switches to a type 8 bitmap page. The bitmap stores its count and logical page bounds at offsets 16, 18 and 20. The bit for a logical ID starts at byte 32 plus the ID divided by eight. The writer supports one such bitmap and allocates from the first secondary map.
