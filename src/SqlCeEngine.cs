@@ -2,6 +2,8 @@ using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
+public enum VerifyOption { Default, Enhanced }
+
 public sealed class SqlCeEngine : IDisposable
 {
     bool disposed;
@@ -59,22 +61,32 @@ public sealed class SqlCeEngine : IDisposable
 
     public void Upgrade() => Upgrade("");
 
-    public void Upgrade(string destinationConnectionString)
+    public void Upgrade(string destinationConnectionString) =>
+        Rewrite(string.IsNullOrEmpty(destinationConnectionString) ? null : destinationConnectionString, upgrade: true);
+
+    public void Compact(string? destinationConnectionString) => Rewrite(destinationConnectionString);
+
+    public void Shrink() => Rewrite(null, shrink: true);
+
+    void Rewrite(string? connectionString, bool upgrade = false, bool shrink = false)
     {
         var source = Options();
-        bool replace = string.IsNullOrEmpty(destinationConnectionString);
-        var destination = replace ? source : new SqlCeConnectionStringBuilder(destinationConnectionString);
+        var destination = connectionString == null ? source : new SqlCeConnectionStringBuilder(connectionString);
+        if (destination.DataSource.Length == 0) destination.DataSource = source.DataSource;
         destination.ValidateStorageOptions();
         CheckWritable(destination);
         string target = Path.GetFullPath(destination.DataSource);
+        bool replace = string.Equals(target, Path.GetFullPath(source.DataSource),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        if (replace) CheckWritable(source);
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
         using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);
         if (input.Length > source.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
         byte[] bytes = new byte[checked((int)input.Length)];
         input.ReadExactly(bytes);
-        var old = new Sdf(bytes, source, upgrade: true);
-        byte[] image = old.Rebuild(destination);
+        var old = new Sdf(bytes, source, upgrade);
+        byte[] image = shrink ? old.PackPages() : old.Rebuild(destination);
         if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
         _ = new Sdf(image, destination);
@@ -97,15 +109,21 @@ public sealed class SqlCeEngine : IDisposable
         }
     }
 
-    public bool Verify()
+    public bool Verify() => Verify(VerifyOption.Default);
+
+    public bool Verify(VerifyOption option)
     {
+        if (!Enum.IsDefined(option)) throw new ArgumentOutOfRangeException(nameof(option));
         var options = Options();
         try
         {
-            _ = new Sdf(File.ReadAllBytes(options.DataSource), options);
+            var database = new Sdf(File.ReadAllBytes(options.DataSource), options);
+            if (option == VerifyOption.Enhanced) database.VerifyRows();
             return true;
         }
         catch (InvalidDataException) { return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (SqlCeException e) when (e.NativeError == 25028) { return false; }
     }
 
     public void Dispose() => disposed = true;

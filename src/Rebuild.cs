@@ -2,6 +2,38 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
+    internal void VerifyRows()
+    {
+        foreach (var descriptor in catalog.Where(r => Short(r, 15) == 1))
+        {
+            var heap = Table(Name(descriptor, 1), false);
+            foreach (var row in heap.Rows) heap.Decode(row);
+        }
+    }
+
+    // Only the header and map pages contain physical addresses. Preserve logical
+    // IDs so row pointers, indexes and large value references stay intact.
+    internal byte[] PackPages()
+    {
+        int count = Math.Min(Image.Length / Size, (pages.Count + 15) / 16 * 16);
+        Image = new byte[checked(count * Size)];
+        int physical = 0;
+        foreach (int id in pages.Keys.Order())
+        {
+            offsets[id] = physical * Size;
+            if (id == 1)
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pages[0].AsSpan(44),
+                    (Int(pages[0], 44) & ~Mask) | physical);
+            else if (id is >= 2 and < 1027)
+                SetAddress(pages[1], id - 2, physical);
+            else if (id >= 1027)
+                SetAddress(pages[2 + (id - 1027) / 1527], (id - 1027) % 1527, physical);
+            physical++;
+        }
+        foreach (var page in pages.Values) Store(page);
+        return Image;
+    }
+
     // Reconstruct supported tables in dependency order. Never silently omit a
     // standalone index, generated column or constraint from the destination.
     internal byte[] Rebuild(SqlCeConnectionStringBuilder options)

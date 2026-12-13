@@ -43,7 +43,9 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Match isolation levels, commit modes, rollback, locking, timeouts, concurrent readers and writers.
 - [x] Check read-only enforcement, Windows copy access, second writer rejection and retry after a transient sharing violation.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
-- [ ] Match SqlCeEngine verification, compact, repair, shrink and upgrade operations.
+- [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
+- [x] Decode table rows during enhanced verification.
+- [ ] Extend logical verification to indexes and relationships, implement repair and expand schema coverage for compact and upgrade.
 
 ## 3. Provider and query engine
 - [x] Expose ten schema collections, verify restrictions, transaction visibility and database identifiers.

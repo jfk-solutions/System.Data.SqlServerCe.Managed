@@ -464,3 +464,23 @@ finally {
     $connection.Dispose()
     $engine.Dispose()
 }
+
+$connectionString = "Data Source=$Database.schema.sdf.compact.sdf;Password=RoundTrip123"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
+$connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
+try {
+    if (!$engine.Verify('Enhanced')) { throw 'Native enhanced verification after shrink failed.' }
+    $connection.Open()
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'SELECT Discount FROM [Order Details] WHERE Item_Id = 1'
+    if ($command.ExecuteScalar() -ne 0.75) { throw 'Lost decimal during compact.' }
+    $command.CommandText = 'DELETE FROM Products WHERE Id = 1'
+    [void]$command.ExecuteNonQuery()
+    $command.CommandText = 'SELECT COUNT(*) FROM [Order Details]'
+    if ($command.ExecuteScalar() -ne 0) { throw 'Lost cascade during compact.' }
+    Write-Output 'Native verification and cascade after compact and shrink passed.'
+}
+finally {
+    $connection.Dispose()
+    $engine.Dispose()
+}

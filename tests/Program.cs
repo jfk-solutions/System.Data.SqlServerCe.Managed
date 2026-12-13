@@ -403,6 +403,32 @@ try
     Check((string)ddl.ExecuteScalar()! == "茶", "Lost managed schema after reopen.");
     ddl.CommandText = "SELECT Discount FROM [Order Details] WHERE Item_Id = 1";
     Check((decimal)ddl.ExecuteScalar()! == 0.75m, "Second managed table.");
+    ddl.Connection!.Close();
+    string compact = schema + ".compact.sdf";
+    string protectedCopy = "Data Source=" + compact + ";Password=RoundTrip123";
+    using var maintenance = new SqlCeEngine("Data Source=" + schema);
+    byte[] originalSchema = File.ReadAllBytes(schema);
+    maintenance.Compact(protectedCopy);
+    try
+    {
+        Check(originalSchema.SequenceEqual(File.ReadAllBytes(schema)), "Compact changed the source.");
+        using var copy = new SqlCeEngine(protectedCopy);
+        using var plain = new SqlCeEngine("Data Source=" + compact);
+        copy.Compact(null);
+        Check(copy.Verify(VerifyOption.Enhanced) && !plain.Verify(), "Compact lost encryption.");
+        copy.Compact("");
+        Check(plain.Verify() && !copy.Verify(), "Empty destination should remove encryption.");
+        plain.Compact("Password=RoundTrip123");
+        long length = new FileInfo(compact).Length;
+        using (var file = File.OpenWrite(compact)) file.SetLength(length + 65536);
+        copy.Shrink();
+        Check(new FileInfo(compact).Length <= length && copy.Verify(VerifyOption.Enhanced), "Shrink encrypted file.");
+        byte[] intact = File.ReadAllBytes(compact);
+        try { maintenance.Compact(protectedCopy); throw new Exception("Overwrote compact destination."); }
+        catch (IOException) { }
+        Check(intact.SequenceEqual(File.ReadAllBytes(compact)), "Failed compact changed the target.");
+    }
+    finally { if (args.Length == 0) File.Delete(compact); }
 }
 finally { if (args.Length == 0) File.Delete(schema); }
 
@@ -440,6 +466,14 @@ foreach (bool create in new[] { false, true })
     try
     {
         Check(engine.Verify(), "Encrypted verification.");
+        if (!create)
+        {
+            int RootAddress() => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(
+                File.ReadAllBytes(secure).AsSpan(44)) & 0xfffff;
+            int oldRoot = RootAddress();
+            engine.Shrink();
+            Check(RootAddress() < oldRoot && engine.Verify(VerifyOption.Enhanced), "Relocate native pages.");
+        }
         foreach (string supplied in new[] { "", "wrong" })
         {
             using var invalid = new SqlCeConnection("Data Source=" + secure + ";Password=" + supplied);
