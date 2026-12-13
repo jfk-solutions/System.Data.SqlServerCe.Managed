@@ -42,7 +42,7 @@ internal sealed partial class Statement
         string token = tokens[position];
         if (token.ToUpperInvariant() is "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
             or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "UNION") return null;
-        return char.IsLetter(token[0]) || token[0] is '[' or '_' ? Identifier() : null;
+        return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
     Source ReadSource(Sdf db)
@@ -177,6 +177,16 @@ internal sealed partial class Statement
         bool not = Take("NOT");
         if (Take("EXISTS")) return Exists(db, fields, depth + 1, not);
         if (not) throw Syntax();
+        // DbCommandBuilder uses a separate integer parameter to test the
+        // original null state of each nullable concurrency column.
+        if (position < tokens.Count && tokens[position].StartsWith('@'))
+        {
+            var integer = new Column("", CeType.Int, 4, 0, false);
+            var left = Value(integer);
+            Require("=");
+            var right = Value(integer);
+            return _ => left is not DBNull && Equals(left, right);
+        }
         int i = Resolve(fields, ReadReference());
         var column = fields[i].Column;
         if (Take("IS"))
@@ -209,7 +219,7 @@ internal sealed partial class Statement
         string token = tokens[position];
         int j = -1;
         object literal = DBNull.Value;
-        if (token[0] is '[' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL") && !Same(token, "GETDATE"))
+        if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') && !Same(token, "NULL") && !Same(token, "GETDATE"))
             j = Resolve(fields, ReadReference());
         else literal = Value(column);
         return row =>
@@ -332,7 +342,12 @@ internal sealed partial class Statement
             } while (Take(","));
             rows = sorted;
         }
-        if (source.Heap != null) result.TableName = source.Heap.Name;
+        if (source.Heap != null)
+        {
+            result.TableName = source.Heap.Name;
+            if (behavior.HasFlag(CommandBehavior.KeyInfo) && !distinct)
+                db.DescribeKeys(source.Heap, result, indices);
+        }
         if (schemaOnly) return result;
         RowBinding? binding = null;
         if (forResultSet && source.Heap != null && !distinct)

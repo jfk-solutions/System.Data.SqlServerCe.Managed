@@ -120,7 +120,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     }
     [AllowNull] public override string SourceColumn { get => sourceColumn; set => sourceColumn = value ?? ""; }
     public override DataRowVersion SourceVersion { get; set; } = DataRowVersion.Current;
-    public override bool SourceColumnNullMapping { get => false; set { } }
+    public override bool SourceColumnNullMapping { get; set; }
     public int Offset { get => 0; set { } }
     public override int Size
     {

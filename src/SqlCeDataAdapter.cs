@@ -4,6 +4,31 @@ namespace System.Data.SqlServerCe;
 
 public sealed class SqlCeDataAdapter : DbDataAdapter
 {
+    public event SqlCeRowUpdatingEventHandler? RowUpdating;
+    public event SqlCeRowUpdatedEventHandler? RowUpdated;
+
+    protected override RowUpdatingEventArgs CreateRowUpdatingEvent(DataRow row, IDbCommand? command,
+        StatementType statementType, DataTableMapping tableMapping) =>
+        new SqlCeRowUpdatingEventArgs(row, command, statementType, tableMapping);
+
+    protected override RowUpdatedEventArgs CreateRowUpdatedEvent(DataRow row, IDbCommand? command,
+        StatementType statementType, DataTableMapping tableMapping) =>
+        new SqlCeRowUpdatedEventArgs(row, command, statementType, tableMapping);
+
+    protected override void OnRowUpdating(RowUpdatingEventArgs value)
+    {
+        if (value is SqlCeRowUpdatingEventArgs args) RowUpdating?.Invoke(this, args);
+        base.OnRowUpdating(value);
+    }
+
+    protected override void OnRowUpdated(RowUpdatedEventArgs value)
+    {
+        if (value is SqlCeRowUpdatedEventArgs args) RowUpdated?.Invoke(this, args);
+        base.OnRowUpdated(value);
+    }
+
+    public new void Dispose() => base.Dispose();
+
     public SqlCeDataAdapter() { }
     public SqlCeDataAdapter(SqlCeCommand selectCommand) => SelectCommand = selectCommand;
     public SqlCeDataAdapter(string selectCommandText, SqlCeConnection connection)
@@ -31,4 +56,27 @@ public sealed class SqlCeDataAdapter : DbDataAdapter
         get => (SqlCeCommand?)base.DeleteCommand;
         set => base.DeleteCommand = value;
     }
+}
+
+public delegate void SqlCeRowUpdatingEventHandler(object sender, SqlCeRowUpdatingEventArgs e);
+public delegate void SqlCeRowUpdatedEventHandler(object sender, SqlCeRowUpdatedEventArgs e);
+
+public sealed class SqlCeRowUpdatingEventArgs : RowUpdatingEventArgs
+{
+    public SqlCeRowUpdatingEventArgs(DataRow row, IDbCommand? command, StatementType statementType,
+        DataTableMapping tableMapping) : base(row, command, statementType, tableMapping) { }
+
+    public new SqlCeCommand? Command
+    {
+        get => (SqlCeCommand?)base.Command;
+        set => base.Command = value;
+    }
+}
+
+public sealed class SqlCeRowUpdatedEventArgs : RowUpdatedEventArgs
+{
+    public SqlCeRowUpdatedEventArgs(DataRow row, IDbCommand? command, StatementType statementType,
+        DataTableMapping tableMapping) : base(row, command, statementType, tableMapping) { }
+
+    public new SqlCeCommand? Command => (SqlCeCommand?)base.Command;
 }

@@ -87,6 +87,25 @@ internal sealed partial class Sdf
         objectId += 4;
     }
 
+    internal void DescribeKeys(Heap heap, DataTable result, List<int> projection)
+    {
+        var primary = new HashSet<int>();
+        var unique = new HashSet<int>();
+        foreach (var row in catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!)))
+        {
+            if ((row[13] & 128) == 0) continue;
+            var parts = ReadParts(row, heap.Columns);
+            if (parts.Length == 1) unique.Add(parts[0].Ordinal);
+            if (Short(row, 59) == 1) primary.UnionWith(parts.Select(p => p.Ordinal));
+        }
+        for (int i = 0; i < projection.Count; i++)
+        {
+            var properties = result.Columns[i].ExtendedProperties;
+            properties["IsKey"] = primary.Contains(projection[i]);
+            properties["IsUnique"] = unique.Contains(projection[i]);
+        }
+    }
+
     internal IndexCursor OpenIndex(Heap heap, string name, KeyRange? range)
     {
         var row = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) && Same(Name(r, 1), name))

@@ -113,7 +113,9 @@ public class SqlCeDataReader : DbDataReader
             object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
             bool expression = table.TableName.Length == 0;
             string label = GetName(i);
-            schema.Rows.Add(label, i, size, precision, scale, DBNull.Value, DBNull.Value, c.Name,
+            var properties = table.Columns[i].ExtendedProperties;
+            schema.Rows.Add(label, i, size, precision, scale, properties["IsUnique"] ?? DBNull.Value,
+                properties["IsKey"] ?? DBNull.Value, c.Name,
                 table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, false,
                 false, false, c.Long, expression);
         }

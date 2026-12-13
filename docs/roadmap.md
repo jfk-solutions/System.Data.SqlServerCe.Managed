@@ -47,6 +47,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [x] Compare GetSqlMetaData sizes for 15 fields on cursors and records. Test decimal rounding, type checking, padding and truncation.
 - [x] Bind positional and repeated named parameters. Check inference, cloning, ownership, size limits and missing parameter errors.
+- [x] Generate insert, update and delete commands with KeyInfo. Exercise adapter events, original nulls and optimistic concurrency.
 - [ ] Implement commands, parameters, conversions, preparation, cancellation and all reader behaviors.
 - [x] Discover composite keys and foreign keys through INFORMATION_SCHEMA. Run the same join and nested IN query on both providers.
 - [x] Test compound predicates for UPDATE and DELETE, qualified projections, aliases, DISTINCT and ORDER BY.

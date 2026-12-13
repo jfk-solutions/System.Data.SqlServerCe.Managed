@@ -244,6 +244,7 @@ public sealed class SqlCeProviderFactory : DbProviderFactory
     private SqlCeProviderFactory() { }
     public override DbConnection CreateConnection() => new SqlCeConnection();
     public override DbDataAdapter CreateDataAdapter() => new SqlCeDataAdapter();
+    public override DbCommandBuilder CreateCommandBuilder() => new SqlCeCommandBuilder();
     public override DbCommand CreateCommand() => new SqlCeCommand();
     public override DbConnectionStringBuilder CreateConnectionStringBuilder() => new SqlCeConnectionStringBuilder();
     public override DbParameter CreateParameter() => new SqlCeParameter();

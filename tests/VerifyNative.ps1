@@ -195,6 +195,20 @@ try {
     catch {
         if ($_.Exception.GetBaseException().NativeError -ne 25025) { throw }
     }
+    $adapter = New-Object System.Data.SqlServerCe.SqlCeDataAdapter "SELECT * FROM Records", $connection
+    $builder = New-Object System.Data.SqlServerCe.SqlCeCommandBuilder $adapter
+    try {
+        $insert = "INSERT INTO [Records] ([Id], [Tag], [Qty], [Code]) VALUES (@p1, @p2, @p3, @p4)"
+        if ($builder.GetInsertCommand().CommandText -cne $insert -or
+            $builder.GetUpdateCommand().Parameters.Count -ne 10 -or
+            $builder.GetDeleteCommand().Parameters.Count -ne 6) { throw "Native command generation mismatch." }
+        $command.CommandText = "SELECT Tag FROM Records WHERE Id = 7"
+        if ($command.ExecuteScalar() -cne "external") { throw "Native read after adapter conflict failed." }
+    }
+    finally {
+        $builder.Dispose()
+        $adapter.Dispose()
+    }
     $indexed = $connection.CreateCommand()
     $indexed.CommandType = [System.Data.CommandType]::TableDirect
     $indexed.CommandText = "Codes"

@@ -66,7 +66,7 @@ public sealed class SqlCeCommand : DbCommand
     public new SqlCeDataReader ExecuteReader(CommandBehavior behavior) => (SqlCeDataReader)ExecuteDbDataReader(behavior);
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.SchemaOnly | CommandBehavior.SequentialAccess)) != 0)
+        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.KeyInfo | CommandBehavior.SchemaOnly | CommandBehavior.SequentialAccess)) != 0)
             throw new NotSupportedException();
         var (result, affected) = new Statement(this).Run(behavior);
         return new SqlCeDataReader(result, affected,
@@ -77,7 +77,7 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[[^\]]+\]|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -120,7 +120,8 @@ internal sealed partial class Statement
     string Identifier()
     {
         string name = Next();
-        if (name[0] == '[') return name[1..^1];
+        if (name[0] == '[') return name[1..^1].Replace("]]", "]");
+        if (name[0] == '"') return name[1..^1].Replace("\"\"", "\"");
         return char.IsLetter(name[0]) || name[0] == '_' ? name : throw Syntax();
     }
     List<string> Names()

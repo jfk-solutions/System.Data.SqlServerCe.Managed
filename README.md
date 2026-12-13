@@ -90,6 +90,20 @@ CREATE TABLE currently supports simple column declarations with explicit nullabi
 
 The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. IMAGE and NTEXT use inline, direct and indirect long-value storage. The tests include an encrypted 7 MB image. Writes currently support one ownership bitmap group per table. Each write copies the entire database in memory and publishes through a temporary file. The file handle is closed during replacement. Use one process and one connection. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Other DDL, deeper index trees, legacy encryption modes and replication remain open.
 
+## Update a DataTable
+
+For single-table queries with a primary key, SqlCeCommandBuilder can generate commands for SqlCeDataAdapter.Update. The [adapter tests](tests/AdapterTests.cs) cover original NULL values, typed row events and detection of a conflicting update.
+
+```csharp
+using var adapter = new SqlCeDataAdapter("SELECT * FROM Products", db);
+using var builder = new SqlCeCommandBuilder(adapter);
+var products = new DataTable();
+adapter.MissingSchemaAction = MissingSchemaAction.AddWithKey;
+adapter.Fill(products);
+products.Rows.Add(42L, "Notebook", 3.50m, true);
+adapter.Update(products);
+```
+
 ## Work with result sets
 
 A single-table projection can be updated through ExecuteResultSet. Call Update before navigating away from a changed row. Moving the cursor discards pending edits. Scrollable cursors support absolute and relative positions and enumeration of detached records. GetSqlMetaData exposes field types, sizes, precision and scale. Typed SqlTypes accessors and SetBytes / SetChars support partial field changes. SetDefault currently resolves to NULL on supported nullable columns without a declared default.
