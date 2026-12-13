@@ -195,6 +195,12 @@ try {
     catch {
         if ($_.Exception.GetBaseException().NativeError -ne 25025) { throw }
     }
+    $filters = [string[]]::new(4)
+    $filters[2] = "Order Details"
+    $filters[3] = "PK_Order"
+    if ($connection.GetSchema().Rows.Count -ne 10 -or $connection.GetSchema("Restrictions").Rows.Count -ne 21 -or
+        $connection.GetSchema("Indexes", $filters).Rows.Count -ne 1 -or
+        $connection.GetSchema("IndexColumns", $filters).Rows.Count -ne 2) { throw "Native schema collections mismatch." }
     $adapter = New-Object System.Data.SqlServerCe.SqlCeDataAdapter "SELECT * FROM Records", $connection
     $builder = New-Object System.Data.SqlServerCe.SqlCeCommandBuilder $adapter
     try {

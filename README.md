@@ -90,6 +90,10 @@ CREATE TABLE currently supports simple column declarations with explicit nullabi
 
 The writer supports plain heaps with an inline directory or one page bitmap and a simple catalog. The reader and writer support chained rows, including Unicode fields larger than one page. IMAGE and NTEXT use inline, direct and indirect long-value storage. The tests include an encrypted 7 MB image. Writes currently support one ownership bitmap group per table. Use an explicit transaction for bulk inserts. Consecutive inserts share a private database image, check unique and foreign keys as rows arrive, and rebuild affected heaps and indexes at commit or before other writes. Reads within the transaction see the pending rows. Capacity and index layout failures can surface at flush time and require rollback. Other writes still copy the database in memory. Publication uses a temporary file. The file handle is closed during replacement. Use a single writer. On Windows the default mode permits copying an open file between writes. Exclusive mode prevents shared access. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout accepts 0 to 30 seconds. Shared Read still uses the single-writer policy. Unix writable connections retain an exclusive advisory lock. Concurrent changes, file identity, permissions and crash recovery are not guaranteed. Other DDL, deeper index trees, legacy encryption modes and replication remain open.
 
+## Discover schema
+
+GetSchema() lists ten CE metadata collections. For example, `db.GetSchema("Columns", new string?[] { null, null, "Products" })` returns the columns of Products. Restrictions use exact case-insensitive matches. A null restriction leaves a field unrestricted. Provider metadata describes the CE 4 contract, including SQL types and syntax that remain on the roadmap.
+
 ## Update a DataTable
 
 For single-table queries with a primary key, SqlCeCommandBuilder can generate commands for SqlCeDataAdapter.Update. The [adapter tests](tests/AdapterTests.cs) cover original NULL values, typed row events and detection of a conflicting update.

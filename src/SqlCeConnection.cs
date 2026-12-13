@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace System.Data.SqlServerCe;
 
-public sealed class SqlCeConnection : DbConnection
+public sealed partial class SqlCeConnection : DbConnection
 {
     string connectionString = "";
     string path = "";
@@ -95,6 +95,7 @@ public sealed class SqlCeConnection : DbConnection
             }
             target = stream.Name;
             file = stream;
+            DatabaseIdentifier = Guid.NewGuid().ToString();
         }
         catch
         {
@@ -117,6 +118,7 @@ public sealed class SqlCeConnection : DbConnection
             file?.Dispose();
             file = null;
             database = null;
+            DatabaseIdentifier = null;
             OnStateChange(new(ConnectionState.Open, ConnectionState.Closed));
         }
     }

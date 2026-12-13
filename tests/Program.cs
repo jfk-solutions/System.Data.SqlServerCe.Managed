@@ -287,6 +287,7 @@ try
         Check(meta.ExecuteNonQuery() == 1, "Delete without a matching child.");
         tx.Rollback();
     }
+    SchemaTests.Run(db);
     IndexCursorTests.Run(db);
     AdapterTests.Run(db);
     ddl.CommandText = "CREATE TABLE Tree (Id bigint PRIMARY KEY, ParentId bigint, Title nvarchar(32), " +
