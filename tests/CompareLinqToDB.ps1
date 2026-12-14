@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName='Run')][string]$Provider,
     [Parameter(ParameterSetName='Run')][string]$DotNetHost = 'dotnet',
-    [Parameter(ParameterSetName='Run')][ValidateSet('Full','Focused','Regression','BulkCopy','Joins')][string]$Suite = 'Full',
+    [Parameter(ParameterSetName='Run')][ValidateSet('Full','Focused','Regression','BulkCopy','Joins','Queries')][string]$Suite = 'Full',
     [Parameter(Mandatory, ParameterSetName='Report')][string]$MicrosoftTrx,
     [Parameter(Mandatory, ParameterSetName='Report')][string]$ManagedTrx,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) "ce-linq-$([guid]::NewGuid().ToString('N'))")
@@ -41,12 +41,15 @@ function Invoke-ProviderRun([string]$Name, [string]$Library) {
 $expected = @{}
 $issues = [Collections.Generic.List[string]]::new()
 if ($PSCmdlet.ParameterSetName -eq 'Run') {
-    $count = @{ Full = 11053; Focused = 84; Regression = 335; BulkCopy = 138; Joins = 658 }[$Suite]
+    $count = @{ Full = 11053; Focused = 84; Regression = 335; BulkCopy = 138; Joins = 658; Queries = 1208 }[$Suite]
     $revision = 'bb2b8a4635e74223a6b091d5fd283696617eb15a'
     $fixtures = @('a_CreateData', 'SqlCeTests')
     if ($Suite -eq 'BulkCopy') { $fixtures = @('a_CreateData', 'Tests.xUpdate.BulkCopyTests') }
-    if ($Suite -eq 'Joins') {
+    if ($Suite -in 'Joins','Queries') {
         $fixtures = @('a_CreateData', 'Tests.Linq.JoinTests', 'Tests.Linq.ConcatUnionTests', 'Tests.Linq.RightJoinMethodTests')
+    }
+    if ($Suite -eq 'Queries') {
+        $fixtures += @('Tests.Linq.SelectQueryTests', 'Tests.Linq.WhereTests', 'Tests.Linq.PredicateTests', 'Tests.xUpdate.UpdateFromTests')
     }
     if ($Suite -eq 'Regression') {
         $fixtures += @(

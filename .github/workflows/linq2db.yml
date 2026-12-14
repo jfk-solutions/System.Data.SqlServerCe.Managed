@@ -5,7 +5,7 @@ on:
       suite:
         description: Test selection
         type: choice
-        options: [Full, Regression, Focused, BulkCopy, Joins]
+        options: [Full, Regression, Focused, BulkCopy, Joins, Queries]
         default: Full
 permissions:
   contents: read
