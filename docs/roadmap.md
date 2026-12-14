@@ -34,6 +34,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.
+- [x] Compare SQL GUID ordering and table-direct seeks for GUID, fixed and variable binary, floating-point, money, datetime, numeric, bit and character indexes. Rebuild a native typed database with Compact.
 - [x] Create and drop standalone indexes on populated tables. Verify mixed sort directions, unique enforcement, rollback and compaction with the native provider.
 - [x] Verify primary key ordering after managed edits and native duplicate rejection on managed primary and unique constraints.
 - [x] Verify managed and native foreign key checks, nullable references, restricted deletion and ON DELETE CASCADE with transaction rollback.

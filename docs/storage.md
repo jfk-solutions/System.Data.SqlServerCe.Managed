@@ -119,3 +119,9 @@ Native files can mix row layouts after tracking is enabled. A record whose colum
 The 16-bit value at catalog offset 25 is the zero-based column position used by index descriptors and row decoding. The value at offset 29 can retain gaps after disabling tracking. In native files a newly appended column can have a smaller value at offset 29 than an earlier column. INFORMATION_SCHEMA.COLUMNS reports the position at offset 25 plus one.
 
 Disabling tracking removes three fixed-width fields. Later fixed offsets decrease by their combined width. Bit and variable positions do not move within their respective sections. Index and foreign key descriptors use the low 12 bits of each part for the column position. These positions change even for variable fields.
+
+### Typed index keys
+
+CE index keys sort as unsigned byte strings. GUIDs are ordered by the last six bytes first, then the clock sequence and the three remaining fields in reverse field order. This differs from Guid.CompareTo. Numeric keys use the declared scale, a sign byte and a big-endian magnitude. Negative magnitudes are complemented. Floating-point keys invert the sign bit for nonnegative values and complement negative values.
+
+Fixed binary keys omit trailing zero padding. Variable binary keys preserve it. Both use blocks of eight bytes followed by a length or continuation byte. The empty key payload is encoded as 45 70 in hexadecimal. The typed index tests exercise actual table-direct seeks with both providers.

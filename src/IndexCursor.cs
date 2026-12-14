@@ -54,7 +54,7 @@ internal sealed class IndexCursor
         var part = parts[index];
         var column = columns[part.Ordinal];
         byte[] bytes = Sdf.KeyPart(value, column);
-        if (prefix && value is string) Array.Resize(ref bytes, bytes.Length - 5);
+        if (prefix && value is string) Array.Resize(ref bytes, bytes.Length == 2 ? 1 : bytes.Length - 5);
         if (part.Descending)
             for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
         key.AddRange(bytes);

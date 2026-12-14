@@ -34,6 +34,10 @@ if (args is ["--after-native", var nativePath])
 {
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    var typedCs = "Data Source=" + nativePath + ".typed-native.sdf";
+    TypedIndexTests.Check(typedCs);
+    using (var typed = new SqlCeEngine(typedCs)) typed.Compact(null);
+    TypedIndexTests.Check(typedCs);
     TrackingTests.CheckSchema("Data Source=" + nativePath + ".tracking-altered-native.sdf");
     TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.Write("Data Source=" + nativePath + ".tracking.sdf");
@@ -103,6 +107,15 @@ if (args is ["--after-native", var nativePath])
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
+
+string typedFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".typed-managed.sdf";
+try
+{
+    var cs = "Data Source=" + typedFile;
+    TypedIndexTests.Create(cs);
+    TypedIndexTests.Check(cs);
+}
+finally { if (args.Length == 0) File.Delete(typedFile); }
 
 string trackingFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".tracking-managed.sdf";
 try

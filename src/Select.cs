@@ -88,6 +88,7 @@ internal sealed partial class Statement
         if (b is DBNull) return 1;
         if (a is string x && b is string y)
             return StringComparer.OrdinalIgnoreCase.Compare(x.TrimEnd(' '), y.TrimEnd(' '));
+        if (a is Guid left && b is Guid right) return new SqlTypes.SqlGuid(left).CompareTo(new SqlTypes.SqlGuid(right));
         if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
         return ((IComparable)a).CompareTo(b);
     }

@@ -79,11 +79,20 @@ internal sealed partial class Sdf
                 int kind = c.Code switch
                 {
                     CeType.Int => 0, CeType.TinyInt => 1, CeType.SmallInt => 2,
-                    CeType.BigInt => 3, CeType.NVarChar => 7, CeType.VarBinary => 15,
+                    CeType.BigInt => 3, CeType.Bit => 4, CeType.Real => 5, CeType.Float => 6,
+                    CeType.NVarChar => 7, CeType.NChar => 8, CeType.UniqueIdentifier => 9,
+                    CeType.Money => 10, CeType.DateTime => 11, CeType.Numeric => 12,
+                    CeType.VarBinary => 15, CeType.Binary => 16,
                     _ => throw new NotSupportedException($"Unsupported key type {c.Code}.")
                 };
                 WriteInt32LittleEndian(stats.AsSpan(52), kind);
-                if (c.Variable) WriteInt32LittleEndian(stats.AsSpan(56), c.Size);
+                if (c.Code is CeType.NVarChar or CeType.NChar or CeType.VarBinary or CeType.Binary)
+                    WriteInt32LittleEndian(stats.AsSpan(56), c.Size);
+                if (c.Code == CeType.Numeric)
+                {
+                    stats[56] = c.Precision;
+                    stats[57] = c.Scale;
+                }
             }
         }
 
@@ -212,9 +221,32 @@ internal sealed partial class Sdf
     internal static byte[] KeyPart(object value, Column column)
     {
         if (value is DBNull) return [5];
-        if (value is string text) return CatalogSortKey(text);
-        if (value is byte[] data && column.Code == CeType.VarBinary)
+        if (value is string text) return text.TrimEnd(' ').Length == 0 ? [0x45, 0x70] : CatalogSortKey(text);
+        if (value is Guid guid)
         {
+            // SQL GUID comparison starts with the node, then the clock sequence.
+            Span<byte> raw = stackalloc byte[16];
+            guid.TryWriteBytes(raw);
+            return [0x45, .. raw[10..], .. raw[8..10], .. raw[6..8], .. raw[4..6], .. raw[..4]];
+        }
+        if (column.Code == CeType.Numeric)
+        {
+            // The column scale is implicit. Negative magnitudes use one's complement.
+            Span<byte> raw = stackalloc byte[19];
+            column.Encode(raw, value);
+            var key = new byte[18];
+            key[0] = 0x45;
+            key[1] = 0xff;
+            raw[3..].CopyTo(key.AsSpan(2));
+            key.AsSpan(2).Reverse();
+            if (raw[2] == 0)
+                for (int i = 1; i < key.Length; i++) key[i] ^= 0xff;
+            return key;
+        }
+        if (value is byte[] binary && column.Code is CeType.Binary or CeType.VarBinary)
+        {
+            ReadOnlySpan<byte> data = binary;
+            if (column.Code == CeType.Binary) data = data.TrimEnd((byte)0);
             if (data.Length == 0) return [0x45, 0x70];
             // Each eight-byte block ends with 9 for continuation or the
             // number of significant bytes in the last, zero-padded block.
@@ -224,20 +256,27 @@ internal sealed partial class Sdf
             for (int i = 0, j = 2; i < data.Length; i += 8, j += 9)
             {
                 int remaining = data.Length - i;
-                data.AsSpan(i, Math.Min(8, remaining)).CopyTo(key.AsSpan(j));
+                data.Slice(i, Math.Min(8, remaining)).CopyTo(key.AsSpan(j));
                 key[j + 8] = (byte)Math.Min(9, remaining);
             }
             return key;
         }
-        if (value is bool bit) return [bit ? (byte)0x65 : (byte)0x25];
+        if (value is bool bit) return [bit ? (byte)0x65 : (byte)0x45];
         if (value is byte b) return [0x45, b];
-        if (column.Code is not (CeType.Int or CeType.SmallInt or CeType.BigInt or CeType.Money or CeType.DateTime))
+        if (column.Code is not (CeType.Int or CeType.SmallInt or CeType.BigInt or CeType.Money or CeType.DateTime
+            or CeType.Real or CeType.Float))
             throw new NotSupportedException($"Unsupported index type {column.Code}.");
         byte[] part = new byte[1 + column.Size];
         part[0] = 0x45;
         column.Encode(part.AsSpan(1), value);
         part.AsSpan(1).Reverse();
-        part[1] ^= 128;
+        if (column.Code is CeType.Real or CeType.Float && (part[1] & 128) != 0)
+        {
+            // Normalize negative zero and reverse the order of negative IEEE magnitudes.
+            if (part[1] == 128 && part.AsSpan(2).IndexOfAnyExcept((byte)0) < 0) return part;
+            for (int i = 1; i < part.Length; i++) part[i] ^= 0xff;
+        }
+        else part[1] ^= 128;
         return part;
     }
 

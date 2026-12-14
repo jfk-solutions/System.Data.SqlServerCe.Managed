@@ -678,3 +678,9 @@ $trackingCs = "Data Source=$Database.tracking.sdf"
 Copy-Item -LiteralPath "$Database.tracking.sdf" -Destination "$Database.tracking-native.sdf"
 [TrackingTests]::Write("Data Source=$Database.tracking-native.sdf")
 Write-Output 'Native change tracking metadata, context and tombstones passed.'
+
+Add-Type -Path "$PSScriptRoot/TypedIndexTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[TypedIndexTests]::Check("Data Source=$Database.typed-managed.sdf")
+[TypedIndexTests]::Create("Data Source=$Database.typed-native.sdf")
+Write-Output 'Native typed index seeks and GUID order passed.'
