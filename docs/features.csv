@@ -235,8 +235,8 @@ Managed,InsertSelect,Passed
 Managed,MultiValues,Passed
 Managed,PreparedBatch,Passed
 Managed,ResultSetInsert,Passed
-Managed,View,NotSupported
-Managed,Trigger,NotSupported
+Managed,View,Passed
+Managed,Trigger,Passed
 Managed,ForeignKey,Passed
 Managed,Alter,Passed
 Managed,Rename,Passed
