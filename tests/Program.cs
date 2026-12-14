@@ -34,6 +34,7 @@ if (args is ["--after-native", var nativePath])
 {
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    TypedIndexTests.CheckLocalized("Data Source=" + nativePath + ".localized.sdf");
     var typedCs = "Data Source=" + nativePath + ".typed-native.sdf";
     TypedIndexTests.Check(typedCs);
     using (var typed = new SqlCeEngine(typedCs)) typed.Compact(null);
@@ -757,10 +758,24 @@ try
     Check(verifySplit.Verify(VerifyOption.Enhanced), "Verify native prefix-compressed split index.");
     using var db = new SqlCeConnection("Data Source=" + split);
     db.Open();
+    void CheckSplitRange()
+    {
+        using var direct = new SqlCeCommand("Items", db)
+            { CommandType = CommandType.TableDirect, IndexName = "PK__Items__0000000000000006" };
+        direct.SetRange(DbRangeOptions.Default, [900L], [910L]);
+        using var reader = direct.ExecuteReader();
+        Check(reader.Seek(DbSeekOptions.FirstEqual, 905L) && reader.Read() && reader.GetInt64(0) == 905,
+            "Seek in later index leaf.");
+        for (long i = 906; i <= 910; i++)
+            Check(reader.Read() && reader.GetInt64(0) == i, "Later leaf range.");
+        Check(!reader.Read(), "Read past later leaf range.");
+    }
+    CheckSplitRange();
     using var query = new SqlCeCommand("UPDATE Items SET Id = -50 WHERE Id = 500", db);
     Check(query.ExecuteNonQuery() == 1, "Rebuild native split index.");
     query.CommandText = "INSERT INTO Items VALUES(500, 7)";
     Check(query.ExecuteNonQuery() == 1, "Insert into split index.");
+    CheckSplitRange();
     query.CommandText = "INSERT INTO Items VALUES(950, 1)";
     try { query.ExecuteNonQuery(); throw new Exception("Duplicate in later leaf accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25016) { }

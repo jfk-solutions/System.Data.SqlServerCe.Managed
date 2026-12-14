@@ -461,7 +461,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 binding.Rows.Insert(target, source);
                 Move(target);
             }
-            else table.Rows[position].ItemArray = projected!;
+            else
+            {
+                Index?.Forget(table.Rows[position]);
+                table.Rows[position].ItemArray = projected!;
+            }
             for (int i = 0; i < FieldCount; i++)
                 if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);
             binding.Rows[position] = new(source.Id, heap.Rows[index]);

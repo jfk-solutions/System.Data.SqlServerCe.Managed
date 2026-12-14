@@ -42,6 +42,47 @@ public static class TypedIndexTests
         }
     }
 
+    // Only the original runtime creates these weights. The reader can use
+    // them without knowing how to generate non-ASCII collation keys.
+    public static void CreateLocalized(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs + ";Locale Identifier=1033")) engine.CreateDatabase();
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = c.CreateCommand())
+            {
+                foreach (string sql in new[] {
+                    "CREATE TABLE Labels (Title nvarchar(32), CONSTRAINT IXLabel PRIMARY KEY(Title))",
+                    "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
+                    "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')" })
+                {
+                    q.CommandText = sql;
+                    q.ExecuteNonQuery();
+                }
+            }
+        }
+    }
+
+    public static void CheckLocalized(string cs)
+    {
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = new SqlCeCommand("Labels", c) { CommandType = CommandType.TableDirect, IndexName = "IXLabel" })
+            {
+                q.SetRange(DbRangeOptions.Default, new object[] { "A" }, new object[] { "D" });
+                using (var r = q.ExecuteReader())
+                {
+                    if (!r.Read() || r.GetString(0) != "\u00c4pfel" ||
+                        !r.Seek(DbSeekOptions.FirstEqual, "Bravo") || !r.Read() || r.GetString(0) != "Bravo" ||
+                        !r.Read() || r.GetString(0) != "Caf\u00e9" || r.Read())
+                        throw new Exception("Localized index range or seek failed.");
+                }
+            }
+        }
+    }
+
     public static void Check(string cs)
     {
         using (var engine = new SqlCeEngine(cs))

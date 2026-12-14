@@ -6,7 +6,7 @@ internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null);
     readonly record struct Reference(string? Source, string Name);
-    readonly record struct Row(object[] Values, int Index);
+    readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false);
 
     static Field[] Fields(string source, Column[] columns) =>
@@ -59,7 +59,8 @@ internal sealed partial class Statement
             return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null, IsSchema: true);
         }
         if (!command.Connection!.ProtectRead(table)) throw new RefreshQueryException();
-        var heap = db.Table(table, false);
+        bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
+        var heap = db.Table(table, false, indexed ? new List<int>() : null);
         return new(Fields(Alias() ?? table, heap.Columns),
             heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
     }
@@ -430,10 +431,7 @@ internal sealed partial class Statement
         {
             var cursor = db.OpenIndex(source.Heap!, command.IndexName, command.Range);
             result.ExtendedProperties["Index"] = cursor;
-            rows = rows.Select(row => (Row: row, Key: cursor.Key(row.Values)))
-                .Where(pair => cursor.Includes(pair.Key, pair.Row.Values))
-                .OrderBy(pair => pair.Key, Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y)))
-                .Select(pair => pair.Row);
+            rows = db.ScanIndex(source.Heap!, cursor).Select(entry => new Row(entry.Values, entry.Index, entry.Key));
         }
         else if (command.Range != null) throw IndexCursor.MissingIndex();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
@@ -538,7 +536,8 @@ internal sealed partial class Statement
             var values = indices.Select(i => row.Values[i]).ToArray();
             if (seen != null && !seen.Add(values)) continue;
             binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), source.Heap!.Rows[row.Index]));
-            result.Rows.Add(values);
+            var added = result.Rows.Add(values);
+            if (row.IndexKey != null) ((IndexCursor)result.ExtendedProperties["Index"]!).Remember(added, row.IndexKey);
             if (result.Rows.Count == limit) break;
         }
         return result;

@@ -81,6 +81,7 @@ internal sealed class Heap
 {
     internal Sdf.LargeValues? LongValues { get; init; }
     internal string? Name { get; init; }
+    internal List<int>? Pointers { get; init; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
     internal readonly List<byte[]> Rows;

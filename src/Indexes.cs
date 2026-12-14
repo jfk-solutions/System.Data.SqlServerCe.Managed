@@ -188,7 +188,48 @@ internal sealed partial class Sdf
         var row = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) && Same(Name(r, 1), name))
             ?? throw new SqlCeException(new SqlCeError(0, -2147217867,
                 $"The specified index does not exist. [ {name} ]", [name, "", ""]));
-        return new IndexCursor(ReadParts(row, heap.Columns), heap.Columns, range);
+        return new IndexCursor(name, ReadParts(row, heap.Columns), heap.Columns, range);
+    }
+
+    internal IEnumerable<(int Index, object[] Values, byte[] Key)> ScanIndex(Heap heap, IndexCursor cursor)
+    {
+        if (heap.Pointers == null)
+        {
+            // Unflushed transaction rows have no physical pointer yet.
+            var pending = heap.Rows.Select((bytes, i) => (Index: i, Values: heap.Decode(bytes)))
+                .Select(r => (r.Index, r.Values, Key: cursor.Key(r.Values)))
+                .Where(r => cursor.Includes(r.Key, r.Values))
+                .OrderBy(r => r.Key, Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)));
+            foreach (var item in pending) yield return item;
+            yield break;
+        }
+
+        var descriptor = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) &&
+            Same(Name(r, 1), cursor.Name)) ?? throw new DBConcurrencyException("Index no longer exists.");
+        var root = pages[Int(descriptor, 55)];
+        var offsets = new Dictionary<int, int>(heap.Pointers.Count);
+        for (int i = 0; i < heap.Pointers.Count; i++) offsets.Add(heap.Pointers[i], i);
+        var leaves = IndexLeaves(root);
+        int start = 0;
+        // A partial bound can match identical prefixes on adjacent leaves.
+        // Skip a leaf only when the following separator is strictly below it.
+        if (leaves.Count > 1)
+            foreach (var separator in IndexEntries(root, branch: true))
+            {
+                if (cursor.RangePosition(separator.Key) >= 0) break;
+                start++;
+            }
+        for (int i = start; i < leaves.Count; i++)
+        foreach (var entry in IndexEntries(leaves[i]))
+        {
+            int position = cursor.RangePosition(entry.Key);
+            if (position < 0) continue;
+            if (position > 0) yield break;
+            if (!offsets.Remove(entry.Pointer, out int index))
+                throw new InvalidDataException("Invalid or duplicate index pointer.");
+            var values = heap.Decode(heap.Rows[index]);
+            if (cursor.Includes(entry.Key, values)) yield return (index, values, entry.Key);
+        }
     }
 
     static IndexPart[] ReadParts(byte[] row, Column[] columns)

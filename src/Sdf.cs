@@ -238,7 +238,7 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r))).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
-            Name = name,
+            Name = name, Pointers = pointers,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
         heap.ExpandOlderRows();

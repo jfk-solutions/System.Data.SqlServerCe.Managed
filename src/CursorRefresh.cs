@@ -14,7 +14,7 @@ public partial class SqlCeResultSet
             var db = connection.Snapshot(transaction, false);
             if (binding.Revision == db.Revision) return;
             var slots = binding.Slots(db, table.TableName);
-            var heap = db.Table(table.TableName, false);
+            var heap = db.Table(table.TableName, false, Index == null ? null : new List<int>());
             if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
 
             // Scrollable SQL queries retain their original keyset even when an
@@ -26,15 +26,15 @@ public partial class SqlCeResultSet
             IEnumerable<int> indices = dynamicScan
                 ? Enumerable.Range(0, heap.Rows.Count)
                 : previous.Select(row => slots.Find(row.Id, heap.Rows.Count)).Where(i => i >= 0);
-            var rows = indices.Select(i => (Source: new SourceRow(slots.Id(i), heap.Rows[i]),
-                    Values: heap.Decode(heap.Rows[i])))
-                .Where(row => !dynamicScan || binding.Scan == null || binding.Scan(row.Values))
-                .Select(row => (row.Source, Values: binding.Ordinals.Select(i => row.Values[i]).ToArray()));
+            IEnumerable<(SourceRow Source, object[] Values, byte[]? Key)> rows;
             if (Index is { } cursor)
-                rows = rows.Select(row => (Row: row, Key: cursor.Key(row.Values)))
-                    .Where(pair => cursor.Includes(pair.Key, pair.Row.Values))
-                    .OrderBy(pair => pair.Key, Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y)))
-                    .Select(pair => pair.Row);
+                rows = db.ScanIndex(heap, cursor).Select(entry =>
+                    (new SourceRow(slots.Id(entry.Index), heap.Rows[entry.Index]), entry.Values, (byte[]?)entry.Key));
+            else
+                rows = indices.Select(i => (Source: new SourceRow(slots.Id(i), heap.Rows[i]),
+                        Values: heap.Decode(heap.Rows[i])))
+                    .Where(row => !dynamicScan || binding.Scan == null || binding.Scan(row.Values))
+                    .Select(row => (row.Source, binding.Ordinals.Select(i => row.Values[i]).ToArray(), (byte[]?)null));
             var refreshed = rows.ToArray();
             var positions = new Dictionary<long, int>(refreshed.Length);
             for (int i = 0; i < refreshed.Length; i++) positions.Add(refreshed[i].Source.Id, i);
@@ -54,10 +54,11 @@ public partial class SqlCeResultSet
             previous.Clear();
             for (int i = 0; i < refreshed.Length; i++)
             {
-                var (source, values) = refreshed[i];
+                var (source, values, key) = refreshed[i];
                 if (!old.TryGetValue(source.Id, out var row)) row = table.NewRow();
                 else if (table.Rows[i] != row) table.Rows.Remove(row);
                 row.ItemArray = values;
+                if (key != null) Index!.Remember(row, key);
                 if (row.RowState == DataRowState.Detached) table.Rows.InsertAt(row, i);
                 previous.Add(source);
             }

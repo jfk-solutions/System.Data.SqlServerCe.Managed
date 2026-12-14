@@ -82,6 +82,28 @@ static class IndexCursorTests
             cursor.Close();
             tx.Rollback();
         }
+        using (var pending = db.BeginTransaction())
+        using (var add = new SqlCeCommand("INSERT INTO Codes VALUES(2,'pending',0)", db, pending))
+        using (var scan = new SqlCeCommand("Codes", db, pending) { CommandType = CommandType.TableDirect, IndexName = "PK_Codes" })
+        {
+            add.ExecuteNonQuery();
+            using (var reader = scan.ExecuteReader())
+                Check(reader.Seek(DbSeekOptions.FirstEqual, 2) && reader.Read() && reader.GetString(1) == "pending",
+                    "Unflushed row is absent from transaction index.");
+            pending.Rollback();
+        }
+        using (var live = new SqlCeCommand("Codes", db) { CommandType = CommandType.TableDirect, IndexName = "PK_Codes" })
+        {
+            live.SetRange(DbRangeOptions.Default, [3], [5]);
+            using var cursor = live.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Sensitive);
+            Check(cursor.ReadFirst() && cursor.GetString(1) == "aa", "Initial indexed cursor.");
+            ddl.CommandText = "UPDATE Codes SET Id=4 WHERE Id=5";
+            ddl.ExecuteNonQuery();
+            Check(cursor.Seek(DbSeekOptions.FirstEqual, 4) && cursor.Read() && cursor.GetString(1) == "bbb",
+                "Refreshed cursor kept a stale index key.");
+            ddl.CommandText = "UPDATE Codes SET Id=5 WHERE Id=4";
+            ddl.ExecuteNonQuery();
+        }
         ddl.CommandText = "SELECT Label FROM Codes WHERE Value1 = 15";
         Check((string)ddl.ExecuteScalar()! == "ab", "Seek updated the wrong row.");
     }

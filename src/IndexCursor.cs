@@ -18,6 +18,10 @@ internal sealed record KeyRange(DbRangeOptions Options, object[]? Start, object[
 
 internal sealed class IndexCursor
 {
+    internal string Name { get; }
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]> keys = new();
+    internal void Remember(DataRow row, byte[] key) => keys.AddOrUpdate(row, key);
+    internal void Forget(DataRow row) => keys.Remove(row);
     readonly IndexPart[] parts;
     readonly Column[] columns;
     readonly DbRangeOptions options;
@@ -29,8 +33,9 @@ internal sealed class IndexCursor
     static SqlCeException Invalid(int code, string message) =>
         new(new SqlCeError(code, -2147024809, message, ["", "", ""]));
 
-    internal IndexCursor(IndexPart[] parts, Column[] columns, KeyRange? range)
+    internal IndexCursor(string name, IndexPart[] parts, Column[] columns, KeyRange? range)
     {
+        Name = name;
         this.parts = parts;
         this.columns = columns;
         if (range == null) return;
@@ -86,16 +91,19 @@ internal sealed class IndexCursor
     static int Compare(byte[] key, byte[] bound) =>
         key.AsSpan(0, Math.Min(key.Length, bound.Length)).SequenceCompareTo(bound);
 
-    internal bool Includes(byte[] key, object[] values)
+    internal int RangePosition(byte[] key)
     {
-        if (options.HasFlag(DbRangeOptions.ExcludeNulls) && parts.Any(p => values[p.Ordinal] is DBNull))
-            return false;
         if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0)
-            return Compare(key, start!) == 0;
+            return Compare(key, start!);
         if (start != null && Compare(key, start) < (options.HasFlag(DbRangeOptions.ExclusiveStart) ? 1 : 0))
-            return false;
-        return end == null || Compare(key, end) <= (options.HasFlag(DbRangeOptions.ExclusiveEnd) ? -1 : 0);
+            return -1;
+        if (end != null && Compare(key, end) > (options.HasFlag(DbRangeOptions.ExclusiveEnd) ? -1 : 0))
+            return 1;
+        return 0;
     }
+
+    internal bool Includes(byte[] key, object[] values) => RangePosition(key) == 0 &&
+        (!options.HasFlag(DbRangeOptions.ExcludeNulls) || !parts.Any(p => values[p.Ordinal] is DBNull));
 
     internal int InsertionPoint(DataTable table, object[] values)
     {
@@ -110,7 +118,7 @@ internal sealed class IndexCursor
         while (lo < hi)
         {
             int mid = lo + (hi - lo) / 2;
-            int cmp = Compare(Key(table.Rows[mid].ItemArray!), bound);
+            int cmp = Compare(keys.GetValue(table.Rows[mid], r => Key(r.ItemArray!)), bound);
             if (cmp < 0 || upper && cmp == 0) lo = mid + 1;
             else hi = mid;
         }
