@@ -578,6 +578,18 @@ internal sealed partial class Statement
 
         switch (verb)
         {
+            case "SAVEPOINT":
+            case "ROLLBACK":
+            case "RELEASE":
+            {
+                if (verb == "ROLLBACK") Require("TO");
+                if (verb != "SAVEPOINT") Take("SAVEPOINT");
+                string point = Identifier();
+                Take(";");
+                if (position != tokens.Count) throw Syntax();
+                connection.ExecuteSavepoint(command.EffectiveTransaction, verb, point);
+                return (new DataTable(), -1);
+            }
             case "SET":
                 Require("IDENTITY_INSERT");
                 string target = Identifier();

@@ -348,6 +348,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void ResetTransaction()
     {
+        savepoints.Clear();
         reserved.Clear();
         reseeded.Clear();
         transactionIdentity = null;

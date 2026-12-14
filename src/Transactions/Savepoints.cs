@@ -1,0 +1,46 @@
+namespace System.Data.SqlServerCe;
+
+public sealed partial class SqlCeConnection
+{
+    // One stack per transaction session. A null image marks a point before
+    // the first write, when a read-committed peer may still publish changes.
+    sealed record Savepoint(string Name, Sdf? Image, decimal? Last,
+        (string Name, long Id)? Target, Dictionary<long, IdentityCounter> Counters,
+        HashSet<long> Reseeded, Guid Context);
+
+    readonly List<Savepoint> savepoints = [];
+
+    internal void ExecuteSavepoint(SqlCeTransaction? tx, string operation, string name)
+    {
+        CheckTransaction(tx);
+        if (tx == null) throw new InvalidOperationException("Savepoints require an explicit transaction.");
+        if (Cursors.Any()) throw new InvalidOperationException("Close active cursors before changing savepoints.");
+        if (operation == "SAVEPOINT")
+        {
+            pending?.FlushInserts();
+            var copy = pending == null ? null : WritableCopy(pending);
+            savepoints.Add(new(name, copy, transactionIdentity, transactionTarget, new(reserved),
+                new(reseeded), tx.TrackingContext));
+            return;
+        }
+
+        int index = savepoints.FindLastIndex(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) throw new InvalidOperationException($"Unknown savepoint '{name}'.");
+        if (operation == "ROLLBACK")
+        {
+            var point = savepoints[index];
+            // Retain writer ownership and all acquired locks. The baseline
+            // was refreshed when this session obtained the writer lock.
+            pending = point.Image == null ? null : WritableCopy(point.Image);
+            transactionIdentity = point.Last;
+            transactionTarget = point.Target;
+            reserved.Clear();
+            foreach (var item in point.Counters) reserved.Add(item.Key, item.Value);
+            reseeded.Clear();
+            reseeded.UnionWith(point.Reseeded);
+            tx.TrackingContext = point.Context;
+            index++; // ROLLBACK TO keeps the named point available for reuse.
+        }
+        savepoints.RemoveRange(index, savepoints.Count - index);
+    }
+}

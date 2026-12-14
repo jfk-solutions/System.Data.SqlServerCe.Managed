@@ -35,6 +35,38 @@ static class IsolationTests
                 other.ExecuteNonQuery();
             }
 
+            Execute("CREATE TABLE Markers (Id int IDENTITY PRIMARY KEY, V int)");
+            using (var tx = a.BeginTransaction())
+            {
+                using var change = new SqlCeCommand("", a, tx);
+                void Run(string sql) { change.CommandText = sql; change.ExecuteNonQuery(); }
+                object? Get(string sql) { change.CommandText = sql; return change.ExecuteScalar(); }
+                Run("SAVEPOINT initial");
+                Execute("INSERT INTO Markers(V) VALUES(5)");
+                Run("INSERT INTO Markers(V) VALUES(6)");
+                Run("SAVEPOINT [Before Change]");
+                Run("UPDATE Markers SET V=30 WHERE Id=2");
+                Run("SAVEPOINT [Before Change]");
+                Run("DROP TABLE Markers");
+                Run("ROLLBACK TO SAVEPOINT [before change]");
+                Check(Get("SELECT V FROM Markers WHERE Id=2") is 30, "Savepoint DDL rollback.");
+                Run("RELEASE SAVEPOINT [Before Change]");
+                Run("ROLLBACK TO [Before Change]");
+                Check(Get("SELECT V FROM Markers WHERE Id=2") is 6, "Outer savepoint.");
+                Run("INSERT INTO Markers(V) VALUES(7)");
+                Run("ROLLBACK TO [Before Change]");
+                Check(Get("SELECT @@IDENTITY") is 2m, "Restored identity.");
+                Run("ROLLBACK TO initial");
+                Check(Get("SELECT COUNT(*) FROM Markers") is 1, "Savepoint lost a peer commit.");
+                try { Run("RELEASE [Before Change]"); throw new Exception("Stale savepoint."); }
+                catch (InvalidOperationException) { }
+                Run("INSERT INTO Markers(V) VALUES(9)");
+                Run("RELEASE initial");
+                tx.Commit(CommitMode.Immediate);
+            }
+            other.CommandText = "SELECT V FROM Markers WHERE Id=2";
+            Check(other.ExecuteScalar() is 9, "Commit after savepoint rollback.");
+
             Execute("CREATE TABLE Parents (Id int PRIMARY KEY, V int)");
             Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE ON UPDATE CASCADE)");
             Execute("INSERT INTO Parents VALUES(1,10)");

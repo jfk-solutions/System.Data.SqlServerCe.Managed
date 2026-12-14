@@ -195,3 +195,7 @@ ORDER BY Team, Position
 - Windows are top-level SELECT expressions. Use a derived table to filter a computed rank. The engine buffers the filtered rows and sorts each partition in memory. Large windows can require substantial memory. The result is read-only.
 
 The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggregate frames, offset functions and saving results with INSERT SELECT.
+
+### SQL savepoints
+
+Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
