@@ -87,6 +87,8 @@ The larger cache can hold the encoded snapshot for this table. With a smaller bu
 
 ### Exclusive shadow commit comparison
 
+At `059e922` the [default run](../docs/providers-x86.csv) took 67.78 ms for an update and 61.51 ms for a delete. The [exclusive run](../docs/shadow-x86.csv) took 3.21 ms and 2.17 ms respectively. These are medians of three timed runs on Windows ARM64 under x86 emulation.
+
 Run the same one-million-row workload first with the default publication policy and then with [exclusive shadow commits](../docs/storage.md#exclusive-shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
 
 ```powershell
