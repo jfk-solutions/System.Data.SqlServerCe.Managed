@@ -10,7 +10,8 @@
     <PackageTags>sqlce;sdf;ado.net;sql-server-compact</PackageTags>
     <RepositoryUrl>https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
+    <PackageProjectUrl>https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

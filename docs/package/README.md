@@ -22,3 +22,5 @@ The example requires a new file path. For an existing supported CE 4 file, skip 
 Writes are deferred by default in preview 5. Connections in the same process see committed changes immediately. Close all connections before copying an SDF. For a durable write before close use a writing transaction and call `Commit(CommitMode.Immediate)`. A crash can lose changes awaiting publication. Applications requiring the previous synchronous behavior can call `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SynchronousWrites", true)` before opening the first connection.
 
 See the [migration guide](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md) and [compatibility roadmap](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/roadmap.md).
+
+Independent project under the [MIT license](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/LICENSE). Microsoft software is distributed separately under its own terms.

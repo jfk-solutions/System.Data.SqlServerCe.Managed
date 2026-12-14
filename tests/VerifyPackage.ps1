@@ -37,6 +37,10 @@ try {
         if ($spec.package.metadata.id -cne $id -or $spec.GetElementsByTagName('dependency').Count) {
             throw "Unexpected package identity or dependencies."
         }
+        $license = $spec.package.metadata.license
+        if ($license.type -cne 'expression' -or $license.InnerText -cne 'MIT') {
+            throw "Expected an MIT license expression."
+        }
         $stream = $zip.GetEntry("lib/net8.0/$assembly").Open()
         $memory = [IO.MemoryStream]::new()
         try {

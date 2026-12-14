@@ -1,5 +1,13 @@
 # System.Data.SqlServerCe.Managed
 
+[![NuGet local preview](https://img.shields.io/badge/NuGet-local%20preview-004880?logo=nuget)](#local-nuget-preview)
+[![.NET 8+](https://img.shields.io/badge/.NET-8%2B-512BD4?logo=dotnet)](src/System.Data.SqlServerCe.csproj)
+[![Interoperability tests](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-087965)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-jogibear9988-b82d72?logo=githubsponsors)](https://github.com/sponsors/jogibear9988)
+
+[Project site](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/) · [Migration](docs/migration.md) · [Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md)
+
 A fully managed implementation of SQL Server Compact for .NET, targeting Windows, Linux and macOS. The goal is to replace the reference to System.Data.SqlServerCe while keeping existing namespaces, application code and SDF files.
 
 **Experimental.** Compatibility is in development. Use disposable copies of databases. See the [implementation plan](docs/roadmap.md) for release criteria.
@@ -14,7 +22,23 @@ dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 
 Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.5`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
 
-## Reference material
+## Source layout
+
+The [SDK project](src/System.Data.SqlServerCe.csproj) builds one assembly. All folders retain the same namespace.
+
+| Directory | Responsibilities |
+| --- | --- |
+| [Provider](src/Provider) | ADO.NET connections, commands, adapters, readers and result sets |
+| [Sql](src/Sql) | Query execution, expressions, functions and type conversions |
+| [Schema](src/Schema) | Catalog, DDL, constraints, identities and statistics |
+| [Storage](src/Storage) | SDF pages, encryption, heaps, large values and maintenance |
+| [Indexes](src/Indexes) | Index reads, key encoding and indexed row writes |
+| [Transactions](src/Transactions) | Isolation, enlistment, file sharing and deferred writes |
+| [Tracking](src/Tracking) | Change tracking, upgrades and cleanup |
+
+## License and reference material
+
+The project is available under the [MIT license](LICENSE). This is an independent implementation. Microsoft does not sponsor or endorse this project. The license covers this project's contributions. Microsoft software used for comparison is distributed separately under its own terms.
 
 We study the [Go reader](https://github.com/jamestjat/sqlce/tree/c4362d519f8002d9b627f956f6b2fb60efedcbcc) and [C++ reader](https://github.com/boykopovar/sqlce/tree/b5bade934794a0763ffaa370512c03ab9ce5b60e) for file format information. The implementation is written in C#. Microsoft's SQL Server Compact 4.0 provider is the compatibility reference for Windows integration tests.
 
