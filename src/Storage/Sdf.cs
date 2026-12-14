@@ -326,13 +326,19 @@ internal sealed partial class Sdf
         return heads;
     }
 
-    static string Name(byte[] r, int index)
+    static ReadOnlySpan<byte> NameBytes(byte[] r, int index, out Encoding encoding)
     {
         int start = 93 + (Short(r, 73 + index * 2) & 0x7fff);
         int end = index == 9 ? r.Length : 93 + (Short(r, 75 + index * 2) & 0x7fff);
         if (start >= end || end > r.Length) throw new InvalidDataException("Invalid catalog name.");
-        return ((Short(r, 73 + index * 2) & 0x8000) != 0 ? Encoding.Latin1 : Encoding.Unicode)
-            .GetString(r, start, end - start).TrimEnd('\0');
+        encoding = (Short(r, 73 + index * 2) & 0x8000) != 0 ? Encoding.Latin1 : Encoding.Unicode;
+        return r.AsSpan(start, end - start);
+    }
+
+    static string Name(byte[] r, int index)
+    {
+        var bytes = NameBytes(r, index, out var encoding);
+        return encoding.GetString(bytes).TrimEnd('\0');
     }
 
     internal Heap Table(string name, bool write, List<int>? pointers = null, bool indexOnly = false, bool pointWrite = false)

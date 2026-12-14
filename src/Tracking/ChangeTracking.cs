@@ -82,7 +82,24 @@ internal sealed record TrackingDefinition(string Table, TrackingOptions Options,
 internal sealed partial class Sdf
 {
     internal const string TrackingTable = "__sysOCSTrackedObjects";
-    internal bool HasTable(string table) => catalog.Any(r => Short(r, 15) == 1 && Same(Name(r, 1), table));
+    internal bool HasTable(string table)
+    {
+        Span<char> name = stackalloc char[129];
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 1) continue;
+            var bytes = NameBytes(row, 1, out var encoding);
+            if (encoding.GetCharCount(bytes) > name.Length)
+            {
+                if (Same(Name(row, 1), table)) return true;
+                continue;
+            }
+            int count = encoding.GetChars(bytes, name);
+            ReadOnlySpan<char> decoded = name[..count];
+            if (decoded.TrimEnd('\0').Equals(table, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
     internal long LastCsn => HasTable("__sysTxCommitSequence")
         ? Math.Max(0, ReadInt64LittleEndian(pages[0].AsSpan(176)) - 1) : 0;
 

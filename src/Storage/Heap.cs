@@ -92,7 +92,7 @@ internal sealed class Heap
     internal readonly int RowVersionOrdinal;
     internal readonly List<byte[]> Rows;
     internal readonly byte[]? Root;
-    readonly int bitStart, fixedStart, directory, payload;
+    readonly int bitStart, fixedStart, directory, payload, encodeCapacity;
     readonly int[]? storageOrder;
 
     // ALTER COLUMN moves a converted field to the end of its section.
@@ -118,19 +118,21 @@ internal sealed class Heap
         fixedStart = bitStart + (columns.Count(c => c.Bit) + 7) / 8;
         for (;;)
         {
-            int variables = 0, bits = 0, bytes = 0;
+            int variables = 0, bits = 0, bytes = 0, variableBytes = 0;
             bool valid = true;
             for (int j = 0; j < columns.Length; j++)
             {
                 var c = columns[storageOrder == null ? j : storageOrder[j]];
                 _ = c.Type;
                 if (c.Position != (c.Bit ? bits++ : c.Variable ? variables++ : bytes)) { valid = false; break; }
-                if (!c.Variable && !c.Bit) bytes += c.Size;
+                if (c.Variable) variableBytes += c.Long ? 256 : c.Size;
+                else if (!c.Bit) bytes += c.Size;
             }
             if (valid)
             {
                 directory = fixedStart + bytes;
                 payload = directory + 2 * variables;
+                encodeCapacity = Math.Max(payload, Math.Min(8068, payload + variableBytes));
                 break;
             }
             if (storageOrder != null) throw new NotSupportedException("Unsupported column layout.");
@@ -371,9 +373,15 @@ internal sealed class Heap
 
     internal byte[] Encode(object[] values, byte[]? previous = null, object[]? original = null)
     {
-        var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Long ? 256 : c.Size))];
-        WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
-        row.AsSpan(8, bitStart - 8).Fill(255);
+        // The returned record owns its bytes. Small variable rows need only
+        // one allocation and the header, null fields and padding start at zero.
+        byte[]? buffer = null;
+        Span<byte> row = payload != directory && encodeCapacity <= 512
+            ? stackalloc byte[encodeCapacity] : (buffer = new byte[encodeCapacity]);
+        if (buffer == null) row.Clear();
+        bool hasVariable = false;
+        WriteInt32LittleEndian(row.Slice(4), Columns.Length);
+        row.Slice(8, bitStart - 8).Fill(255);
         int end = payload;
         for (int slot = 0; slot < values.Length; slot++)
         {
@@ -381,20 +389,21 @@ internal sealed class Heap
             var c = Columns[i];
             object value = values[i];
             if (c.Variable)
-                WriteUInt16LittleEndian(row.AsSpan(directory + c.Position * 2), (ushort)(end - payload));
+                WriteUInt16LittleEndian(row.Slice(directory + c.Position * 2), (ushort)(end - payload));
             if (value is DBNull)
             {
                 if (!c.Nullable) throw new NoNullAllowedException(c.Name);
                 continue;
             }
             row[8 + i / 8] &= (byte)~(1 << (i % 8));
+            hasVariable |= c.Variable;
             if (c.Long && previous != null && original != null && SameLongValue(original[i], value))
             {
                 var descriptor = VariableData(previous, c, out bool compressed);
                 if (compressed)
-                    WriteUInt16LittleEndian(row.AsSpan(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
+                    WriteUInt16LittleEndian(row.Slice(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
                 CheckLength(end + descriptor.Length);
-                descriptor.CopyTo(row.AsSpan(end));
+                descriptor.CopyTo(row.Slice(end));
                 end += descriptor.Length;
                 continue;
             }
@@ -403,30 +412,34 @@ internal sealed class Heap
                 if ((bool)value) row[bitStart + c.Position / 8] |= (byte)(1 << (c.Position % 8));
             }
             else if (!c.Variable)
-                c.Encode(row.AsSpan(fixedStart + c.Position, c.Size), value);
+                c.Encode(row.Slice(fixedStart + c.Position, c.Size), value);
             else
             {
-                byte[] bytes;
-                if (c.Code == CeType.NVarChar && value is string text && text.All(ch => ch <= 255))
+                if (c.Code == CeType.NVarChar && value is string text)
                 {
                     if (text.Length > c.Size / 2) throw new ArgumentException($"Value too long for {c.Name}.");
-                    bytes = Encoding.Latin1.GetBytes(text);
-                    WriteUInt16LittleEndian(row.AsSpan(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
+                    bool narrow = !text.AsSpan().ContainsAnyExceptInRange((char)0, (char)255);
+                    if (narrow)
+                        WriteUInt16LittleEndian(row.Slice(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
+                    CheckLength(end + (narrow ? text.Length : text.Length * 2));
+                    end += (narrow ? Encoding.Latin1 : Encoding.Unicode).GetBytes(text, row[end..]);
                 }
-                else bytes = value is string s ? Encoding.Unicode.GetBytes(s) : (byte[])value;
-                if (c.Long) bytes = LongValues!.Write(bytes);
-                if (bytes.Length > c.Size) throw new ArgumentException($"Value too long for {c.Name}.");
-                CheckLength(end + bytes.Length);
-                bytes.CopyTo(row, end);
-                end += bytes.Length;
+                else
+                {
+                    var bytes = value is string s ? Encoding.Unicode.GetBytes(s) : (byte[])value;
+                    if (c.Long) bytes = LongValues!.Write(bytes);
+                    if (bytes.Length > c.Size) throw new ArgumentException($"Value too long for {c.Name}.");
+                    CheckLength(end + bytes.Length);
+                    bytes.CopyTo(row[end..]);
+                    end += bytes.Length;
+                }
             }
         }
         // Inserts with only NULL variable fields omit the directory. An
         // update retains an existing directory even after clearing its last value.
-        if (end == payload && (previous == null || previous.Length == directory) &&
-            !Columns.Where((c, i) => c.Variable && values[i] != DBNull.Value).Any())
+        if (!hasVariable && (previous == null || previous.Length == directory))
             end = directory;
         CheckLength(end);
-        return row[..end];
+        return buffer != null && end == buffer.Length ? buffer : row[..end].ToArray();
     }
 }
