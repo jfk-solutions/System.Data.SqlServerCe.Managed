@@ -478,7 +478,7 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.
 
-In the [14 December 2026 full comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49310598552) at `9be950c`, the managed provider passed **all 10,919 cases that passed on Microsoft SQL CE 4**. The [fixture breakdown](docs/linq2db-9be950c.csv) shows matching outcomes for every test group. The workflow was marked failed because the test host returned a failure status for six shared failures. The comparison script now reports its own exit status after checking both reports.
+In the [14 December 2026 full comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49326194763) at `beed354`, the managed provider passed **all 10,919 cases that passed on Microsoft SQL CE 4**. All 11,054 outcomes matched, including skips and shared failures. The comparison CSV was byte-for-byte identical to the [earlier run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49310598552) at `9be950c`, so the same [fixture breakdown](docs/linq2db-9be950c.csv) applies.
 
 | Microsoft SQL CE 4 | Managed | Cases |
 | --- | --- | ---: |
