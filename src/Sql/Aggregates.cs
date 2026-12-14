@@ -265,14 +265,35 @@ internal sealed partial class Statement
             return new(result, row => row[slot]);
         }
 
-        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source)
+        // Only direct, unfiltered base columns can use persisted statistics.
+        // Fall back as a group so mixed aggregates share one scan.
+        object[]? Summary(Sdf db, Heap heap)
+        {
+            var values = new object[aggregates.Count];
+            for (int i = 0; i < aggregates.Count; ++i)
+            {
+                var a = aggregates[i];
+                if (a.Function == "COUNT" && (a.Argument == null ||
+                    a.Argument is { Ordinal: >= 0, Column.Nullable: false }))
+                    values[i] = db.RowCount(heap);
+                else if (a.Function is "MIN" or "MAX" && a.Argument is { Ordinal: >= 0 } arg &&
+                    db.IndexExtreme(heap, arg.Ordinal, a.Function == "MAX") is { } value)
+                    values[i] = value;
+                else return null;
+            }
+            return values;
+        }
+
+        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable)
         {
             Row Project(object[] key, IEnumerable<Row> rows) =>
                 new([.. key, .. aggregates.Select(a => a.Evaluate(rows))], -1);
             if (keys.Length == 0)
             {
                 // A scalar aggregate produces one row even for an empty input.
-                yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
+                if (wholeTable != null && Summary(db, wholeTable) is { } summary)
+                    yield return new(summary, -1);
+                else yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
                 yield break;
             }
             foreach (var group in source.GroupBy(row => keys.Select(k => k.Value.Read(row.Values)).ToArray(), new ValueComparer(latin)))

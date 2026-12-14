@@ -17,6 +17,7 @@ if (args is ["--contract"]) return;
 
 ChecksumTests.Run();
 if (args is ["--checksum"]) return;
+IndexAggregateTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 DdlTransactionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 UnionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));

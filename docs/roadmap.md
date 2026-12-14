@@ -88,6 +88,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Write Latin-1 and UTF-16 catalog names for tables, indexes, defaults and references. Check cascades and compaction across providers.
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
+- [x] Answer unfiltered COUNT(*) and COUNT(non-nullable column) from table counts. Navigate index boundaries for simple MIN and MAX, including descending composite indexes. Verify rollbacks, pending inserts and nullable fallbacks.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
 - [x] Compare multi-column GROUP BY, HAVING, TOP, aggregate aliases and grouped IN queries with CE 4. Check SUM and AVG promotion, scale, NULLs and integer overflow.
 - [x] Compare TOP parameters and OFFSET/FETCH with ordered groups, DISTINCT, IN subqueries, writable result sets and invalid row counts.

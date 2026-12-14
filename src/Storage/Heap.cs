@@ -205,31 +205,35 @@ internal sealed class Heap
         return ids;
     }
 
-    internal object[] Decode(byte[] row)
+    void CheckLayout(byte[] row)
     {
         if (row.Length < directory || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
             throw new InvalidDataException("Unexpected row layout.");
+    }
+
+    internal object DecodeColumn(byte[] row, int ordinal)
+    {
+        CheckLayout(row);
+        return ReadColumn(row, ordinal);
+    }
+
+    object ReadColumn(byte[] row, int i)
+    {
+        var c = Columns[i];
+        if ((row[8 + i / 8] & (1 << (i % 8))) != 0) return DBNull.Value;
+        if (c.Bit) return (row[bitStart + c.Position / 8] & (1 << (c.Position % 8))) != 0;
+        if (!c.Variable) return c.Decode(row.AsSpan(fixedStart + c.Position, c.Size), false);
+        var data = VariableData(row, c, out bool compressed);
+        if (!c.Long) return c.Decode(data, compressed);
+        byte[] bytes = LongValues!.Read(data);
+        return c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
+    }
+
+    internal object[] Decode(byte[] row)
+    {
+        CheckLayout(row);
         var values = new object[Columns.Length];
-        for (int i = 0; i < values.Length; i++)
-        {
-            var c = Columns[i];
-            if ((row[8 + i / 8] & (1 << (i % 8))) != 0)
-                values[i] = DBNull.Value;
-            else if (c.Bit)
-                values[i] = (row[bitStart + c.Position / 8] & (1 << (c.Position % 8))) != 0;
-            else if (!c.Variable)
-                values[i] = c.Decode(row.AsSpan(fixedStart + c.Position, c.Size), false);
-            else
-            {
-                var data = VariableData(row, c, out bool compressed);
-                if (!c.Long) values[i] = c.Decode(data, compressed);
-                else
-                {
-                    byte[] bytes = LongValues!.Read(data);
-                    values[i] = c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
-                }
-            }
-        }
+        for (int i = 0; i < values.Length; i++) values[i] = ReadColumn(row, i);
         return values;
     }
 

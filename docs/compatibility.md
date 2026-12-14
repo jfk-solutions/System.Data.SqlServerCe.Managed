@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Unfiltered scalar aggregates can use a table's row count for COUNT(*) and COUNT of a required column. MIN and MAX can follow the first or last index path when the leading field is an integer, money, datetime or uniqueidentifier. A pending insert batch uses its current in-memory rows. A null boundary, a computed argument or an unsupported aggregate in the same group can require a scan. These shortcuts do not validate unrelated records. Use SqlCeEngine.Verify for integrity checks.
+
 A single insert can promote both the primary and secondary roots or split both rightmost leaves. The physical comparison covers new and repeated secondary keys, checks the first and last duplicate with Seek, and verifies a regular append to a two-level index. A point delete test starts from a native file with statistics already created by a predicate query. It checks the sorted free-space list, both index leaves, the primary branch and the unchanged secondary branch. On a cold file CE 4 also created catalog statistics for this predicate. The managed provider does not yet reproduce that side effect.
 
 The append writer compresses existing entries on a full index leaf before requesting another page. Physical comparisons start with 369, 466 and 500 native rows to exercise three compression passes. Files with a single integer primary key and 501 or 1,001 rows exercise root promotion and a rightmost child split. Both splits run under autocommit and immediate commit. The tests compare the new pages, both allocation maps, unused bytes and the previous generation with and without encryption. The existing header exclusions still apply. More complex splits can still rebuild the index with a different layout.

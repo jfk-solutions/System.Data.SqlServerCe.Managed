@@ -29,7 +29,7 @@ internal sealed partial class Statement
             && Arguments.All(a => a.IsConstant);
     }
 
-    sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false, bool NullLiteral = false);
+    sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false, bool NullLiteral = false, int Ordinal = -1);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
@@ -195,7 +195,7 @@ internal sealed partial class Statement
         if (expression.Field is { } reference)
         {
             int index = plan?.Key(reference) ?? Resolve(fields, reference);
-            return new(fields[index].Column, row => row[index]);
+            return new(fields[index].Column, row => row[index], Ordinal: index);
         }
         if (root && plan?.Match(expression) is { } key) return key;
         string op = expression.Op;

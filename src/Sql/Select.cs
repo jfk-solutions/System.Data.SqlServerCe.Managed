@@ -62,7 +62,7 @@ internal sealed partial class Statement
 
     sealed class RefreshQueryException : Exception { }
 
-    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false)
+    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool aggregate = false)
     {
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet);
         string table = Identifier();
@@ -75,9 +75,9 @@ internal sealed partial class Statement
         if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
         string alias = Alias() ?? table;
-        // Hold off reading the heap until the predicate has been bound. A
-        // standalone filtered source may be served entirely from a unique key.
-        bool deferred = deferFilter && position < tokens.Count && Same(tokens[position], "WHERE");
+        // Wait for binding before loading records. A point lookup or a scalar
+        // aggregate may need only the table root and one path through an index.
+        bool deferred = deferFilter && (aggregate || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
         IEnumerable<Row> Scan()
         {
@@ -208,9 +208,9 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter)
+    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool aggregate)
     {
-        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter);
+        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, aggregate);
         while (true)
         {
             bool comma = Take(",");
@@ -491,7 +491,7 @@ internal sealed partial class Statement
         if (query?.Existence == true && !aggregated) projection.Clear();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         var source = Take("FROM")
-            ? From(db, depth, schemaOnly, forResultSet, !forResultSet && query == null && !insertSource)
+            ? From(db, depth, schemaOnly, forResultSet, !forResultSet && query == null && !insertSource, aggregated)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
@@ -590,7 +590,9 @@ internal sealed partial class Statement
         }
         if (plan != null)
         {
-            rows = plan.Evaluate(rows);
+            var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
+                query == null && !insertSource && !forResultSet ? source.Heap : null;
+            rows = plan.Evaluate(rows, db, wholeTable);
             if (Take("HAVING"))
             {
                 plan.Clause = GroupClause.Having;

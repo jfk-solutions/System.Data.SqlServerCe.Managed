@@ -208,6 +208,33 @@ internal sealed partial class Sdf
         return false;
     }
 
+    // null requests a regular scan. DBNull represents an empty input.
+    internal object? IndexExtreme(Heap heap, int ordinal, bool maximum)
+    {
+        if (heap.IndexOwner is not int owner || heap.Columns[ordinal].Code is not
+            (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Money or
+             CeType.DateTime or CeType.UniqueIdentifier)) return null;
+        if (RowCount(heap) == 0) return DBNull.Value;
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 2 || Short(row, 59) > 1 || !Same(Name(row, 0), heap.Name!)) continue;
+            IndexPart first;
+            try { first = ReadParts(row, heap.Columns)[0]; }
+            catch (NotSupportedException) { continue; }
+            if (first.Ordinal != ordinal) continue;
+            bool last = maximum != first.Descending;
+            var leaf = IndexLeaves(pages[Int(row, 55)], last: last).Single();
+            int count = Int(leaf, 24) & 4095;
+            if (count == 0) return null;
+            if (count > 677) throw new InvalidDataException("Invalid index count.");
+            int pointer = IndexSlot(leaf, last ? count - 1 : 0, count, false).Pointer;
+            var value = heap.DecodeColumn(heap.ExpandOlderRow(IndexedRecord(owner, pointer)), ordinal);
+            // A nullable minimum may have an arbitrary number of leading NULLs.
+            return value is DBNull ? null : value;
+        }
+        return null;
+    }
+
     internal IndexCursor? UniqueLookup(Heap heap, int ordinal, object value)
     {
         if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int
@@ -401,7 +428,8 @@ internal sealed partial class Sdf
 
     // Each branch contributes one separator between adjacent child subtrees.
     // In-order traversal therefore gives exactly one boundary per pair of leaves.
-    List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null, IndexCursor? range = null)
+    List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null,
+        IndexCursor? range = null, bool? last = null)
     {
         var leaves = new List<byte[]>();
         var seen = new HashSet<int> { Int(root, 4) & Mask };
@@ -424,6 +452,23 @@ internal sealed partial class Sdf
                 leaves.Add(page);
                 return;
             }
+            if (last.HasValue)
+            {
+                int count = Int(page, 24) & 4095;
+                if (count > 677) throw new InvalidDataException("Invalid index count.");
+                if (count != 0)
+                {
+                    if (last.Value)
+                    {
+                        skippedLeft = true;
+                        _ = IndexSlot(page, count - 1, count, branch: true);
+                        first = BranchChild(page, count - 1);
+                    }
+                    else skippedRight = true;
+                }
+                Child(first, depth + 1);
+                return;
+            }
             if (page != root) branches?.Add(page);
             int i = 0, child = first;
             foreach (var entry in IndexEntries(page, branch: true))
@@ -435,8 +480,7 @@ internal sealed partial class Sdf
                 else Child(child, depth + 1);
                 if (side > 0) { skippedRight = true; return; }
                 separators?.Add(entry.Key);
-                int offset = 32 + (Short(page, Size - 2 - 2 * i++) >> 4);
-                child = Int(page, offset + 8);
+                child = BranchChild(page, i++);
             }
             Child(child, depth + 1);
         }
@@ -448,6 +492,9 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Inconsistent index leaf links.");
         return leaves;
     }
+
+    static int BranchChild(byte[] page, int slot) =>
+        Int(page, 32 + (Short(page, Size - 2 - 2 * slot) >> 4) + 8);
 
     // Each leaf restarts prefix compression. A branch entry has two extra
     // words (subtree count and child page ID) before its key suffix.

@@ -23,6 +23,10 @@ internal sealed partial class Sdf
         return 392 + 4 * index.Ordinal;
     }
 
+    // Pending inserts have no index owner and live only in the transaction heap.
+    internal int RowCount(Heap heap) =>
+        heap.IndexOwner is int owner ? Int(pages[owner], 388) : heap.Rows.Count;
+
     void ChangeRowCount(Heap heap, int count)
     {
         var root = heap.Root!;
