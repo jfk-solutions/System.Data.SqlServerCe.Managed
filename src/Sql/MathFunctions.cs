@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Globalization;
 
 namespace System.Data.SqlServerCe;
@@ -136,6 +137,19 @@ internal sealed partial class Statement
                 // Keep bigints and fixed point operands exact for non-transcendental functions.
                 if (result.Code != CeType.Float && op is "ABS" or "SIGN" or "CEILING" or "FLOOR" or "ROUND")
                 {
+                    if (a is SqlDecimal wide)
+                    {
+                        var exact = op switch
+                        {
+                            "ABS" => SqlDecimal.Abs(wide),
+                            "SIGN" => new SqlDecimal(SqlDecimal.Sign(wide).Value),
+                            "CEILING" => SqlDecimal.Ceiling(wide),
+                            "FLOOR" => SqlDecimal.Floor(wide),
+                            _ => mode == MidpointRounding.ToZero
+                                ? SqlDecimal.Truncate(wide, places) : SqlDecimal.Round(wide, places)
+                        };
+                        return NumericValue(exact, result);
+                    }
                     decimal n = Convert.ToDecimal(a, culture);
                     decimal value = op switch
                     {
@@ -146,9 +160,9 @@ internal sealed partial class Statement
                     if (result.Code == CeType.Money) return decimal.FromOACurrency(decimal.ToOACurrency(value));
                     return Convert.ChangeType(value, result.Type, culture);
                 }
-                double x = Convert.ToDouble(a, culture);
+                double x = AsDouble(a);
                 double number = op == "ROUND" ? RoundFloat(x, places, mode)
-                    : FloatingMath(op, x, Convert.ToDouble(b, culture));
+                    : FloatingMath(op, x, AsDouble(b));
                 if (!double.IsFinite(number)) throw ArithmeticError();
                 if (result.Code == CeType.Float) return number;
                 if (result.Code == CeType.Money) return decimal.FromOACurrency(checked((long)(number * 10000)));
@@ -156,7 +170,7 @@ internal sealed partial class Statement
                     return Math.Round((decimal)number, Math.Min(28, (int)result.Scale), MidpointRounding.AwayFromZero);
                 return Convert.ChangeType(Math.Truncate(number), result.Type, culture);
             }
-            catch (ArithmeticException) { throw ArithmeticError(); }
+            catch (Exception e) when (e is ArithmeticException or SqlTypeException) { throw ArithmeticError(); }
             catch (FormatException)
             {
                 throw new SqlCeException(new SqlCeError(26306, -2147467259,

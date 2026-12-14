@@ -93,7 +93,8 @@ public partial class SqlCeUpdatableRecord
     public SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
     public SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
     public SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
-    public SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
+    public SqlDecimal GetSqlDecimal(int ordinal) => fields[ordinal] is SqlDecimal number
+        ? number : IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
     public SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
     public SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
     public SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
@@ -166,7 +167,7 @@ public partial class SqlCeResultSet
     public override SqlSingle GetSqlSingle(int ordinal) => base.GetSqlSingle(ordinal);
     public override SqlDouble GetSqlDouble(int ordinal) => base.GetSqlDouble(ordinal);
     public override SqlMoney GetSqlMoney(int ordinal) => base.GetSqlMoney(ordinal);
-    public override SqlDecimal GetSqlDecimal(int ordinal) => base.GetSqlDecimal(ordinal);
+    public override SqlDecimal GetSqlDecimal(int ordinal) => Pending(ordinal)?.GetSqlDecimal(ordinal) ?? base.GetSqlDecimal(ordinal);
     public override SqlDateTime GetSqlDateTime(int ordinal) => base.GetSqlDateTime(ordinal);
     public override SqlBoolean GetSqlBoolean(int ordinal) => base.GetSqlBoolean(ordinal);
     public override SqlGuid GetSqlGuid(int ordinal) => base.GetSqlGuid(ordinal);

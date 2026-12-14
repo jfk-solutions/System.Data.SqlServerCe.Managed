@@ -206,6 +206,12 @@ internal sealed partial class Statement
         if (a is string x && b is string y) return Sdf.CompareText(x, y, latin);
         if (a is Guid left && b is Guid right) return new SqlTypes.SqlGuid(left).CompareTo(new SqlTypes.SqlGuid(right));
         if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
+        if (a is SqlTypes.SqlDecimal || b is SqlTypes.SqlDecimal)
+        {
+            if (a is float or double || b is float or double)
+                return AsDouble(a).CompareTo(AsDouble(b));
+            return AsNumeric(a).CompareTo(AsNumeric(b));
+        }
         if (a.GetType() != b.GetType() && IsNumber(a) && IsNumber(b))
         {
             if (a is float or double || b is float or double)
@@ -792,7 +798,7 @@ internal sealed partial class Statement
             // DataTable requires unique keys. CE returns repeated field names
             // by ordinal and resolves a name to its first occurrence.
             bool repeated = result.Columns.Contains(label);
-            var column = result.Columns.Add(repeated ? $"\0{indices.Count}" : label, c.Type);
+            var column = result.Columns.Add(repeated ? $"\0{indices.Count}" : label, c.ResultType);
             if (repeated) column.Caption = label;
             if (source.Derived != null && plan == null && index >= 0 && index < localCount)
             {

@@ -140,7 +140,7 @@ HAVING COUNT(Quantity) >= 2
 ORDER BY Total DESC
 ```
 
-SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments can include scalar functions and arithmetic. For example, `SUM(Qty * 2) + 1` doubles each quantity before summing and adds one to the group total. Use HAVING to filter on aggregate expressions. GROUP BY accepts column references and scalar expressions such as `UPPER(Category)` and `Qty % 2`. Repeat the full expression in SELECT or HAVING. CE treats separate parameter occurrences as distinct when matching expressions, even if they share a name. Nested aggregates such as `SUM(MAX(Qty))` are rejected.
+SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Use GetSqlDecimal for results outside the range of System.Decimal. Aggregate arguments can include scalar functions and arithmetic. For example, `SUM(Qty * 2) + 1` doubles each quantity before summing and adds one to the group total. Use HAVING to filter on aggregate expressions. GROUP BY accepts column references and scalar expressions such as `UPPER(Category)` and `Qty % 2`. Repeat the full expression in SELECT or HAVING. CE treats separate parameter occurrences as distinct when matching expressions, even if they share a name. Nested aggregates such as `SUM(MAX(Qty))` are rejected.
 
 Scalar expressions support parentheses, unary signs, addition, subtraction, multiplication, division, integer remainder and text concatenation. Use expressions in projections, filters, ordering, INSERT values and UPDATE assignments. Each assignment reads the original row, so a single statement can swap columns. For example, the following statement moves one unit between counters.
 
@@ -150,7 +150,17 @@ SET Available = Available - 1, Reserved = Reserved + 1
 WHERE Id = @id AND Available > 0
 ```
 
-Scientific notation such as `1.25e-3` produces a SQL float (CLR Double). Literals such as `.5` and `2.` produce decimals. SQL CE can infer a floating-point type for a parameter used in arithmetic. Integer assignments truncate fractional results toward zero. The provider reports error 25901 on checked arithmetic overflow or division by zero. Decimal intermediates must fit a CLR decimal.
+Scientific notation such as `1.25e-3` produces a SQL float (CLR Double). Literals such as `.5` and `2.` produce decimals. SQL CE can infer a floating-point type for a parameter used in arithmetic. Integer assignments truncate fractional results toward zero. The provider reports error 25901 on checked arithmetic overflow or division by zero. For exact values up to 38 digits, bind a SqlDecimal parameter and use GetSqlDecimal when reading the result.
+
+```csharp
+using var cmd = new SqlCeCommand("SELECT V FROM Amounts WHERE V = @amount ORDER BY Id", db);
+cmd.Parameters.AddWithValue("@amount",
+    System.Data.SqlTypes.SqlDecimal.Parse("12345678.123456789012345678901234567890"));
+using var reader = cmd.ExecuteReader();
+while (reader.Read()) Console.WriteLine(reader.GetSqlDecimal(0));
+```
+
+With a `numeric(38,30)` column, GetValue, GetDecimal and ExecuteScalar can throw OverflowException even for small values because the declared scale exceeds 28. A string parameter can also overflow during binding. The [precision tests](tests/AlterColumnTests.cs) demonstrate typed parameters, cursor writes and rollback.
 
 WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries), LIKE, IS NULL and grouped NOT, AND and OR with SQL three-valued logic. LIKE accepts % and _ wildcards and a single ESCAPE character. Brackets are literal and trailing spaces count. Matching uses invariant case folding and does not yet reproduce every database collation.
 

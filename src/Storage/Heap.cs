@@ -30,6 +30,11 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         _ => throw new NotSupportedException($"Unsupported SQL CE type {Code}.")
     };
 
+    // A materialized result may contain values beyond the CLR decimal range.
+    // Keep its public field type separate from its internal storage type.
+    internal bool WideNumeric => Code == CeType.Numeric && Precision > 28;
+    internal Type ResultType => WideNumeric ? typeof(object) : Type;
+
     internal static SqlDecimal ReadNumeric(ReadOnlySpan<byte> data) =>
         new(data[0], data[1], data[2] == 1, ReadInt32LittleEndian(data[3..]),
             ReadInt32LittleEndian(data[7..]), ReadInt32LittleEndian(data[11..]), ReadInt32LittleEndian(data[15..]));
@@ -43,7 +48,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         CeType.NChar or CeType.NVarChar => (compressed ? Encoding.Latin1 : Encoding.Unicode).GetString(data),
         CeType.Money => ReadInt64LittleEndian(data) / 10000m,
         CeType.DateTime => new SqlDateTime(ReadInt32LittleEndian(data[4..]), ReadInt32LittleEndian(data)).Value,
-        CeType.Numeric => ReadNumeric(data).Value,
+        CeType.Numeric => WideNumeric ? (object)ReadNumeric(data) : ReadNumeric(data).Value,
         _ => throw new NotSupportedException()
     };
 

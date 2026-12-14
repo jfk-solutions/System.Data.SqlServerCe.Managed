@@ -31,7 +31,7 @@ internal sealed partial class Statement
         {
             foreach (int i in ordinals)
             {
-                var field = Result.Columns.Add(columns[i].Name, columns[i].Type);
+                var field = Result.Columns.Add(columns[i].Name, columns[i].ResultType);
                 field.ExtendedProperties["Column"] = columns[i];
             }
         }

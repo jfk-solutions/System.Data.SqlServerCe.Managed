@@ -80,7 +80,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Check identity limits for both signed widths, rollback, narrowing, widening and compact with both engines.
 - [x] Compare fixed and variable width narrowing, including trailing spaces, zero bytes, rejected truncation and conversion of integers, GUIDs and numerics to binary.
 - [x] Preserve 38-digit numeric values during ALTER COLUMN, index creation, verification and compact. Check rounding, money truncation, nulls and overflow with both providers.
-- [ ] Compare remaining ALTER COLUMN conversions and high-precision numeric handling in queries, parameter binding and updates.
+- [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
+- [ ] Compare remaining ALTER COLUMN conversions, wide numeric window functions, mixed expressions and precision boundaries.
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.
 - [x] Add inline primary and unique keys with new columns. Compare identity backfill, overflow, nullable declarations, defaults, rollback, compact and subsequent inserts in both providers.
 - [x] Compare table-level defaults, constraint removal and rollback with CE 4 in both directions after compaction.

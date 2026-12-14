@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Globalization;
 
 namespace System.Data.SqlServerCe;
@@ -7,8 +8,25 @@ internal sealed partial class Statement
     internal static SqlCeException ArithmeticError(int hresult = -2147467259) => new(new SqlCeError(25901, hresult,
         "Expression evaluation caused an overflow. [ Name of function (if known) =  ]", ["", "", ""]));
 
-    static object AssignmentValue(object value, Column column)
+    static SqlDecimal AsNumeric(object value) => value is SqlDecimal number
+        ? number : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+
+    static double AsDouble(object value) => value is SqlDecimal number
+        ? number.ToDouble() : Convert.ToDouble(value, CultureInfo.InvariantCulture);
+
+    static object NumericValue(SqlDecimal number, Column target, bool storage = false)
     {
+        if (target.Precision == 0) return number;
+        var converted = SqlDecimal.ConvertToPrecScale(number, target.Precision, target.Scale);
+        return storage || target.WideNumeric ? converted : (object)converted.Value;
+    }
+
+    static object AssignmentValue(object value, Column column, bool parameter = false)
+    {
+        // Text parameters bind through CLR decimal. Literal text goes
+        // through CE numeric conversion and retains the full 38 digits.
+        if (column.WideNumeric && parameter && value is string text)
+            value = SqlDecimal.Parse(text).Value;
         if (value is byte[] bytes)
         {
             if (column.Type != typeof(byte[])) return BinaryValue(bytes, column);
@@ -28,8 +46,13 @@ internal sealed partial class Statement
                 _ => value
             };
         }
-        try { return ConvertValue(value, column); }
-        catch (OverflowException) { throw ArithmeticError(-2147217900); }
+        try
+        {
+            if (column.WideNumeric && value is not (DBNull or byte[]))
+                return NumericValue(value is string literal ? SqlDecimal.Parse(literal) : AsNumeric(value), column);
+            return ConvertValue(value, column);
+        }
+        catch (Exception e) when (e is OverflowException or SqlTypeException) { throw ArithmeticError(-2147217900); }
     }
 
     static SqlCeException InvalidArithmeticType(CeType code)
@@ -131,6 +154,7 @@ internal sealed partial class Statement
             "/" => p - s + t + scale,
             _ => Math.Max(p - s, q - t) + scale + 1
         };
+        if (op is "+" or "-" && precision > 38) precision--;
         scale = Math.Max(0, scale - Math.Max(0, precision - 38));
         return new("", CeType.Numeric, 19, 0, true, (byte)Math.Min(38, precision), (byte)scale);
     }
@@ -156,7 +180,7 @@ internal sealed partial class Statement
                 if (result.Code == CeType.NVarChar) return (string)a + (string)b;
                 if (result.Code is CeType.Real or CeType.Float)
                 {
-                    double x = Convert.ToDouble(a, culture), y = Convert.ToDouble(b, culture);
+                    double x = AsDouble(a), y = AsDouble(b);
                     double n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };
                     if (!double.IsFinite(n) || result.Code == CeType.Real && !float.IsFinite((float)n))
                         throw ArithmeticError();
@@ -165,6 +189,17 @@ internal sealed partial class Statement
                 }
                 if (result.Code is CeType.Numeric or CeType.Money)
                 {
+                    if (result.Code == CeType.Numeric && (result.WideNumeric || a is SqlDecimal || b is SqlDecimal))
+                    {
+                        var firstNumber = AsNumeric(a);
+                        var secondNumber = AsNumeric(b);
+                        var calculated = op switch
+                        {
+                            "+" => firstNumber + secondNumber, "-" => firstNumber - secondNumber,
+                            "*" => firstNumber * secondNumber, _ => firstNumber / secondNumber
+                        };
+                        return NumericValue(calculated, result);
+                    }
                     decimal x = Convert.ToDecimal(a, culture), y = Convert.ToDecimal(b, culture);
                     decimal n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };
                     if (result.Code == CeType.Money)
@@ -181,7 +216,7 @@ internal sealed partial class Statement
                 });
                 return Convert.ChangeType(value, result.Type, culture);
             }
-            catch (ArithmeticException) { throw ArithmeticError(); }
+            catch (Exception e) when (e is ArithmeticException or SqlTypeException) { throw ArithmeticError(); }
             catch (FormatException)
             {
                 throw new SqlCeException(new SqlCeError(26306, -2147467259,

@@ -369,6 +369,9 @@ internal sealed partial class Statement
 
     static object ConvertValue(object value, Column column)
     {
+        if (column.WideNumeric && value is string literal) return SqlTypes.SqlDecimal.Parse(literal);
+        if (column.Code == CeType.Numeric && value is SqlTypes.SqlDecimal { IsNull: false } number)
+            return NumericValue(number, column);
         value = RecordValues.Unwrap(value) ?? DBNull.Value;
         if (value is DBNull || column.Type.IsInstanceOfType(value)) return value;
         if (column.Bit && value is "0" or "1") return (string)value == "1";
@@ -826,7 +829,7 @@ internal sealed partial class Statement
                     }
                     else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                              tokens[position][0] is '@' or '?')
-                        changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
+                        changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i], parameter: true));
                     else changes.Add(i, AssignmentValue(BindScalar(ReadScalar(1), []).Read([]), heap.Columns[i]));
                 }
                 if (Take(","))
@@ -873,7 +876,7 @@ internal sealed partial class Statement
                 else
                 {
                     var expression = BindScalar(ReadScalar(1), fields);
-                    assignments.Add(i, row => AssignmentValue(expression.Read(row), column));
+                    assignments.Add(i, row => AssignmentValue(expression.Read(row), column, expression.Parameter));
                 }
             } while (Take(","));
         }

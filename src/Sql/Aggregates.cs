@@ -58,7 +58,7 @@ internal sealed partial class Statement
         int precision = Math.Max(1, digits.Length - (point < 0 ? 0 : 1));
         if (precision > 38) throw Syntax();
         return new(new("", CeType.Numeric, 19, 0, false, (byte)precision, (byte)scale),
-            decimal.Parse(token, CultureInfo.InvariantCulture));
+            precision > 28 ? (object)SqlTypes.SqlDecimal.Parse(token) : decimal.Parse(token, CultureInfo.InvariantCulture));
     }
 
     bool IsAggregate => position + 1 < tokens.Count && tokens[position + 1] == "(" &&
@@ -162,16 +162,28 @@ internal sealed partial class Statement
                         case CeType.Money: integer = checked(integer + (long)((decimal)value * 10000m)); break;
                         case CeType.Float: floating += Convert.ToDouble(value); break;
                         case CeType.Numeric:
-                            var bits = decimal.GetBits((decimal)value);
-                            int digits = (bits[3] >> 16) & 255;
-                            BigInteger n = ((BigInteger)(uint)bits[2] << 64) |
-                                ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+                            int digits;
+                            BigInteger n;
+                            if (value is SqlTypes.SqlDecimal wide)
+                            {
+                                digits = wide.Scale;
+                                n = new BigInteger(wide.BinData, isUnsigned: true);
+                                if (!wide.IsPositive) n = -n;
+                            }
+                            else
+                            {
+                                var bits = decimal.GetBits((decimal)value);
+                                digits = (bits[3] >> 16) & 255;
+                                n = ((BigInteger)(uint)bits[2] << 64) |
+                                    ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+                                if (bits[3] < 0) n = -n;
+                            }
                             if (digits > scale)
                             {
                                 numeric *= BigInteger.Pow(10, digits - scale);
                                 scale = digits;
                             }
-                            numeric += (bits[3] < 0 ? -n : n) * BigInteger.Pow(10, scale - digits);
+                            numeric += n * BigInteger.Pow(10, scale - digits);
                             break;
                     }
                 }
@@ -193,8 +205,8 @@ internal sealed partial class Statement
             }
         }
 
-        // Divide at the CE result scale before converting to the CLR decimal.
-        decimal DecimalResult(BigInteger value, int scale, int count)
+        // Divide before narrowing to the declared scale and precision.
+        object DecimalResult(BigInteger value, int scale, int count)
         {
             BigInteger divisor = count;
             int digits = Result.Scale;
@@ -213,12 +225,10 @@ internal sealed partial class Statement
             var n = BigInteger.DivRem(BigInteger.Abs(value), divisor, out var remainder);
             if (round && remainder * 2 >= divisor) n++;
             if (n >= BigInteger.Pow(10, Result.Precision)) throw new OverflowException();
-            while ((digits > 28 || n >> 96 != 0) && digits > 0 && n % 10 == 0)
-            {
-                n /= 10;
-                digits--;
-            }
-            if (digits > 28 || n >> 96 != 0) throw new OverflowException();
+            if (digits > 28 || n >> 96 != 0)
+                return new SqlTypes.SqlDecimal(Result.Precision, (byte)digits, value.Sign >= 0,
+                    (int)(uint)(n & uint.MaxValue), (int)(uint)((n >> 32) & uint.MaxValue),
+                    (int)(uint)((n >> 64) & uint.MaxValue), (int)(uint)(n >> 96));
             return new decimal((int)(uint)(n & uint.MaxValue), (int)(uint)((n >> 32) & uint.MaxValue),
                 (int)(uint)(n >> 64), value.Sign < 0, (byte)digits);
         }

@@ -148,12 +148,94 @@ public static class AlterColumnTests
         Check(q, "SELECT Seq FROM Child WHERE RefId=1", 5L);
     }
 
+    const string Wide = "12345678.123456789012345678901234567890";
+    const string Adjacent = "12345678.123456789012345678901234567891";
+
+    static void WriteWide(SqlCeConnection db, SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE Amounts (Id int PRIMARY KEY, V numeric(38,30), Marker int)");
+        Execute(q, "CREATE INDEX IX_Amounts ON Amounts(V)");
+        Execute(q, "INSERT INTO Amounts VALUES(1," + Wide + ",1)");
+        q.Parameters.AddWithValue("@amount", System.Data.SqlTypes.SqlDecimal.Parse(Adjacent));
+        Execute(q, "INSERT INTO Amounts VALUES(2,@amount,2)");
+        Check(q, "SELECT Id FROM Amounts WHERE V=@amount", 2);
+        q.Parameters.Clear();
+        Execute(q, "UPDATE Amounts SET Marker=8 WHERE Id=1");
+        Execute(q, "INSERT INTO Amounts VALUES(3,'-" + Wide + "',3)");
+        using (var tx = db.BeginTransaction())
+        using (var alter = new SqlCeCommand("", db, tx))
+        {
+            alter.Parameters.AddWithValue("@n", System.Data.SqlTypes.SqlDecimal.Parse(Adjacent));
+            Execute(alter, "UPDATE Amounts SET V=@n WHERE Id=1");
+            Check(alter, "SELECT COUNT(*) FROM Amounts WHERE V=@n", 2);
+            tx.Rollback();
+        }
+        q.CommandText = "SELECT Id,V,Marker FROM Amounts";
+        using (var cursor = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable))
+        {
+            if (!cursor.Read()) throw new Exception("Missing amount.");
+            cursor.SetInt32(2, 8);
+            cursor.Update();
+            var rec = cursor.CreateRecord();
+            rec.SetInt32(0, 4);
+            rec.SetSqlDecimal(1, System.Data.SqlTypes.SqlDecimal.Parse(Wide));
+            if (rec.GetSqlDecimal(1).ToString() != Wide) throw new Exception("Lost record digits.");
+            cursor.Insert(rec);
+        }
+        Execute(q, "DELETE FROM Amounts WHERE Id=4");
+    }
+
+    static void CheckNumbers(SqlCeCommand q, string sql, params string[] expected)
+    {
+        q.CommandText = sql;
+        using (var reader = q.ExecuteReader())
+        {
+            int seen = 0;
+            while (reader.Read())
+            {
+                for (int i = 0; i < reader.FieldCount; i++)
+                {
+                    var number = reader.GetSqlDecimal(i);
+                    if (reader.GetFieldType(i) != typeof(decimal) || number.ToString() != expected[seen++])
+                        throw new Exception(sql + " returned " + number);
+                    if (number.Scale > 28)
+                    {
+                        try { reader.GetValue(i); throw new Exception("Expected CLR decimal overflow."); }
+                        catch (OverflowException) { }
+                    }
+                }
+            }
+            if (seen != expected.Length) throw new Exception("Row count for " + sql);
+        }
+    }
+
+    static void CheckWide(SqlCeCommand q)
+    {
+        Check(q, "SELECT COUNT(*) FROM Amounts WHERE V=" + Wide, 1);
+        Check(q, "SELECT Marker FROM Amounts WHERE Id=1", 8);
+        Check(q, "SELECT CONVERT(nvarchar(60), V) FROM Amounts WHERE Id=2", Adjacent);
+        CheckNumbers(q, "SELECT V FROM Amounts ORDER BY V", "-" + Wide, Wide, Adjacent);
+        CheckNumbers(q, "SELECT SUM(V),MIN(V),MAX(V) FROM Amounts", Adjacent, "-" + Wide, Adjacent);
+        CheckNumbers(q, "SELECT ABS(V), SIGN(V), FLOOR(V), CEILING(V) FROM Amounts WHERE Id=3",
+            Wide, "-1.000000000000000000000000000000", "-12345679", "-12345678");
+        CheckNumbers(q, "SELECT ROUND(V,25),ROUND(V,25,1) FROM Amounts WHERE Id=1",
+            "12345678.123456789012345678901234600000", "12345678.123456789012345678901234500000");
+        Check(q, "SELECT CAST(V AS money) FROM Amounts WHERE Id=1", 12345678.1235m);
+        Check(q, "SELECT CAST(V AS bigint) FROM Amounts WHERE Id=3", -12345678L);
+        Reject(q, "INSERT INTO Amounts VALUES(5,999999999,0)", 25901, -2147217900);
+        CheckNumbers(q, "SELECT AVG(V) FROM Amounts WHERE Id=1", "12345678.1234567890123456789");
+        CheckNumbers(q, "SELECT V+1,V-1,V*2,V/2 FROM Amounts WHERE Id=1",
+            "12345679.1234567890123456789012345679", "12345677.1234567890123456789012345679",
+            "24691356.2469135780246913578", "6172839.061728394506172839450617283945");
+    }
+
     public static void Change(string path)
     {
         using (var db = new SqlCeConnection("Data Source=" + path))
         using (var q = db.CreateCommand())
         {
             db.Open();
+            WriteWide(db, q);
             Execute(q, "ALTER TABLE Digits ALTER COLUMN V numeric(38,30)");
             Execute(q, "CREATE INDEX IX_Digits ON Digits(V)");
             Execute(q, "ALTER TABLE WideVal ALTER COLUMN A numeric(38,30)");
@@ -277,6 +359,7 @@ public static class AlterColumnTests
             Next(q, "Reseeded", 28);
             Check(q, "SELECT Id FROM Reseeded WHERE V=3", 7);
             Check(q, "SELECT Id FROM Reseeded WHERE V=4", 31);
+            CheckWide(q);
             CheckPrecision(db, false);
             CheckPrecision(db, true);
             CheckBytes(q, "A", "12-34-00");

@@ -88,7 +88,7 @@ internal sealed partial class Statement
         var result = new DataTable(first.TableName);
         for (int i = 0; i < types.Length; i++)
         {
-            var column = result.Columns.Add(first.Columns[i].ColumnName, types[i].Type);
+            var column = result.Columns.Add(first.Columns[i].ColumnName, types[i].ResultType);
             column.Caption = first.Columns[i].Caption;
             column.ExtendedProperties["Column"] = types[i];
             if (first.Columns[i].ExtendedProperties["Origin"] is ColumnOrigin origin)

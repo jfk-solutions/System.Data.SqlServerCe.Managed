@@ -56,7 +56,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     }
 
     internal object Stored(int ordinal) => defaults[ordinal] ? DBNull.Value :
-        RecordValues.Unwrap(fields[ordinal]) ?? DBNull.Value;
+        fields[ordinal] is SqlDecimal number ? number : RecordValues.Unwrap(fields[ordinal]) ?? DBNull.Value;
 
     public void SetDefault(int ordinal) => defaults[ordinal] = true;
     public bool IsSetAsDefault(int ordinal) => defaults[ordinal];
@@ -76,10 +76,17 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public int HiddenFieldCount => 0;
     public object this[int ordinal] { get => GetValue(ordinal); set => SetValue(ordinal, value); }
     public object this[string name] { get => GetValue(GetOrdinal(name)); set => SetValue(GetOrdinal(name), value); }
-    public object GetValue(int ordinal) => fields[ordinal]!;
+    public object GetValue(int ordinal) => fields[ordinal] is SqlDecimal number ? number.Value : fields[ordinal]!;
+    internal bool Unset(int ordinal) => fields[ordinal] == null;
     public void SetValue(int ordinal, object? value)
     {
         if (value is char[]) throw new ArgumentException("Use SetObjectRef for character arrays.");
+        if (value is SqlDecimal { IsNull: false } number && Table.Columns[ordinal].DataType == typeof(object))
+        {
+            fields[ordinal] = number;
+            defaults[ordinal] = false;
+            return;
+        }
         object? converted = value is SqlChars or SqlBytes ? value : RecordValues.Unwrap(value);
         Type type = GetFieldType(ordinal);
         if (converted is not (null or DBNull or SqlChars or SqlBytes) && !type.IsInstanceOfType(converted))
@@ -92,7 +99,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public int GetValues(object[] values)
     {
         int n = Math.Min(values.Length, FieldCount);
-        Array.Copy(fields, values, n);
+        for (int i = 0; i < n; i++) values[i] = GetValue(i);
         return n;
     }
 
@@ -105,7 +112,8 @@ public partial class SqlCeUpdatableRecord : IDataRecord
 
     public bool IsDBNull(int ordinal) => fields[ordinal] is null or DBNull or INullable { IsNull: true };
     public string GetName(int ordinal) => Table.Columns[ordinal].ColumnName;
-    public Type GetFieldType(int ordinal) => Table.Columns[ordinal].DataType;
+    public Type GetFieldType(int ordinal) => Table.Columns[ordinal].DataType == typeof(object)
+        ? ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Type : Table.Columns[ordinal].DataType;
     public string GetDataTypeName(int ordinal) =>
         ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Code.ToString();
     public int GetOrdinal(string name)
@@ -278,9 +286,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     internal SqlCeUpdatableRecord SnapshotRecord()
     {
         var record = new SqlCeUpdatableRecord(table);
-        var values = new object[FieldCount];
-        GetValues(values);
-        record.SetValues(values);
+        for (int i = 0; i < FieldCount; i++) record.SetValue(i, RawValue(i));
         return record;
     }
 
@@ -438,8 +444,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             int ordinal = binding.Ordinals[i];
             if (ordinal < 0)
             {
-                object? supplied = row.GetValue(i);
-                if (supplied != null && (row != edit || !Equals(row.Stored(i), table.Rows[position][i])))
+                if (!row.Unset(i) && (row != edit || !Equals(row.Stored(i), table.Rows[position][i])))
                 {
                     string name = table.Columns[i].ColumnName;
                     throw new SqlCeException(new SqlCeError(25588, -2147467259,
@@ -447,7 +452,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 }
                 continue;
             }
-            values[ordinal] = row.IsSetAsDefault(i) || row.GetValue(i) == null
+            values[ordinal] = row.IsSetAsDefault(i) || row.Unset(i)
                 ? Statement.DefaultValue(binding.Columns[ordinal]) : row.Stored(i);
         }
     }

@@ -134,15 +134,17 @@ internal sealed partial class Statement
                     _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
                 };
                 byte precision = parameter.Precision, scale = parameter.Scale;
-                if (code == CeType.Numeric && precision == 0 && value is decimal number)
+                if (code == CeType.Numeric && precision == 0 && value is decimal or SqlTypes.SqlDecimal)
                 {
-                    var numeric = new SqlTypes.SqlDecimal(number);
+                    var numeric = AsNumeric(value);
                     precision = numeric.Precision;
                     scale = numeric.Scale;
                 }
                 var declared = new Column("", code, size, 0, true, precision, scale);
                 return new("value", [], Constant: new(declared, ConvertValue(value, declared)), Parameter: true, Target: declared);
             }
+            if (value is SqlTypes.SqlDecimal wide)
+                return new("value", [], Constant: new(new("", CeType.Numeric, 19, 0, true, wide.Precision, wide.Scale), wide), Parameter: true);
             var type = value switch
             {
                 string s => (CeType.NVarChar, 2 * s.Length),
