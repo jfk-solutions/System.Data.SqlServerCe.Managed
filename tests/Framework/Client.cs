@@ -6,6 +6,54 @@ using System.Data.SqlServerCe;
 public static class Client
 {
     // Run unchanged against both the native provider and the managed assembly.
+    public static void CheckLocalTransactions(string cs)
+    {
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = new SqlCeCommand("CREATE TABLE LocalWrites (Id int PRIMARY KEY)", c))
+                q.ExecuteNonQuery();
+            const string count = "SELECT COUNT(*) FROM LocalWrites";
+            using (var a = c.BeginTransaction())
+            using (var b = c.BeginTransaction(IsolationLevel.ReadCommitted))
+            using (var outside = new SqlCeCommand(count, c))
+            using (var reader = new SqlCeCommand(count, c, a))
+            using (var writer = new SqlCeCommand("INSERT INTO LocalWrites VALUES(1)", c, b))
+            {
+                if (a.Connection != c || b.Connection != c) throw new Exception("Transaction connection changed.");
+                writer.ExecuteNonQuery();
+                writer.CommandText = count;
+                if ((int)writer.ExecuteScalar() != 1 || (int)reader.ExecuteScalar() != 0 ||
+                    (int)outside.ExecuteScalar() != 0) throw new Exception("Private changes escaped.");
+                b.Commit(CommitMode.Immediate);
+                if (writer.Transaction != null || b.Connection != c || (int)reader.ExecuteScalar() != 1 ||
+                    (int)writer.ExecuteScalar() != 1) throw new Exception("Commit visibility.");
+                try { writer.Transaction = b; throw new Exception("Completed transaction accepted."); }
+                catch (InvalidOperationException) { }
+                reader.CommandText = "INSERT INTO LocalWrites VALUES(2)";
+                reader.ExecuteNonQuery();
+                a.Rollback();
+                if (reader.Transaction != null || (int)outside.ExecuteScalar() != 1)
+                    throw new Exception("Independent rollback.");
+            }
+            using (var a = c.BeginTransaction())
+            using (var b = c.BeginTransaction())
+            using (var change = new SqlCeCommand("CREATE TABLE LocalSchema (Id int)", c, a))
+            {
+                change.ExecuteNonQuery();
+                if (c.GetSchema("Tables", new string[] { null, null, "LocalSchema" }).Rows.Count != 0)
+                    throw new Exception("Uncommitted schema exposed.");
+                c.Close();
+                if (change.Transaction != null) throw new Exception("Command retained closed transaction.");
+                try { b.Commit(); throw new Exception("Committed after close."); }
+                catch (ObjectDisposedException) { }
+            }
+            c.Open();
+            if (c.GetSchema("Tables", new string[] { null, null, "LocalSchema" }).Rows.Count != 0)
+                throw new Exception("Close did not roll back.");
+        }
+    }
+
     public static void CheckScopes(string cs)
     {
         using (var setup = new SqlCeConnection(cs))
@@ -135,6 +183,7 @@ public static class Client
         if (diagnostics != 0) throw new Exception("Unexpected connection diagnostic.");
         if (transitions != 2) throw new Exception("State notifications.");
         CheckScopes(connectionString);
+        CheckLocalTransactions(connectionString);
         Console.WriteLine("Framework client passed on .NET " + Environment.Version + " with " +
             typeof(SqlCeConnection).Assembly.FullName);
         return 0;

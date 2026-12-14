@@ -193,7 +193,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 : new RowBinding([], []));
         dynamicScan = command.CommandType == CommandType.TableDirect || !scroll && binding.Scan != null;
         if (!dynamicScan && options == ResultSetOptions.None) binding.Revision = null;
-        connection = command.Connection!;
+        connection = command.ExecutionConnection;
         transaction = command.EffectiveTransaction;
         batchOwner = null;
         if (transaction == null && AppContext.TryGetSwitch(

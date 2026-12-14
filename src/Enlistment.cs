@@ -23,7 +23,7 @@ public sealed partial class SqlCeConnection
                 if (enlistment.Scope == transaction) return;
                 throw CannotEnlist();
             }
-            if (this.transaction != null)
+            if (this.transaction != null || !locals.IsEmpty)
                 throw new InvalidOperationException("Cannot enlist while a local transaction is in progress.");
             var level = transaction.IsolationLevel switch
             {
@@ -31,7 +31,8 @@ public sealed partial class SqlCeConnection
                 Transactions.IsolationLevel.RepeatableRead => IsolationLevel.RepeatableRead,
                 _ => IsolationLevel.ReadCommitted
             };
-            var local = BeginTransaction(level);
+            FlushDeferred();
+            var local = this.transaction = new SqlCeTransaction(this, level);
             var participant = new Enlistment(this, transaction);
             try
             {

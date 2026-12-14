@@ -58,7 +58,7 @@ internal sealed partial class Statement
             var (columns, rows) = db.SchemaView(view);
             return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null, IsSchema: true);
         }
-        if (!command.Connection!.ProtectRead(table)) throw new RefreshQueryException();
+        if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
         var heap = db.Table(table, false, indexed ? new List<int>() : null);
         return new(Fields(Alias() ?? table, heap.Columns),

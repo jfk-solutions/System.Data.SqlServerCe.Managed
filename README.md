@@ -134,6 +134,8 @@ BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest co
 
 Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection call EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
 
+A connection can have several explicit local transactions. Assign the intended transaction to each command. A command without one uses the committed view unless the connection is enlisted in an ambient scope. Committing or rolling back clears the transaction from its commands. Closing the connection rolls back all outstanding local transactions. Local transactions have independent read locks and private changes, but only one writer at a time can hold the database image.
+
 Use one enlisted connection per transaction. Distributed promotion and simultaneous local transactions on an enlisted connection are unsupported. Ambient Serializable and RepeatableRead map to the corresponding managed isolation levels. Other ambient levels use ReadCommitted.
 
 ### File access and locking

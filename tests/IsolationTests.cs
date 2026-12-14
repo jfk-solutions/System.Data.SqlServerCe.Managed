@@ -39,6 +39,29 @@ static class IsolationTests
             Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE ON UPDATE CASCADE)");
             Execute("INSERT INTO Parents VALUES(1,10)");
             Execute("INSERT INTO Children VALUES(1,1)");
+            using (var a1 = a.BeginTransaction())
+            using (var a2 = a.BeginTransaction())
+            using (var edit = new SqlCeCommand("UPDATE Parents SET V=12 WHERE Id=1", a, a1))
+            using (var observe = new SqlCeCommand("SELECT V FROM Parents WHERE Id=1", a, a2))
+            {
+                edit.ExecuteNonQuery();
+                Check(observe.ExecuteScalar() is 10, "Sibling transaction saw a pending update.");
+                using var independent = new SqlCeCommand(observe.CommandText, a);
+                Check(independent.ExecuteScalar() is 10, "Autocommit saw a pending update.");
+                using var conflicting = new SqlCeCommand(edit.CommandText, a, a2);
+                Timeout(() => conflicting.ExecuteNonQuery(), "Parents");
+                a1.Commit();
+                Check(edit.Transaction == null && observe.ExecuteScalar() is 12, "Sibling commit not visible.");
+                using var cursor = observe.ExecuteResultSet(ResultSetOptions.Updatable);
+                Check(cursor.Read(), "Missing sibling cursor row.");
+                cursor.SetInt32(0, 13);
+                cursor.Update();
+                Check(independent.ExecuteScalar() is 12, "Cursor update escaped transaction.");
+                cursor.Close();
+                a2.Rollback();
+                Check(independent.ExecuteScalar() is 12, "Rollback damaged sibling commit.");
+            }
+            Execute("UPDATE Parents SET V=10 WHERE Id=1");
             foreach (var level in new[] { IsolationLevel.ReadUncommitted, IsolationLevel.Chaos, IsolationLevel.Snapshot })
             {
                 try { using var invalid = a.BeginTransaction(level); throw new Exception("Invalid isolation accepted."); }

@@ -47,7 +47,9 @@ static class SchemaTests
         {
             using var q = new SqlCeCommand("CREATE TABLE SchemaProbe (Id int)", db, tx);
             q.ExecuteNonQuery();
-            Check(db.GetSchema("Tables", [null, null, "SchemaProbe"]).Rows.Count == 1, "Pending schema.");
+            Check(db.GetSchema("Tables", [null, null, "SchemaProbe"]).Rows.Count == 0, "Uncommitted schema escaped transaction.");
+            q.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='SchemaProbe'";
+            Check(q.ExecuteScalar() is 1, "Transaction lost pending schema.");
             tx.Rollback();
         }
         Check(db.GetSchema("Tables", [null, null, "SchemaProbe"]).Rows.Count == 0, "Schema rollback.");

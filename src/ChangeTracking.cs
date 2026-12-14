@@ -23,7 +23,7 @@ public sealed partial class SqlCeChangeTracking : IDisposable
     public SqlCeChangeTracking(SqlCeTransaction transaction)
     {
         this.transaction = transaction ?? throw new ArgumentNullException("Transaction");
-        connection = transaction.Connection as SqlCeConnection ?? throw Completed();
+        connection = transaction.ActiveSession ?? throw Completed();
     }
 
     static InvalidOperationException Completed() => new("This Transaction has completed; it is no longer usable.");
@@ -33,7 +33,7 @@ public sealed partial class SqlCeChangeTracking : IDisposable
 
     Sdf Snapshot()
     {
-        if (disposed || transaction != null && transaction.Connection != connection) throw Completed();
+        if (disposed || transaction != null && transaction.ActiveSession != connection) throw Completed();
         return connection.TrackingSnapshot(transaction);
     }
 

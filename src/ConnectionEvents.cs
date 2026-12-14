@@ -26,6 +26,11 @@ public sealed partial class SqlCeConnection
 
     void ReportWrite(Exception error, bool recovered)
     {
+        if (parent != null)
+        {
+            parent.ReportWrite(error, recovered);
+            return;
+        }
         if (recovered ? InfoMessage == null : FlushFailure == null) return;
         string message = recovered ? "Database replacement succeeded after retry. " + error.Message : error.Message;
         var errors = new SqlCeErrorCollection([new SqlCeError(0, error.HResult, message, [target, "", ""])]);

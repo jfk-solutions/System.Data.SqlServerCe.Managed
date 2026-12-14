@@ -12,6 +12,10 @@ public sealed partial class SqlCeConnection : DbConnection
     Session? file;
     Sdf? database;
     SqlCeTransaction? transaction;
+    // Explicit transactions have independent sessions. The public connection
+    // remains the autocommit session, or participates in its ambient scope.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<SqlCeConnection, byte> locals = new();
+    SqlCeConnection? parent;
     Sdf? pending;
     internal Sdf TrackingSnapshot(SqlCeTransaction? tx) => Snapshot(tx ?? transaction, false);
     internal long CommittedCsn => database!.LastCsn;
@@ -132,15 +136,27 @@ public sealed partial class SqlCeConnection : DbConnection
         if (file == null) return;
         try
         {
+            if (!locals.IsEmpty)
+            {
+                Exception? failure = null;
+                foreach (var local in locals.Keys)
+                {
+                    try { local.Close(); }
+                    catch (Exception error) { failure ??= error; }
+                }
+                if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
             if (enlistment != null) enlistment.Detach();
             else
             {
-                transaction?.Rollback();
+                if (parent == null) transaction?.Rollback();
+                else transaction?.CloseWithConnection();
                 FlushDeferred();
             }
         }
         finally
         {
+            parent?.locals.TryRemove(this, out _);
             file?.Dispose();
             file = null;
             // Do not carry private writes into a later Open after a failed flush.
@@ -167,12 +183,31 @@ public sealed partial class SqlCeConnection : DbConnection
     public new SqlCeTransaction BeginTransaction() => BeginTransaction(IsolationLevel.ReadCommitted);
     public new SqlCeTransaction BeginTransaction(IsolationLevel isolationLevel)
     {
-        if (file == null || transaction != null) throw new InvalidOperationException();
-        if (isolationLevel is not (IsolationLevel.Unspecified or IsolationLevel.ReadCommitted or
-            IsolationLevel.RepeatableRead or IsolationLevel.Serializable))
-            throw new ArgumentException($"The IsolationLevel value {isolationLevel} is invalid.");
-        FlushDeferred();
-        return transaction = new SqlCeTransaction(this, isolationLevel);
+        lock (TransactionGate)
+        {
+            if (file == null || transaction != null) throw new InvalidOperationException();
+            if (isolationLevel is not (IsolationLevel.Unspecified or IsolationLevel.ReadCommitted or
+                IsolationLevel.RepeatableRead or IsolationLevel.Serializable))
+                throw new ArgumentException($"The IsolationLevel value {isolationLevel} is invalid.");
+            FlushDeferred();
+            RefreshCommitted();
+            var local = new SqlCeConnection
+            {
+                parent = this, database = database, settings = settings, target = target, path = path
+            };
+            lock (file.Shared) local.file = new Session(file.Shared, target, settings.FileMode);
+            try
+            {
+                local.transaction = new SqlCeTransaction(local, isolationLevel, this);
+                locals.TryAdd(local, 0);
+                return local.transaction;
+            }
+            catch
+            {
+                local.file.Dispose();
+                throw;
+            }
+        }
     }
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => BeginTransaction(isolationLevel);
@@ -281,6 +316,13 @@ public sealed partial class SqlCeConnection : DbConnection
             if (restored.RestoreCounters(reserved)) Publish(restored);
         }
         ResetTransaction();
+        if (parent != null)
+        {
+            parent.locals.TryRemove(this, out _);
+            file?.Dispose();
+            file = null;
+            database = null;
+        }
     }
 
     void ResetTransaction()
@@ -413,13 +455,22 @@ public enum CommitMode { Deferred = 0, Immediate = 1 }
 
 public sealed class SqlCeTransaction : DbTransaction
 {
-    internal SqlCeTransaction(SqlCeConnection owner, IsolationLevel isolationLevel)
+    internal SqlCeTransaction(SqlCeConnection owner, IsolationLevel isolationLevel, SqlCeConnection? connection = null)
     {
         this.owner = owner;
+        publicConnection = connection ?? owner;
         IsolationLevel = isolationLevel;
         CurrentTransactionBsn = owner.ReserveBsn();
     }
+    readonly SqlCeConnection publicConnection;
     SqlCeConnection? owner;
+    internal SqlCeConnection? ActiveSession => owner;
+    bool closed;
+    internal void CloseWithConnection()
+    {
+        try { Rollback(); }
+        finally { closed = true; }
+    }
     Guid context;
     public long CurrentTransactionBsn { get; }
     public Guid TrackingContext
@@ -428,12 +479,13 @@ public sealed class SqlCeTransaction : DbTransaction
         set { EnsureActive(); context = value; }
     }
 
-    void EnsureActive()
+    internal void EnsureActive()
     {
+        if (closed) throw new ObjectDisposedException(nameof(SqlCeTransaction));
         if (owner == null) throw new InvalidOperationException("This SqlCeTransaction has completed; it is no longer usable.");
     }
     internal void Detach() => owner = null;
-    protected override DbConnection? DbConnection => owner;
+    protected override DbConnection DbConnection => publicConnection;
     public override IsolationLevel IsolationLevel { get; }
     public new void Dispose() => base.Dispose();
     public override void Commit() => Finish(true);
@@ -445,8 +497,14 @@ public sealed class SqlCeTransaction : DbTransaction
     public override void Rollback() => Finish(false);
     void Finish(bool commit)
     {
-        (owner ?? throw new InvalidOperationException()).Finish(this, commit);
-        owner = null;
+        var session = owner;
+        EnsureActive();
+        lock (session!.TransactionGate)
+        {
+            EnsureActive();
+            session.Finish(this, commit);
+            owner = null;
+        }
     }
     protected override void Dispose(bool disposing)
     {

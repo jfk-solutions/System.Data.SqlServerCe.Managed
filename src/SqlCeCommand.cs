@@ -24,7 +24,26 @@ public sealed class SqlCeCommand : DbCommand
     public override bool DesignTimeVisible { get; set; }
     public override UpdateRowSource UpdatedRowSource { get; set; } = UpdateRowSource.Both;
     public new SqlCeConnection? Connection { get; set; }
-    public new SqlCeTransaction? Transaction { get; set; }
+    SqlCeTransaction? transaction;
+    public new SqlCeTransaction? Transaction
+    {
+        get => transaction?.ActiveSession == null ? null : transaction;
+        set
+        {
+            value?.EnsureActive();
+            transaction = value;
+        }
+    }
+    internal SqlCeConnection ExecutionConnection
+    {
+        get
+        {
+            var connection = Connection ?? throw new InvalidOperationException();
+            if (Transaction is not { } tx) return connection;
+            if (tx.Connection != connection) throw new InvalidOperationException("Transaction belongs to another connection.");
+            return tx.ActiveSession ?? throw new InvalidOperationException();
+        }
+    }
     internal SqlCeTransaction? EffectiveTransaction => Transaction ?? Connection?.EnlistedTransaction;
     public new SqlCeParameterCollection Parameters { get; } = new();
     public new SqlCeParameter CreateParameter() => new();
@@ -61,7 +80,7 @@ public sealed class SqlCeCommand : DbCommand
             }
         }
         resultSet?.FlushBeforeReuse();
-        var connection = Connection ?? throw new InvalidOperationException();
+        var connection = ExecutionConnection;
         lock (connection.TransactionGate)
         {
             var result = new Statement(this).Run(forResultSet: true);
@@ -337,7 +356,7 @@ internal sealed partial class Statement
 
     internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
-        var connection = command.Connection ?? throw new InvalidOperationException();
+        var connection = command.ExecutionConnection;
         lock (connection.TransactionGate) return Execute(connection, behavior, forResultSet);
     }
 
