@@ -235,7 +235,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     public ResultSetSensitivity Sensitivity { get; private set; }
 
-    private protected override void OnReset() => position = -1;
+    private protected override void OnReset()
+    {
+        position = -1;
+        deletedKey = null;
+    }
     private protected override void BeforeMove()
     {
         if (batchOwner != null) connection.FlushDeferred(batchOwner);
@@ -277,7 +281,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public bool ReadRelative(int offset)
     {
         if (!Scrollable) throw new InvalidOperationException();
-        RefreshRows();
+        if (offset == 0 && Index != null && !IsClosed)
+        {
+            BeforeMove();
+            return position >= 0 && position < table.Rows.Count;
+        }
+        RefreshRows(offset);
         return Move(position + offset);
     }
     public bool ReadPrevious() => ReadRelative(-1);
@@ -442,13 +451,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
             heap.Rows[index] = heap.Encode(values);
         }
         object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
-        int target = position;
-        if (projected != null && Index is { } cursor &&
-            !cursor.Key(projected).AsSpan().SequenceEqual(cursor.Key(table.Rows[position].ItemArray!)))
-        {
-            target = cursor.InsertionPoint(table, projected);
-            if (target > position) target--;
-        }
+        // A table cursor keeps its original index position until navigation.
+        // Cache that key before exposing the new field values to getters.
+        byte[]? original = Index?.Stored(table.Rows[position]);
         db.Save(heap, delete, updating: !delete);
         connection.Apply(db);
         if (delete)
@@ -456,32 +461,18 @@ public partial class SqlCeResultSet : SqlCeDataReader
             BeforeMove();
             binding.Rows.RemoveAt(position);
             table.Rows.RemoveAt(position);
-            Move(position - 1);
+            if (original == null) Move(position - 1);
+            else
+            {
+                ResetReader();
+                deletedKey = (original, source.Id);
+            }
         }
         else
         {
             var saved = edit!;
             edit = null;
-            if (target != position)
-            {
-                binding.Rows.RemoveAt(position);
-                table.Rows.RemoveAt(position);
-                if (target < 0)
-                {
-                    Move(position - 1);
-                    return;
-                }
-                var replacement = table.NewRow();
-                replacement.ItemArray = projected!;
-                table.Rows.InsertAt(replacement, target);
-                binding.Rows.Insert(target, source);
-                Move(target);
-            }
-            else
-            {
-                Index?.Forget(table.Rows[position]);
-                table.Rows[position].ItemArray = projected!;
-            }
+            table.Rows[position].ItemArray = projected!;
             for (int i = 0; i < FieldCount; i++)
                 if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);
             binding.Rows[position] = new(source.Id, heap.Rows[index]);

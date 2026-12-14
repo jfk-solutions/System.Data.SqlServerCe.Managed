@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Indexed table-direct result sets retain the original navigation position after a key edit or deletion. The shared cursor suite covers 70 combinations of changes through the cursor or a second command in the same transaction, movement inside and outside the selected range, forward and backward steps, and restarting the scan. It also checks unsuccessful seeks before relative movement.
+
 Catalog and user indexes now use prefix compression on both leaf and branch pages. A Windows round trip covers a 241-column table with long identifiers, transactional CREATE and DROP, and indexed seeks over 20 groups of four identical text keys.
 
 Multi-level index tests use 230 distinct 463-byte keys. Each provider creates a database, reads the other provider’s ordered rows, seeks keys across branch boundaries, scans a bounded range and inserts another row. The managed writer collapses the tree after deleting 228 rows.

@@ -3,10 +3,11 @@ namespace System.Data.SqlServerCe;
 public partial class SqlCeResultSet
 {
     bool dynamicScan;
+    (byte[] Key, long Id)? deletedKey;
 
     // Do not refresh getters. The current row and any pending edits stay
     // buffered until the caller asks the cursor to navigate again.
-    private protected override void RefreshRows()
+    private protected override void RefreshRows(int direction = 0, Func<IndexKeys, bool>? accept = null)
     {
         if (IsClosed || binding.Revision == null || Sensitivity == ResultSetSensitivity.Insensitive) return;
         lock (connection.TransactionGate)
@@ -36,6 +37,7 @@ public partial class SqlCeResultSet
                     .Where(row => !dynamicScan || binding.Scan == null || binding.Scan(row.Values))
                     .Select(row => (row.Source, binding.Project(row.Values), (byte[]?)null));
             var refreshed = rows.ToArray();
+            if (accept != null && !accept(new IndexKeys(refreshed.Length, i => refreshed[i].Key!))) return;
             var positions = new Dictionary<long, int>(refreshed.Length);
             for (int i = 0; i < refreshed.Length; i++) positions.Add(refreshed[i].Source.Id, i);
 
@@ -48,6 +50,34 @@ public partial class SqlCeResultSet
                 break;
             }
             if (position == previous.Count) resume = refreshed.Length;
+            if (direction != 0 && Index is { } ordered)
+            {
+                var anchor = deletedKey;
+                if (position >= 0 && position < previous.Count)
+                    anchor = (ordered.Stored(table.Rows[position]), previous[position].Id);
+                if (anchor is { } saved)
+                {
+                    // Resume at the old key, breaking ties in row order. Skip
+                    // the edited row only if it is the immediate candidate.
+                    int gap = 0;
+                    while (gap < refreshed.Length)
+                    {
+                        int cmp = refreshed[gap].Key.AsSpan().SequenceCompareTo(saved.Key);
+                        if (cmp > 0 || cmp == 0 && refreshed[gap].Source.Id >= saved.Id) break;
+                        gap++;
+                    }
+                    if (direction > 0)
+                    {
+                        if (gap < refreshed.Length && refreshed[gap].Source.Id == saved.Id) gap++;
+                        resume = gap - 1;
+                    }
+                    else
+                    {
+                        if (gap > 0 && refreshed[gap - 1].Source.Id == saved.Id) gap--;
+                        resume = gap;
+                    }
+                }
+            }
             reader.Close();
             for (int i = previous.Count - 1; i >= 0; i--)
                 if (!positions.ContainsKey(previous[i].Id)) table.Rows.RemoveAt(i);

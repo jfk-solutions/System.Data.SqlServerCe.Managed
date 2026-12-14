@@ -16,12 +16,14 @@ public enum DbSeekOptions
 
 internal sealed record KeyRange(DbRangeOptions Options, object[]? Start, object[]? End);
 
+internal readonly record struct IndexKeys(int Count, Func<int, byte[]> At);
+
 internal sealed class IndexCursor
 {
     internal string Name { get; }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]> keys = new();
     internal void Remember(DataRow row, byte[] key) => keys.AddOrUpdate(row, key);
-    internal void Forget(DataRow row) => keys.Remove(row);
+    internal byte[] Stored(DataRow row) => keys.GetValue(row, r => Key(r.ItemArray!));
     readonly IndexPart[] parts;
     readonly Column[] columns;
     readonly DbRangeOptions options;
@@ -112,28 +114,30 @@ internal sealed class IndexCursor
     {
         byte[] key = Key(values);
         if (!Includes(key, values)) return -1;
-        return Edge(table, key, true);
+        return Edge(Keys(table), key, true);
     }
 
-    int Edge(DataTable table, byte[] bound, bool upper)
+    internal IndexKeys Keys(DataTable table) => new(table.Rows.Count, i => Stored(table.Rows[i]));
+
+    static int Edge(IndexKeys keys, byte[] bound, bool upper)
     {
-        int lo = 0, hi = table.Rows.Count;
+        int lo = 0, hi = keys.Count;
         while (lo < hi)
         {
             int mid = lo + (hi - lo) / 2;
-            int cmp = Compare(keys.GetValue(table.Rows[mid], r => Key(r.ItemArray!)), bound);
+            int cmp = Compare(keys.At(mid), bound);
             if (cmp < 0 || upper && cmp == 0) lo = mid + 1;
             else hi = mid;
         }
         return lo;
     }
 
-    internal int Find(DataTable table, DbSeekOptions mode, object[] values)
+    internal int Find(IndexKeys keys, DbSeekOptions mode, object[] values)
     {
         if (!Enum.IsDefined(mode)) throw Invalid(27787, "Invalid DbSeekOptions.");
         if (values == null || values.Length == 0) throw Invalid(27786, "No key values were specified.");
         byte[] bound = Bound(values, false);
-        int first = Edge(table, bound, false), after = Edge(table, bound, true);
+        int first = Edge(keys, bound, false), after = Edge(keys, bound, true);
         bool equal = first < after;
         return mode switch
         {

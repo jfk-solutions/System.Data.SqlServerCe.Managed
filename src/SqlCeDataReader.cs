@@ -40,8 +40,16 @@ public class SqlCeDataReader : DbDataReader
     {
         if (IsClosed) throw new InvalidOperationException();
         var cursor = table.ExtendedProperties["Index"] as IndexCursor ?? throw IndexCursor.MissingIndex();
-        RefreshRows();
-        int target = cursor.Find(table, options, index);
+        // A failed seek must preserve both the current record and the old
+        // navigation position, even when a refresh would move or hide it.
+        int? refreshed = null;
+        RefreshRows(accept: keys =>
+        {
+            int found = cursor.Find(keys, options, index);
+            refreshed = found >= 0 && found < keys.Count ? found : -1;
+            return refreshed >= 0;
+        });
+        int target = refreshed ?? cursor.Find(cursor.Keys(table), options, index);
         if (target < 0 || target >= table.Rows.Count) return false;
         BeforeMove();
         ResetReader();
@@ -58,14 +66,14 @@ public class SqlCeDataReader : DbDataReader
     }
 
     private protected virtual void OnReset() { }
-    private protected virtual void RefreshRows() { }
+    private protected virtual void RefreshRows(int direction = 0, Func<IndexKeys, bool>? accept = null) { }
     private protected virtual void BeforeMove() { }
     private protected virtual void AfterRead(bool found) { }
 
     public override bool Read()
     {
         BeforeMove();
-        if (pendingSeek < 0) RefreshRows();
+        if (pendingSeek < 0) RefreshRows(1);
         return Advance();
     }
 

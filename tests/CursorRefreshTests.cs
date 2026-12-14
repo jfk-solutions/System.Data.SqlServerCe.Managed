@@ -10,6 +10,70 @@ public static class CursorRefreshTests
         if (!success) throw new Exception(message);
     }
 
+    static void CheckMovement(SqlCeConnection db)
+    {
+        using (var setup = db.CreateCommand())
+        {
+            setup.CommandText = "CREATE TABLE Steps (Id int PRIMARY KEY, K int)";
+            setup.ExecuteNonQuery();
+            setup.CommandText = "CREATE INDEX IX ON Steps(K)";
+            setup.ExecuteNonQuery();
+            for (int i = 1; i <= 5; i++)
+            {
+                setup.CommandText = "INSERT INTO Steps VALUES (" + i + "," + (10 * i) + ")";
+                setup.ExecuteNonQuery();
+            }
+        }
+        foreach (bool other in new[] { false, true })
+        foreach (int key in new[] { 15, 45, 29, 31, 5, 55, -1 })
+        foreach (int offset in new[] { 1, -1, 2, -2, 0 })
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand("Steps", db, tx) { CommandType = CommandType.TableDirect, IndexName = "IX" })
+        {
+            q.SetRange(DbRangeOptions.Default, new object[] { 10 }, new object[] { 50 });
+            using (var r = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable))
+            {
+                Check(r.ReadAbsolute(2) && r.GetInt32(0) == 3, "Missing middle key.");
+                if (other)
+                {
+                    string sql = key < 0 ? "DELETE FROM Steps WHERE Id=3" : "UPDATE Steps SET K=" + key + " WHERE Id=3";
+                    using (var update = new SqlCeCommand(sql, db, tx)) update.ExecuteNonQuery();
+                }
+                else if (key < 0)
+                {
+                    r.Delete();
+                    try { r.GetInt32(0); throw new Exception("Deleted row remained readable."); }
+                    catch (InvalidOperationException) { }
+                    Check(!r.ReadRelative(0), "Deleted row remained current.");
+                }
+                else
+                {
+                    r.SetInt32(1, key);
+                    r.Update();
+                    Check(r.GetInt32(1) == key && r.ReadRelative(0) && r.GetInt32(0) == 3, "Lost updated row.");
+                }
+                if (Math.Abs(offset) == 2)
+                {
+                    Check(!r.Seek(DbSeekOptions.FirstEqual, 38), "Seek unexpectedly found a key.");
+                    if (!other && key >= 0) Check(r.GetInt32(1) == key, "Failed seek changed the current row.");
+                }
+                string expected = offset == 0 ?
+                    (key == 15 ? "13245" : key == 45 ? "12435" : key == 29 || key == 31 ? "12345" : "1245") :
+                    offset > 0 ? (key == 45 ? "435" : "45") : (key == 15 ? "231" : "21");
+                if (Math.Abs(offset) == 2) expected = expected.Substring(1);
+                string seen = "";
+                bool found = offset == 0 ? r.ReadFirst() : offset == 1 ? r.Read() : r.ReadRelative(offset);
+                while (found)
+                {
+                    seen += r.GetInt32(0);
+                    found = offset < 0 ? r.ReadPrevious() : r.Read();
+                }
+                Check(seen == expected, "Movement " + other + "/" + key + "/" + offset + " got " + seen + " expected " + expected);
+            }
+            tx.Rollback();
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -20,6 +84,7 @@ public static class CursorRefreshTests
             using (var b = new SqlCeConnection(cs))
             {
                 a.Open();
+                CheckMovement(a);
                 b.Open();
                 using (var w = b.CreateCommand())
                 using (var q = a.CreateCommand())
