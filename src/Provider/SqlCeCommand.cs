@@ -571,7 +571,12 @@ internal sealed partial class Statement
             foreach (var key in keys) db.CreateIndex(table, key);
             foreach (var reference in references) db.CreateForeignKey(table, reference);
         }
-        else db.CreateTable(table, columns, keys, references);
+        else
+        {
+            if (db.Definitions().Any(d => Same(d.Name, table)))
+                throw new InvalidOperationException("Duplicate SQL object name.");
+            db.CreateTable(table, columns, keys, references);
+        }
         connection.Apply(db);
     }
 

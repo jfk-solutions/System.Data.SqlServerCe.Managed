@@ -243,6 +243,8 @@ internal sealed partial class Sdf
     internal void DropTable(string name)
     {
         ValidateCatalog();
+        if (!Same(name, ObjectTable) && Definitions().Any(d => d.Kind == "TRIGGER" && Same(d.Target, name)))
+            throw new InvalidOperationException("Drop the triggers on this table before dropping it.");
         if (catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
             Same(Name(r, 7), name) && !Same(Name(r, 0), name)))
             throw new InvalidOperationException("The table is referenced by a foreign key.");

@@ -100,10 +100,25 @@ static class WindowTests
                 tx.Rollback();
             }
             Check("SELECT NewAmount FROM Renamed", 13);
+            const string metadata = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='SqlCeManagedDefinitions'";
+            Check(metadata, 0);
+            using (var tx = db.BeginTransaction())
+            {
+                using var create = new SqlCeCommand("CREATE VIEW TemporaryView AS SELECT Id FROM Changes", db, tx);
+                create.ExecuteNonQuery();
+                create.CommandText = metadata;
+                if (!Equals(create.ExecuteScalar(), 1)) throw new Exception("Missing private definition table.");
+                tx.Rollback();
+            }
+            Check(metadata, 0);
             Execute("CREATE VIEW VisibleRows AS SELECT Id,V FROM Changes WHERE V>3");
             Execute("CREATE TRIGGER Echo AFTER INSERT ON Changes BEGIN UPDATE Changes SET V=NEW.V+10 WHERE Id=NEW.Id; END");
             db.Close();
             db.Open();
+            try { Execute("CREATE TABLE VisibleRows(Id int)"); throw new Exception("Table shadowed a view."); }
+            catch (InvalidOperationException e) when (e.Message == "Duplicate SQL object name.") { }
+            try { Execute("DROP TABLE Changes"); throw new Exception("Trigger orphaned by DROP TABLE."); }
+            catch (InvalidOperationException e) when (e.Message.StartsWith("Drop the triggers")) { }
             Execute("INSERT INTO Changes VALUES(3,1),(4,2)");
             Check("SELECT V FROM VisibleRows WHERE Id>=3 ORDER BY Id", 11,12);
             using (var tx = db.BeginTransaction())

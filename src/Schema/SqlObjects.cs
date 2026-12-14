@@ -149,7 +149,7 @@ internal sealed partial class Statement
         {
             if (Same(input[i], "NEW") && i + 2 < input.Count && input[i + 1] == ".")
             {
-                string column = input[i + 2].Trim('[', ']', '"');
+                string column = DecodeIdentifier(input[i + 2]) ?? throw Syntax();
                 int ordinal = inserted.Index(column);
                 string parameter = "@new" + i;
                 action.Parameters.AddWithValue(parameter, values == null ? DBNull.Value : values[ordinal]);
