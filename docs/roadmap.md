@@ -127,7 +127,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare leaf compression, root promotion and rightmost child splits for ascending integer primary keys against native plain and encrypted files.
 - [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
 - [ ] Reproduce automatic catalog statistics creation on first predicate use where CE 4 creates statistics.
-- [ ] Extend physical comparisons to middle and cascading index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
+- [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
+- [ ] Extend physical comparisons to middle and cascading index splits, multiple allocation maps, schema changes, fragment page allocation and removal, and header activity counters.
 - [ ] Verify recovery from an interrupted header write before using incremental file publication.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.

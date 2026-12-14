@@ -28,8 +28,9 @@ internal static class PageComparison
             throw new Exception($"Expected {count} changed logical pages.");
     }
 
-    static void CheckPreviousGeneration(byte[] before, byte[] published, string copy, bool encrypted, int rows)
+    static void CheckPreviousGeneration(byte[] before, byte[] published, string copy, bool encrypted, Operation operation)
     {
+        int rows = PageParityTests.InitialRows(operation);
         // Simulate interruption after staging every new page except the
         // header. All previously reachable pages must still be readable.
         var staged = (byte[])published.Clone();
@@ -43,8 +44,10 @@ internal static class PageComparison
         db.Open();
         using var command = new SqlCeCommand("SELECT Id, Label FROM Entries ORDER BY Id", db);
         using var reader = command.ExecuteReader();
+        string original = PageParityTests.IsWide(operation) ? new string('\u754c', 3000) : new string('Z', 60);
         for (int id = 1; id <= rows; id++)
-            if (!reader.Read() || reader.GetInt32(0) != id || reader.GetString(1) != "ABC")
+            if (!reader.Read() || reader.GetInt32(0) != id || reader.GetString(1) !=
+                (id == 5 && PageParityTests.HasFragments(operation) ? original : "ABC"))
                 throw new Exception("Mixed generations before header publication.");
         if (reader.Read()) throw new Exception("Extra row in previous generation.");
     }
@@ -84,8 +87,14 @@ internal static class PageComparison
             if (command.ExecuteScalar() != null) throw new Exception("Secondary index retained deleted row.");
             return;
         }
-        object expected = operation switch
+        object? expected = operation switch
         {
+            Operation.FragmentShrink => new string('Y', 55),
+            Operation.FragmentGrow => new string('Y', 75),
+            Operation.FragmentCollapse => "X",
+            Operation.WideShrink => new string('\u754d', 2800),
+            Operation.WideGrow => new string('\u754d', 3400),
+            Operation.FragmentDelete => null,
             Operation.Delete => "ABC",
             Operation.Update => "DEF",
             Operation.Grow or Operation.MoveTwice => "LONGER",
@@ -118,6 +127,8 @@ internal static class PageComparison
             {
                 if (ReadPages(actual).Count != ReadPages(before).Count + added) throw new Exception("Missing new page.");
             }
+            else if (PageParityTests.IsWide(operation)) CheckChanges(before, actual, 3);
+            else if (PageParityTests.HasFragments(operation)) CheckChanges(before, actual, operation == Operation.FragmentDelete ? 5 : 2);
             else if (operation is Operation.SecondaryDelete or Operation.SecondaryAppend) CheckChanges(before, actual, 5);
             else CheckChanges(before, actual, operation == Operation.Delete || InsertsRow(operation)
                 ? 4 : operation == Operation.Split ? 3 : 1);
@@ -132,7 +143,7 @@ internal static class PageComparison
                     throw new Exception($"Physical difference at byte {i}, {mode}, {operation}.");
             }
             CheckPublished(copy, encrypted, operation);
-            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, PageParityTests.InitialRows(operation));
+            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, operation);
             string commit = PageParityTests.IsAuto(operation) ? "autocommit" : mode.ToString();
             Console.WriteLine($"Matched physical pages, {commit}, {operation}, encryption mode={BitConverter.ToInt32(actual, 184)}.");
         }

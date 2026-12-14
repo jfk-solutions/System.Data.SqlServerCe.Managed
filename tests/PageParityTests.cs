@@ -12,7 +12,18 @@ public static class PageParityTests
     }
 
     public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne, RootSplit, RightSplit, AutoRootSplit, AutoRightSplit,
-        BothRoots, BothChildren, RepeatRoot, RepeatChild, SecondaryAppend, SecondaryDelete }
+        BothRoots, BothChildren, RepeatRoot, RepeatChild, SecondaryAppend, SecondaryDelete,
+        FragmentShrink, FragmentGrow, FragmentCollapse, FragmentDelete, WideShrink, WideGrow }
+
+    public static bool IsWide(Operation operation)
+    {
+        return operation == Operation.WideShrink || operation == Operation.WideGrow;
+    }
+
+    public static bool HasFragments(Operation operation)
+    {
+        return IsWide(operation) || (operation >= Operation.FragmentShrink && operation <= Operation.FragmentDelete);
+    }
 
     public static void Prepare(string path, bool encrypted)
     {
@@ -26,7 +37,12 @@ public static class PageParityTests
         {
             string target = path + "." + operation + ".sdf";
             string source = Source(path, operation);
-            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation), HasSecondary(operation), engineDefault);
+            if (!File.Exists(source))
+            {
+                Create(source, encrypted, InitialRows(operation), HasSecondary(operation), engineDefault, IsWide(operation));
+                if (IsWide(operation))
+                    Write(source, encrypted, CommitMode.Immediate, Operation.Split, true);
+            }
             File.Copy(source, target);
             if (operation == Operation.SecondaryDelete)
             {
@@ -47,6 +63,8 @@ public static class PageParityTests
 
     public static string Source(string path, Operation operation)
     {
+        if (IsWide(operation)) return path + ".wide";
+        if (HasFragments(operation)) return path + ".Split.sdf";
         int count = InitialRows(operation);
         return count == 8 ? path : path + "." + count + (HasSecondary(operation) ? ".ix" : "");
     }
@@ -109,10 +127,10 @@ public static class PageParityTests
 
     static bool IsDense(Operation operation)
     {
-        return operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
+        return HasFragments(operation) || operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
     }
 
-    static void Create(string path, bool encrypted, int count, bool secondary, bool engineDefault)
+    static void Create(string path, bool encrypted, int count, bool secondary, bool engineDefault, bool wide = false)
     {
         string cs = Connection(path, encrypted) + (engineDefault ? ";Encryption Mode=Engine Default" : "");
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
@@ -120,7 +138,7 @@ public static class PageParityTests
         using (var command = db.CreateCommand())
         {
             db.Open();
-            command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(80))";
+            command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(" + (wide ? 3500 : 80) + "))";
             command.ExecuteNonQuery();
             if (secondary)
             {
@@ -135,7 +153,7 @@ public static class PageParityTests
         }
     }
 
-    public static void Write(string path, bool encrypted, CommitMode mode, Operation operation)
+    public static void Write(string path, bool encrypted, CommitMode mode, Operation operation, bool seedWide = false)
     {
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
@@ -165,6 +183,7 @@ public static class PageParityTests
                     command.CommandText = "INSERT INTO Entries VALUES (10,10,'ok')";
                 }
                 else if (operation == Operation.SecondaryDelete) command.CommandText = "DELETE FROM Entries WHERE Id=900";
+                else if (operation == Operation.FragmentDelete) command.CommandText = "DELETE FROM Entries WHERE Id=5";
                 else if (operation == Operation.Delete)
                 {
                     command.CommandText = "DELETE FROM Entries WHERE Id=3";
@@ -177,11 +196,16 @@ public static class PageParityTests
                     int id = 5;
                     switch (operation)
                     {
+                        case Operation.FragmentShrink: value = "'" + new string('Y', 55) + "'"; break;
+                        case Operation.FragmentGrow: value = "'" + new string('Y', 75) + "'"; break;
+                        case Operation.FragmentCollapse: value = "'X'"; break;
                         case Operation.Update: value = "'DEF'"; break;
                         case Operation.Shrink: value = "'Q'"; break;
                         case Operation.Clear: value = "NULL"; break;
                         case Operation.Compact: value = "'" + new string('Z', 24) + "'"; break;
-                        case Operation.Split: value = "'" + new string('Z', 60) + "'"; break;
+                        case Operation.WideShrink: value = "'" + new string('\u754d', 2800) + "'"; break;
+                        case Operation.WideGrow: value = "'" + new string('\u754d', 3400) + "'"; break;
+                        case Operation.Split: value = "'" + (seedWide ? new string('\u754c', 3000) : new string('Z', 60)) + "'"; break;
                         case Operation.MoveTwice:
                             command.CommandText = "UPDATE Entries SET Label='LONGER' WHERE Id=5";
                             if (command.ExecuteNonQuery() != 1) throw new Exception("Missing initial update.");

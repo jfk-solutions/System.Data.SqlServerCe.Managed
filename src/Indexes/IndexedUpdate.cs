@@ -13,7 +13,7 @@ internal sealed partial class Sdf
                 .SequenceEqual(IndexBytes(ix, heap.Columns, stored))) &&
             TryReplaceSlot(heap.Root!, pointer, replacement)) return;
 
-        // A key change, spanning record or page split needs the regular
+        // A key change or unsupported page split needs the regular
         // writer. Reuse the evaluated row even for non-deterministic SETs.
         var pointers = new List<int>();
         var full = Table(heap.Name!, true, pointers);
@@ -52,6 +52,18 @@ internal sealed partial class Sdf
 
     bool TryReplaceSlot(byte[] root, int pointer, byte[] replacement)
     {
+        var head = RecordPart(Int(root, 4) & Mask, pointer, true);
+        if (ReadInt32LittleEndian(head) == 0)
+            return TryWritePart(root, pointer, replacement, true, 0);
+
+        var changes = new List<Action>();
+        if (!PlanFragments(root, pointer, replacement, changes)) return false;
+        foreach (var change in changes) change();
+        return true;
+    }
+
+    bool TryWritePart(byte[] root, int pointer, ReadOnlySpan<byte> replacement, bool allowSplit, int continuation)
+    {
         var page = pages[pointer >>> 12];
         int index = pointer & 4095;
         int count = SlotCount(page);
@@ -59,7 +71,6 @@ internal sealed partial class Sdf
         int current = Int(page, address);
         int start = current & 4095;
         int oldLength = (current >>> 12) & 4095;
-        if (Int(page, 24 + start) != 0) return false; // Existing chain needs the full writer.
         Span<int> order = stackalloc int[count];
         int live = LiveSlots(page, order);
         if (live < 0) return false;
@@ -68,7 +79,6 @@ internal sealed partial class Sdf
         int limit = Size - 24 - 4 * count;
         int released = Int(page, 16) >>> 20;
         int length = replacement.Length;
-        int continuation = 0;
         if (length <= oldLength)
         {
             // Leave the unused suffix intact, even for the final slot.
@@ -85,7 +95,7 @@ internal sealed partial class Sdf
             int available = limit - used + released + oldLength;
             if (length > available)
             {
-                if (!TryAppendFragment(root, pointer, replacement.AsSpan(available), out continuation))
+                if (!allowSplit || !TryAppendFragment(root, pointer, replacement[available..], out continuation))
                     return false;
                 length = available;
             }
@@ -109,13 +119,13 @@ internal sealed partial class Sdf
         }
         WriteInt32LittleEndian(page.AsSpan(16), (Int(page, 16) & Mask) | released << 20);
         WriteInt32LittleEndian(page.AsSpan(20), used << 12 | count);
-        WriteInt32LittleEndian(page.AsSpan(address), 2 << 24 | length << 12 | start);
-        replacement.AsSpan(0, length).CopyTo(page.AsSpan(24 + start));
+        WriteInt32LittleEndian(page.AsSpan(address), (current & (2 << 24)) | length << 12 | start);
+        replacement[..length].CopyTo(page.AsSpan(24 + start));
         WriteInt32LittleEndian(page.AsSpan(24 + start), continuation);
         RememberPoint(page);
         AdvancePage(page);
         Store(page);
-        if (continuation != 0)
+        if (allowSplit && continuation != 0)
         {
             RememberPoint(root);
             RememberPoint(pages[continuation >>> 12]);

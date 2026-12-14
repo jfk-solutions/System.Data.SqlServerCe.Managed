@@ -8,7 +8,7 @@ internal sealed partial class Sdf
     {
         if (TryDeleteSlot(heap, pointer, ordinal, values)) return;
 
-        // A spanning row, page removal or separator change needs the full
+        // A page removal or separator change needs the full
         // writer. No pages have been modified while planning the deletion.
         var pointers = new List<int>();
         var full = Table(heap.Name!, true, pointers);
@@ -28,7 +28,12 @@ internal sealed partial class Sdf
         int index = pointer & 4095;
         int count = SlotCount(page);
         var head = RecordPart(owner, pointer, true);
-        if (ReadInt32LittleEndian(head) != 0) return false;
+        List<Action>? fragments = null;
+        if (ReadInt32LittleEndian(head) != 0)
+        {
+            fragments = new();
+            if (!PlanFragments(root, pointer, null, fragments)) return false;
+        }
         int released = (Int(page, 16) >>> 20) + head.Length;
         int used = Int(page, 20) >>> 12;
         if (released >= used || used > Size - 24 - 4 * count) return false;
@@ -37,20 +42,14 @@ internal sealed partial class Sdf
         foreach (var ix in heap.Indexes)
             if (!PlanIndexDelete(root, ix, pointer, IndexBytes(ix, heap.Columns, values), changes)) return false;
 
-        // CE keeps the payload in free space and marks the slot unused.
-        // Only trailing unused slots disappear from the slot count.
-        WriteInt32LittleEndian(page.AsSpan(Size - 4 * (index + 1)), 1 << 24);
-        while (count > 0 && Int(page, Size - 4 * count) == 1 << 24) count--;
-        WriteInt32LittleEndian(page.AsSpan(16), owner | released << 20);
-        WriteInt32LittleEndian(page.AsSpan(20), used << 12 | count);
+        ReleaseSlot(page, index, head.Length);
         RememberFreeSpace(root, pointer >>> 12);
         ChangeRowCount(heap, rows - 1);
-        AdvancePage(page);
         AdvancePage(root);
-        Store(page);
         long revision = ReadInt64LittleEndian(root.AsSpan(8));
         foreach (var change in changes) change();
         RememberPoint(page);
+        if (fragments != null) foreach (var change in fragments) change();
         if (revision == ReadInt64LittleEndian(root.AsSpan(8))) RememberPoint(root);
         Store(root);
         string name = heap.Name!;
