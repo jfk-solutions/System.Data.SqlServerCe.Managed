@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A top-level SELECT can seek a single-column unique integer or GUID index when its first positive predicate compares that column to a non-null constant or parameter. The query rechecks the full predicate on selected records. A disjunction outside that equality prevents the optimization. Result sets, joins, subqueries, INSERT SELECT and tables with staged inserts retain the scan path. The SQL allocation regression test rebinds a parameter over a table with 768,000 bytes of text and checks that average allocations stay below 384,000 bytes per lookup.
+
 CAST and CONVERT share target type parsing with table definitions. Both participate in nested expressions, grouping, filters and writes. The shared suite compares integer, real, float, numeric, money, bit, datetime, GUID, Unicode and binary conversions with CE 4. It checks sizes, precision, scale, NULL propagation, rounding, integer truncation, parameter inference, byte order, fixed-width padding and conversion errors. Gregorian date tests include styles 103, 104, 109, 112, 121 and 126.
 
 The binary conversion suite checks 816 exact byte sequences against the same vectors on both providers. It covers 17 input expressions converted to binary and varbinary at every length from 1 through 24. Examples include integer 16909060 (01 02 03 04), Unicode A followed by Greek omega and a CJK character (41 00 A9 03 2D 4E), signed numerics, datetime and GUIDs. An independent test inserts raw bytes through parameters and converts the stored columns to int, nvarchar and numeric. These rules describe SQL expressions. The SDF row format has its own encodings.

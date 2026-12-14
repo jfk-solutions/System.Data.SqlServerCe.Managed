@@ -28,6 +28,41 @@ internal static class IndexAllocationTests
             }
             q.CommandText = "CREATE UNIQUE INDEX IX ON Payloads(Id)";
             q.ExecuteNonQuery();
+            q.CommandText = "SELECT p.Label FROM Payloads p WHERE (p.Id=@key) AND p.Id > 0";
+            var parameter = q.Parameters.AddWithValue("@key", 127);
+            if ((string?)q.ExecuteScalar() != label) throw new Exception("Missing point query row.");
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 1; i <= 5; i++)
+            {
+                parameter.Value = i;
+                if ((string?)q.ExecuteScalar() != label) throw new Exception("Missing rebound point query row.");
+            }
+            long average = (GC.GetAllocatedBytesForCurrentThread() - before) / 5;
+            if (average >= 384000) throw new Exception($"SQL point lookup allocated {average} bytes.");
+            parameter.Value = 129;
+            if (q.ExecuteScalar() != null) throw new Exception("Missing key returned data.");
+            parameter.Value = DBNull.Value;
+            if (q.ExecuteScalar() != null) throw new Exception("NULL key returned data.");
+            q.Parameters.Clear();
+            foreach (var (filter, expected) in new[] {
+                ("Id=1 OR Id=2", 2), ("NOT Id=1", 127), ("(Id=1 OR Id=2) AND Id>1", 1),
+                ("Id=1 AND Id=2", 0), ("Id=1 AND (Id=2 OR Id=1)", 1), ("Id=Id", 128),
+                ("Id=4+2", 1), ("Id=1 OR Id>126", 3) })
+            {
+                q.CommandText = "SELECT COUNT(*) FROM Payloads WHERE " + filter;
+                if ((int)q.ExecuteScalar()! != expected) throw new Exception("Incorrect filter " + filter);
+            }
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.CommandText = "INSERT INTO Payloads VALUES (129,'pending')";
+                q.ExecuteNonQuery();
+                q.CommandText = "SELECT Label FROM Payloads WHERE Id=129";
+                if ((string?)q.ExecuteScalar() != "pending") throw new Exception("Point lookup missed staged row.");
+                tx.Rollback();
+                q.Transaction = null;
+                if (q.ExecuteScalar() != null) throw new Exception("Point lookup saw rolled back row.");
+            }
             using var direct = new SqlCeCommand("Payloads", db) { CommandType = CommandType.TableDirect, IndexName = "IX" };
             foreach (bool transactional in new[] { false, true })
             using (var tx = transactional ? db.BeginTransaction() : null)

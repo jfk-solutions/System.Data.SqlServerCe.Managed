@@ -61,7 +61,7 @@ internal sealed partial class Statement
 
     sealed class RefreshQueryException : Exception { }
 
-    Source ReadSource(Sdf db)
+    Source ReadSource(Sdf db, bool deferFilter = false)
     {
         string table = Identifier();
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
@@ -72,9 +72,18 @@ internal sealed partial class Statement
         }
         if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
-        var heap = db.Table(table, false, indexOnly: indexed);
-        return new(Fields(Alias() ?? table, heap.Columns),
-            heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
+        string alias = Alias() ?? table;
+        // Hold off reading the heap until the predicate has been bound. A
+        // standalone filtered source may be served entirely from a unique key.
+        bool deferred = deferFilter && position < tokens.Count && Same(tokens[position], "WHERE");
+        var heap = db.Table(table, false, indexOnly: indexed || deferred);
+        IEnumerable<Row> Scan()
+        {
+            var data = deferred && heap.IndexOwner != null ? db.Table(table, false) : heap;
+            for (int i = 0; i < data.Rows.Count; i++)
+                yield return new Row(data.Decode(data.Rows[i]), i);
+        }
+        return new(Fields(alias, heap.Columns), Scan(), heap);
     }
 
     static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad)
@@ -116,9 +125,9 @@ internal sealed partial class Statement
     // Only TRUE qualifies a row. Preserve UNKNOWN through NOT and grouped expressions.
     delegate bool? Test(object[] row);
 
-    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0)
+    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0, Action<int, object>? lookup = null)
     {
-        var test = Expression(db, fields, depth);
+        var test = Expression(db, fields, depth, lookup: lookup);
         return row => test(row) == true;
     }
 
@@ -139,10 +148,13 @@ internal sealed partial class Statement
         return false;
     }
 
-    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null)
+    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, object>? lookup = null)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
+        int key = -1;
+        object? bound = null;
+        void Capture(int ordinal, object value) { key = ordinal; bound = value; }
         do
         {
             var terms = new List<Test>();
@@ -150,17 +162,23 @@ internal sealed partial class Statement
             {
                 bool invert = false;
                 while (Take("NOT")) invert = !invert;
+                // Only the first positive conjunct is guaranteed to run on
+                // every row. An OR outside it invalidates the candidate.
+                Action<int, object>? candidate = lookup != null && !invert && terms.Count == 0 &&
+                    alternatives.Count == 0 ? Capture : null;
                 Test term;
                 if (!ScalarParentheses() && Take("("))
                 {
-                    term = Expression(db, fields, depth + 1, plan);
+                    term = Expression(db, fields, depth + 1, plan, candidate);
                     Require(")");
                 }
-                else term = Condition(db, fields, depth, plan);
+                else term = Condition(db, fields, depth, plan, candidate);
                 terms.Add(invert ? row => !term(row) : term);
             } while (Take("AND"));
             alternatives.Add(terms);
         } while (Take("OR"));
+        if (alternatives.Count == 1 && key >= 0 && bound is not null and not DBNull)
+            lookup!(key, bound);
         return row =>
         {
             bool? result = false;
@@ -179,9 +197,9 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth)
+    Source From(Sdf db, int depth, bool deferFilter)
     {
-        var source = ReadSource(db);
+        var source = ReadSource(db, deferFilter);
         while (true)
         {
             bool comma = Take(",");
@@ -288,7 +306,7 @@ internal sealed partial class Statement
         return query.Exists();
     }
 
-    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan)
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, Action<object>? constant = null)
     {
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
@@ -301,6 +319,7 @@ internal sealed partial class Statement
             return row => row[index];
         }
         object value = Value(column);
+        constant?.Invoke(value);
         return _ => value;
     }
 
@@ -349,7 +368,7 @@ internal sealed partial class Statement
         return next == mask.Length;
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan)
+    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, object>? lookup)
     {
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
@@ -364,6 +383,7 @@ internal sealed partial class Statement
         }
         Func<object[], object> read;
         Column column;
+        int ordinal = -1;
         if (IsScalar && (tokens[position] != "?" || HasArithmetic))
         {
             var bound = BindScalar(ReadScalar(), fields, plan);
@@ -373,6 +393,7 @@ internal sealed partial class Statement
         else
         {
             int i = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
+            ordinal = i;
             column = fields[i].Column;
             read = row => row[i];
         }
@@ -427,7 +448,8 @@ internal sealed partial class Statement
         string op = Next();
         if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
             throw Syntax();
-        var operand = Operand(fields, column, plan);
+        var operand = Operand(fields, column, plan, lookup != null && op == "=" && ordinal >= 0
+            ? value => lookup(ordinal, value) : null);
         return row =>
         {
             object value = read(row), right = operand(row);
@@ -455,14 +477,20 @@ internal sealed partial class Statement
         // CE discards ordinary select-list expressions in EXISTS. Aggregate
         // projections still establish a group, including on an empty input.
         if (query?.Existence == true && !aggregated) projection.Clear();
-        var source = Take("FROM") ? From(db, depth) : new Source([], [new Row([], 0)], null);
+        var source = Take("FROM") ? From(db, depth, !forResultSet && query == null && !insertSource) : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
-            predicate = Predicate(db, source.Fields, depth);
+            void Lookup(int ordinal, object value)
+            {
+                if (source.Heap is { IndexOwner: not null } heap &&
+                    db.UniqueLookup(heap, ordinal, value) is { } cursor)
+                    rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
+            }
+            predicate = Predicate(db, source.Fields, depth, !forResultSet && query == null && !insertSource ? Lookup : null);
             rows = rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();

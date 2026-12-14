@@ -293,6 +293,10 @@ AppContext.SetSwitch("System.Data.SqlServerCe.Managed.BatchResultSetInserts", tr
 
 This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor before copying the file and handle errors from disposal. The last batch can be lost on process termination or a failed flush. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
 
+## Measuring performance
+
+The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For related writes, use an explicit transaction to publish the changes together.
+
 ## Maintain a CE 4 database
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It checks supported user indexes for missing or duplicate row pointers, key order, uniqueness and agreement with row values. For text outside the supported sort weights, verification checks the index structure and pointers without reconstructing the affected keys. This is not a full catalog or foreign key consistency check.

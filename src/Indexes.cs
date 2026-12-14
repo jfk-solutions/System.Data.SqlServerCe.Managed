@@ -179,6 +179,22 @@ internal sealed partial class Sdf
         }
     }
 
+    internal IndexCursor? UniqueLookup(Heap heap, int ordinal, object value)
+    {
+        if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int
+            or CeType.BigInt or CeType.UniqueIdentifier)) return null;
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 2 || (row[13] & 128) == 0 || !Same(Name(row, 0), heap.Name!)) continue;
+            IndexPart[] parts;
+            try { parts = ReadParts(row, heap.Columns); }
+            catch (NotSupportedException) { continue; }
+            if (parts.Length == 1 && parts[0].Ordinal == ordinal)
+                return new IndexCursor(Name(row, 1), parts, heap.Columns, new(DbRangeOptions.Match, [value], null));
+        }
+        return null;
+    }
+
     internal IndexCursor OpenIndex(Heap heap, string name, KeyRange? range)
     {
         var row = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) && Same(Name(r, 1), name))
