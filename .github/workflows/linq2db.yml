@@ -7,6 +7,10 @@ on:
         type: choice
         options: [Full, Regression, Focused, BulkCopy, Joins, Queries]
         default: Full
+      allow_active_issue_passes:
+        description: Allow upstream ActiveIssue successes for Microsoft skips and retain raw differences
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,6 +29,7 @@ jobs:
       - name: Compare test outcomes
         shell: pwsh
         env:
+          ALLOW_PASSES: ${{ inputs.allow_active_issue_passes }}
           SUITE: ${{ inputs.suite }}
         run: |
           nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
@@ -32,7 +37,7 @@ jobs:
           $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
           Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" "$package/NativeBinaries/"
           ./tests/CompareLinqToDB.ps1 -Provider "$package/NativeBinaries/System.Data.SqlServerCe.dll" `
-            -Suite $env:SUITE -OutputDirectory "$env:RUNNER_TEMP/ce"
+            -Suite $env:SUITE -AllowActiveIssuePasses:($env:ALLOW_PASSES -eq 'true') -OutputDirectory "$env:RUNNER_TEMP/ce"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

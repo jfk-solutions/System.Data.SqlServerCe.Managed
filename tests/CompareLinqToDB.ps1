@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='Run')][ValidateSet('Full','Focused','Regression','BulkCopy','Joins','Queries')][string]$Suite = 'Full',
     [Parameter(Mandatory, ParameterSetName='Report')][string]$MicrosoftTrx,
     [Parameter(Mandatory, ParameterSetName='Report')][string]$ManagedTrx,
+    [switch]$AllowActiveIssuePasses,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) "ce-linq-$([guid]::NewGuid().ToString('N'))")
 )
 
@@ -100,6 +101,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
     $ManagedTrx = "$root/Managed.trx"
 }
 
+$unexpectedPasses = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 function Read-Outcomes([string]$Name, [string]$Path) {
     # Skip large SQL traces and stack dumps. TRX definitions follow the results.
     $methods = @{}
@@ -109,7 +111,27 @@ function Read-Outcomes([string]$Name, [string]$Path) {
         while ($xml.Read()) {
             if ($xml.NodeType -ne 'Element') { continue }
             switch ($xml.LocalName) {
-                UnitTestResult { $results.Add(@($xml.GetAttribute('testId'), $xml.GetAttribute('testName'), $xml.GetAttribute('outcome'))) }
+                UnitTestResult {
+                    $row = @($xml.GetAttribute('testId'), $xml.GetAttribute('testName'), $xml.GetAttribute('outcome'), $false)
+                    if ($Name -eq 'Managed' -and $row[2] -ceq 'Failed') {
+                        # Only use the NUnit error message. Logs can quote other test failures.
+                        $result = $xml.ReadSubtree()
+                        try {
+                            while ($result.Read()) {
+                                if ($result.NodeType -ne 'Element') { continue }
+                                if ($result.Depth -eq 1) { $output = $result.LocalName -eq 'Output' }
+                                if ($result.Depth -eq 2) { $errorInfo = $result.LocalName -eq 'ErrorInfo' }
+                                if ($output -and $errorInfo -and $result.Depth -eq 3 -and $result.LocalName -eq 'Message') {
+                                    $row[3] = $result.ReadElementContentAsString().StartsWith(
+                                        '[ActiveIssue] Test passed but is marked with [ActiveIssue] (', [StringComparison]::Ordinal)
+                                    break
+                                }
+                            }
+                        }
+                        finally { $result.Dispose() }
+                    }
+                    $results.Add($row)
+                }
                 UnitTest { $id = $xml.GetAttribute('id') }
                 TestMethod { $methods[$id] = $xml.GetAttribute('className') + '.' + $xml.GetAttribute('name') }
                 RunInfo {
@@ -138,6 +160,7 @@ function Read-Outcomes([string]$Name, [string]$Path) {
         $key = "$method $($row[1])"
         if (!$outcomes.ContainsKey($key)) { $outcomes[$key] = [Collections.Generic.List[string]]::new() }
         $outcomes[$key].Add($row[2])
+        if ($row[3]) { [void]$unexpectedPasses.Add($key) }
     }
     if (!$setup) { $issues.Add("$Name database setup missing or failed") }
     if ($expected.ContainsKey($Name)) {
@@ -165,7 +188,8 @@ $keys.UnionWith($b.Keys)
 $report = foreach ($key in $keys) {
     $left = if ($a.ContainsKey($key)) { ($a[$key] | Sort-Object) -join ',' } else { 'Missing' }
     $right = if ($b.ContainsKey($key)) { ($b[$key] | Sort-Object) -join ',' } else { 'Missing' }
-    [pscustomobject]@{ Test = $key; Microsoft = $left; Managed = $right; Match = $left -ceq $right }
+    $extra = $left -ceq 'NotExecuted' -and $right -ceq 'Failed' -and $unexpectedPasses.Contains($key)
+    [pscustomobject]@{ Test = $key; Microsoft = $left; Managed = $right; Match = $left -ceq $right; ActiveIssuePass = $extra }
 }
 $report | Export-Csv "$root/comparison.csv" -NoTypeInformation
 $report | Group-Object Microsoft, Managed | Select-Object Count, Name | Format-Table
@@ -173,7 +197,10 @@ $differences = @($report | Where-Object { !$_.Match })
 if ($issues.Count) { throw ($issues -join ', ') }
 if ($differences.Count) {
     $differences | Select-Object -First 12 | Format-Table -Wrap
-    throw "$($differences.Count) differing test groups. See $root/comparison.csv"
+    if (!$AllowActiveIssuePasses -or @($differences | Where-Object { !$_.ActiveIssuePass }).Count) {
+        throw "$($differences.Count) differing test groups. See $root/comparison.csv"
+    }
+    Write-Warning "$($differences.Count) Microsoft skips passed under managed SQL and were flagged by upstream ActiveIssue."
 }
 if ($PSCmdlet.ParameterSetName -eq 'Run' -and ($expected.Microsoft -ne $count -or $expected.Managed -ne $count)) {
     throw "Unexpected number of tests in $Suite. Review the discovery logs and comparison.csv."
