@@ -103,29 +103,34 @@ cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
 
-The switch is process-wide and off by default. It requires exclusive access for the entire session, including on systems with advisory locks. Keep other writers, file replacements and copies away from the open database. A pending deferred flush, file growth, a full rewrite or a change outside the first 512 header bytes uses the regular staged publication path. The default continues to compare the complete files.
+The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. A pending deferred flush, growth or a full rewrite uses staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 
-For an eligible transaction the provider compares file length and the current header with its snapshot. It writes the new data and maps to inactive pages, flushes them to disk, then writes the first 512 header bytes and flushes again. It trusts the other bytes in the exclusive file. The on-disk layout is identical to staged publication. The provider faults the session after a write error. Close it and check the file before reuse.
+1. Compare file length and the current header with the committed snapshot.
+2. Write data and maps to inactive pages, call `Flush(true)` and read each changed page back. A mismatch stops the commit while the old header still selects the previous generation.
+3. Write the first 512 header bytes, call `Flush(true)` again and compare the entire 4 KiB header page with the expected image.
 
-**A device or OS failure can tear the header.** Two flushes do not guarantee an atomic sector write. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) compare the complete output from both paths, including rollback, repeated updates, delete, pending deferred changes and both CE encryption modes. Native CE verifies, reads and writes the results. This does not simulate power loss.
+A write or readback failure faults the session. Close it and check the file before reuse. **A power loss can still tear the header.** Caches can mask missing writes and a successful readback cannot establish sector atomicity. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) inject a damaged page and a short header write in all three encryption settings. They also compare successful output with staged publication across repeated changes, rollback and deferred writes. Native CE verifies, reads and writes the results.
 
 ## Interrupted headers
 
-The shared test takes an immediate fixed-length update made by CE 4 and replaces part of the header with bytes from the preceding generation. Both providers receive identical input copies for plain files and encryption modes 3 and 4.
+We captured Microsoft SQL CE 4 files immediately after `Commit(CommitMode.Immediate)` while the connection was still open. In a fixed-length update the previous data remained readable with the old header. The new image changed a data page, a secondary map and the root map. Only three header fields changed, the checksum at offset 0, the revision at 8 and the root address at 44. The final close changed activity counters starting at offset 512 and recomputed the checksum. These snapshots show file contents at each boundary. They cannot establish the order of device writes.
 
-| New header bytes retained | Open | Default and enhanced verification |
+[Six comparisons](../tests/PageComparison.cs) matched every byte before close for an update and a delete on plain files and files with Platform Default or Engine Default encryption. The [interruption tests](../tests/PageParityTests.cs) overlay a prefix of each updated header on the previous header while keeping the new pages. Both providers gave the same results.
+
+| Bytes from the new header | Immediately after commit | After final close |
 | --- | --- | --- |
-| 0 | Previous row | Pass |
-| 4, 44, 48 or 512 | Error 25017 | Fail |
-| 1,024 | Updated row | Pass |
+| 0 | Previous row | Previous row |
+| 4 or 44 | Error 25017 | Error 25017 |
+| 48 or 512 | Updated row | Error 25017 |
+| 1,024 | Unchanged beyond byte 48 | Updated row |
 
-A damaged root or secondary map checksum raises error 25156 on open. Neither opening nor verifying attempts recovery. For the four torn prefixes, strict repair reports 25142. Both salvage policies recover all eight rows, including the updated value. The test checks every column and confirms the original file bytes are unchanged when using a separate destination.
+Enhanced verification failed for the mixed headers that raised 25017. Neither provider automatically repaired them on open. The before-close tests also restored just the old checksum or revision and corrupted the address, revision or both. In each failing case, explicit `RecoverAllPossibleRows` recovered all eight rows including the update and left the source unchanged with a separate destination. For the four torn prefixes after close, strict repair reported 25142 and both salvage policies recovered the updated data. A damaged root or secondary map checksum raises 25156 on open.
 
-On a bad header checksum, explicit salvage checks the CE 4 format fields, rejects invalid or ambiguous root candidates and requires consecutive revisions for the two newest roots. The header address and revision must each match one of these generations. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These simulated interruptions do not establish atomicity for a storage device. The default writer stages a complete file.
+For a bad header checksum the managed salvage path requires intact format and encryption metadata and two unambiguous consecutive root generations. If the address or revision matches neither generation, the stored checksum must identify exactly one reconstructed header. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These tests simulate damaged bytes, not an actual power cut.
 
 ## Committed snapshots
 
-For eligible autocommit writes and single-statement transactions the provider stores encoded pages by physical offset over an immutable base image. Each connection can read the latest committed version before the disk flush. Older snapshots keep their own page mappings. Replacing the same offset repeatedly leaves one entry for that offset in the current version. For up to 64 replaced pages, a flush streams the unchanged ranges and encoded replacements in physical order. The staged, original and reopened files are checked against the respective version in the same order. Larger change sets merge replacements into 64 KiB extents. Forking the image copies the extent directory. A write detaches a shared extent before changing it, so unchanged extents can serve several snapshots. An explicit commit reads the pending encoded pages at their original offsets and places them at new addresses in a separate directory. A failed replacement leaves those original offsets available for retry. An immediate commit still writes and verifies the entire file before returning.
+For eligible autocommit writes and single-statement transactions the provider stores encoded pages by physical offset over an immutable base image. Each connection can read the latest committed version before the disk flush. Older snapshots keep their own page mappings. Replacing the same offset repeatedly leaves one entry for that offset in the current version. For up to 64 replaced pages, a flush streams the unchanged ranges and encoded replacements in physical order. The staged, original and reopened files are checked against the respective version in the same order. Larger change sets merge replacements into 64 KiB extents. Forking the image copies the extent directory. A write detaches a shared extent before changing it, so unchanged extents can serve several snapshots. An explicit commit reads the pending encoded pages at their original offsets and places them at new addresses in a separate directory. A failed replacement leaves those original offsets available for retry. By default an immediate commit writes and verifies the entire file before returning.
 
 An explicit transaction has its own session. After a successful commit it offers the immutable snapshot to the parent session. The next refresh can reuse that snapshot only if the shared file still holds the exact same version. A newer peer commit forces a fresh load. Open readers retain their earlier snapshots.
 

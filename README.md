@@ -319,7 +319,7 @@ Exclusive mode requires sole access. Shared Read permits one writer and Read Onl
 
 By default, publication replaces the file using a temporary image in the destination directory. The provider validates the staged bytes, then checks the original contents and access rules immediately before replacement. It checks the published contents again after reopening. Forced termination can leave a sibling .tmp file. The provider does not promote such files on restart. The OS handle is closed during replacement. Avoid simultaneous writers in other processes and multiple paths to the same file.
 
-For isolated working copies, the experimental [in-place shadow commit option](docs/storage.md#exclusive-shadow-commits) can speed up small immediate transactions in `Mode=Exclusive`. It changes crash recovery assumptions. A torn header write can require repair or restoration from backup.
+For isolated working copies, the experimental [in-place shadow commit option](docs/storage.md#exclusive-shadow-commits) can speed up small immediate transactions in `Mode=Exclusive`. It reads back changed pages before switching roots and checks the header after flushing. A torn header write can require repair or restoration from backup.
 
 On Windows, staged writes create the temporary image with the source file's discretionary access control list. New databases and separate destination files use the destination directory defaults. On Unix, new databases and separate copies request mode `0600`. In-place writes restore the nine ordinary Unix permission bits from the open database. The Unix behavior still needs platform verification. Replacement can change file identity, ownership, group, extended ACLs and other metadata. Use a private database directory. Crash recovery and concurrent changes between the last check and rename remain open.
 
@@ -432,7 +432,7 @@ In the earlier memory run at `374925b` the managed provider allocated 878.37 MiB
 
 A [separate comparison on fresh copies](benchmarks/README.md#opening-and-committing-on-a-fresh-copy) runs the update before any queries. The table above measures both writes after scans and lookups.
 
-The default immediate commit stages and verifies the entire file. In a [separate run](docs/shadow-x86.csv) with experimental [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.71 ms and the delete took 2.39 ms. This option requires an isolated copy and carries a risk of a torn header during power loss.
+The default immediate commit stages and verifies the entire file. In a [separate run](docs/shadow-x86.csv) before adding readback checks with experimental [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.71 ms and the delete took 2.39 ms. This option requires an isolated copy and carries a risk of a torn header during power loss.
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 
