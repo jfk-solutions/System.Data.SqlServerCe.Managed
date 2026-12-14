@@ -79,6 +79,16 @@ internal sealed partial class Sdf
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
         var header = LoadMetadata(0, 0, 0, options.DataSource);
+        if (!header.AsSpan().ContainsAnyExcept((byte)0))
+        {
+            if (committed == null) throw new InvalidDataException("Missing database header.");
+            string path = Path.GetFullPath(options.DataSource);
+            var error = new SqlCeError(25127, -2147467259,
+                $"Invalid provider type. [ Db version = 0,Requested version = 1,File name = {Path.GetFileName(path)} ]",
+                [path, "", ""]);
+            error.NumericErrorParameters[1] = 1;
+            throw new SqlCeException(error);
+        }
         bool legacy = Int(header, 16) == 3_505_053 && Int(header, 48) == 0x50003;
         if (legacy && !upgrade)
             throw SqlCeException.FromError(new SqlCeError(25138, -2147467259,

@@ -39,10 +39,8 @@ public sealed class SqlCeEngine : IDisposable
             throw new SqlCeException(new SqlCeError(0, -2147217911, "Permission denied.", ["", "", ""]));
     }
 
-    public void CreateDatabase()
+    internal static int CreationLocale(SqlCeConnectionStringBuilder options)
     {
-        var options = Options();
-        CheckWritable(options);
         int locale = options.InitialLcid;
         if (locale == -1)
         {
@@ -52,7 +50,14 @@ public sealed class SqlCeEngine : IDisposable
         }
         else if (locale <= 0 || locale is 127 or 4096)
             throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
-        var image = Sdf.Empty(locale, options);
+        return locale;
+    }
+
+    public void CreateDatabase()
+    {
+        var options = Options();
+        CheckWritable(options);
+        var image = Sdf.Empty(CreationLocale(options), options);
         string target = Path.GetFullPath(options.DataSource);
         using var output = new DatabaseImageFile(target, new FileVersion(image));
         output.Publish();

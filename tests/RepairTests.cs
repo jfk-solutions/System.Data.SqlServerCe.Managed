@@ -101,6 +101,13 @@ static class RepairTests
         byte[] badMap = torn.ToArray();
         badMap[map * 4096] ^= 1;
         Reject(badMap);
+        // Missing selectors are recoverable only when both generations can
+        // still be independently validated. Never accept an ambiguous root.
+        Array.Clear(duplicate, 0, 4096);
+        Reject(duplicate);
+        Array.Clear(badMap, 0, 512);
+        Reject(badMap);
+        Reject(new byte[torn.Length]);
         File.WriteAllBytes(source, torn);
         engine.Repair(null, RepairOption.RecoverAllPossibleRows);
         Check(engine.Verify(VerifyOption.Enhanced), "Repaired generation failed verification.");

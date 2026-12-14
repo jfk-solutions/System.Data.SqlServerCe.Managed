@@ -20,14 +20,22 @@ internal sealed partial class Sdf
     }
 
     // Only explicit salvage may select a generation after a torn header.
-    // Require two consecutive, independently readable maps and an intact
-    // CE 4 format descriptor. Never repair the source buffer in place.
+    // Require two consecutive, independently readable maps. Never repair
+    // the source buffer in place or infer lost encryption parameters.
     internal static Sdf OpenForRepair(PageImage bytes, SqlCeConnectionStringBuilder options, RepairOption policy)
     {
         var first = bytes.Length < Size ? default : bytes.ReadPage(0);
+        bool erased = !first.IsEmpty && !first[..512].ContainsAnyExcept((byte)0);
+        if (erased && options.Password.Length != 0)
+        {
+            string path = Path.GetFullPath(options.DataSource);
+            throw new SqlCeException(new SqlCeError(25140, -2147467259,
+                $"The password specified for the source database is incorrect. [ Data Source = {Path.GetFileName(path)} ]",
+                [path, "", ""]));
+        }
         if (policy == RepairOption.RecoverAllOrFail || first.IsEmpty ||
-            Int(first, 4) != 0 || Int(first, 16) != 4_000_000 || Int(first, 48) != 4 ||
-            ReadUInt32LittleEndian(first) == Checksum(first))
+            !erased && (Int(first, 4) != 0 || Int(first, 16) != 4_000_000 || Int(first, 48) != 4 ||
+                ReadUInt32LittleEndian(first) == Checksum(first)))
             return new Sdf(bytes, options, repair: policy);
 
         int newest = 0, prior = 0;
@@ -69,7 +77,13 @@ internal sealed partial class Sdf
         // If a torn field no longer names either generation, require the
         // original checksum to identify one complete reconstructed header.
         // Never infer encryption metadata or accept two possible matches.
-        if ((address != newest && address != prior) || (counter != revision && counter != previous))
+        if (erased)
+        {
+            // No selector or locale remains. Use a fresh plaintext header
+            // only for validation and rebuilding, never for opening the file.
+            Empty(SqlCeEngine.CreationLocale(options), options).ReadPage(0).CopyTo(candidate.WritePage(0));
+        }
+        else if ((address != newest && address != prior) || (counter != revision && counter != previous))
         {
             uint stored = ReadUInt32LittleEndian(first);
             bool matchesPrior = stored == SetSelector(prior, previous);

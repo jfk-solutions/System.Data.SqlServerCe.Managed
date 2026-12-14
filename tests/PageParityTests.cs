@@ -81,6 +81,7 @@ public static class PageParityTests
     // independently of the final close-time counters.
     public static void CheckImmediateHeader(string path, bool encrypted)
     {
+        CheckLostHeader(path, encrypted);
         byte[] before = File.ReadAllBytes(path);
         byte[] after = File.ReadAllBytes(path + ".Update.sdf.committed");
         if (before.Length != after.Length) throw new Exception("Unexpected growth.");
@@ -128,6 +129,52 @@ public static class PageParityTests
                     for (int i = 0; i < source.Length; i++)
                         if (source[i] != mixed[i]) throw new Exception("Recovery touched source.");
                 }
+            }
+        }
+        finally { File.Delete(input); File.Delete(output); }
+    }
+
+    public static void CheckLostHeader(string path, bool encrypted)
+    {
+        string input = path + ".empty-header.sdf";
+        string output = path + ".empty-header-recovered.sdf";
+        string cs = Connection(input, encrypted);
+        string destination = Connection(output, encrypted);
+        try
+        {
+            foreach (int length in new[] { 512, 4096 })
+            {
+                byte[] damaged = File.ReadAllBytes(path + ".Update.sdf.committed");
+                Array.Clear(damaged, 0, length);
+                File.WriteAllBytes(input, damaged);
+                CheckOpenFailure(cs, input, length == 512 ? 25017 : 25127);
+                using (var engine = new SqlCeEngine(cs))
+                {
+                    if (engine.Verify(VerifyOption.Enhanced)) throw new Exception("Verified an erased header.");
+                    foreach (var policy in new[] { RepairOption.RecoverAllOrFail,
+                        RepairOption.RecoverAllPossibleRows, RepairOption.DeleteCorruptedRows })
+                    {
+                        int expected = encrypted ? 25140 : policy == RepairOption.RecoverAllOrFail ? 25142 : 0;
+                        try
+                        {
+                            engine.Repair(destination, policy);
+                            if (expected != 0) throw new Exception("Accepted lost metadata.");
+                        }
+                        catch (SqlCeException error)
+                        {
+                            if (expected == 0 || error.NativeError != expected || File.Exists(output)) throw;
+                            continue;
+                        }
+                        using (var result = new SqlCeEngine(destination))
+                            if (!result.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid recovered file.");
+                        CheckLabel(destination, "DEF");
+                        File.Delete(output);
+                    }
+                }
+                byte[] source = File.ReadAllBytes(input);
+                if (source.Length != damaged.Length) throw new Exception("Recovery changed file length.");
+                for (int i = 0; i < damaged.Length; i++)
+                    if (source[i] != damaged[i]) throw new Exception("Lost header recovery modified the source.");
             }
         }
         finally { File.Delete(input); File.Delete(output); }

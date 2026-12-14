@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Explicit salvage can rebuild plaintext files with an [erased header](storage.md#erased-header) when two consecutive generations validate. Shared tests compare all three repair policies and verify recovered rows, error codes and unchanged input bytes with a separate destination.
+
 A [shared ordering test](../tests/HyphenOrderTests.cs) checks 500 rows in locale 1033 with leading, repeated and embedded hyphens, duplicates, spaces, dots and digits. It checks both directions with and without an ID tie-breaker before index creation and after reopening with a composite index. CE 4.0.8876.1 and the managed provider returned all rows in the expected order for this dataset. Other inputs and the hotfix build remain unverified.
 
 Deferred writes now use the requested interval without rounding up to the next three-second boundary. A worker test terminates the writer after observing a timer-driven replacement and verifies the encrypted file and all committed rows on reopen. See [publication tests](../tests/PublicationTests.cs).

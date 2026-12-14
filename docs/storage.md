@@ -126,7 +126,13 @@ We captured Microsoft SQL CE 4 files immediately after `Commit(CommitMode.Immedi
 
 Enhanced verification failed for the mixed headers that raised 25017. Neither provider automatically repaired them on open. The before-close tests also restored just the old checksum or revision and corrupted the address, revision or both. In each failing case, explicit `RecoverAllPossibleRows` recovered all eight rows including the update and left the source unchanged with a separate destination. For the four torn prefixes after close, strict repair reported 25142 and both salvage policies recovered the updated data. A damaged root or secondary map checksum raises 25156 on open.
 
-For a bad header checksum the managed salvage path requires intact format and encryption metadata and two unambiguous consecutive root generations. If the address or revision matches neither generation, the stored checksum must identify exactly one reconstructed header. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These tests simulate damaged bytes, not an actual power cut.
+For a torn selector the managed salvage path requires intact format and encryption metadata and two unambiguous consecutive root generations. If the address or revision matches neither generation, the stored checksum must identify exactly one reconstructed header. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These tests simulate damaged bytes, not an actual power cut.
+
+### Erased header
+
+When the first 512 bytes or the entire 4 KiB header page are zero, the original locale and encryption settings are lost. Opening the test files failed with 25017 and 25127 respectively. For plaintext files both providers recovered all eight rows from the newer generation with either salvage policy. Strict repair returned 25142. When supplied the password for either encrypted fixture, all three repair policies returned 25140. The password alone cannot restore the missing encryption metadata.
+
+Managed salvage constructs a temporary plaintext header using the source connection's creation locale, then checks two consecutive generations before rebuilding. Set `Locale Identifier` on the destination if the original collation is known. A restored file can differ in locale and header counters. Keep the damaged original and validate a separate recovery copy. Recovery with only one readable root remains unsupported.
 
 ## Committed snapshots
 
