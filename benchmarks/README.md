@@ -87,7 +87,7 @@ The larger cache can hold the encoded snapshot for this table. With a smaller bu
 
 ### Exclusive shadow commit comparison
 
-At `059e922` the [default run](../docs/providers-x86.csv) took 67.78 ms for an update and 61.51 ms for a delete. The [exclusive run](../docs/shadow-x86.csv) took 3.21 ms and 2.17 ms respectively. These are medians of three timed runs on Windows ARM64 under x86 emulation.
+At `059e922` the [default run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/providers-x86.csv) took 67.78 ms for an update and 61.51 ms for a delete. The [exclusive run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/shadow-x86.csv) took 3.21 ms and 2.17 ms respectively. These are medians of three timed runs on Windows ARM64 under x86 emulation.
 
 Run the same one-million-row workload first with the default publication policy and then with [exclusive shadow commits](../docs/storage.md#exclusive-shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
 
@@ -103,6 +103,50 @@ $exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
 The [before and after measurements](publication-x86.csv) repeat the 4096 KiB command above at `7ee6a24` and with batched [publication reads](../docs/storage.md#snapshot-cache). Both used the same Windows ARM64 host, x86 .NET 10.0.15 and one million rows. The median for a single update including commit fell from 659 to 243 ms. A single delete including commit fell from 812 to 369 ms. Each median covers three timed runs after warm-up. The four-provider charts use the earlier revision shown in their test setup.
 
 The cost still depends on the entire file size. Processing several checksums concurrently trades CPU capacity for lower elapsed time. Results may differ on single-core or heavily loaded systems.
+
+## Memory comparison
+
+Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql-comparison). Run memory sampling separately to avoid polluting the timings.
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll -Memory |
+    Set-Content -Encoding ascii memory-x86.csv
+```
+
+[All 432 observations](../docs/memory-x86.csv) at `374925b` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+
+| Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
+| --- | ---: | ---: | ---: | ---: |
+| SQL CE Managed | 878.37 | 210.42 | 284.63 | — |
+| Microsoft SQL CE 4 | 156.40 | 23.98 | 49.74 | — |
+| Microsoft.Data.Sqlite | 274.66 | 16.95 | 49.16 | 2.06 |
+| System.Data.SQLite | 179.29 | 22.68 | 58.71 | 2.06 |
+
+- `CallerAllocated` counts cumulative [.NET allocations on the calling thread](https://learn.microsoft.com/en-us/dotnet/api/system.gc.getallocatedbytesforcurrentthread), including temporary objects and client work such as value generation.
+- `RuntimeAllocatedEstimate` covers more threads. Modern .NET uses `GC.GetTotalAllocatedBytes(true)`. The Framework build uses [AppDomain monitoring](https://learn.microsoft.com/en-us/dotnet/api/system.appdomain.monitoringtotalallocatedmemorysize), which can report zero over short intervals. The chart uses the consistent calling-thread counter.
+- `Private` covers committed private memory. `Working` includes shared pages resident in RAM. Each has Start, Peak and End values. The probe samples at both boundaries and requests a 1 ms sleep between background samples. Scheduling can make intervals longer. Check `Samples` for the actual count. Short operations may have only boundary observations and peaks can be missed.
+- `DefaultHeapStart` and `DefaultHeapEnd` are outstanding allocations on the default Windows heap from [HeapSummary](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsummary) when available. They exclude separate heaps and direct virtual allocations.
+- `SqliteHeapPeak` is the [SQLite allocator high-water mark](https://www.sqlite.org/c3ref/memory_highwater.html) reset just before each operation. It includes outstanding bytes at entry. Empty cells indicate unavailable counters.
+
+Subtracting cumulative allocations from a peak cannot establish native allocation traffic. Measuring cumulative native allocations across heaps requires separate allocator tracing with verified coverage.
+
+## Managed allocation comparison
+
+To profile the managed workload on Windows ARM64 without process sampling, run this at each revision.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-arm64
+./benchmarks/Providers/bin/Release/net10.0/win-arm64/Providers.exe Managed 1000000 $env:TEMP --allocations
+```
+
+[Three runs per revision](allocations-arm64.csv) on .NET 10.0.15 ARM64 after warm-up gave these medians for one million inserts. The two builds ran sequentially. Compare times cautiously and keep these figures separate from x86 results.
+
+| Revision | Calling thread allocated (bytes) | Time (ms) |
+| --- | ---: | ---: |
+| `0bc59a0` | 5,645,696,072 | 2,056.28 |
+| `4d41dc0` | 1,644,995,112 | 1,382.23 |
+
+Removing empty result tables, using spans for parameter names and short records, and packing binary keys directly reduced cumulative calling-thread allocations by 70.9%.
 
 ## Four-provider feature checks
 

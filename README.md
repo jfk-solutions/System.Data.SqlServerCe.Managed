@@ -413,22 +413,22 @@ Simple forward readers over committed tables stream the selected columns. For ex
 
 The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#features) covers bulk copy, window functions, SQL syntax, DDL, transactions, recovery, SDF limits and .NET APIs. [Run the feature checks](benchmarks/README.md#four-provider-feature-checks) to reproduce the [individual results](docs/features.csv).
 
-The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [individual measurements](docs/providers-x86.csv) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
+The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `059e922`. Each provider ran three times after warm-up.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `374925b`. Each provider ran three times after warm-up.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 4,679 ms | 24,597 ms | 1,301 ms | 1,444 ms |
-| Scan and verify all rows | 184.83 ms | 742.33 ms | 508.25 ms | 474.26 ms |
-| Open | 34.62 ms | 12.90 ms | 0.63 ms | 1.32 ms |
-| 100 primary key queries | 6.95 ms | 8.00 ms | 4.70 ms | 5.88 ms |
-| Update one row and commit | 67.78 ms | 1.95 ms | 2.41 ms | 2.47 ms |
-| Delete one row and commit | 61.51 ms | 1.39 ms | 1.55 ms | 1.87 ms |
+| Insert in one transaction and close | 3,230 ms | 25,599 ms | 1,278 ms | 1,333 ms |
+| Scan and verify all rows | 197.29 ms | 745.30 ms | 541.72 ms | 446.70 ms |
+| Open | 21.82 ms | 9.10 ms | 0.66 ms | 1.05 ms |
+| 100 primary key queries | 7.15 ms | 7.08 ms | 4.35 ms | 4.89 ms |
+| Update one row and commit | 54.11 ms | 1.86 ms | 3.20 ms | 2.43 ms |
+| Delete one row and commit | 53.63 ms | 1.63 ms | 1.94 ms | 1.66 ms |
 
-Compared with [the previous chart](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/f19cd27/docs/providers-x86.csv), opening fell from 81.44 to 34.62 ms. A single update fell from 96.54 to 67.78 ms and a delete from 99.83 to 61.51 ms. The default immediate commit still stages and verifies the entire file.
+At one million inserts the managed provider allocated 878.37 MiB on the calling thread. Its process reached 210.42 MiB of observed private memory. A separate [native ARM64 comparison](benchmarks/README.md#managed-allocation-comparison) measured a 70.9% reduction in calling-thread allocations after optimizing the insert path.
 
-In a [separate run](docs/shadow-x86.csv) with experimental [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.21 ms and the delete took 2.17 ms. This option requires an isolated copy and carries a risk of a torn header during power loss.
+The default immediate commit stages and verifies the entire file. In a [separate run](docs/shadow-x86.csv) with experimental [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.01 ms and the delete took 2.05 ms. This option requires an isolated copy and carries a risk of a torn header during power loss.
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 

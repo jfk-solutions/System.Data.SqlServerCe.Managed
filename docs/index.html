@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Build a local preview and check compatibility.">
-<link rel="stylesheet" href="site.css?v=advanced-sql">
+<link rel="stylesheet" href="site.css?v=memory1">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -56,27 +56,42 @@ dotnet run --project tests -c Release</code></pre></div>
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>
 <h2>SQL Server Compact vs. SQLite</h2>
-<p>Measured 14 December 2026 on Windows ARM64 under x86 emulation. Each chart shows median time over three runs. Shorter bars are faster.</p>
-<div class="chart-tools"><strong aria-live="polite" id="size-label">Table size</strong>
+<p>Measured 14 December 2026 on Windows ARM64 under x86 emulation. Each chart shows the median of three runs. Time and memory were measured separately.</p>
+<div class="chart-tools">
+<label for="metric">Measure
+<select id="metric" disabled>
+<option value="Milliseconds">Elapsed time</option>
+<option value="CallerAllocated">Managed allocations</option>
+<option value="PrivatePeak">Private process memory</option>
+<option value="WorkingPeak">Resident memory</option>
+<option value="SqliteHeapPeak">SQLite native heap</option>
+</select></label>
+<strong aria-live="polite" id="size-label">Table size</strong>
 <div id="sizes" role="group" aria-label="Rows in the table"></div></div>
+<p id="metric-note" aria-live="polite"></p>
 <div id="throughput" hidden>
 <strong>SQL CE Managed</strong>
 <span>Insert <b id="insert-rate"></b> rows/s</span>
 <span>Scan <b id="scan-rate"></b> rows/s</span>
 </div>
 <div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
-<p>At one million rows, 100 primary key queries took 6.95 ms with SQL CE Managed and 8.00 ms with Microsoft SQL CE 4. Managed open time fell from 81.44 to 34.62 ms. The default immediate commit still writes and verifies the whole file.</p>
+<p id="time-note">At one million rows, 100 primary key queries took 7.15 ms with SQL CE Managed and 7.08 ms with Microsoft SQL CE 4. The default immediate commit still writes and verifies the whole file.</p>
 <details><summary>Faster commits on isolated copies · experimental</summary>
-<p>In a separate one-million-row run, an update took <strong>3.21 ms</strong> and a delete took <strong>2.17 ms</strong> with exclusive shadow commits. At the same size, the default times were 67.78 ms and 61.51 ms respectively. Both tests include the immediate commit.</p>
+<p>In a separate one-million-row run, an update took <strong>3.01 ms</strong> and a delete took <strong>2.05 ms</strong> with exclusive shadow commits. At the same size, the default times were 54.11 ms and 53.63 ms respectively. Both tests include the immediate commit.</p>
 <p>The optional path writes free pages, flushes them, then switches the header and flushes again. It requires exclusive access. A power loss can tear the header and require repair or restoration from backup.</p>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#exclusive-shadow-commits">Setup and recovery risks ↗</a><a href="shadow-x86.csv?v=059e922" download>Exclusive measurements ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#exclusive-shadow-commits">Setup and recovery risks ↗</a><a href="shadow-x86.csv?v=374925b" download>Exclusive measurements ↓ CSV</a></div>
+</details>
+<details><summary>What the memory figures include</summary>
+<p>Each database engine runs inside its benchmark process. Private memory covers committed private pages. Resident memory includes shared pages currently in RAM. Both include the runtime, benchmark code and database. Windows samples at entry and exit and periodically during the operation, so brief peaks can be missed. Each size starts a new process per provider. Later operations can reuse memory from earlier ones.</p>
+<p>Managed allocations count cumulative bytes on the calling thread, including objects already collected. Both SQLite providers expose a separate high-water mark for their native allocator. The CE rows have no equivalent metric. Subtracting managed allocations from a process peak cannot reveal native allocation totals.</p>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#memory-comparison">Measurement method ↗</a><a href="https://www.sqlite.org/c3ref/memory_highwater.html">SQLite memory counters ↗</a></div>
 </details>
 <details><summary>Test setup and timing</summary>
-<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/059e922">059e922</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
-<p>Compared with the <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/f19cd27/docs/providers-x86.csv">previous measurements</a>, managed update time fell from 96.54 to 67.78 ms and delete time from 99.83 to 61.51 ms at one million rows. The default 4 MiB cache can now use up to 64 MiB of additional <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">private paging space</a> per database.</p>
+<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/374925b">374925b</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>The default 4 MiB cache can now use up to 64 MiB of additional <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">private paging space</a> per database.</p>
 <p>Each provider warmed up on 5,000 rows before three timed runs on fresh files at each size. Insert time includes preparation, one transaction and closing the connection. Scans verify every key and value. Rates divide the selected row count by the median time. Each chart has its own scale. The processes use different runtimes and storage engines. These timings apply to this machine and workload.</p>
 </details>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/059e922/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=059e922" download>All 432 measurements ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/374925b/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=374925b" download>432 timings ↓ CSV</a><a id="memory-data" href="memory-x86.csv?v=374925b" download>432 memory samples ↓ CSV</a></div>
 <details class="legacy"><summary>More SQL CE tests · ARM64 managed vs. x86 Microsoft</summary>
 <p>Median time per workload on Windows ARM64. Shorter bars are faster. Each pair uses its own scale.</p>
 <div class="charts">
@@ -826,5 +841,5 @@ if (navigator.clipboard) {
   };
 }
 </script>
-<script src="performance.js?v=c36df21" type="module"></script>
+<script src="performance.js?v=memory1" type="module"></script>
 </body></html>

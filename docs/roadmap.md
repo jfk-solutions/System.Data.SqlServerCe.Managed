@@ -24,6 +24,15 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Reduce the remaining cost of opening large files and flushing individual updates and deletes. Preserve file conflict checks, permissions and durable replacement.
 - [ ] Compare against both SQLite providers on the same workloads and improve on their results while preserving the SDF format.
 
+### .NET allocation and CPU review
+
+- [x] Measure managed allocations and process memory in [all four providers](../benchmarks/README.md#memory-comparison). Record the baseline for inserts, reads and commits.
+- [x] Remove unused nonquery tables, use spans for parameter names and bounded stack buffers for short records, and pack index keys from stable list storage.
+- [ ] Profile retained memory in large transactions, especially batch keys, cached pages, rollback state and commit retries.
+- [ ] Measure parsing, binding, projection, joins, grouping, windows, schema changes and change tracking. Include reader and cursor allocations.
+- [ ] Compare scalar and SIMD paths for page checksums, key comparisons, encrypted pages and large values on x86 and ARM64. Test tails and unaligned inputs.
+- [ ] Check Span and bounded stackalloc opportunities. Use CollectionsMarshal.AsSpan only while list storage is stable. Require measured gains and boundary tests before adopting unsafe code.
+
 ## 1. Reference and storage
 - [x] Compile a .NET Framework client against CE 4 and run the unchanged executable on .NET 10 with the unsigned managed provider.
 - [ ] Verify additional binary references, assembly loading policies and public type layouts.
