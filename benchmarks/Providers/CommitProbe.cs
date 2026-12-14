@@ -9,18 +9,19 @@ public static partial class Program
     static void MeasureCommits(string directory)
     {
         Directory.CreateDirectory(directory);
-        string seed = Path.Combine(directory, Guid.NewGuid() + ".sdf");
-        string path = seed + ".copy.sdf";
+        string seed = Path.Combine(directory, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
+        string path = seed + ".copy" + Path.GetExtension(seed);
         try
         {
             Run(seed, seedOnly: true);
             Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+            allocations = true;
             for (run = 0; run <= 9; run++)
             {
                 File.Copy(seed, path, true);
                 using (var db = Connect(path))
                 {
-                    db.Open();
+                    Measure("Open", db.Open);
                     MeasureCommit(db, "Update", "UPDATE Entries SET Payload = 'changed' WHERE Id = 7");
                     MeasureCommit(db, "Delete", "DELETE FROM Entries WHERE Id = 8");
                 }
@@ -52,9 +53,9 @@ public static partial class Program
             using (var q = Query(db, sql, tx)) Check(q.ExecuteNonQuery() == 1);
             Commit(tx);
         }
-        var elapsed = Stopwatch.GetElapsedTime(start);
+        double elapsed = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
         if (run > 0) Console.WriteLine("{0},{1},{2},{3},{4},{5}", provider, rows, run, name,
-            elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture), bytes);
+            elapsed.ToString("F4", CultureInfo.InvariantCulture), bytes);
     }
 }

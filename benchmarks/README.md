@@ -27,13 +27,18 @@ This is a local diagnostic. Runtime, architecture, emulation, caching, storage a
 
 ## Immediate commit costs
 
-Run this managed-only diagnostic with .NET 10. The final directory argument selects a scratch directory for the seed and its copies.
+Run the managed diagnostic with .NET 10. The final directory argument selects a scratch directory for the seed and its copies. For all four providers, use the [Windows comparison setup](#four-provider-sql-comparison) and the PowerShell command below.
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll -Commits -Sizes 1000000 |
+    Set-Content -Encoding ascii commits-x86.csv
+```
 
 ```sh
 dotnet run -c Release --project benchmarks/Providers -- Managed 1000000 ./benchmarks/Providers/bin/scratch --commits
 ```
 
-One warm-up and nine measured iterations each start from a fresh copy of the same indexed database. Each iteration updates one row and then deletes another on the same connection. The CSV reports elapsed milliseconds and bytes allocated on the calling thread from transaction start through immediate commit and disposal. The second measurement includes refreshing the connection after the first commit. Copying, opening, closing and verifying both changes and the row count after reopen are outside the timed regions.
+One warm-up and nine measured iterations each start from a fresh copy of the same indexed database. Each iteration measures opening, updating one row and deleting another on the same connection. The CSV reports elapsed milliseconds and bytes allocated on the calling thread. Both writes include the transaction through immediate commit and disposal. Delete includes refreshing the connection after the update. Copying, closing and verifying both changes and the row count after reopen are outside the timed regions.
 
 ## Storage design comparisons
 

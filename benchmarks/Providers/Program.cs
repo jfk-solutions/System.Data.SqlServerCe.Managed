@@ -13,8 +13,9 @@ public static partial class Program
     static int rows, run;
     static int? bufferKiB;
 #if !NATIVE
-    static bool shadow, allocations;
+    static bool shadow;
 #endif
+    static bool allocations;
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
     static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
@@ -62,13 +63,10 @@ public static partial class Program
     static void Measure(string name, Action action)
     {
         if (memory != null) { memory.Measure(name, action); return; }
-#if !NATIVE
         long before = allocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
-#endif
         var t = Stopwatch.StartNew();
         action();
         t.Stop();
-#if !NATIVE
         long bytes = allocations ? GC.GetAllocatedBytesForCurrentThread() - before : 0;
         if (allocations && run > 0)
         {
@@ -76,7 +74,6 @@ public static partial class Program
                 t.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture), bytes);
             return;
         }
-#endif
         if (run > 0) Console.WriteLine("{0},{1},{2},{3},{4}", provider, rows, run, name,
             t.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture));
     }
@@ -221,14 +218,14 @@ public static partial class Program
             AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", true);
             Array.Resize(ref args, args.Length - 1);
         }
+#endif
         if (args.Length == 4 && args[3] == "--commits")
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);
-            if (provider != "Managed" || rows < 9) throw new ArgumentException("Expected Managed and at least nine rows.");
+            if (rows < 9) throw new ArgumentException("Expected at least nine rows.");
             MeasureCommits(args[2]);
             return;
         }
-#endif
         if (args.Length != 3)
         {
             if (provider != "Managed" || args.Length != 5 || args[3] != "--buffer-kib")
