@@ -20,6 +20,74 @@ public static class ScalarTests
         }
     }
 
+    static void DateError(SqlCeCommand command, string expression, int code, int hresult, string detail, int number)
+    {
+        command.CommandText = "SELECT " + expression;
+        try { command.ExecuteScalar(); throw new Exception("Accepted " + expression); }
+        catch (SqlCeException e)
+        {
+            Check(e.NativeError == code && e.HResult == hresult && e.Errors[0].ErrorParameters[0] == detail &&
+                e.Errors[0].NumericErrorParameters[0] == number, "Unexpected error for " + expression + " " + e.Message);
+        }
+    }
+
+    static void Dates(SqlCeCommand q)
+    {
+        const string stamp = "'2024-02-29 03:04:05.007'";
+        int[] parts = { 2024, 1, 2, 60, 29, 9, 5, 3, 4, 5, 7 };
+        int partIndex = 0;
+        foreach (var group in new[] { "year yy yyyy", "quarter q qq", "month m mm", "dayofyear y dy",
+            "day d dd", "week wk ww", "weekday dw w", "hour hh", "minute mi n", "second s ss", "millisecond ms" })
+        {
+            foreach (var part in group.Split(' '))
+                Row(q, "SELECT DATEPART(" + part + "," + stamp + ")", parts[partIndex]);
+            partIndex++;
+        }
+        Row(q, "SELECT DATENAME(month," + stamp + "),DATENAME(dw," + stamp + "),DATENAME(hh," + stamp +
+            "),DATEPART(week,'2022-01-02'),DATEPART(year,'12:34:56')", "February", "Thursday", "3", 2, 1900);
+        Row(q, "SELECT DATEADD(month,1,'20240131'),DATEADD(yy,1,'2024-02-29'),DATEADD(q,1,'2024-01-31')," +
+            "DATEADD(dw,1,'2024-01-05'),DATEADD(d,-1.9,0)", new DateTime(2024,2,29), new DateTime(2025,2,28),
+            new DateTime(2024,4,30), new DateTime(2024,1,6), new DateTime(1899,12,31));
+        Row(q, "SELECT DATEADD(ms,-5,0),DATEADD(ms,5,'2024-01-01 10:00:00.003'),DATEDIFF(ms,0,DATEADD(ms,7,0))," +
+            "DATEDIFF(ms,'2024-01-01 23:59:59.997','2024-01-02')", new DateTime(1899,12,31,23,59,59,993),
+            new DateTime(2024,1,1,10,0,0,10), 6, 4);
+        Row(q, "SELECT DATEDIFF(ww,'2023-12-31','2024-01-01'),DATEDIFF(week,'2024-01-06','2024-01-07')," +
+            "DATEDIFF(hour,'2024-01-01 02:01','2024-01-01 01:59'),DATEDIFF(dy,'2024-02-28','2024-03-01')," +
+            "DATEDIFF(qq,'2023-12-31','2024-01-01')", 0, 1, -1, 2, 1);
+        Row(q, "SELECT DATEPART(month,NULL),DATENAME(day,NULL),DATEADD(d,1,NULL),DATEDIFF(day,NULL,0)",
+            DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+        DateError(q, "year(0)", 25921, -2147217900, "year", 0);
+        DateError(q, "DATEPART(year)", 25922, -2147467259, "", 0);
+        DateError(q, "DATEPART(unknown,0)", 25540, -2147217900, "unknown", 0);
+        DateError(q, "DATEADD(day,'2',0)", 25922, -2147217900, "DATEADD", 2);
+        DateError(q, "DATEADD(day,1)", 25946, -2147217900, "DATEADD", 3);
+        DateError(q, "DATEPART(yy,'oops')", 25905, -2147467259, "", 0);
+        DateError(q, "DATEPART(day,'2024-02-30')", 25903, -2147467259, "", 0);
+        DateError(q, "DATEADD(dd,1,'9999-12-31')", 25901, -2147467259, "", 0);
+        DateError(q, "DATEDIFF(ms,'2024-01-01','2024-02-01')", 25901, -2147467259, "", 0);
+
+        q.Parameters.AddWithValue("@t", new DateTime(2024,2,29,6,7,8));
+        q.Parameters.AddWithValue("@n", 1);
+        Row(q, "SELECT DATEADD(month,@n,@t),DATEDIFF(day,@t,DATEADD(year,1,@t))", new DateTime(2024,3,29,6,7,8), 365);
+        q.Parameters.Clear();
+        q.CommandText = "CREATE TABLE CalendarRows (Id int, Stamp datetime)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO CalendarRows VALUES (1,DATEADD(day,1,'2024-02-28'))";
+        q.ExecuteNonQuery();
+        q.CommandText = "UPDATE CalendarRows SET Stamp=DATEADD(hour,3,Stamp) WHERE DATEPART(dy,Stamp)=60";
+        Check(q.ExecuteNonQuery() == 1, "Date expression update.");
+        Row(q, "SELECT Stamp, DATENAME(month,Stamp) FROM CalendarRows", new DateTime(2024,2,29,3,0,0), "February");
+        Row(q, "SELECT DATEPART(year,Stamp), COUNT(*) FROM CalendarRows GROUP BY DATEPART(yyyy,Stamp)", 2024, 1);
+        q.CommandText = "SELECT DATEADD(d,1,Stamp), DATEPART(yy,Stamp), DATENAME(mm,Stamp) FROM CalendarRows";
+        using (var reader = q.ExecuteReader())
+        {
+            var schema = reader.GetSchemaTable();
+            Check(schema != null && schema.Rows.Count == 3 && reader.GetFieldType(0) == typeof(DateTime) &&
+                reader.GetFieldType(1) == typeof(int) && reader.GetFieldType(2) == typeof(string) &&
+                object.Equals(schema.Rows[2]["ColumnSize"], 4000), "Date function metadata.");
+        }
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -29,6 +97,7 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                Dates(q);
                 Row(q, "SELECT 1, LEN(N' abc  '), DATALENGTH('abc'), DATALENGTH(12), ISNULL(NULL), ISNULL(42)",
                     1, 4, 6, 4, true, false);
                 Row(q, "SELECT COALESCE(NULL, 12), COALESCE('a','bbbb'), LOWER(UPPER('aBc')), LEN(NULL)",

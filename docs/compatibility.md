@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Locale-specific parsing and implicit conversion of fractional numeric days remain incomplete. For example, the reference converts -0.25 to a time of 17:59:59.997 while the managed provider returns 18:00:00.000.
+
 Transactional table-direct readers follow staged inserts and deletes during navigation. A shared test compares row order, SingleRow seeks, deletion after a successful seek, the HRESULT raised by the getter, subsequent navigation and rollback.
 
 A shared suite compares 36 combinations of explicit transaction completion and cursor lifetime. Both commit overloads, rollback and transaction disposal reject live cursors. This includes empty and exhausted readers, schema-only commands and result sets. Tests retry with a second reader, check the stored value after closing both and verify connection-driven rollback. Reusing a closed result set in a different transaction is covered only by a managed test because the native reference process crashed in this scenario.

@@ -1,0 +1,179 @@
+using System.Data.SqlTypes;
+using System.Globalization;
+
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    enum DateUnit { Year, Quarter, Month, DayOfYear, Day, Week, Weekday, Hour, Minute, Second, Millisecond }
+
+    DateUnit ReadDateUnit()
+    {
+        if (position == tokens.Count) throw Syntax();
+        string token = tokens[position];
+        string part = (char.IsLetter(token[0]) || token[0] is '[' or '"' or '_') && !token.EndsWith('\'')
+            ? Identifier() : "";
+        return part.ToUpperInvariant() switch
+        {
+            "YEAR" or "YY" or "YYYY" => DateUnit.Year,
+            "QUARTER" or "QQ" or "Q" => DateUnit.Quarter,
+            "MONTH" or "MM" or "M" => DateUnit.Month,
+            "DAYOFYEAR" or "DY" or "Y" => DateUnit.DayOfYear,
+            "DAY" or "DD" or "D" => DateUnit.Day,
+            "WEEK" or "WK" or "WW" => DateUnit.Week,
+            "WEEKDAY" or "DW" or "W" => DateUnit.Weekday,
+            "HOUR" or "HH" => DateUnit.Hour,
+            "MINUTE" or "MI" or "N" => DateUnit.Minute,
+            "SECOND" or "SS" or "S" => DateUnit.Second,
+            "MILLISECOND" or "MS" => DateUnit.Millisecond,
+            _ => throw new SqlCeException(new SqlCeError(25540, -2147217900,
+                $"The datepart is not valid. [ Portion of data in error = {part} ]", [part, "", ""]))
+        };
+    }
+
+    static SqlCeException InvalidDate(int code = 25903)
+    {
+        string message = code switch
+        {
+            25905 => "There was a syntax error in the date format. [ Expression =  ]",
+            25941 => "The specified millisecond in the time datepart is not valid. [ String =  ]",
+            _ => "There was an error in a part of the date format. [ Expression (if known) =  ]"
+        };
+        return new(new SqlCeError(code, -2147467259, message, ["", "", ""]));
+    }
+
+    static readonly string[] DateFormats =
+        (from date in new[] { "yyyy-M-d", "yyyyMMdd", "M/d/yyyy", "yyyy/M/d", "M-d-yyyy", "" }
+         from time in new[] { "", "H:mm", "H:mm:ss", "H:mm:ss.FFF" }
+         where date != "" || time != ""
+         select (date + " " + time).Trim()).Append("yyyy").ToArray();
+
+    static SqlDateTime DateValue(object value)
+    {
+        if (value is DateTime date) return new SqlDateTime(date);
+        if (value is string text)
+        {
+            text = text.Trim().Replace('T', ' ');
+            if (text.Length == 0) return new SqlDateTime(0, 0);
+            if (!DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture,
+                DateTimeStyles.NoCurrentDateDefault, out date))
+            {
+                int point = text.LastIndexOf('.');
+                if (point > text.LastIndexOf(':') && text.Contains(':') && text.Length - point > 4)
+                    throw InvalidDate(25941);
+                throw InvalidDate(text.Any(char.IsAsciiDigit) ? 25903 : 25905);
+            }
+            if (date.Year == 1 && text.IndexOf(' ') < 0 && text.Contains(':')) date = date.AddYears(1899);
+            if (date.Year < 1753) throw InvalidDate();
+            return new SqlDateTime(date);
+        }
+        return new SqlDateTime(new DateTime(1900, 1, 1).AddDays(Convert.ToDouble(value, CultureInfo.InvariantCulture)));
+    }
+
+    static int Part(DateUnit unit, DateTime date) => unit switch
+    {
+        DateUnit.Year => date.Year,
+        DateUnit.Quarter => (date.Month - 1) / 3 + 1,
+        DateUnit.Month => date.Month,
+        DateUnit.DayOfYear => date.DayOfYear,
+        DateUnit.Day => date.Day,
+        DateUnit.Week => (date.DayOfYear - 1 + (int)new DateTime(date.Year, 1, 1).DayOfWeek) / 7 + 1,
+        DateUnit.Weekday => (int)date.DayOfWeek + 1,
+        DateUnit.Hour => date.Hour,
+        DateUnit.Minute => date.Minute,
+        DateUnit.Second => date.Second,
+        _ => date.Millisecond
+    };
+
+    static int Difference(DateUnit unit, SqlDateTime first, SqlDateTime last)
+    {
+        long Boundary(DateTime d) => unit switch
+        {
+            DateUnit.Year => d.Year,
+            DateUnit.Quarter => d.Year * 4 + (d.Month - 1) / 3,
+            DateUnit.Month => d.Year * 12 + d.Month,
+            DateUnit.Week => (d.Ticks / TimeSpan.TicksPerDay + 1) / 7,
+            DateUnit.Hour => d.Ticks / TimeSpan.TicksPerHour,
+            DateUnit.Minute => d.Ticks / TimeSpan.TicksPerMinute,
+            DateUnit.Second => d.Ticks / TimeSpan.TicksPerSecond,
+            _ => d.Ticks / TimeSpan.TicksPerDay
+        };
+        // CE converts the signed time-of-day difference from 300 Hz ticks
+        // separately from the day count, truncating toward zero.
+        long difference = unit == DateUnit.Millisecond
+            ? (last.DayTicks - first.DayTicks) * 86400000L + (last.TimeTicks - first.TimeTicks) * 10L / 3
+            : Boundary(last.Value) - Boundary(first.Value);
+        return checked((int)difference);
+    }
+
+    static DateTime AddDate(DateUnit unit, int count, SqlDateTime input)
+    {
+        if (unit is DateUnit.Year or DateUnit.Quarter or DateUnit.Month)
+        {
+            long months = count * (unit == DateUnit.Year ? 12L : unit == DateUnit.Quarter ? 3L : 1L);
+            long target = input.Value.Year * 12 + input.Value.Month - 1 + months;
+            if (target is < 1753 * 12 or >= 10000 * 12) throw InvalidDate();
+            return input.Value.AddMonths((int)months);
+        }
+        const int day = 86400 * 300;
+        long change = unit switch
+        {
+            DateUnit.Week => count * 7L * day,
+            DateUnit.Hour => count * 3600L * 300,
+            DateUnit.Minute => count * 60L * 300,
+            DateUnit.Second => count * 300L,
+            DateUnit.Millisecond => (count * 3L + Math.Sign(count) * 5) / 10,
+            _ => (long)count * day
+        };
+        long days = Math.DivRem(input.TimeTicks + change, day, out long ticks);
+        if (ticks < 0) { days--; ticks += day; }
+        return new SqlDateTime(checked((int)(input.DayTicks + days)), (int)ticks).Value;
+    }
+
+    static BoundScalar BindDate(string op, string spelling, DateUnit unit, BoundScalar[] operands)
+    {
+        for (int i = 0; i < operands.Length; i++)
+        {
+            var c = operands[i].Column;
+            bool number = op == "DATEADD" && i == 0;
+            if (c.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Numeric
+                or CeType.Real or CeType.Float or CeType.Money || !number && (c.Code is CeType.DateTime or CeType.NVarChar
+                or CeType.NChar || c.Code == CeType.VarBinary && c.Size == 0)) continue;
+            var error = new SqlCeError(25922, -2147217900,
+                $"The specified argument value for the function is not valid. [ Argument # = {i + 2},Name of function(if known) = {spelling} ]",
+                [spelling, "", ""]);
+            error.NumericErrorParameters[0] = i + 2;
+            throw new SqlCeException(error);
+        }
+        Column result = op switch
+        {
+            "DATEADD" => new("", CeType.DateTime, 8, 0, true),
+            "DATENAME" => new("", CeType.NVarChar, 8000, 0, true),
+            _ => new("", CeType.Int, 4, 0, true)
+        };
+        object Evaluate(object[] row)
+        {
+            object first = operands[0].Read(row);
+            object last = operands.Length == 1 ? first : operands[1].Read(row);
+            if (first is DBNull || last is DBNull) return DBNull.Value;
+            try
+            {
+                var date = DateValue(last);
+                if (op == "DATEADD") return AddDate(unit, checked((int)Convert.ToDecimal(first, CultureInfo.InvariantCulture)), date);
+                if (op == "DATEDIFF") return Difference(unit, DateValue(first), date);
+                if (op == "DATEPART") return Part(unit, date.Value);
+                return unit switch
+                {
+                    DateUnit.Month => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(date.Value.Month),
+                    DateUnit.Weekday => date.Value.DayOfWeek.ToString(),
+                    _ => Part(unit, date.Value).ToString(CultureInfo.InvariantCulture)
+                };
+            }
+            catch (Exception e) when (e is OverflowException or SqlTypeException or ArgumentOutOfRangeException)
+            {
+                throw ArithmeticError();
+            }
+        }
+        return new(result, Evaluate);
+    }
+}

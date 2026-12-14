@@ -144,6 +144,14 @@ ORDER BY Caption
 
 Other supported functions include LOWER, SUBSTRING, CHARINDEX, REPLACE, REPLICATE, GETDATE and NEWID. SQL CE uses the single-argument ISNULL(value) to test for null. Use COALESCE for a fallback of the same type. A writable single-table cursor can update projected base columns and recompute derived values. Directly changing a derived value fails with error 25588.
 
+Use a typed DateTime parameter for date calculations. DATEADD clamps a day that falls beyond the target month to its last day. DATEDIFF counts calendar boundaries, with weeks starting on Sunday. DATENAME returns English month and weekday names.
+
+```sql
+SELECT DATEPART(year, Started), DATEADD(day, 1, Started)
+FROM Journal
+WHERE DATEDIFF(day, Started, @endDate) > 0
+```
+
 Use an ordered query with a unique tie breaker to read a page. Bind `@skip` to a nonnegative integer and `@size` to a positive integer.
 
 ```sql

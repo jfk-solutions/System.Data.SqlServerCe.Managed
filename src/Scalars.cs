@@ -7,11 +7,11 @@ internal sealed partial class Statement
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
     sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
-        Literal? Constant = null, bool Parameter = false)
+        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null)
     {
         internal bool Matches(Scalar other, Field[] input)
         {
-            if (Op != other.Op || Arguments.Length != other.Arguments.Length) return false;
+            if (Op != other.Op || Unit != other.Unit || Arguments.Length != other.Arguments.Length) return false;
             if (Field is { } reference)
                 return other.Field is { } candidate && Resolve(input, reference) == Resolve(input, candidate);
             // Separate occurrences of the same named parameter are distinct in CE grouping expressions.
@@ -111,7 +111,8 @@ internal sealed partial class Statement
             return new("field", [], Field: ReadReference());
 
         bool aggregate = IsAggregate;
-        string name = Next().ToUpperInvariant();
+        string spelling = Next();
+        string name = spelling.ToUpperInvariant();
         Require("(");
         if (aggregate)
         {
@@ -126,22 +127,35 @@ internal sealed partial class Statement
             return new(name, argument == null ? [] : [argument]);
         }
         var arguments = new List<Scalar>();
+        bool dateFunction = name is "DATEPART" or "DATENAME" or "DATEADD" or "DATEDIFF";
+        DateUnit? unit = null;
         if (!Take(")"))
         {
-            do arguments.Add(ReadScalar(depth + 1)); while (Take(","));
+            if (dateFunction)
+                unit = ReadDateUnit();
+            if (unit == null || Take(","))
+                do arguments.Add(ReadScalar(depth + 1)); while (Take(","));
             Require(")");
         }
+        if (dateFunction && arguments.Count == 0)
+            throw new SqlCeException(new SqlCeError(25922, -2147467259,
+                "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
+                ["", "", ""]));
         var (min, max) = name switch
         {
             "GETDATE" or "NEWID" => (0, 0),
             "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
-            "REPLICATE" => (2, 2),
-            "SUBSTRING" or "REPLACE" => (3, 3),
+            "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
+            "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" => (3, 3),
             "CHARINDEX" => (2, 3),
             "COALESCE" => (2, int.MaxValue),
+            "YEAR" or "MONTH" or "DAY" or "GETUTCDATE" => throw new SqlCeException(new SqlCeError(25921, -2147217900,
+                $"The function is not recognized by SQL Server Compact. [ Name of function = {spelling},Data type (if known) =  ]",
+                [spelling, "", ""])),
             _ => throw Syntax()
         };
-        if (arguments.Count < min || arguments.Count > max)
+        int count = arguments.Count + (unit == null ? 0 : 1);
+        if (count < min || count > max)
         {
             var error = new SqlCeError(25946, -2147217900,
                 $"The number of arguments specified for the function is not correct. [ Minimum argument count = {min}, Maximum argument count = {max},Name of function(if known) = {name} ]",
@@ -150,7 +164,7 @@ internal sealed partial class Statement
             error.NumericErrorParameters[1] = max;
             throw new SqlCeException(error);
         }
-        return new(name, arguments.ToArray());
+        return new(name, arguments.ToArray(), Unit: unit, Spelling: spelling);
     }
 
     BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
@@ -174,7 +188,9 @@ internal sealed partial class Statement
         BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false);
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
-        return BindFunction(op, args.Select(Bind).ToArray());
+        var operands = args.Select(Bind).ToArray();
+        if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
+        return BindFunction(op, operands);
     }
 
     BoundScalar BindFunction(string name, BoundScalar[] operands)
