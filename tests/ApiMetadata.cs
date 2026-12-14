@@ -13,10 +13,43 @@ public static class ApiMetadata
     const BindingFlags Flags = BindingFlags.Public | BindingFlags.DeclaredOnly |
         BindingFlags.Instance | BindingFlags.Static;
 
+#if NET
+    static string Accessor(MethodInfo? method)
+#else
+    static string Accessor(MethodInfo method)
+#endif
+    {
+        return method == null ? "-" : method.Name;
+    }
+
+    static IEnumerable<string> Members(Type type)
+    {
+        string prefix = type.FullName + " ";
+        yield return prefix + "layout=" + (int)(type.Attributes & TypeAttributes.LayoutMask) +
+            " serializable=" + (type.IsEnum || typeof(Delegate).IsAssignableFrom(type) || type.IsDefined(typeof(SerializableAttribute), false)) +
+            " flags=" + type.IsDefined(typeof(FlagsAttribute), false);
+        foreach (var field in type.GetFields(Flags))
+            yield return prefix + "field " + field + " attributes=" + field.Attributes;
+        foreach (var property in type.GetProperties(Flags))
+            yield return prefix + "property " + property + " read=" + Accessor(property.GetGetMethod()) +
+                " write=" + Accessor(property.GetSetMethod());
+        foreach (var item in type.GetEvents(Flags))
+            yield return prefix + "event " + item.Name + " " + item.EventHandlerType +
+                " add=" + Accessor(item.GetAddMethod()) + " remove=" + Accessor(item.GetRemoveMethod());
+        if (type.IsSealed) yield break;
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance |
+            BindingFlags.Static | BindingFlags.DeclaredOnly;
+        foreach (var method in type.GetMethods(hidden).Cast<MethodBase>().Concat(type.GetConstructors(hidden)))
+            // The managed reader owns no native handle and inherits finalization.
+            if ((method.IsFamily || method.IsFamilyOrAssembly) && method.Name != "Finalize")
+                yield return prefix + "protected " + method + " attributes=" + (int)method.Attributes;
+    }
+
     static IEnumerable<string> Describe()
     {
         foreach (var type in typeof(SqlCeConnection).Assembly.GetExportedTypes())
         {
+            foreach (var entry in Members(type)) yield return entry;
             var inherited = type.BaseType == null ? Type.EmptyTypes : type.BaseType.GetInterfaces();
             var contracts = type.GetInterfaces().Except(inherited).Select(i => i.FullName)
                 .OrderBy(n => n, StringComparer.Ordinal);
@@ -27,6 +60,7 @@ public static class ApiMetadata
                 var parameters = method.GetParameters().Select(p => p.Name + ":" + p.Attributes +
                     (p.IsDefined(typeof(ParamArrayAttribute), false) ? ":params" : ""));
                 yield return type.FullName + " " + method + " static=" + method.IsStatic +
+                    " newslot=" + ((method.Attributes & MethodAttributes.NewSlot) != 0) +
                     " virtual=" + method.IsVirtual + " final=" + method.IsFinal + " abstract=" + method.IsAbstract +
                     " parameters=" + string.Join(",", parameters);
             }
@@ -46,6 +80,6 @@ public static class ApiMetadata
             throw new Exception("Public API metadata differs from CE 4.\n" +
                 string.Join("\n", expected.Except(actual).Select(s => "- " + s)
                     .Concat(actual.Except(expected).Select(s => "+ " + s))));
-        Console.WriteLine("Matched {0} CE 4 type and method metadata entries.", actual.Length);
+        Console.WriteLine("Matched {0} CE 4 API metadata entries.", actual.Length);
     }
 }

@@ -5,8 +5,10 @@ namespace System.Data.SqlServerCe;
 
 public partial class SqlCeResultSet : IListSource
 {
-    bool IListSource.ContainsListCollection => false;
-    IList IListSource.GetList() => ResultSetView;
+    protected bool ContainsListCollection => false;
+    protected IList GetList() => ResultSetView;
+    bool IListSource.ContainsListCollection => ContainsListCollection;
+    IList IListSource.GetList() => GetList();
     public ResultSetView ResultSetView
     {
         get

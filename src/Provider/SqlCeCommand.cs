@@ -215,7 +215,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         {
             var (result, affected) = new Statement(this, forwardReader: true).Run(behavior);
             var reader = new SqlCeDataReader(result ?? new DataTable(), affected,
-                behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
+                behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null, behavior);
             reader.Attach(connection, this);
             return reader;
         }

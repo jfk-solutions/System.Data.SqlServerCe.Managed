@@ -323,7 +323,7 @@ For isolated working copies, the experimental [in-place shadow commit option](do
 
 On Windows, staged writes create the temporary image with the source file's discretionary access control list. New databases and separate destination files use the destination directory defaults. On Unix, new databases and separate copies request mode `0600`. In-place writes restore the nine ordinary Unix permission bits from the open database. The Unix behavior still needs platform verification. Replacement can change file identity, ownership, group, extended ACLs and other metadata. Use a private database directory. Crash recovery and concurrent changes between the last check and rename remain open.
 
-The current source matches all 849 entries in the CE 4 reflection comparison. This covers type names, base types, declared public methods, constructors and fields. It does not establish full behavioral or binary compatibility.
+The current source matches all 849 entries in the CE 4 reflection comparison. This covers type names, base types, declared public methods, constructors and fields. A separate [Windows metadata comparison](tests/ApiMetadata.cs) matches 1,103 entries, including protected cursor members. The [binary client](tests/Framework/Client.cs) derives from `SqlCeResultSet`, overrides `OnMove` and runs unchanged on .NET 10 after compilation against CE 4. These checks do not establish full behavioral or binary compatibility.
 
 SqlCeReplication and SqlCeRemoteDataAccess support local configuration and request validation. Merge subscription storage, synchronization and Remote Data Access server communication are unavailable. Configured requests for these operations throw NotSupportedException. Other DDL and legacy encryption modes remain open.
 

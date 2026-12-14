@@ -5,6 +5,55 @@ using System.Data.SqlServerCe;
 // Compiled with the .NET Framework compiler and the original CE 4 reference only.
 public static class Client
 {
+    sealed class Cursor : SqlCeResultSet
+    {
+        int moves;
+        int current;
+        protected override void OnMove()
+        {
+            base.OnMove();
+            moves++;
+            try { current = GetInt32(0); }
+            catch (InvalidOperationException) { current = -1; }
+        }
+
+        public void Check(SqlCeCommand query)
+        {
+            if (IsClosed || FieldCount != 0 || RecordsAffected != 0 || Scrollable || Updatable ||
+                Sensitivity != ResultSetSensitivity.Asensitive || ContainsListCollection ||
+                !IsCommandBehavior(CommandBehavior.Default) || IsCommandBehavior(CommandBehavior.SingleRow) ||
+                Read() || moves != 0) throw new Exception("Unbound derived cursor.");
+            if (query.ExecuteResultSet(ResultSetOptions.Scrollable, this) != this ||
+                RecordsAffected != -1 || FieldCount != 1 || !HasRows || moves != 0)
+                throw new Exception("Derived cursor binding.");
+            using (var view = (ResultSetView)GetList())
+                if (view == null) throw new Exception("Missing cursor list.");
+            if (!Read() || moves != 1 || current != 1 ||
+                !Read() || moves != 2 || current != 2 ||
+                !ReadLast() || moves != 3 || current != 2 ||
+                Read() || moves != 4 || current != -1 ||
+                Read() || moves != 4 ||
+                !ReadFirst() || moves != 5 || current != 1 ||
+                !ReadRelative(0) || moves != 5 ||
+                !ReadFirst() || moves != 6 ||
+                ReadPrevious() || moves != 7 ||
+                ReadPrevious() || moves != 7 ||
+                !Read() || moves != 8 || current != 1)
+                throw new Exception("Unexpected movement callback " + moves + " at " + current);
+            if (ReadAbsolute(20) || moves != 8) throw new Exception("Invalid absolute movement.");
+            try { GetInt32(0); throw new Exception("Stale value after failed absolute read."); }
+            catch (InvalidOperationException) { }
+            if (!Read() || current != 2 || moves != 9 || ReadAbsolute(-10) || moves != 9 ||
+                !ReadPrevious() || current != 1 || moves != 10 ||
+                ReadRelative(-1) || moves != 11 || ReadRelative(-1) || moves != 12)
+                throw new Exception("Lost navigation bookmark.");
+            Close();
+            if (moves != 12 || !IsClosed || Depth != 0) throw new Exception("Derived cursor close.");
+            try { var ignored = Scrollable; throw new Exception("Closed cursor reported scrollability."); }
+            catch (InvalidOperationException) { }
+        }
+    }
+
     // Run unchanged against both the native provider and the managed assembly.
     public static void CheckLocalTransactions(string cs)
     {
@@ -35,6 +84,14 @@ public static class Client
                 a.Rollback();
                 if (reader.Transaction != null || (int)outside.ExecuteScalar() != 1)
                     throw new Exception("Independent rollback.");
+            }
+            using (var tx = c.BeginTransaction())
+            using (var rows = new SqlCeCommand("INSERT INTO LocalWrites VALUES(2)", c, tx))
+            {
+                rows.ExecuteNonQuery();
+                rows.CommandText = "SELECT Id FROM LocalWrites ORDER BY Id";
+                using (var cursor = new Cursor()) cursor.Check(rows);
+                tx.Rollback();
             }
             using (var duplicate = new SqlCeCommand("INSERT INTO LocalWrites VALUES(1)", c))
             {

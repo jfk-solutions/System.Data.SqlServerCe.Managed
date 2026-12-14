@@ -16,6 +16,7 @@ public class SqlCeDataReader : DbDataReader
 {
     private protected DataTableReader reader;
     readonly SqlCeConnection? close;
+    readonly CommandBehavior behavior;
     SqlCeConnection? session;
 
     SqlCeCommand? command;
@@ -35,7 +36,7 @@ public class SqlCeDataReader : DbDataReader
     Sdf.IndexReader? stream;
     Sdf.HeapReader? scan;
     private protected DataTable table;
-    internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
+    internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close, CommandBehavior behavior = CommandBehavior.Default)
     {
         this.table = table;
         scan = table.ExtendedProperties["HeapReader"] as Sdf.HeapReader;
@@ -43,25 +44,34 @@ public class SqlCeDataReader : DbDataReader
         stream = table.ExtendedProperties["IndexReader"] as Sdf.IndexReader;
         if (stream != null) table.ExtendedProperties.Remove("IndexReader");
         reader = table.CreateDataReader();
-        RecordsAffected = affected;
+        recordsAffected = affected;
+        this.behavior = behavior;
         this.close = close;
     }
 
     public new void Dispose() => base.Dispose();
+    protected override void Dispose(bool disposing) => base.Dispose(disposing);
+    protected bool IsCommandBehavior(CommandBehavior condition) => (behavior & condition) == condition;
+    protected virtual void OnMove() { }
     public int HiddenFieldCount => 0;
 
-    public override int RecordsAffected { get; }
-    public override int Depth => reader.Depth;
+    private protected int recordsAffected;
+    public override int RecordsAffected => recordsAffected;
+    public override int Depth => 0;
     public override int FieldCount => reader.FieldCount;
-    public override bool HasRows => scan?.HasRows ?? stream?.HasRows ?? reader.HasRows;
+    public override bool HasRows => this is SqlCeResultSet { Scrollable: false }
+        ? throw new InvalidOperationException("The cursor is not scrollable.")
+        : scan?.HasRows ?? stream?.HasRows ?? reader.HasRows;
     public override bool IsClosed => reader.IsClosed;
     object[]? streamed;
+    private protected bool onRow, invalidAbsolute;
     DataTableReader Current
     {
         get
         {
             if (stream?.Deleted == true)
                 throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]));
+            if (!onRow || invalidAbsolute) throw new InvalidOperationException("No data exists for the row/column.");
             return reader;
         }
     }
@@ -107,6 +117,7 @@ public class SqlCeDataReader : DbDataReader
         reader = table.CreateDataReader();
         pendingSeek = -1;
         streamed = null;
+        onRow = invalidAbsolute = false;
         OnReset();
     }
 
@@ -136,7 +147,10 @@ public class SqlCeDataReader : DbDataReader
             return false;
         }
         if (pendingSeek < 0) RefreshRows(1);
-        return Advance();
+        bool hadRow = onRow;
+        bool found = Advance();
+        if (found || hadRow) OnMove();
+        return found;
     }
 
     private protected bool Advance()
@@ -146,7 +160,8 @@ public class SqlCeDataReader : DbDataReader
             for (int i = 0; i < pendingSeek; i++) AfterRead(reader.Read());
             pendingSeek = -1;
         }
-        bool found = reader.Read();
+        invalidAbsolute = false;
+        bool found = onRow = reader.Read();
         AfterRead(found);
         return found;
     }
@@ -157,6 +172,7 @@ public class SqlCeDataReader : DbDataReader
         scan?.Dispose();
         scan = null;
         stream = null;
+        onRow = false;
         return reader.NextResult();
     }
     public override void Close()

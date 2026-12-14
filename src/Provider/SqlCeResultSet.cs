@@ -164,6 +164,13 @@ public partial class SqlCeResultSet : SqlCeDataReader
     int position = -1;
     SqlCeUpdatableRecord? edit;
 
+    // Derived cursors can be constructed before ExecuteResultSet binds them.
+    protected SqlCeResultSet() : base(new DataTable(), 0, null)
+    {
+        connection = null!;
+        binding = new RowBinding([], []);
+    }
+
     internal SqlCeResultSet(SqlCeCommand command, DataTable data, ResultSetOptions options)
         : base(data, -1, null) => Bind(command, data, options);
 
@@ -196,6 +203,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
                 throw CursorError(shape, options, scroll);
             insensitive |= scroll;
         }
+        recordsAffected = -1;
         binding = data.ExtendedProperties["Binding"] as RowBinding ??
             (options.HasFlag(ResultSetOptions.Updatable)
                 ? throw new NotSupportedException("Updates require a single table projection.")
@@ -208,10 +216,10 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (transaction == null && AppContext.TryGetSwitch(
             "System.Data.SqlServerCe.Managed.BatchResultSetInserts", out bool batch) && batch)
             batchOwner = new object();
-        Sensitivity = insensitive
+        sensitivity = insensitive
             ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
-        Updatable = options.HasFlag(ResultSetOptions.Updatable);
-        Scrollable = scroll;
+        updatable = options.HasFlag(ResultSetOptions.Updatable);
+        scrollable = scroll;
     }
 
     static SqlCeException CursorError(CursorShape shape, ResultSetOptions options, bool scroll)
@@ -238,15 +246,19 @@ public partial class SqlCeResultSet : SqlCeDataReader
         return new SqlCeException(error);
     }
 
-    public bool Updatable { get; private set; }
-    public bool Scrollable { get; private set; }
+    bool updatable, scrollable;
+    ResultSetSensitivity sensitivity;
+    public bool Updatable => !IsClosed ? updatable : throw new InvalidOperationException("The cursor is closed.");
+    public bool Scrollable => !IsClosed ? scrollable : throw new InvalidOperationException("The cursor is closed.");
 
     void EnsureWritable()
     {
         if (IsClosed || !Updatable) throw new InvalidOperationException("The result set is not writable.");
     }
 
-    public ResultSetSensitivity Sensitivity { get; private set; }
+    public ResultSetSensitivity Sensitivity => !IsClosed ? sensitivity : throw new InvalidOperationException("The cursor is closed.");
+
+    protected override void OnMove() => base.OnMove();
 
     private protected override void OnReset()
     {
@@ -271,22 +283,27 @@ public partial class SqlCeResultSet : SqlCeDataReader
         return record;
     }
 
-    internal bool Move(int target)
+    internal bool Move(int target, bool notify = true)
     {
         if (IsClosed) throw new InvalidOperationException();
         BeforeMove();
+        bool hadRow = onRow;
         ResetReader();
-        if (target < 0) return false;
-        while (position < target)
-            if (!Advance()) return false;
-        return true;
+        while (position < target && Advance()) { }
+        if (notify && (hadRow || onRow)) OnMove();
+        return onRow;
     }
 
     public bool ReadAbsolute(int position)
     {
         if (!Scrollable) throw new InvalidOperationException();
         RefreshRows();
-        return Move(position < 0 ? table.Rows.Count + position : position);
+        int target = position < 0 ? table.Rows.Count + position : position;
+        if ((uint)target < (uint)table.Rows.Count) return Move(target);
+        // CE clears the current values but keeps the navigation bookmark.
+        BeforeMove();
+        invalidAbsolute = true;
+        return false;
     }
 
     public bool ReadFirst() => ReadAbsolute(0);
@@ -300,9 +317,16 @@ public partial class SqlCeResultSet : SqlCeDataReader
             return this.position >= 0 && this.position < table.Rows.Count;
         }
         RefreshRows(position);
-        return Move(this.position + position);
+        bool found = Move((int)Math.Clamp((long)this.position + position, -1, table.Rows.Count), notify: false);
+        if (position != 0) OnMove();
+        return found;
     }
-    public bool ReadPrevious() => ReadRelative(-1);
+    public bool ReadPrevious()
+    {
+        if (!Scrollable) throw new InvalidOperationException();
+        RefreshRows(-1);
+        return Move(position - 1);
+    }
 
     public SqlCeUpdatableRecord CreateRecord()
     {
@@ -313,7 +337,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     SqlCeUpdatableRecord Edit()
     {
         EnsureWritable();
-        if (position < 0 || position >= table.Rows.Count) throw new InvalidOperationException("No current row.");
+        if (invalidAbsolute || position < 0 || position >= table.Rows.Count) throw new InvalidOperationException("No current row.");
         return edit ??= SnapshotRecord();
     }
 
@@ -438,7 +462,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     void SaveCurrentRow(bool delete)
     {
         EnsureWritable();
-        if (position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");
+        if (invalidAbsolute || position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");
         if (!delete && edit == null) return;
         var source = binding.Rows[position];
         using var write = connection.BeginWrite(transaction, table.TableName, delete: delete);
