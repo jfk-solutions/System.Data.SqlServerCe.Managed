@@ -11,16 +11,17 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend }
 
     public static void Prepare(string path, bool encrypted)
     {
         Create(path, encrypted, 8);
         Create(path + ".dense", encrypted, 156);
+        Create(path + ".full", encrypted, 155);
         foreach (Operation operation in Enum.GetValues(typeof(Operation)))
         {
             string target = path + "." + operation + ".sdf";
-            File.Copy(IsDense(operation) ? path + ".dense" : path, target);
+            File.Copy(operation == Operation.Extend ? path + ".full" : IsDense(operation) ? path + ".dense" : path, target);
             Write(target, encrypted, CommitMode.Immediate, operation);
         }
         File.Copy(path, path + ".deferred.sdf");
@@ -66,7 +67,8 @@ public static class PageParityTests
             using (var tx = db.BeginTransaction())
             using (var command = new SqlCeCommand("", db, tx))
             {
-                if (operation == Operation.Append) command.CommandText = "INSERT INTO Entries VALUES (9,9,'ok')";
+                if (operation == Operation.Extend) command.CommandText = "INSERT INTO Entries VALUES (156,156,'ok')";
+                else if (operation == Operation.Append) command.CommandText = "INSERT INTO Entries VALUES (9,9,'ok')";
                 else if (operation == Operation.DuplicateKey) command.CommandText = "INSERT INTO Entries VALUES (9,2,'ok')";
                 else if (operation == Operation.InsertFirst) command.CommandText = "INSERT INTO Entries VALUES (0,3,'ok')";
                 else if (operation == Operation.AppendPair)

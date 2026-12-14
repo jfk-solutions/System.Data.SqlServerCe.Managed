@@ -24,3 +24,9 @@ Pass `-Bulk` to run a separate comparison of 2,000 result-set inserts per fresh 
 Each timer starts after opening and includes cursor disposal and closing the last connection. Default uses individual inserts. Transaction uses one explicit transaction with immediate commit. Their order alternates between runs. OptIn runs last on the managed provider and enables BatchResultSetInserts for the cursor without an explicit transaction. This changes when other readers can observe inserts and when errors surface. Use it only on isolated working copies. After each timed run the client reopens the file and checks every inserted key and string in order.
 
 This is a local diagnostic. Runtime, architecture, emulation, caching, storage and default durability all affect results. It does not establish a hardware-independent performance ratio.
+
+## Storage design comparisons
+
+[SQLite's page cache](https://www.sqlite.org/arch.html) separates index operations from page access and transaction handling. For SDF, useful measurements include how many pages an insert changes, how many unchanged pages it revisits and how often the provider has to repack a table. Compare narrow inserts that fit in a page with wide inserts that require a new page. Check peer visibility and reopen the database in both cases.
+
+[SQLite WAL](https://www.sqlite.org/wal.html) can append changes sequentially and checkpoint them later. A native CE reader must be able to open the published SDF on its own. The managed provider therefore keeps deferred page changes in memory and publishes a complete SDF at flush. Include the last close in throughput measurements to capture that cost. Changing the on-disk write strategy requires independent interruption and recovery tests.

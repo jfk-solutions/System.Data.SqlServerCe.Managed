@@ -19,14 +19,18 @@ internal static class AppendRowTests
         try
         {
             AppContext.SetSwitch(synchronous, false);
-            foreach (bool encrypted in new[] { false, true }) DeferredAppend(encrypted);
+            foreach (bool encrypted in new[] { false, true })
+            {
+                DeferredAppend(encrypted, false);
+                DeferredAppend(encrypted, true);
+            }
             AppContext.SetSwitch(synchronous, true);
             Compare();
         }
         finally { AppContext.SetSwitch(synchronous, previous); }
     }
 
-    static void DeferredAppend(bool encrypted)
+    static void DeferredAppend(bool encrypted, bool bitmap)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string cs = "Data Source=" + path + (encrypted ? ";Password=Append123" : "");
@@ -36,10 +40,24 @@ internal static class AppendRowTests
             using var db = new SqlCeConnection(cs);
             db.Open();
             using var q = db.CreateCommand();
-            q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY)";
+            q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Payload varbinary(2200))";
             q.ExecuteNonQuery();
-            q.CommandText = "INSERT INTO Entries VALUES (0)";
-            q.ExecuteNonQuery();
+            // The wide fixture needs a new page for each row and starts
+            // beyond the inline directory. The narrow rows fit on one page.
+            int initial = bitmap ? 35 : 1;
+            var payload = new byte[bitmap ? 2200 : 4];
+            using (var tx = db.BeginTransaction())
+            {
+                using var seed = new SqlCeCommand("INSERT INTO Entries VALUES (@id, @data)", db, tx);
+                var id = seed.Parameters.AddWithValue("@id", 0);
+                seed.Parameters.AddWithValue("@data", payload);
+                for (int i = 0; i < initial; i++)
+                {
+                    id.Value = i;
+                    seed.ExecuteNonQuery();
+                }
+                tx.Commit();
+            }
             db.Close();
             // Unallocated extents should cost nothing on a point insert.
             const int length = 2 * 1024 * 1024;
@@ -51,24 +69,27 @@ internal static class AppendRowTests
             q.CommandText = "SELECT * FROM Entries";
             using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {
-                for (int i = 1; i <= 16; i++)
+                for (int i = initial; i < initial + 16; i++)
                 {
                     var row = cursor.CreateRecord();
                     row.SetInt32(0, i);
+                    row.SetValue(1, payload);
                     long before = GC.GetAllocatedBytesForCurrentThread();
                     cursor.Insert(row);
                     long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                    if (i > 1 && allocated >= length)
+                    if (i > initial && allocated >= length)
                         throw new Exception($"Point insert allocated {allocated} bytes for a {length}-byte file.");
                     if ((int)count.ExecuteScalar()! != i + 1) throw new Exception("Stale peer after point insert.");
                 }
             }
             peer.Close();
             db.Close();
+            using (var engine = new SqlCeEngine(cs))
+                if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid directory after append.");
             peer.Open();
             count.CommandText = "SELECT Id FROM Entries ORDER BY Id";
             using var reader = count.ExecuteReader();
-            for (int i = 0; i <= 16; i++)
+            for (int i = 0; i < initial + 16; i++)
                 if (!reader.Read() || reader.GetInt32(0) != i) throw new Exception("Missing durable insert.");
             if (reader.Read()) throw new Exception("Unexpected durable insert.");
         }

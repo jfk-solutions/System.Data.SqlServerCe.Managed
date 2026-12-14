@@ -19,20 +19,37 @@ internal sealed partial class Sdf
     {
         if (pointOrder.Count == 0 || Length != committed.Length) return Version;
 
-        // Only relocate point writes with an unchanged allocation tree.
+        // A new heap tail may fill one previously empty map slot. Verify
+        // the complete map so other allocation changes use the full writer.
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
         var occupied = new HashSet<int>(committed.offsets.Values);
+        int added = -1, mapOffset = -1;
+        if (offsets.Count != committed.offsets.Count)
+        {
+            if (offsets.Count != committed.offsets.Count + 1) return Version;
+            added = pointOrder.FirstOrDefault(id => !committed.offsets.ContainsKey(id));
+            if (added < 1029 || !offsets.TryGetValue(added, out int address) || occupied.Contains(address) ||
+                Int(pages[added], 4) >> 20 != 4) return Version;
+            int mapId = 2 + (added - 1027) / 1527, slot = (added - 1027) % 1527;
+            if (!committed.offsets.TryGetValue(mapId, out mapOffset) || offsets[mapId] != mapOffset) return Version;
+            var expected = (byte[])committed.pages[mapId].Clone();
+            if (Address(expected, slot) != 0) return Version;
+            SetAddress(expected, slot, address / Size);
+            WriteInt32LittleEndian(expected.AsSpan(4088), Int(expected, 4088) + 1);
+            WriteUInt32LittleEndian(expected, Checksum(expected));
+            if (!expected.AsSpan().SequenceEqual(pages[mapId])) return Version;
+        }
         bool sparse = consume && origin != null && origin == committed.Version;
         IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, Length / Size).Select(i => i * Size);
         foreach (int offset in candidates)
         {
             var bytes = sparse ? changes![offset].AsSpan() : Image.AsSpan(offset, Size);
-            if (bytes.SequenceEqual(committed.Encoded(offset))) continue;
+            if (offset == mapOffset || bytes.SequenceEqual(committed.Encoded(offset))) continue;
             int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
-                !committed.offsets.TryGetValue(id, out int old) || old != offset ||
+                id != added && (!committed.offsets.TryGetValue(id, out int old) || old != offset) ||
                 !offsets.TryGetValue(id, out int current) || current != offset) return Version;
         }
         if (dirty.Count != 0) return Version;
@@ -43,7 +60,7 @@ internal sealed partial class Sdf
         if (length > capacity || length > Array.MaxLength) return Version;
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
-        bool reuse = !sparse && consume && Length == length && Image != committed.Image;
+        bool reuse = added < 0 && !sparse && consume && Length == length && Image != committed.Image;
         var patches = sparse && length == Length ? new Dictionary<int, byte[]>() : null;
         byte[] image = patches != null ? [] : reuse ? Image : new byte[(int)length];
         if (patches == null && !reuse) committed.Image.CopyTo(image, 0);

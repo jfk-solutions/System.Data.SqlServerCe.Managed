@@ -29,18 +29,31 @@ internal sealed partial class Sdf
         var root = heap.Root!;
         int owner = Int(root, 4) & Mask;
         int id = Address(root, 39);
+        if (id == 0 && Int(root, 112) == 0 && Int(root, 16) != 0 &&
+            pages.Leaves(owner, readOnly: true).LastOrDefault() is { } last)
+            id = Int(last, 4) & Mask;
         if (id == 0 || !pages.TryGetValue(id, out var tail) || Int(tail, 4) >> 20 != 4 ||
             (Int(tail, 16) & Mask) != owner) return false;
         int slots = SlotCount(tail), used = Int(tail, 20) >>> 12;
         int available = Size - 24 - used - 4 * slots;
-        if (slots == 0 || rows.Length == 0 || rows.Length > available / 8) return false;
-        foreach (var row in rows)
-            if ((available -= row.Length + 4) < 0) return false;
+        if (slots == 0 || rows.Length == 0 || rows.Length > (Size - 24) / 8) return false;
+        foreach (var row in rows) available -= row.Length + 4;
 
         // A table reopened from disk may have gaps, a chain or a tail that
         // is not the final page in scan order. Keep the bookmark ordinal valid.
         if (pages.Leaves(owner, readOnly: true).LastOrDefault() != tail ||
             LiveSlots(tail, stackalloc int[slots]) != slots) return false;
+
+        Action? extend = null;
+        if (available < 0 || Address(root, 39) == 0)
+        {
+            if (rows.Length != 1 || rows[0].Length > Size - 28) return false;
+            extend = PlanNewTail(root, owner, id, out var next);
+            if (extend == null) return false;
+            tail = next;
+            id = Int(tail, 4) & Mask;
+            slots = used = 0;
+        }
 
         // Plan every index in private buffers. If any needs a split or a
         // separator change, the full writer still sees the original table.
@@ -131,11 +144,59 @@ internal sealed partial class Sdf
         AdvancePage(root, 2 * rows.Length + distinct);
         AdvancePage(tail, rows.Length);
         RememberPoint(root);
+        extend?.Invoke();
         RememberPoint(tail);
         Store(tail);
         foreach (var apply in updates) apply();
         Store(root);
         return true;
+    }
+
+    // Reserve a new logical ID only after all index changes have been planned.
+    // The temporary address must also be valid if a later statement in this
+    // transaction reads the page or switches back to the full writer.
+    Action? PlanNewTail(byte[] root, int owner, int last, out byte[] tail)
+    {
+        tail = [];
+        if (nextPhysical != 0 || released.Count != 0 || Int(root, 112) is < 0 or > 1) return null;
+        var leaves = pages.Leaves(owner, readOnly: true).ToList();
+        var bitmap = DirectoryBitmap(root, leaves);
+        if (bitmap == null && leaves.Count >= 32) return null;
+        int id = 1027;
+        while (id <= Mask && offsets.ContainsKey(id)) id++;
+        if (id <= last || id > Mask || bitmap != null && id >= (Size - 32) * 8) return null;
+        int slot = (id - 1027) % 1527;
+        if (!pages.TryGetValue(2 + (id - 1027) / 1527, out var map) || Address(map, slot) != 0)
+            return null;
+        var occupied = offsets.Values.ToHashSet();
+        int physical = 1;
+        while (physical < Length / Size && occupied.Contains(physical * Size)) physical++;
+        if (physical >= Length / Size) return null;
+
+        var page = tail = new byte[Size];
+        WriteInt32LittleEndian(page.AsSpan(4), 4 << 20 | id);
+        WriteInt32LittleEndian(page.AsSpan(16), owner);
+        return () =>
+        {
+            offsets.Add(id, physical * Size);
+            pages.Add(id, page);
+            SetAddress(map, slot, physical);
+            WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
+            Store(map);
+            if (bitmap == null) SetAddress(root, 3 + leaves.Count, id);
+            else
+            {
+                WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)(leaves.Count + 1)));
+                WriteUInt16LittleEndian(bitmap.AsSpan(20), (ushort)id);
+                bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
+                AdvancePage(bitmap);
+                RememberPoint(bitmap);
+                Store(bitmap);
+            }
+            WriteInt32LittleEndian(root.AsSpan(16), leaves.Count + 1);
+            WriteInt32LittleEndian(root.AsSpan(112), 1);
+            SetAddress(root, 39, id);
+        };
     }
 
     static (int Position, bool Duplicate) FindInsertion(byte[] leaf, int count, int pointer, ReadOnlySpan<byte> key)
