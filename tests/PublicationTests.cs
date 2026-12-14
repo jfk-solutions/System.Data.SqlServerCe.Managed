@@ -1,0 +1,182 @@
+using System.Data.SqlServerCe;
+using System.Diagnostics;
+
+internal static class PublicationTests
+{
+    static string Connection(string path) => "Data Source=" + path +
+        ";Password=PublicationSample;Encrypt Database=True;File Access Retry Timeout=15";
+
+    // This entry point runs only in the disposable worker process. The parent
+    // terminates it without executing finally blocks or closing the connection.
+    internal static void Worker(string path)
+    {
+        using var db = new SqlCeConnection(Connection(path));
+        db.Open();
+        using var tx = db.BeginTransaction();
+        using var command = new SqlCeCommand("UPDATE Journal SET Amount=Amount+10", db, tx);
+        if (command.ExecuteNonQuery() != 2) throw new Exception("Worker data mismatch.");
+        command.CommandText = "INSERT Journal VALUES (3,13)";
+        command.ExecuteNonQuery();
+        Console.WriteLine("pending");
+        if (Console.ReadLine() != "commit") return;
+        try
+        {
+            tx.Commit(CommitMode.Immediate);
+            Console.WriteLine("committed");
+        }
+        catch (System.Data.DBConcurrencyException) { Console.WriteLine("rejected"); }
+        Console.ReadLine();
+    }
+
+    static Process Start(string path)
+    {
+        var info = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            info.ArgumentList.Add(typeof(PublicationTests).Assembly.Location);
+        info.ArgumentList.Add("--publication-worker");
+        info.ArgumentList.Add(path);
+        return Process.Start(info) ?? throw new Exception("Cannot start publication worker.");
+    }
+
+    static void Expect(Process worker, string expected)
+    {
+        string? actual = worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+        if (actual != expected) throw new Exception($"Expected worker state {expected}, got {actual ?? "EOF"}.");
+    }
+
+    static FileStream WaitForImage(Process worker, string path)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!worker.HasExited && timer.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            foreach (string temp in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp"))
+            {
+                try
+                {
+                    return new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                }
+                catch (IOException) { } // The writer is still flushing the temporary file.
+            }
+            Thread.Sleep(10);
+        }
+        throw new Exception("No staged database appeared while publication was blocked.");
+    }
+
+    static void ChangedImage(string path)
+    {
+        byte[] before = File.ReadAllBytes(path);
+        using var worker = Start(path);
+        try
+        {
+            Expect(worker, "pending");
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                worker.StandardInput.WriteLine("commit");
+                using var change = WaitForImage(worker, path);
+                int first = change.ReadByte();
+                change.Position = 0;
+                change.WriteByte((byte)(first ^ 1));
+                change.Flush(true);
+            }
+            Expect(worker, "rejected");
+            worker.StandardInput.WriteLine("exit");
+            if (!worker.WaitForExit(10000) || worker.ExitCode != 0) throw new Exception("Worker failed after rejection.");
+        }
+        finally
+        {
+            if (!worker.HasExited)
+            {
+                worker.Kill();
+                worker.WaitForExit();
+            }
+        }
+        if (!before.SequenceEqual(File.ReadAllBytes(path)))
+            throw new Exception("A modified staged image replaced the original database.");
+        if (Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp").Any())
+            throw new Exception("A rejected staged image was left behind.");
+    }
+
+    static void Interrupt(string path, bool commit, bool block)
+    {
+        byte[] before = File.ReadAllBytes(path);
+        using var worker = Start(path);
+        try
+        {
+            Expect(worker, "pending");
+            using var competitor = new SqlCeConnection(Connection(path) + ";File Access Retry Timeout=0");
+            try { competitor.Open(); throw new Exception("Concurrent process acquired a writer."); }
+            catch (SqlCeException e) when (e.NativeError == 25035) { }
+            using var reader = block ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
+            if (commit)
+            {
+                worker.StandardInput.WriteLine("commit");
+                if (block) WaitForImage(worker, path).Dispose();
+                else Expect(worker, "committed");
+            }
+            if (worker.HasExited) throw new Exception("Worker exited prematurely.");
+            worker.Kill();
+            if (!worker.WaitForExit(10000)) throw new Exception("Worker did not terminate.");
+        }
+        finally
+        {
+            if (!worker.HasExited)
+            {
+                worker.Kill();
+                worker.WaitForExit();
+            }
+        }
+
+        bool published = commit && !block;
+        if (!published && !before.SequenceEqual(File.ReadAllBytes(path)))
+            throw new Exception("Interrupted statement changed the original file.");
+        using var engine = new SqlCeEngine(Connection(path));
+        if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Interrupted database failed verification.");
+        using var db = new SqlCeConnection(Connection(path));
+        db.Open();
+        using var q = new SqlCeCommand("SELECT Id, Amount FROM Journal ORDER BY Id", db);
+        using var rows = q.ExecuteReader();
+        for (int i = 1; i <= (published ? 3 : 2); i++)
+            if (!rows.Read() || rows.GetInt32(0) != i || rows.GetInt32(1) != (published ? i + 10 : i))
+                throw new Exception("Partial publication after process termination.");
+        if (rows.Read()) throw new Exception("Unexpected row after process termination.");
+    }
+
+    internal static void Run()
+    {
+        var directory = Directory.CreateTempSubdirectory("ce-publication-");
+        string path = Path.Combine(directory.FullName, "journal.sdf");
+        try
+        {
+            using var engine = new SqlCeEngine(Connection(path));
+            engine.CreateDatabase();
+            using (var db = new SqlCeConnection(Connection(path)))
+            {
+                db.Open();
+                using var q = new SqlCeCommand("CREATE TABLE Journal (Id int PRIMARY KEY, Amount int)", db);
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT Journal VALUES (1,1)";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT Journal VALUES (2,2)";
+                q.ExecuteNonQuery();
+            }
+            Interrupt(path, commit: false, block: false);
+            if (OperatingSystem.IsWindows())
+            {
+                ChangedImage(path);
+                Interrupt(path, commit: true, block: true);
+            }
+            Interrupt(path, commit: true, block: false);
+        }
+        finally
+        {
+            // Only remove this test's images, including a possible orphan after forced exit.
+            foreach (var image in directory.EnumerateFiles("journal.sdf.*.tmp")) image.Delete();
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+}

@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--publication-worker", var workerPath])
+{
+    PublicationTests.Worker(workerPath);
+    return;
+}
+
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
@@ -13,6 +19,7 @@ Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 FileAccessTests.Run();
+if (args is not ["--after-native", _]) PublicationTests.Run();
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
 SharedFileTests.Run();

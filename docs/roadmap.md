@@ -54,7 +54,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation and unchanged database contents after retry exhaustion.
 - [x] Preserve a protected Windows DACL across DDL, immediate commit, compact and shrink. Reject a concurrent DACL change during a blocked publication and verify cleanup.
 - [ ] Verify owner-only Unix creation and separate copies plus mode preservation on Linux and macOS. Cover extended ACLs and ownership changes.
-- [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
+- [x] On Windows, terminate a writer before, during and after publication. Reject modified temporary images and verify the original survives.
+- [ ] Test power loss, crash recovery, disk full, additional file permissions and cross-process access on all platforms.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.
 - [x] Compare all three repair policies on a corrupt record, isolate a damaged IMAGE and rebuild a damaged index to an encrypted destination. Check native verification and subsequent writes.

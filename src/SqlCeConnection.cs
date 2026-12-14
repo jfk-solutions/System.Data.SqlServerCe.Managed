@@ -335,7 +335,7 @@ public sealed partial class SqlCeConnection : DbConnection
         file?.Release(endTransaction: true);
     }
 
-    static bool MatchesImage(FileStream stream, byte[] image)
+    internal static bool MatchesImage(FileStream stream, byte[] image)
     {
         if (stream.Length != image.Length) return false;
         Span<byte> block = stackalloc byte[4096];
@@ -349,7 +349,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     // Both commits and engine rewrites release their source handle before the
     // rename. Recheck the original bytes on every attempt, including retries.
-    internal static Exception? ReplaceFile(DatabaseImageFile replacement, string target, byte[] expected, int timeoutSeconds)
+    internal static Exception? ReplaceFile(DatabaseImageFile replacement, byte[] expected, int timeoutSeconds)
     {
         Exception? retry = null;
         // The default connection timeout is zero. File publication still needs a
@@ -359,10 +359,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             try
             {
-                using (var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    if (new FileInfo(target).LinkTarget != null || !replacement.SameAccess(check) || !MatchesImage(check, expected))
-                        throw new DBConcurrencyException("Database changed during replacement.");
-                replacement.Publish(true);
+                replacement.Publish(expected);
                 return retry;
             }
             catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
@@ -406,7 +403,7 @@ public sealed partial class SqlCeConnection : DbConnection
         shared.Stream!.Dispose();
         try
         {
-            var retry = ReplaceFile(replacement, target, shared.Image, settings.FileAccessRetryTimeout);
+            var retry = ReplaceFile(replacement, shared.Image, settings.FileAccessRetryTimeout);
             database = next;
             shared.Version = next.Version;
             return retry;

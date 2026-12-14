@@ -54,7 +54,7 @@ public sealed class SqlCeEngine : IDisposable
         var image = Sdf.Empty(locale, options.Password);
         string target = Path.GetFullPath(options.DataSource);
         using var output = new DatabaseImageFile(target, image);
-        output.Publish(false);
+        output.Publish();
     }
 
     public void Upgrade() => Upgrade("");
@@ -109,9 +109,9 @@ public sealed class SqlCeEngine : IDisposable
         if (replace)
         {
             input.Dispose();
-            SqlCeConnection.ReplaceFile(output, target, bytes, source.FileAccessRetryTimeout);
+            SqlCeConnection.ReplaceFile(output, bytes, source.FileAccessRetryTimeout);
         }
-        else output.Publish(false);
+        else output.Publish();
     }
 
     public bool Verify() => Verify(VerifyOption.Default);

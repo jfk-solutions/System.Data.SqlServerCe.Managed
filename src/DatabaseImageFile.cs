@@ -12,6 +12,7 @@ internal sealed class DatabaseImageFile : IDisposable
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
     readonly string target, temp;
+    readonly byte[] expected;
     readonly string? access;
     readonly UnixFileMode mode;
     bool pending;
@@ -19,6 +20,7 @@ internal sealed class DatabaseImageFile : IDisposable
     internal DatabaseImageFile(string target, byte[] image, FileStream? original = null)
     {
         this.target = target;
+        expected = image;
         temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         FileStream output;
         if (OperatingSystem.IsWindows() && original != null)
@@ -59,13 +61,27 @@ internal sealed class DatabaseImageFile : IDisposable
         }
     }
 
-    internal bool SameAccess(FileStream current) => OperatingSystem.IsWindows()
+    bool SameAccess(FileStream current) => OperatingSystem.IsWindows()
         ? current.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == access
         : (File.GetUnixFileMode(current.SafeFileHandle) & AccessBits) == mode;
 
-    internal void Publish(bool replace)
+    internal void Publish(byte[]? original = null)
     {
-        File.Move(temp, target, replace);
+        // The temporary path may have been modified while waiting to publish.
+        // On Windows keep the verified file open without write sharing through
+        // the rename. Unix file sharing remains advisory.
+        using var check = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (new FileInfo(temp).LinkTarget != null || !SqlCeConnection.MatchesImage(check, expected))
+            throw new DBConcurrencyException("Staged database changed before publication.");
+        // Windows requires closing the destination before replacing it.
+        // Keep this check last to minimize the gap before the rename.
+        if (original != null)
+        {
+            using var current = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (new FileInfo(target).LinkTarget != null || !SameAccess(current) || !SqlCeConnection.MatchesImage(current, original))
+                throw new DBConcurrencyException("Database changed during replacement.");
+        }
+        File.Move(temp, target, original != null);
         pending = false;
     }
 
