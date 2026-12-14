@@ -1,5 +1,22 @@
 # Storage experiments
 
+## SDF read and write limits
+
+Version 1 keeps the SQL CE 4 file format. An extension such as `ROW_NUMBER()` computes values in the managed query engine. Saving the result to a table writes ordinary SQL CE column data. The [native check](../tests/VerifyNative.ps1) runs enhanced verification, reads the saved rank and updates it with Microsoft SQL CE 4.
+
+| Area | What works | Current boundary |
+| --- | --- | --- |
+| File version | Open and update CE 4 files, including both CE 4 password modes | CE 3.5 SP2 needs a [supported upgrade](#legacy-upgrade). Other header versions and cipher combinations are rejected. |
+| Row decoding | Ordinary records, spanning rows, inline and external values | Unknown record flags, column arrangements or catalog layouts can prevent reads. |
+| Heap and large values | Inline directories and a single bitmap per directory for writes | Reading can traverse multiple large-value bitmap groups. The writer rejects multiple groups. A single bitmap covers logical page IDs through 32,511. This limit depends on page placement, so there is no equivalent fixed row count. |
+| Index maintenance | Common multi-level indexes and supported column combinations | Unknown tree layouts, null policies, separator sizes and unrecognized index descriptors may prevent writes. |
+| Collation | Printable ASCII plus tested Latin and Cyrillic weights for LCIDs 1031 and 1033 | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
+| Schema and rebuilds | Supported defaults, keys, foreign keys, identity, rowversion and tracked tables | Unknown generated columns, unsupported constraints or an incomplete system catalog can block writes. Rebuilding a cycle of foreign keys is unsupported. |
+
+Use a copy to test the operations your application needs, including updates to indexed values, commit, close and reopen. A read-only scan cannot validate the write path. These limits describe the current implementation and can change as new native fixtures become available.
+
+## Native fixture
+
 The test fixture was created with Microsoft.SqlServer.Compact 4.0.8876.1 (x86) using SqlCeEngine.CreateDatabase and the following statements on a German Windows installation.
 
 ```sql

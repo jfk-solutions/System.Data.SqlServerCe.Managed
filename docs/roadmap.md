@@ -106,6 +106,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare correlated IN and NOT IN against native CE with nested scopes, NULLs, empty results and MAX.
 - [x] Write Latin-1 and UTF-16 catalog names for tables, indexes, defaults and references. Check cascades and compaction across providers.
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
+- [x] Compare Cyrillic U+0400 through U+045F in managed and native index lookups for German and US English databases.
+- [x] Add SELECT window expressions and verify saved results with Microsoft SQL CE 4.
+- [ ] Extend window frames, composition and memory limits for large partitions.
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
 - [x] Read selective SQL ranges from leading integer or GUID index columns. Test open and closed bounds, BETWEEN, composite descending keys, nullable values, parameters and pending writes.
 - [ ] Compare additional query plans for text ranges, joins, disjunctions and ordered TOP queries.

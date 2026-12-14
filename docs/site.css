@@ -122,8 +122,8 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 #features { padding:68px 0; border-bottom:1px solid #ccdad4 }
 #features h2 { font-size:clamp(32px,3.8vw,44px); letter-spacing:-.04em }
 #features > p { font-size:16px; max-width:790px }
-#feature-filter:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; background:#e4ede7; padding:4px; border-radius:11px; width:fit-content; margin:28px 0 18px }
-#feature-filter button { color:#264b41; padding:8px 18px; border-radius:8px; font-size:15px; font-weight:600 }
+#feature-filter:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; background:#e4ede7; padding:4px; border-radius:11px; width:fit-content; margin:14px 0 18px }
+#feature-filter button { color:#264b41; padding:8px 12px; border-radius:8px; font-size:15px; font-weight:600 }
 #feature-filter button[aria-pressed=true] { background:#104e41; color:white }
 #feature-filter button:hover { box-shadow:inset 0 0 0 1px #104e41; text-decoration:none }
 .matrix { width:100%; table-layout:fixed; text-align:left; background:white; border:1px solid #d5e0dc; border-spacing:0; border-radius:14px; font-size:15px; line-height:1.45; color:#27453e; overflow:hidden }
@@ -158,4 +158,21 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 @media(max-width:520px) {
   #feature-filter:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; width:100% }
   .matrix td[data-provider] { font-size:13px; grid-template-columns:1.2fr 1fr; padding-inline:12px }
+}
+
+.feature-tools:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; margin-top:24px; font-size:15px }
+.feature-tools label { font-weight:600 }
+#feature-search { padding:10px 14px; background:white; border:1px solid #afc8bc; border-radius:9px; color:var(--ink); font:inherit; width:min(340px,100%); min-width:0 }
+#feature-count { color:#415e52; font-size:14px }
+.matrix[hidden],.matrix tr[hidden] { display:none }
+@media(min-width:921px) {
+  .matrix { overflow:visible }
+  .matrix thead th { position:sticky; top:0; z-index:1 }
+  .matrix thead th:first-child { border-top-left-radius:12px }
+  .matrix thead th:last-child { border-top-right-radius:12px }
+}
+@media(max-width:600px) {
+  #feature-search { order:3; width:100% }
+  #feature-count { margin-left:auto }
+  #feature-filter button { font-size:14px; padding:9px 5px }
 }

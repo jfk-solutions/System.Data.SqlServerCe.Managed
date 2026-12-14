@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Build a local preview and check compatibility.">
-<link rel="stylesheet" href="site.css?v=a137532">
+<link rel="stylesheet" href="site.css?v=advanced-sql">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -129,66 +129,315 @@ dotnet run --project tests -c Release</code></pre></div>
 <section id="features">
 <small>03 &nbsp; / &nbsp; Features</small>
 <h2>Compare database features</h2>
-<p>Explore SQL syntax, schema changes and recovery across the four providers. The table combines Windows x86 tests from 14 December 2026 with the linked documentation.</p>
+<p>Compare SQL queries, bulk writes, window functions and SDF compatibility. Yes means the example passed. No means the provider rejected it. File limits and recovery notes have separate references.</p>
+<div class="feature-tools" hidden>
+<label for="feature-search">Find a feature</label>
+<input id="feature-search" type="search" placeholder="Try BulkCopy, RANK or rollback" autocomplete="off">
+<span id="feature-count" role="status"></span>
+</div>
 <div id="feature-filter" role="group" aria-label="Feature category" hidden>
-<button type="button" value="sql" aria-pressed="true">SQL</button>
+<button type="button" value="sql" aria-pressed="false">SQL</button>
+<button type="button" value="bulk" aria-pressed="false">Bulk copy</button>
+<button type="button" value="windows" aria-pressed="false">Window functions</button>
+<button type="button" value="functions" aria-pressed="false">Functions</button>
 <button type="button" value="schema" aria-pressed="false">DDL</button>
 <button type="button" value="transactions" aria-pressed="false">Transactions</button>
 <button type="button" value="recovery" aria-pressed="false">Recovery</button>
+<button type="button" value="sdf" aria-pressed="false">SDF files</button>
 <button type="button" value="providers" aria-pressed="false">Providers</button>
 <button type="button" value="all" aria-pressed="false">All</button>
 </div>
 <table class="matrix" aria-label="Provider feature comparison">
 <thead><tr><th scope="col">Feature</th>
-<th scope="col">SQL CE Managed<span>c36df21</span></th>
+<th scope="col">SQL CE Managed<span>af92533</span></th>
 <th scope="col">Microsoft SQL CE 4<span>4.0.8876.1</span></th>
 <th scope="col">Microsoft.Data.Sqlite<span>10.0.16</span></th>
 <th scope="col">System.Data.SQLite<span>2.0.5</span></th>
 </tr></thead>
-<tbody data-topic="sql"><tr class="topic"><th scope="rowgroup" colspan="5">SQL</th></tr>
-<tr><th scope="row">GROUP BY and HAVING</th>
+<tbody data-topic="sql"><tr class="topic"><th scope="rowgroup" colspan="5">SQL queries</th></tr>
+<tr data-probe="Aggregate"><th scope="row">GROUP BY and HAVING</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr><th scope="row">CASE with LEFT JOIN</th>
+<tr data-probe="CaseJoin"><th scope="row">CASE with LEFT JOIN</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr><th scope="row">Correlated CROSS APPLY</th>
+<tr data-probe="RightJoin"><th scope="row">RIGHT JOIN</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="FullJoin"><th scope="row">FULL OUTER JOIN</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Apply"><th scope="row">Correlated CROSS APPLY</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr><th scope="row">Common table expressions · WITH</th>
+<tr data-probe="OuterApply"><th scope="row">Correlated OUTER APPLY</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Exists"><th scope="row">Correlated EXISTS</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="ScalarSubquery"><th scope="row">Scalar subquery in SELECT</th>
 <td data-provider="SQL CE Managed"><span class="no">No</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr><th scope="row">Window functions · ROW_NUMBER</th>
+<tr data-probe="CTE"><th scope="row">Common table expressions · WITH</th>
 <td data-provider="SQL CE Managed"><span class="no">No</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr><th scope="row">UPSERT · ON CONFLICT</th>
+<tr data-probe="Recursive"><th scope="row">Recursive CTE · WITH RECURSIVE</th>
 <td data-provider="SQL CE Managed"><span class="no">No</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr><th scope="row">UPDATE … RETURNING</th>
+<tr data-probe="UnionAll"><th scope="row">UNION ALL in a derived table</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Intersect"><th scope="row">INTERSECT</th>
 <td data-provider="SQL CE Managed"><span class="no">No</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr class="note"><td colspan="5">Yes means the linked example passed. No means the provider rejected that syntax. Other ways to express a query may exist.<div><a href="https://sqlite.org/lang.html">SQLite SQL syntax ↗</a></div></td></tr></tbody>
+<tr data-probe="Except"><th scope="row">EXCEPT</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Top"><th scope="row">TOP (1)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Limit"><th scope="row">LIMIT 1</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="OffsetFetch"><th scope="row">OFFSET … FETCH NEXT</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Upsert"><th scope="row">UPSERT · ON CONFLICT</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Returning"><th scope="row">UPDATE … RETURNING</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr class="note"><td colspan="5">Each result applies to the syntax shown. For example, TOP and LIMIT both restrict the number of rows.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/benchmarks/Providers/FeatureProbe.cs">SQL examples ↗</a></div></td></tr></tbody>
+<tbody data-topic="bulk"><tr class="topic"><th scope="rowgroup" colspan="5">Bulk copy and batch writes</th></tr>
+<tr data-probe="BulkCopy"><th scope="row">LINQ to DB · BulkCopy</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="BulkCopyAsync"><th scope="row">LINQ to DB · BulkCopyAsync</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="KeepIdentity"><th scope="row">Bulk copy · KeepIdentity</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="BulkRollback"><th scope="row">Roll back a bulk copy</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="PreparedBatch"><th scope="row">Prepared inserts in one transaction</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="InsertSelect"><th scope="row">INSERT … SELECT</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="MultiValues"><th scope="row">Multiple rows in VALUES</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="ResultSetInsert"><th scope="row">SqlCeResultSet.Insert loop</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite">No SqlCeResultSet API</td>
+<td data-provider="System.Data.SQLite">No SqlCeResultSet API</td>
+</tr>
+<tr class="note"><td colspan="5">LINQ to DB 6.0.0 copied 128 rows in four batches using MultipleRows. The tests verify counts, sums, explicit IDs and rollback. BulkCopy is a LINQ to DB operation. Each provider executes the SQL generated for its dialect. The last row uses the SQL CE cursor API directly.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/benchmarks/BulkCopy/Program.cs">Bulk copy tests ↗</a></div></td></tr></tbody>
+<tbody data-topic="windows"><tr class="topic"><th scope="rowgroup" colspan="5">Window functions · OVER</th></tr>
+<tr data-probe="Window"><th scope="row">ROW_NUMBER · partitioned numbering</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Rank"><th scope="row">RANK · ties leave gaps</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="DenseRank"><th scope="row">DENSE_RANK · no gaps</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Ntile"><th scope="row">NTILE · two buckets</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Lag"><th scope="row">LAG · previous value</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Lead"><th scope="row">LEAD · next value</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="FirstValue"><th scope="row">FIRST_VALUE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="LastValue"><th scope="row">LAST_VALUE · full partition</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="PartitionCount"><th scope="row">COUNT(*) OVER (PARTITION BY …)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="RunningSum"><th scope="row">SUM · running total with ROWS</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="PeerSum"><th scope="row">SUM · tied values with RANGE default</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="MovingSum"><th scope="row">SUM · two-row moving window</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr class="note"><td colspan="5">SQL CE Managed computes windows in memory and stores ordinary CE 4 values. Microsoft SQL CE 4 can read saved results but rejects the OVER syntax. These checks cover two partitions with ties and selected frames.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/tests/WindowTests.cs">Window queries ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#window-functions">Supported frames ↗</a></div></td></tr></tbody>
+<tbody data-topic="functions"><tr class="topic"><th scope="rowgroup" colspan="5">Scalar and aggregate functions</th></tr>
+<tr data-probe="Coalesce"><th scope="row">COALESCE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Space"><th scope="row">SPACE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Stuff"><th scope="row">STUFF</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="CharIndex"><th scope="row">CHARINDEX</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="DateAdd"><th scope="row">DATEADD and DATEDIFF</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="GroupConcat"><th scope="row">GROUP_CONCAT</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Json"><th scope="row">JSON · json_extract</th>
+<td data-provider="SQL CE Managed"><span class="no">No</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Bitwise"><th scope="row">Bitwise AND · &amp;</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr class="note"><td colspan="5">The probes use built-in functions with the names shown. Application-defined functions and optional extensions are outside this comparison.</td></tr></tbody>
 <tbody data-topic="schema"><tr class="topic"><th scope="rowgroup" colspan="5">DDL</th></tr>
 <tr><th scope="row">Create and drop an index</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
@@ -315,6 +564,50 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite">Not tested</td>
 </tr>
 <tr class="note"><td colspan="5">A separate writer committed one row and inserted another in an open transaction. After forced termination, a new process saw only the committed row. SQL CE used Immediate. SQLite used DELETE journaling and FULL synchronization. Keep verified backups. Salvage can lose or change data.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#interrupted-headers">Managed recovery ↗</a><a href="https://learn.microsoft.com/en-us/previous-versions/sql/compact/sql-server-compact-4.0/h093xwk1%28v%3Dvs.100%29">SQL CE repair ↗</a><a href="https://sqlite.org/recovery.html">SQLite recovery ↗</a><a href="https://sqlite.org/lang_vacuum.html">VACUUM ↗</a><a href="https://sqlite.org/backup.html">SQLite backup ↗</a></div></td></tr></tbody>
+<tbody data-topic="sdf"><tr class="topic"><th scope="rowgroup" colspan="5">SDF file compatibility</th></tr>
+<tr><th scope="row">Read and write CE 4 files</th>
+<td data-provider="SQL CE Managed">Yes, within the limits below</td>
+<td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">CE 4 password protection</th>
+<td data-provider="SQL CE Managed">Platform Default and Engine Default</td>
+<td data-provider="Microsoft SQL CE 4">Platform Default and Engine Default</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">CE 3.5 SP2 files</th>
+<td data-provider="SQL CE Managed">Selected upgrades to CE 4</td>
+<td data-provider="Microsoft SQL CE 4">Upgrade to CE 4</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Text index keys</th>
+<td data-provider="SQL CE Managed">Tested characters in German and US English</td>
+<td data-provider="Microsoft SQL CE 4">Native CE collations</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Heap page directory</th>
+<td data-provider="SQL CE Managed">Inline or one bitmap for writes</td>
+<td data-provider="Microsoft SQL CE 4">Native CE layout</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Large text and binary values</th>
+<td data-provider="SQL CE Managed">Reads multiple bitmap groups. Writes up to one.</td>
+<td data-provider="Microsoft SQL CE 4">Native CE layout</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Unsupported metadata</th>
+<td data-provider="SQL CE Managed">May block opening a table or writing its indexes</td>
+<td data-provider="Microsoft SQL CE 4">Native CE layout</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr class="note"><td colspan="5">A successful SELECT does not establish that the same table can be updated. Check the target schema, indexes and large values on a copy. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
 <tbody data-topic="providers"><tr class="topic"><th scope="rowgroup" colspan="5">Providers</th></tr>
 <tr><th scope="row">Database file</th>
 <td data-provider="SQL CE Managed">SQL CE 4 · SDF subset</td>
@@ -353,29 +646,64 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite">Named parameters</td>
 </tr>
 <tr><th scope="row">SDF read and write</th>
-<td data-provider="SQL CE Managed">Supported subset</td>
+<td data-provider="SQL CE Managed"><a href="#features-sdf">CE 4 · see limits →</a></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">The tests used SQL CE Managed c36df21, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">Feature checks on 14 December 2026 used SQL CE Managed af92533, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/a137532/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv" download>84 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv" download>238 probe results ↓ CSV</a></div>
 </section>
 <script>
 {
   const filters = document.querySelector('#feature-filter');
   const topics = document.querySelectorAll('.matrix tbody');
+  const search = document.querySelector('#feature-search');
+  const count = document.querySelector('#feature-count');
+  const labels = body => [...body.querySelectorAll('th[scope=row]')];
+  const clean = text => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const section = document.querySelector('#features');
   function selectTopic(key) {
+    const term = clean(search.value);
+    let matches = 0;
     for (const button of filters.children)
       button.setAttribute('aria-pressed', button.value === key);
-    for (const body of topics)
-      body.hidden = key !== 'all' && body.dataset.topic !== key;
+    for (const body of topics) {
+      let visible = 0;
+      for (const label of labels(body)) {
+        const row = label.parentElement;
+        row.hidden = !clean(label.textContent + ' ' + (row.dataset.probe || '')).includes(term);
+        if (!row.hidden) visible++;
+      }
+      body.hidden = !visible || (key !== 'all' && body.dataset.topic !== key);
+      if (!body.hidden) matches += visible;
+    }
+    count.textContent = matches ? matches + (matches === 1 ? ' feature' : ' features') : 'No matches. Try another term.';
+    document.querySelector('.matrix').hidden = !matches;
+  }
+  function show(key) {
+    search.value = '';
+    selectTopic(key);
+  }
+  function fromHash() {
+    const key = location.hash.slice('#features-'.length);
+    if (location.hash.startsWith('#features-') && [...filters.children].some(b => b.value === key)) {
+      show(key);
+      section.scrollIntoView();
+    } else if (location.hash === '#features') show('sql');
   }
   for (const button of filters.children)
-    button.addEventListener('click', () => selectTopic(button.value));
-  selectTopic('sql');
+    button.addEventListener('click', () => {
+      show(button.value);
+      history.replaceState(null, '', '#features-' + button.value);
+    });
+  search.addEventListener('input', () => selectTopic('all'));
+  window.addEventListener('hashchange', fromHash);
+  show('sql');
   filters.hidden = false;
+  search.parentElement.hidden = false;
+  fromHash();
 }
 </script>
 <section id="docs"><small>04 &nbsp; / &nbsp; Documentation</small>
