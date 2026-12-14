@@ -13,6 +13,7 @@ static class BatchKeyTests
             using var db = new SqlCeConnection(cs);
             db.Open();
             IntegerRanges(db);
+            PackedSuffix(db);
             using var cmd = db.CreateCommand();
             cmd.CommandText = "CREATE TABLE Nodes(Id int PRIMARY KEY, Code int UNIQUE, Parent int, " +
                 "Label nvarchar(32), CONSTRAINT FK_Node FOREIGN KEY(Parent) REFERENCES Nodes(Id))";
@@ -110,5 +111,52 @@ static class BatchKeyTests
         Insert(2, 1, 25016);
         Insert(4, long.MinValue);
         next.Rollback();
+    }
+
+    static void PackedSuffix(SqlCeConnection db)
+    {
+        using var q = db.CreateCommand();
+        q.CommandText = "CREATE TABLE Packed(Id int PRIMARY KEY, Code bigint NOT NULL, Payload nvarchar(300))";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE UNIQUE INDEX ByCode ON Packed(Code DESC)";
+        q.ExecuteNonQuery();
+        const int count = 5000;
+        static long Code(int i) => i == 0 ? long.MaxValue : i == count - 1 ? long.MinValue : 2500L - i;
+        static string Text(int i) => new(i % 2 == 0 ? 'a' : '界', i % 301);
+        foreach (bool rollback in new[] { true, false })
+        {
+            using var tx = db.BeginTransaction();
+            q.Transaction = tx;
+            q.CommandText = "INSERT Packed VALUES(@id,@code,@text)";
+            var id = q.Parameters.AddWithValue("@id", 0);
+            var code = q.Parameters.AddWithValue("@code", 0L);
+            var text = q.Parameters.AddWithValue("@text", "");
+            for (int i = 0; i < count; i++)
+            {
+                id.Value = i - 2500;
+                code.Value = Code(i);
+                text.Value = Text(i);
+                q.ExecuteNonQuery();
+            }
+            try { q.ExecuteNonQuery(); throw new Exception("Duplicate packed row accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25016) { }
+            q.Parameters.Clear();
+            if (rollback)
+            {
+                q.CommandText = "SELECT Payload FROM Packed WHERE Id = 2499";
+                if (!Equals(q.ExecuteScalar(), Text(count - 1))) throw new Exception("Missing pending row.");
+                tx.Rollback();
+            }
+            else tx.Commit(CommitMode.Immediate);
+            q.Transaction = null;
+        }
+        db.Close();
+        db.Open();
+        q.CommandText = "SELECT Id, Code, Payload FROM Packed ORDER BY Code DESC";
+        using var rows = q.ExecuteReader();
+        for (int i = 0; i < count; i++)
+            if (!rows.Read() || rows.GetInt32(0) != i - 2500 || rows.GetInt64(1) != Code(i) || rows.GetString(2) != Text(i))
+                throw new Exception("Incorrect packed row or key.");
+        if (rows.Read()) throw new Exception("Unexpected packed row.");
     }
 }

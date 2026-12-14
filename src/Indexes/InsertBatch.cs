@@ -146,7 +146,7 @@ internal sealed partial class Sdf
         }
         else if (heap.Indexes.Length != 0 || batch.References.Count != 0)
             CheckInsertKeys(batch, heap, values ?? batch.ReadKeys(row));
-        heap.Rows.Add(row);
+        heap.AppendBatchRow(row, batch.OriginalCount);
         Revision = new object();
         batch.Dirty = true;
     }
@@ -196,7 +196,7 @@ internal sealed partial class Sdf
             {
                 if (!batch.Dirty) continue;
                 var heap = batch.Heap;
-                if (batch.OriginalCount != Int(heap.Root!, 388) || !CanWriteLocally(heap.Name!, heap.Columns) ||
+                if (heap.HasPackedRows || batch.OriginalCount != Int(heap.Root!, 388) || !CanWriteLocally(heap.Name!, heap.Columns) ||
                     !TryAppend(heap, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(heap.Rows)[batch.OriginalCount..]))
                     Save(heap);
             }

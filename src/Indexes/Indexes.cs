@@ -425,12 +425,20 @@ internal sealed partial class Sdf
     {
         foreach (var index in heap.Indexes)
         {
-            var columns = index.Parts.Select(p => p.Ordinal).ToArray();
-            var entries = new List<(int Pointer, byte[] Key)>(heap.Rows.Count);
-            var values = new object[heap.Columns.Length];
-            for (int i = 0; i < heap.Rows.Count; i++)
+            if (heap.RowCount >= 1024 && index is { Unique: true, Parts: [var part] } &&
+                heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt } &&
+                TryOrderedIntegers(heap, pointers, index, part))
             {
-                heap.DecodeKeys(heap.Rows[i], columns, values);
+                Store(pages[index.Page]);
+                continue;
+            }
+            var columns = index.Parts.Select(p => p.Ordinal).ToArray();
+            var entries = new List<(int Pointer, byte[] Key)>(heap.RowCount);
+            var values = new object[heap.Columns.Length];
+            var rows = heap.ReadRows();
+            for (int i = 0; i < heap.RowCount; i++)
+            {
+                heap.DecodeKeys(rows.Next(), columns, values);
                 entries.Add((pointers[i], IndexBytes(index, heap.Columns, values)));
             }
             var leaf = pages[index.Page];
@@ -643,7 +651,80 @@ internal sealed partial class Sdf
             available -= required;
         }
         ends.Add(ordered.Length);
+        WriteLeaves(index, ends, ordered, default);
+    }
 
+    // Plan splits without retaining a key per row. Only a strictly ordered
+    // unique index can skip the general sort. No page changes before this
+    // pass completes, so unordered input falls back without undo work.
+    bool TryOrderedIntegers(Heap heap, List<int> pointers, TableIndex index, IndexPart part)
+    {
+        var input = new IntegerLeaves(heap, pointers, part);
+        var ends = new List<int>();
+        int available = Size - 34;
+        Span<byte> pair = stackalloc byte[18];
+        var prior = pair[..input.Width];
+        var key = pair.Slice(9, input.Width);
+        for (int i = 0; i < heap.RowCount; i++)
+        {
+            input.Next(key);
+            if (i > 0 && prior.SequenceCompareTo(key) >= 0) return false;
+            int prefix = i == 0 ? 0 : SharedPrefix(prior, key);
+            int required = key.Length + 6 - prefix + PrefixSize(prefix);
+            if (required > available)
+            {
+                required = key.Length + 6;
+                ends.Add(i);
+                available = Size - 34;
+            }
+            available -= required;
+            key.CopyTo(prior);
+        }
+        ends.Add(heap.RowCount);
+        input.Rewind();
+        WriteLeaves(pages[index.Page], ends, default, input);
+        return true;
+    }
+
+    ref struct IntegerLeaves(Heap heap, List<int> pointers, IndexPart part)
+    {
+        Heap.RowReader rows = heap.ReadRows();
+        (int Pointer, byte[] Key)[] buffer = [];
+        internal readonly int Width = heap.Columns[part.Ordinal].Code == CeType.Int ? 5 : 9;
+
+        internal void Next(scoped Span<byte> key)
+        {
+            long value = heap.IntegerKey(rows.Next(), part.Ordinal);
+            key[0] = part.Descending ? (byte)0xba : (byte)0x45;
+            if (part.Descending) value = ~value;
+            if (Width == 5) WriteInt32BigEndian(key[1..], (int)value ^ int.MinValue);
+            else WriteInt64BigEndian(key[1..], value ^ long.MinValue);
+        }
+
+        internal void Rewind()
+        {
+            rows = heap.ReadRows();
+            buffer = new (int, byte[])[Size / 6];
+        }
+
+        internal ReadOnlySpan<(int Pointer, byte[] Key)> Take(int start, int end)
+        {
+            // The first key becomes a branch separator. Keep it independent
+            // while reusing all remaining key buffers on the next leaf.
+            buffer[0].Key = new byte[Width];
+            for (int i = start; i < end; i++)
+            {
+                ref var entry = ref buffer[i - start];
+                entry.Pointer = pointers[i];
+                Next(entry.Key ??= new byte[Width]);
+            }
+            return buffer.AsSpan(0, end - start);
+        }
+    }
+
+    void WriteLeaves(byte[] index, List<int> ends, ReadOnlySpan<(int Pointer, byte[] Key)> ordered,
+        IntegerLeaves integers)
+    {
         var branches = new List<byte[]>();
         var leaves = IndexLeaves(index, branches: branches);
         if (leaves[0] == index) leaves.Clear();
@@ -659,7 +740,7 @@ internal sealed partial class Sdf
         if (children == 0)
         {
             WriteInt32LittleEndian(index.AsSpan(16), owner);
-            PackIndex(index, ordered, 0, 0);
+            PackIndex(index, integers.Width == 0 ? ordered : integers.Take(0, ends[0]), 0, 0);
         }
         else
         {
@@ -667,7 +748,8 @@ internal sealed partial class Sdf
             var level = new List<IndexNode>(children);
             for (int i = 0; i < leaves.Count; i++)
             {
-                var group = ordered[(i == 0 ? 0 : ends[i - 1])..ends[i]];
+                int begin = i == 0 ? 0 : ends[i - 1];
+                var group = integers.Width == 0 ? ordered[begin..ends[i]] : integers.Take(begin, ends[i]);
                 PackIndex(leaves[i], group, Id(i - 1), Id(i + 1));
                 Store(leaves[i]);
                 level.Add(new(Id(i), group.Length, group[0]));

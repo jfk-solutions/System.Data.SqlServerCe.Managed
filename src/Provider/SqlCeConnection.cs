@@ -300,7 +300,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             db.StageInsert(heap, row, values);
             db.AcceptTrackedInsert(heap);
-            return heap.Rows.Count - 1;
+            return heap.RowCount - 1;
         }
         db.AcceptTrackedInsert(heap);
         int ordinal = db.SaveInsert(heap, row);

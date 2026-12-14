@@ -90,7 +90,84 @@ internal sealed class Heap
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
     internal readonly int RowVersionOrdinal;
-    internal readonly List<byte[]> Rows;
+    readonly List<byte[]> rows;
+    PackedRows? packed;
+    internal bool HasPackedRows => packed != null;
+
+    internal int RowCount => rows.Count + (packed?.Count ?? 0);
+
+    // General readers and mutators require individual arrays. Only expand
+    // the packed suffix if such a consumer actually asks for the list.
+    internal List<byte[]> Rows
+    {
+        get
+        {
+            if (packed == null) return rows;
+            rows.EnsureCapacity(RowCount);
+            var cursor = new PackedRows.Cursor(packed);
+            for (int i = 0; i < packed.Count; i++) rows.Add(cursor.Next().ToArray());
+            packed = null;
+            return rows;
+        }
+    }
+
+    internal void AppendBatchRow(byte[] record, int originalCount)
+    {
+        // Keep short batches eligible for local append. Larger batches
+        // exceed the slot count of any one CE page and use Save instead.
+        if (rows.Count - originalCount < 2048 || LongValues != null) rows.Add(record);
+        else (packed ??= new()).Add(record);
+    }
+
+    internal RowReader ReadRows() => new(this);
+
+    internal ref struct RowReader(Heap heap)
+    {
+        int position;
+        PackedRows.Cursor suffix = new(heap.packed);
+        internal ReadOnlySpan<byte> Next() => position < heap.rows.Count ? heap.rows[position++] : suffix.Next();
+    }
+
+    // Private to a pending transaction. Each 64 KiB block is a sequence
+    // of length-prefixed records. No record crosses a block boundary.
+    sealed class PackedRows
+    {
+        readonly List<byte[]> blocks = [];
+        int used;
+        internal int Count { get; private set; }
+
+        internal void Add(byte[] row)
+        {
+            if (blocks.Count == 0 || used + 2 + row.Length > PageImage.Extent)
+            {
+                blocks.Add(new byte[PageImage.Extent]);
+                used = 0;
+            }
+            var destination = blocks[^1].AsSpan(used);
+            WriteUInt16LittleEndian(destination, checked((ushort)row.Length));
+            row.CopyTo(destination[2..]);
+            used += row.Length + 2;
+            Count++;
+        }
+
+        internal struct Cursor(PackedRows? source)
+        {
+            int block, offset;
+            internal ReadOnlySpan<byte> Next()
+            {
+                var bytes = source!.blocks[block];
+                // Unused space at the end of a block is zero-filled.
+                if (offset + 2 > bytes.Length || ReadUInt16LittleEndian(bytes.AsSpan(offset)) == 0)
+                {
+                    bytes = source.blocks[++block];
+                    offset = 0;
+                }
+                int length = ReadUInt16LittleEndian(bytes.AsSpan(offset));
+                offset += length + 2;
+                return bytes.AsSpan(offset - length, length);
+            }
+        }
+    }
     internal readonly byte[]? Root;
     readonly int bitStart, fixedStart, directory, payload, encodeCapacity;
     readonly int[]? storageOrder;
@@ -112,7 +189,7 @@ internal sealed class Heap
     {
         Columns = columns;
         RowVersionOrdinal = Array.FindIndex(columns, c => c.Code == CeType.RowVersion);
-        Rows = rows;
+        this.rows = rows;
         Root = root;
         bitStart = 8 + (columns.Length + 7) / 8;
         fixedStart = bitStart + (columns.Count(c => c.Bit) + 7) / 8;
@@ -220,13 +297,13 @@ internal sealed class Heap
             throw new InvalidDataException("Unexpected row layout.");
     }
 
-    internal long IntegerKey(byte[] row, int ordinal)
+    internal long IntegerKey(ReadOnlySpan<byte> row, int ordinal)
     {
         CheckLayout(row);
         if ((row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
             throw new InvalidDataException("Null in a required integer key.");
         var column = Columns[ordinal];
-        var bytes = row.AsSpan(fixedStart + column.Position, column.Size);
+        var bytes = row.Slice(fixedStart + column.Position, column.Size);
         return column.Code == CeType.Int ? ReadInt32LittleEndian(bytes) : ReadInt64LittleEndian(bytes);
     }
 
@@ -286,7 +363,7 @@ internal sealed class Heap
     }
 
     // Only the requested slots are valid. Reuse within a fixed projection.
-    internal void DecodeKeys(byte[] row, int[] ordinals, object[] values)
+    internal void DecodeKeys(ReadOnlySpan<byte> row, int[] ordinals, object[] values)
     {
         CheckLayout(row);
         foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);

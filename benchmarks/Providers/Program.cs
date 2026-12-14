@@ -15,7 +15,7 @@ public static partial class Program
 #if !NATIVE
     static bool shadow;
 #endif
-    static bool allocations;
+    static bool allocations, retained;
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
     static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
@@ -62,6 +62,7 @@ public static partial class Program
 
     static void Measure(string name, Action action)
     {
+        if (retained) { action(); return; }
         if (memory != null) { memory.Measure(name, action); return; }
         long before = allocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
         var t = Stopwatch.StartNew();
@@ -88,6 +89,7 @@ public static partial class Program
     {
         using (var tx = db.BeginTransaction())
         {
+            long baseline = retained ? GC.GetTotalMemory(true) : 0;
             using (var q = Query(db, "INSERT INTO Entries (Id, Payload) VALUES (@id, @value)", tx))
             {
                 var id = Parameter(q, "@id", DbType.Int32);
@@ -100,6 +102,8 @@ public static partial class Program
                     Check(q.ExecuteNonQuery() == 1);
                 }
             }
+            if (retained && run > 0)
+                Console.WriteLine("{0},{1},{2},{3}", provider, rows, run, GC.GetTotalMemory(true) - baseline);
             Commit(tx);
         }
         db.Close();
@@ -206,6 +210,12 @@ public static partial class Program
         if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
 #if !NATIVE
+        if (provider == "Managed" && args.Length == 4 && args[3] == "--retained")
+        {
+            retained = true;
+            Console.WriteLine("Provider,Rows,Run,LiveManagedDeltaBytes");
+            Array.Resize(ref args, 3);
+        }
         if (provider == "Managed" && args.Length == 4 && args[3] == "--allocations")
         {
             allocations = true;

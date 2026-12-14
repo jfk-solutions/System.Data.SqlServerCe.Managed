@@ -591,10 +591,12 @@ internal sealed partial class Sdf
             index++;
         }
 
-        var pointers = new List<int>();
+        var pointers = new List<int>(heap.RowCount);
         byte[]? current = null;
-        foreach (var record in heap.Rows)
+        var rows = heap.ReadRows();
+        for (int i = 0; i < heap.RowCount; i++)
         {
+            var record = rows.Next();
             if (current != null && used + record.Length + (slots + 1) * 4 > Size - 24)
             {
                 EndPage(current);
@@ -611,7 +613,7 @@ internal sealed partial class Sdf
                 int next = cursor + length - 4 < record.Length
                     ? (Int(GetPage(index + 1), 4) & Mask) << 12 : 0;
                 WriteInt32LittleEndian(current.AsSpan(24 + used), next);
-                record.AsSpan(cursor, length - 4).CopyTo(current.AsSpan(28 + used));
+                record.Slice(cursor, length - 4).CopyTo(current.AsSpan(28 + used));
                 slots++;
                 WriteInt32LittleEndian(current.AsSpan(Size - slots * 4), flags << 24 | length << 12 | used);
                 used += length;
@@ -630,7 +632,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
-        ChangeRowCount(heap, heap.Rows.Count);
+        ChangeRowCount(heap, heap.RowCount);
         RebuildIndexes(heap, pointers);
         Store(root);
         if (heap.Name != null)

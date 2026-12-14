@@ -104,7 +104,7 @@ internal sealed partial class Sdf
                     else
                     {
                         int nulls = Short(r, 59);
-                        long count = batches.TryGetValue(name, out var batch) ? batch.Heap.Rows.Count : Int(pages[Int(t, 31)], 0x184);
+                        long count = batches.TryGetValue(name, out var batch) ? batch.Heap.RowCount : Int(pages[Int(t, 31)], 0x184);
                         rows.Add([n, n, name, n, n, key, nulls == 1, (r[13] & 128) != 0, false,
                             (short)1, 100, 4096, nulls, true, true, 4, ordinal, column, n, n,
                             (short)((part & 4096) == 0 ? 1 : 2), count, n, n, true]);
