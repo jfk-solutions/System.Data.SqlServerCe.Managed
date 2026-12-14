@@ -52,6 +52,11 @@ internal sealed partial class Sdf
             throw new SqlCeException(new SqlCeError(25060, -2147217781,
                 $"The foreign key constraint does not exist. [ {name} ]", [name, "", ""]));
         int kind = Int(constraint, 61);
+        if (kind == 3)
+        {
+            AlterColumn(table, Name(constraint, 9), null, null, null);
+            return;
+        }
         if (kind == 2)
         {
             catalog.Remove(constraint);

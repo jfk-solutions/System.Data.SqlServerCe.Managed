@@ -55,7 +55,8 @@ internal sealed partial class Sdf
 {
     static string? ReadDefault(byte[] column) => (column[10] & 64) == 0 ? Name(column, 2) : null;
 
-    void AddDefault(string table, Column column, ref byte[] descriptor, ref int objectId, bool validate = true)
+    void AddDefault(string table, Column column, ref byte[] descriptor, ref int objectId, bool validate = true,
+        string? constraintName = null)
     {
         string expression = column.Default!;
         if (column.Identity != null || expression.Contains('\0') || expression.Length > 4000)
@@ -68,7 +69,7 @@ internal sealed partial class Sdf
 
         // A separate kind-3 constraint points back to the column by name.
         string suffix = $"__{++objectId:X16}";
-        string name = "DF__" + table[..Math.Min(table.Length, 124 - suffix.Length)] + suffix;
+        string name = constraintName ?? ("DF__" + table[..Math.Min(table.Length, 124 - suffix.Length)] + suffix);
         var constraint = CatalogRecord(table, name);
         constraint[8] = 128;
         constraint[9] = constraint[10] = 255;

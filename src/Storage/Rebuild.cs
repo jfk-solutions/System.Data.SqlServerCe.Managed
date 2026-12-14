@@ -96,6 +96,8 @@ internal sealed partial class Sdf
         var pending = catalog.Where(r => Short(r, 15) == 1).Select(r => Name(r, 1))
             .ToDictionary(name => name, name => Table(name, true), StringComparer.OrdinalIgnoreCase);
         var constraints = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) != 3).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
+        var defaults = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 3)
+            .ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
         var deferred = new List<(string Table, ForeignKeyDefinition Key)>();
         while (pending.Count != 0)
         {
@@ -139,7 +141,9 @@ internal sealed partial class Sdf
                 keys.Add(new(ix.Name, false, ix.Parts.Select(p => source.Columns[p.Ordinal].Name).ToList(),
                     ix.Unique, ix.Parts.Select(p => p.Descending).ToList(), Constraint: false));
             }
-            result.CreateTable(table, source.Columns.ToList(), keys, references, systemTables.Contains(table));
+            var defaultNames = defaults[table].ToDictionary(r => Name(r, 9), r => Name(r, 1),
+                StringComparer.OrdinalIgnoreCase);
+            result.CreateTable(table, source.Columns.ToList(), keys, references, systemTables.Contains(table), defaultNames);
             var target = result.Table(table, true);
             if (source.Columns.FirstOrDefault(c => c.Identity != null) is { } generated)
             {

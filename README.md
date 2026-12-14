@@ -257,16 +257,18 @@ ALTER TABLE Items ALTER COLUMN Qty SET DEFAULT 1
 ALTER TABLE Items DROP COLUMN Extra
 ```
 
-Use ALTER TABLE to add a primary, unique or foreign key to an existing table. Every column in a new primary key must already be declared NOT NULL. The engine checks existing rows before applying the statement. Drop referencing foreign keys before removing a referenced key.
+Use ALTER TABLE to add a primary key, unique constraint, foreign key or default to an existing table. Every column in a new primary key must already be declared NOT NULL. The engine checks existing rows before applying the statement. Drop referencing foreign keys before removing a referenced key.
 
 ```sql
 ALTER TABLE Parents ADD CONSTRAINT PK_Parents PRIMARY KEY (Id)
 ALTER TABLE Parents ADD CONSTRAINT UX_Pair UNIQUE (Grp, Seq)
 ALTER TABLE Children ADD CONSTRAINT FK_Ref FOREIGN KEY (RefId) REFERENCES Parents(Id)
 ALTER TABLE Children DROP CONSTRAINT FK_Ref
+ALTER TABLE Items ADD CONSTRAINT DF_Qty DEFAULT 1 FOR Qty
+ALTER TABLE Items DROP CONSTRAINT DF_Qty
 ```
 
-Execute each line as a separate command. Removing a primary key used for change tracking and dropping default constraints are unsupported.
+Execute each line as a separate command. Use the table-level `DEFAULT … FOR` form to retain a name for later removal. CE generates its own name for inline defaults. Use `ALTER COLUMN Qty DROP DEFAULT` when the name is unknown. A primary key used for change tracking cannot be removed while tracking remains active.
 
 Schema changes participate in explicit transactions. Assign the transaction to every command. This example discards both the new column and its index.
 

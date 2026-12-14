@@ -28,6 +28,56 @@ public static class AlterConstraintTests
         throw new Exception("Accepted " + sql);
     }
 
+    static void AddDefaults(SqlCeCommand q)
+    {
+        const string add = "ALTER TABLE DefaultsTest ADD ";
+        Execute(q, "CREATE TABLE DefaultsTest (Id int PRIMARY KEY, Qty int, Label nvarchar(10), Stamp rowversion, " +
+            "CONSTRAINT DF_Qty DEFAULT (-7) FOR Qty, CONSTRAINT DF_Label DEFAULT (N'hi') FOR Label)");
+        Execute(q, "INSERT INTO DefaultsTest(Id) VALUES(1)");
+        Reject(q, add + "DEFAULT 5 FOR Missing", 0, -2147217903);
+        Reject(q, add + "DEFAULT 6 FOR Stamp", 25625, -2147467259);
+        Reject(q, "ALTER TABLE DefaultsTest ALTER COLUMN Stamp SET DEFAULT 6", 25625, -2147467259);
+        Reject(q, add + "DEFAULT 8 FOR Qty", 25158, -2147467259);
+        Reject(q, add + "Flag int NOT NULL, DEFAULT 4 FOR Flag", 25582, -2147467259);
+        Execute(q, add + "Flag int, CONSTRAINT DF_Flag DEFAULT 4 FOR Flag");
+        Reject(q, add + "CONSTRAINT DF_Flag DEFAULT 2 FOR Id", 0, -2147217767);
+        Count(q, "DefaultsTest", "Id=1 AND Qty=-7 AND Label='hi' AND Flag IS NULL", 1);
+        Execute(q, add + "Extra int CONSTRAINT InlineName DEFAULT 9");
+        Reject(q, "ALTER TABLE DefaultsTest DROP CONSTRAINT InlineName", 25060, -2147217781);
+        Execute(q, "ALTER TABLE DefaultsTest ALTER COLUMN Extra DROP DEFAULT");
+        Execute(q, add + "DEFAULT 11 FOR Extra");
+        Count(q, "INFORMATION_SCHEMA.TABLE_CONSTRAINTS", "TABLE_NAME='DefaultsTest'", 1);
+    }
+
+    static void ChangeDefaults(SqlCeConnection db, SqlCeCommand q)
+    {
+        const string drop = "ALTER TABLE DefaultsTest DROP CONSTRAINT ";
+        using (var tx = db.BeginTransaction())
+        using (var alter = new SqlCeCommand("", db, tx))
+        {
+            Execute(alter, drop + "DF_Qty");
+            Execute(alter, "INSERT INTO DefaultsTest(Id) VALUES(2)");
+            Count(alter, "DefaultsTest", "Id=2 AND Qty IS NULL AND Flag=4 AND Extra=11", 1);
+            tx.Rollback();
+        }
+        Execute(q, "INSERT INTO DefaultsTest(Id) VALUES(2)");
+        Count(q, "DefaultsTest", "Id=2 AND Qty=-7 AND Label='hi' AND Flag=4 AND Extra=11", 1);
+        Execute(q, drop + "DF_Qty");
+        Execute(q, drop + "DF_Label");
+        Execute(q, drop + "DF_Flag");
+        Reject(q, drop + "DF_Qty", 25060, -2147217781);
+        Execute(q, "ALTER TABLE DefaultsTest ADD CONSTRAINT DF_Qty DEFAULT 17 FOR Qty");
+        Execute(q, "INSERT INTO DefaultsTest(Id) VALUES(3)");
+        CheckDefaults(q);
+    }
+
+    static void CheckDefaults(SqlCeCommand q)
+    {
+        Count(q, "DefaultsTest", "Id=2 AND Qty=-7 AND Label='hi' AND Flag=4 AND Extra=11", 1);
+        Count(q, "DefaultsTest", "Id=3 AND Qty=17 AND Label IS NULL AND Flag IS NULL AND Extra=11", 1);
+        Count(q, "INFORMATION_SCHEMA.COLUMNS", "TABLE_NAME='DefaultsTest' AND COLUMN_NAME='Qty' AND COLUMN_DEFAULT='17'", 1);
+    }
+
     static void Keys(SqlCeCommand q)
     {
         Execute(q, "ALTER TABLE Parents ADD CONSTRAINT PK_Parents PRIMARY KEY(Id), CONSTRAINT UX_Pair UNIQUE(Grp, Seq)");
@@ -191,6 +241,7 @@ public static class AlterConstraintTests
             db.Open();
             CheckReferenceTypes(db);
             AddGeneratedKeys(db, q);
+            AddDefaults(q);
             Execute(q, "CREATE TABLE Parents (Id int NOT NULL, Grp int NOT NULL, Seq int)");
             Execute(q, "CREATE TABLE Children (RefId int)");
             Execute(q, "INSERT INTO Parents VALUES(1,7,10)");
@@ -252,6 +303,7 @@ public static class AlterConstraintTests
             db.Open();
             CheckCycle(db, q);
             CheckGeneratedKeys(q);
+            ChangeDefaults(db, q);
             Execute(q, "INSERT INTO SourceRows(N) VALUES(8)");
             LastIdentity(q, 14m);
             Execute(q, "INSERT INTO ReverseRows(N) VALUES(9)");
@@ -296,6 +348,7 @@ public static class AlterConstraintTests
             db.Open();
             CheckCycle(db, q);
             CheckGeneratedKeys(q);
+            CheckDefaults(q);
             Count(q, "SourceRows", "N=8 AND Id=14", 1);
             Count(q, "ReverseRows", "N=9 AND Id=94 AND Flag=7", 1);
             Count(q, "NoRows", "N=1 AND Id=42", 1);

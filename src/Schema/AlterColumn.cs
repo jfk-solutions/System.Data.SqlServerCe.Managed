@@ -23,7 +23,8 @@ internal sealed partial class Sdf
     static SqlCeException AlterError(int code, string message, string first = "", string second = "") =>
         new(new SqlCeError(code, -2147467259, message, [first, second, ""]));
 
-    internal void AlterColumn(string table, string name, Column? type, bool? nullable, string? expression)
+    internal void AlterColumn(string table, string name, Column? type, bool? nullable, string? expression,
+        string? defaultName = null)
     {
         var (old, ordinal) = ColumnForAlter(table, name);
         var source = old.Columns[ordinal];
@@ -33,7 +34,7 @@ internal sealed partial class Sdf
         name = source.Name;
         if (type == null)
         {
-            AlterDefault(table, source, fields[ordinal], expression);
+            AlterDefault(table, source, fields[ordinal], expression, defaultName);
             return;
         }
 
@@ -112,16 +113,19 @@ internal sealed partial class Sdf
         return null;
     }
 
-    void AlterDefault(string table, Column column, byte[] descriptor, string? expression)
+    void AlterDefault(string table, Column column, byte[] descriptor, string? expression, string? defaultName)
     {
         int objectId = Int(pages[0], 24);
         int position = catalog.IndexOf(descriptor);
         if (expression != null)
         {
+            CheckConstraintName(table, defaultName);
+            if (column.Code == CeType.RowVersion)
+                throw AlterError(25625, $"Defaults cannot be created on row version columns. [ Name of table = {table},Name of column = {column.Name} ]", table, column.Name);
             if (column.Identity != null)
-                throw AlterError(25554, "Defaults cannot be created on identity columns.", table, column.Name);
+                throw AlterError(25554, $"Defaults cannot be created on identity columns. [ Name of table = {table},Name of column = {column.Name} ]", table, column.Name);
             if (column.Default != null) throw AlterError(25158, "This column already had a default.");
-            AddDefault(table, column with { Default = expression }, ref descriptor, ref objectId, validate: false);
+            AddDefault(table, column with { Default = expression }, ref descriptor, ref objectId, validate: false, constraintName: defaultName);
             catalog[position] = descriptor;
         }
         else

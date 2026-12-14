@@ -9,7 +9,8 @@ internal sealed record KeyDefinition(string? Name, bool Primary, List<string> Co
 internal sealed partial class Sdf
 {
     internal void CreateTable(string name, List<Column> columns, List<KeyDefinition> keys,
-        List<ForeignKeyDefinition> references, bool system = false)
+        List<ForeignKeyDefinition> references, bool system = false,
+        Dictionary<string, string>? defaultNames = null)
     {
         if ((!system && name.StartsWith("__", StringComparison.Ordinal)) || name.Length is 0 or > 128 ||
             columns.Any(c => c.Name.Length is 0 or > 128) ||
@@ -44,7 +45,7 @@ internal sealed partial class Sdf
         ValidateGeneratedColumns(name, columns);
         if (columns.Find(c => c.Identity != null) is { } generated)
             generated.Identity!.Initialize(root, generated.Code, generated.Name);
-        AddColumns(name, columns, 0, ref objectId, system);
+        AddColumns(name, columns, 0, ref objectId, system, defaultNames: defaultNames);
         for (int i = 0; i < keys.Count; i++)
             AddKey(name, columns, keys[i], i, ref objectId, system);
         WriteInt32LittleEndian(root.AsSpan(308), keys.Count);
@@ -174,7 +175,8 @@ internal sealed partial class Sdf
         SaveCatalog(objectId);
     }
 
-    int AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system, int existingRows = 0)
+    int AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system, int existingRows = 0,
+        Dictionary<string, string>? defaultNames = null)
     {
         int firstVersion = 0;
         // Column IDs survive ordinal changes. Reuse holes left by DROP COLUMN.
@@ -203,7 +205,9 @@ internal sealed partial class Sdf
             do { columnId++; } while (ids.Contains(columnId));
             WriteUInt16LittleEndian(r.AsSpan(29), checked((ushort)columnId));
             SetColumnType(r, c);
-            if (c.Default != null) AddDefault(name, c, ref r, ref objectId);
+            if (c.Default != null)
+                AddDefault(name, c, ref r, ref objectId, validate: defaultNames == null,
+                    constraintName: defaultNames?.GetValueOrDefault(c.Name));
             catalog.Add(r);
         }
         return firstVersion;

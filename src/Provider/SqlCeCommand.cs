@@ -518,10 +518,21 @@ internal sealed partial class Statement
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
         var references = new List<ForeignKeyDefinition>();
+        var defaults = new List<(string? Name, string Column, string Expression)>();
         var explicitNulls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int bits = 0, variables = 0, fixedBytes = 0;
         do
         {
+            int start = position;
+            string? defaultName = Take("CONSTRAINT") ? Identifier() : null;
+            if (Take("DEFAULT"))
+            {
+                string value = DefaultExpression();
+                Require("FOR");
+                defaults.Add((defaultName, Identifier(), value));
+                continue;
+            }
+            position = start;
             if (ForeignKey() is { } fk)
             {
                 references.Add(fk);
@@ -586,6 +597,10 @@ internal sealed partial class Statement
                 throw new InvalidOperationException("Duplicate SQL object name.");
             db.CreateTable(table, columns, keys, references);
         }
+        // Table defaults apply to future inserts, even when the target
+        // column was added by this statement to a populated table.
+        foreach (var item in defaults)
+            db.AlterColumn(table, item.Column, null, null, item.Expression, item.Name);
         connection.Apply(db);
     }
 

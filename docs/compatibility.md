@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`CREATE TABLE` and `ALTER TABLE … ADD` accept `[CONSTRAINT name] DEFAULT expression FOR column`. Table-level defaults apply to future inserts. Existing rows keep NULL when a nullable column and its table-level default are added in one statement. The [constraint tests](../tests/AlterConstraintTests.cs) compact the file, drop named defaults from the other provider, roll back, then replace a default and verify subsequent inserts. Inline defaults receive generated names. As in CE 4, INFORMATION_SCHEMA.COLUMNS exposes the expression and TABLE_CONSTRAINTS omits default constraints.
+
 The [command builder comparison](../tests/BuilderTests.cs) covers ordinal and named parameters for five single-table projections, including aliases, identity, rowversion, large values and nullable numeric fields. It compares generated SQL and parameter metadata with CE 4 and exercises conflicting updates. The default ConflictOption is CompareAllSearchableValues, but setting that value explicitly throws NotSupportedException. CE reports IsNullable from the column and ignores assignments to SqlCeParameter.SourceColumnNullMapping.
 
 The [reader schema comparison](../tests/SchemaMetadataTests.cs) checks 240 field descriptions across 15 queries with the default reader, KeyInfo, SchemaOnly with KeyInfo and a scrollable result set. It compares all 19 schema columns, the row state and the original IsKey value. Repeated calls to GetSchemaTable return the same invariant-culture table with read-only columns for the current result. The managed provider clears the cached schema on rebinding. In one CE 4 probe, changing the projection and reusing a result set returned the previous schema.
