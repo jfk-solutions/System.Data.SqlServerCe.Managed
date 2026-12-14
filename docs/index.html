@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Build a local preview and check compatibility.">
-<link rel="stylesheet" href="site.css?v=a590da1161">
+<link rel="stylesheet" href="site.css?v=9aeaad6469">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -55,7 +55,17 @@ dotnet run --project tests -c Release</code></pre></div>
 </section>
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>
-<h2>Managed vs. Microsoft SQL CE 4</h2>
+<h2>SQL Server Compact vs. SQLite</h2>
+<p>Windows ARM64 · x86 emulation · Median of three runs. Shorter bars are faster within each chart.</p>
+<div class="chart-tools"><strong aria-live="polite" id="size-label">Table size</strong>
+<div id="sizes" role="group" aria-label="Rows in the table"></div></div>
+<div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
+<details><summary>Test setup and timing</summary>
+<p>Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>One warm-up and three timed runs on fresh files per size. Each insert uses a prepared command inside one transaction. Reads verify all keys and values. The processes use different runtimes and storage engines. These timings apply to this machine and workload.</p>
+</details>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/081da6b/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a href="providers-x86.csv" download>All 432 measurements ↓ CSV</a></div>
+<details class="legacy"><summary>More SQL CE tests · ARM64 managed vs. x86 Microsoft</summary>
 <p>Median time per workload on Windows ARM64. Shorter bars are faster. Each pair uses its own scale.</p>
 <div class="charts">
 <article>
@@ -109,6 +119,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <p class="conditions">One warm-up and three timed runs per provider using the same client and fresh copies of a 5,000-row SDF. Managed ran on .NET 10.0.15 ARM64. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework under x86 emulation. Insert times include closing the connection. Transactions include immediate commit. Runtime, emulation, caching and durability settings affect this comparison.</p>
 </details>
 <div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/24670ab/benchmarks">Reproduce the benchmark ↗</a><a href="benchmark-24670ab.csv" download>All medians and ranges ↓ CSV</a></div>
+</details>
 </section>
 <section id="docs"><small>03 &nbsp; / &nbsp; Documentation</small>
 <h2>Before switching providers</h2>
@@ -121,7 +132,7 @@ dotnet run --project tests -c Release</code></pre></div>
 </section></div></main>
 <footer><div>Independent project · <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/LICENSE">MIT license</a></div><a href="https://github.com/sponsors/jogibear9988">♡ Sponsor development</a></footer>
 <script>
-const button = document.querySelector('button');
+const button = document.querySelector('.terminal button');
 if (navigator.clipboard) {
   button.hidden = false;
   button.onclick = async () => {
@@ -133,4 +144,5 @@ if (navigator.clipboard) {
   };
 }
 </script>
+<script src="performance.js" type="module"></script>
 </body></html>
