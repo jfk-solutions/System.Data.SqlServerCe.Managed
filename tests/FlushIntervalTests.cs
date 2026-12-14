@@ -78,16 +78,19 @@ public static class FlushIntervalTests
                 Check(Fingerprint(path) != current, "Last close did not flush.");
             }
             long saved = Fingerprint(path);
-            using (var db = new SqlCeConnection("Data Source=" + path + ";Flush Interval=1"))
+            using (var first = new SqlCeConnection("Data Source=" + path + ";Flush Interval=1"))
+            using (var db = new SqlCeConnection(cs))
             using (var command = db.CreateCommand())
             {
+                first.Open();
                 db.Open();
                 command.CommandText = "SELECT Qty FROM Items WHERE Id=42";
                 Check(Convert.ToInt32(command.ExecuteScalar()) == 17, "Reopen lost pending changes.");
                 command.CommandText = "UPDATE Items SET Qty=18 WHERE Id=42";
                 command.ExecuteNonQuery();
+                first.Close();
                 if (Windows) Check(SpinWait.SpinUntil(() => Fingerprint(path) != saved, 15000),
-                    "Background flush did not publish.");
+                    "Second connection replaced the first connection's flush interval.");
             }
         }
         finally { File.Delete(path); }

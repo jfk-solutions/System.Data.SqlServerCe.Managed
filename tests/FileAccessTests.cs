@@ -37,6 +37,7 @@ static class FileAccessTests
             if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Read-only file changed.");
             if (!OperatingSystem.IsWindows()) return;
             CheckFlushRetry(file);
+            CheckBackgroundRetry(file);
             using (var blocked = new SqlCeConnection(cs))
             {
                 blocked.Open();
@@ -99,6 +100,56 @@ static class FileAccessTests
         {
             File.Delete(copy);
             File.Delete(file);
+        }
+    }
+
+    static void CheckBackgroundRetry(string source)
+    {
+        string path = source + ".background.sdf";
+        string copy = path + ".copy";
+        File.Copy(source, path);
+        try
+        {
+            string cs = "Data Source=" + path + ";Flush Interval=1;File Access Retry Timeout=1";
+            using var db = new SqlCeConnection(cs);
+            using var peer = new SqlCeConnection(cs);
+            db.Open();
+            peer.Open();
+            using var edit = new SqlCeCommand("UPDATE Items SET Qty=35 WHERE Id=42", db);
+            using var read = new SqlCeCommand("SELECT Qty FROM Items WHERE Id=42", peer);
+            using var failed = new ManualResetEventSlim();
+            int failures = 0;
+            db.FlushFailure += (sender, args) =>
+            {
+                if (sender != db || args.Errors.Count != 1) return;
+                Interlocked.Increment(ref failures);
+                failed.Set();
+            };
+            var original = File.GetLastWriteTimeUtc(path);
+            using (var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                edit.ExecuteNonQuery();
+                if (!failed.Wait(TimeSpan.FromSeconds(15))) throw new Exception("No timer failure notification.");
+                if (read.ExecuteScalar() is not 35 || File.GetLastWriteTimeUtc(path) != original)
+                    throw new Exception("A failed flush changed the visible or durable state.");
+                // The retry must publish the latest version, including work
+                // committed by a different session after the failed attempt.
+                using var change = new SqlCeCommand("UPDATE Items SET Qty=36 WHERE Id=42", peer);
+                change.ExecuteNonQuery();
+            }
+            if (!SpinWait.SpinUntil(() => File.GetLastWriteTimeUtc(path) != original, 15000))
+                throw new Exception("Background flush was not retried.");
+            File.Copy(path, copy);
+            using var check = new SqlCeConnection("Data Source=" + copy);
+            check.Open();
+            using var verify = new SqlCeCommand(read.CommandText, check);
+            if (verify.ExecuteScalar() is not 36 || failures != 1)
+                throw new Exception("Retry failed to persist the latest committed version.");
+        }
+        finally
+        {
+            File.Delete(copy);
+            File.Delete(path);
         }
     }
 

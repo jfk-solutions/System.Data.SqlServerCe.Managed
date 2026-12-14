@@ -10,7 +10,7 @@ internal static class PublicationTests
     // terminates it without executing finally blocks or closing the connection.
     internal static void Worker(string path)
     {
-        using var db = new SqlCeConnection(Connection(path));
+        using var db = new SqlCeConnection(Connection(path) + ";Flush Interval=60");
         db.Open();
         using var tx = db.BeginTransaction();
         using var command = new SqlCeCommand("UPDATE Journal SET Amount=Amount+10", db, tx);
@@ -18,10 +18,13 @@ internal static class PublicationTests
         command.CommandText = "INSERT Journal VALUES (3,13)";
         command.ExecuteNonQuery();
         Console.WriteLine("pending");
-        if (Console.ReadLine() != "commit") return;
+        string? request = Console.ReadLine();
+        if (request is not ("commit" or "defer")) return;
         try
         {
-            tx.Commit(CommitMode.Immediate);
+            tx.Commit(request == "commit" ? CommitMode.Immediate : CommitMode.Deferred);
+            using var check = new SqlCeCommand("SELECT COUNT(*) FROM Journal", db);
+            if (check.ExecuteScalar() is not 3) throw new Exception("Commit not visible in worker.");
             Console.WriteLine("committed");
         }
         catch (System.Data.DBConcurrencyException) { Console.WriteLine("rejected"); }
@@ -103,7 +106,7 @@ internal static class PublicationTests
             throw new Exception("A rejected staged image was left behind.");
     }
 
-    static void Interrupt(string path, bool commit, bool block)
+    static void Interrupt(string path, bool commit, bool block, bool deferred = false)
     {
         byte[] before = File.ReadAllBytes(path);
         using var worker = Start(path);
@@ -116,7 +119,7 @@ internal static class PublicationTests
             using var reader = block ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
             if (commit)
             {
-                worker.StandardInput.WriteLine("commit");
+                worker.StandardInput.WriteLine(deferred ? "defer" : "commit");
                 if (block) WaitForImage(worker, path).Dispose();
                 else Expect(worker, "committed");
             }
@@ -133,7 +136,7 @@ internal static class PublicationTests
             }
         }
 
-        bool published = commit && !block;
+        bool published = commit && !block && !deferred;
         if (!published && !before.SequenceEqual(File.ReadAllBytes(path)))
             throw new Exception("Interrupted statement changed the original file.");
         using var engine = new SqlCeEngine(Connection(path));
@@ -171,6 +174,7 @@ internal static class PublicationTests
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
                 file.SetLength(3 * 65536);
             Interrupt(path, commit: false, block: false);
+            Interrupt(path, commit: true, block: false, deferred: true);
             if (OperatingSystem.IsWindows())
             {
                 ChangedImage(path);

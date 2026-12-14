@@ -20,7 +20,10 @@ public sealed partial class SqlCeConnection
             target = writer.target;
             mode = writer.settings.FileMode;
             timeout = writer.settings.FileAccessRetryTimeout;
-            interval = writer.settings.FlushInterval * 1000;
+            // CE 4 checks the first dirty commit in three-second increments.
+            // Further writes share its deadline even when made by a peer.
+            const int tickSeconds = 3;
+            interval = (shared.FlushSeconds + tickSeconds - 1) / tickSeconds * tickSeconds * 1000;
             owner = new(writer.parent ?? writer);
             // Do not keep a caller's ambient transaction alive until the timer fires.
             using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
@@ -55,7 +58,7 @@ public sealed partial class SqlCeConnection
                 }
             }
             // Never call application code under the publication lock.
-            if (error != null && owner.TryGetTarget(out var connection))
+            if (error != null && owner.TryGetTarget(out var connection) && connection.file?.Shared == shared)
                 connection.ReportWrite(error, recovered);
         }
     }

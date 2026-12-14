@@ -425,7 +425,7 @@ public sealed partial class SqlCeConnection : DbConnection
             throw new DBConcurrencyException("Database changed during write.");
 
         Exception? retry = null;
-        if (mode == CommitMode.Deferred && settings.ShouldSerialize("Flush Interval"))
+        if (mode == CommitMode.Deferred && shared.FlushSeconds != 0)
         {
             if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
             shared.PendingFlush ??= new DeferredFlush(shared, this);

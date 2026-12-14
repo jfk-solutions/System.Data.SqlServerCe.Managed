@@ -36,6 +36,7 @@ public sealed partial class SqlCeConnection
         internal string? WriterMode;
         internal volatile bool Faulted;
         internal DeferredFlush? PendingFlush;
+        internal int FlushSeconds;
     }
 
     sealed class Session : IDisposable
@@ -135,6 +136,9 @@ public sealed partial class SqlCeConnection
                         var bytes = new byte[checked((int)shared.Stream.Length)];
                         shared.Stream.ReadExactly(bytes);
                         shared.Version = new(bytes);
+                        // CE binds the schedule to the first open, including
+                        // writes made later by another session on this file.
+                        shared.FlushSeconds = settings.ShouldSerialize("Flush Interval") ? settings.FlushInterval : 0;
                     }
                     CheckSize(shared.Image.Length);
                     var snapshot = new Sdf(shared.Version, settings);
