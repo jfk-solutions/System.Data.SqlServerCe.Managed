@@ -449,7 +449,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             }
             CopyFields(edit!, values);
             db.Stamp(heap, values, false);
-            heap.Rows[index] = heap.Encode(values);
+            heap.Rows[index] = heap.Encode(values, heap.Rows[index]);
         }
         object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
         // A table cursor keeps its original index position until navigation.

@@ -1,3 +1,4 @@
+using Operation = PageParityTests.Operation;
 using System.Data.SqlServerCe;
 using static System.Buffers.Binary.BinaryPrimitives;
 
@@ -27,7 +28,7 @@ internal static class PageComparison
             throw new Exception($"Expected {count} changed logical pages.");
     }
 
-    static void CheckPreviousGeneration(byte[] before, byte[] published, string copy, bool encrypted)
+    static void CheckPreviousGeneration(byte[] before, byte[] published, string copy, bool encrypted, int rows)
     {
         // Simulate interruption after staging every new page except the
         // header. All previously reachable pages must still be readable.
@@ -42,26 +43,49 @@ internal static class PageComparison
         db.Open();
         using var command = new SqlCeCommand("SELECT Id, Label FROM Entries ORDER BY Id", db);
         using var reader = command.ExecuteReader();
-        for (int id = 1; id <= 8; id++)
+        for (int id = 1; id <= rows; id++)
             if (!reader.Read() || reader.GetInt32(0) != id || reader.GetString(1) != "ABC")
                 throw new Exception("Mixed generations before header publication.");
         if (reader.Read()) throw new Exception("Extra row in previous generation.");
     }
 
+    static void CheckPublished(string path, bool encrypted, Operation operation)
+    {
+        string cs = "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
+        using var engine = new SqlCeEngine(cs);
+        if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception($"Invalid file after {operation}.");
+        using var db = new SqlCeConnection(cs);
+        db.Open();
+        using var command = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", db);
+        object expected = operation switch
+        {
+            Operation.Delete => "ABC",
+            Operation.Update => "DEF",
+            Operation.Grow or Operation.MoveTwice => "LONGER",
+            Operation.Shrink => "Q",
+            Operation.Clear => DBNull.Value,
+            Operation.Compact => new string('Z', 24),
+            Operation.Split => new string('Z', 60),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+        if (!Equals(expected, command.ExecuteScalar())) throw new Exception($"Invalid row after {operation}.");
+    }
+
     internal static void Check(string path, bool encrypted)
     {
         string copy = path + ".managed.sdf";
-        var before = File.ReadAllBytes(path + ".copy.sdf");
-        foreach (var (suffix, mode, update) in new[] {
-            ("", CommitMode.Immediate, false),
-            (".deferred.sdf", CommitMode.Deferred, false),
-            (".update.sdf", CommitMode.Immediate, true) })
+        var cases = Enum.GetValues<Operation>().Select(op => (op, CommitMode.Immediate))
+            .Append((Operation.Delete, CommitMode.Deferred));
+        foreach (var (operation, mode) in cases)
         {
+            bool dense = PageParityTests.IsDense(operation);
+            var before = File.ReadAllBytes(dense ? path + ".dense" : path);
+            string suffix = mode == CommitMode.Deferred ? ".deferred.sdf" : $".{operation}.sdf";
             File.WriteAllBytes(copy, before);
-            PageParityTests.Write(copy, encrypted, mode, update);
+            PageParityTests.Write(copy, encrypted, mode, operation);
             var actual = File.ReadAllBytes(copy);
             var expected = File.ReadAllBytes(path + suffix);
-            CheckChanges(before, actual, update ? 1 : 4);
+            CheckChanges(before, actual, operation switch { Operation.Delete => 4, Operation.Split => 3, _ => 1 });
             // CE records runtime activity counters starting at offset 512.
             // Compare all physical pages, including both maps and old copies.
             if (actual.Length != expected.Length) throw new Exception("File length mismatch.");
@@ -70,10 +94,11 @@ internal static class PageComparison
                 if ((i & ~3) is 512 or 520 or 524 or 528 or 532 or 536 or 544 or 548 or 552 or 556 or 560 or 584 or 588)
                     continue;
                 if (expected[i] != actual[i])
-                    throw new Exception($"Physical difference at byte {i}, {mode}, update={update}.");
+                    throw new Exception($"Physical difference at byte {i}, {mode}, {operation}.");
             }
-            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted);
-            Console.WriteLine($"Matched physical pages, {mode}, update={update}, encrypted={encrypted}.");
+            CheckPublished(copy, encrypted, operation);
+            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, dense ? 156 : 8);
+            Console.WriteLine($"Matched physical pages, {mode}, {operation}, encrypted={encrypted}.");
         }
     }
 }

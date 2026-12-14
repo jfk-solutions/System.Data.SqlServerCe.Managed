@@ -11,7 +11,7 @@ internal sealed partial class Sdf
         object[] stored = heap.Decode(replacement);
         if (heap.Indexes.All(ix => IndexBytes(ix, heap.Columns, original).AsSpan()
                 .SequenceEqual(IndexBytes(ix, heap.Columns, stored))) &&
-            TryReplaceSlot(pointer, replacement)) return;
+            TryReplaceSlot(heap.Root!, pointer, replacement)) return;
 
         // A key change, spanning record or page split needs the regular
         // writer. Reuse the evaluated row even for non-deterministic SETs.
@@ -23,49 +23,128 @@ internal sealed partial class Sdf
         Save(full, updating: true);
     }
 
-    bool TryReplaceSlot(int pointer, byte[] replacement)
+    // Sort live slots by physical offset, independent of their logical row
+    // order. Validate the free-space accounting before moving any bytes.
+    static int LiveSlots(byte[] page, Span<int> order)
     {
-        // IndexedRecord already validated ownership and the selected slot.
-        // Move only a dense run of complete, non-overlapping records.
-        var page = pages[pointer >>> 12];
-        int index = pointer & 4095;
-        int count = SlotCount(page);
-        int used = Int(page, 20) >>> 12;
-        int limit = Size - 24 - 4 * count;
-        int end = 0;
+        int count = order.Length, used = Int(page, 20) >>> 12;
+        if (used > Size - 24 - 4 * count) return -1;
+        int live = 0;
         for (int i = 0; i < count; i++)
         {
             int slot = Int(page, Size - 4 * (i + 1));
-            int length = (slot >>> 12) & 4095;
-            if (slot >>> 24 != 2 || (slot & 4095) != end || length < 4 ||
-                end + length > limit || Int(page, 24 + end) != 0) return false;
-            end += length;
+            if (slot == 1 << 24) continue;
+            if (slot >>> 24 is not (0 or 2)) return -1;
+            order[live++] = (slot & 4095) << 12 | i;
         }
-        if (end != used) return false;
+        order[..live].Sort();
+        int end = 0, occupied = 0;
+        foreach (int item in order[..live])
+        {
+            int start = item >> 12;
+            int length = (Int(page, Size - 4 * ((item & 4095) + 1)) >>> 12) & 4095;
+            if (start < end || length < 4 || start + length > used) return -1;
+            occupied += length;
+            end = start + length;
+        }
+        return used - occupied == Int(page, 16) >>> 20 ? live : -1;
+    }
 
+    bool TryReplaceSlot(byte[] root, int pointer, byte[] replacement)
+    {
+        var page = pages[pointer >>> 12];
+        int index = pointer & 4095;
+        int count = SlotCount(page);
         int address = Size - 4 * (index + 1);
         int current = Int(page, address);
         int start = current & 4095;
         int oldLength = (current >>> 12) & 4095;
-        int delta = replacement.Length - oldLength;
-        if (used + delta > limit) return false;
-        if (delta != 0)
+        if (Int(page, 24 + start) != 0) return false; // Existing chain needs the full writer.
+        Span<int> order = stackalloc int[count];
+        int live = LiveSlots(page, order);
+        if (live < 0) return false;
+
+        int used = Int(page, 20) >>> 12;
+        int limit = Size - 24 - 4 * count;
+        int released = Int(page, 16) >>> 20;
+        int length = replacement.Length;
+        int continuation = 0;
+        if (length <= oldLength)
         {
-            int next = start + oldLength;
-            page.AsSpan(24 + next, used - next).CopyTo(page.AsSpan(24 + next + delta));
-            if (delta < 0) page.AsSpan(24 + used + delta, -delta).Clear();
-            WriteInt32LittleEndian(page.AsSpan(20), (used + delta) << 12 | count);
-            WriteInt32LittleEndian(page.AsSpan(address), 2 << 24 | replacement.Length << 12 | start);
-            for (int i = index + 1; i < count; i++)
-            {
-                int offset = Size - 4 * (i + 1);
-                WriteInt32LittleEndian(page.AsSpan(offset), Int(page, offset) + delta);
-            }
+            // Leave the unused suffix intact, even for the final slot.
+            released += oldLength - length;
         }
-        replacement.CopyTo(page, 24 + start);
+        else if (length <= limit - used)
+        {
+            released += oldLength;
+            start = used;
+            used += length;
+        }
+        else
+        {
+            int available = limit - used + released + oldLength;
+            if (length > available)
+            {
+                if (!TryAppendFragment(root, pointer, replacement.AsSpan(available), out continuation))
+                    return false;
+                length = available;
+            }
+
+            // Compact the other records in their original physical order.
+            // Slot IDs and any references to these slots remain stable.
+            start = 0;
+            foreach (int item in order[..live])
+            {
+                int i = item & 4095;
+                if (i == index) continue;
+                int offset = Size - 4 * (i + 1);
+                int slot = Int(page, offset);
+                int bytes = (slot >>> 12) & 4095;
+                page.AsSpan(24 + (item >> 12), bytes).CopyTo(page.AsSpan(24 + start));
+                WriteInt32LittleEndian(page.AsSpan(offset), (slot & ~4095) | start);
+                start += bytes;
+            }
+            released = 0;
+            used = start + length;
+        }
+        WriteInt32LittleEndian(page.AsSpan(16), (Int(page, 16) & Mask) | released << 20);
+        WriteInt32LittleEndian(page.AsSpan(20), used << 12 | count);
+        WriteInt32LittleEndian(page.AsSpan(address), 2 << 24 | length << 12 | start);
+        replacement.AsSpan(0, length).CopyTo(page.AsSpan(24 + start));
+        WriteInt32LittleEndian(page.AsSpan(24 + start), continuation);
         RememberPoint(page);
         AdvancePage(page);
         Store(page);
+        if (continuation != 0)
+        {
+            RememberPoint(root);
+            RememberPoint(pages[continuation >>> 12]);
+        }
+        return true;
+    }
+
+    bool TryAppendFragment(byte[] root, int pointer, ReadOnlySpan<byte> remainder, out int continuation)
+    {
+        continuation = 0;
+        int id = Address(root, 39);
+        if (id == 0 || id == pointer >>> 12 || !pages.TryGetValue(id, out var tail) ||
+            Int(tail, 4) >> 20 != 4 || (Int(tail, 16) & Mask) != (Int(root, 4) & Mask)) return false;
+        int count = SlotCount(tail);
+        int used = Int(tail, 20) >>> 12;
+        int address = Size - 4 * (count + 1);
+        int length = remainder.Length + 4;
+        if (24 + used + length > address || LiveSlots(tail, stackalloc int[count]) < 0) return false;
+
+        continuation = id << 12 | count;
+        WriteInt32LittleEndian(tail.AsSpan(24 + used), 0);
+        remainder.CopyTo(tail.AsSpan(28 + used));
+        WriteInt32LittleEndian(tail.AsSpan(address), length << 12 | used);
+        WriteInt32LittleEndian(tail.AsSpan(20), (used + length) << 12 | (count + 1));
+        AdvancePage(tail);
+        Store(tail);
+        SavePreviousCounts(root);
+        AdvancePage(root);
+        Store(root);
         return true;
     }
 }

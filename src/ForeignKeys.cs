@@ -178,7 +178,7 @@ internal sealed partial class Sdf
                     values[source[j]] = value;
                 }
                 Stamp(child, values, false);
-                child.Rows[i] = child.Encode(values);
+                child.Rows[i] = child.Encode(values, child.Rows[i]);
                 updated = true;
             }
             if (removed.Count > 0) DeleteRows(child, removed);

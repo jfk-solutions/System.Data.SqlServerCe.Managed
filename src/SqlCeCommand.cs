@@ -578,20 +578,20 @@ internal sealed partial class Statement
         }
         else
         {
-            byte[] Update(object[] original)
+            byte[] Update(object[] original, byte[] previous)
             {
                 // All assignments, including swaps, see the original row.
                 var row = (object[])original.Clone();
                 foreach (var (index, evaluate) in assignments!) row[index] = evaluate(original);
                 db.Stamp(heap, row, false);
-                return heap.Encode(row);
+                return heap.Encode(row, previous);
             }
             if (lookup != null)
             {
                 var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
                 if (hit.Values == null || !matches(hit.Values)) return (new DataTable(), 0);
                 if (verb == "DELETE") db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
-                else db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values));
+                else db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values, hit.Record));
                 connection.Apply(db);
                 return (new DataTable(), 1);
             }
@@ -602,7 +602,7 @@ internal sealed partial class Statement
                 var row = heap.Decode(heap.Rows[i]);
                 if (!matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
-                else heap.Rows[i] = Update(row);
+                else heap.Rows[i] = Update(row, heap.Rows[i]);
                 affected++;
             }
             db.DeleteRows(heap, removed);

@@ -307,7 +307,7 @@ The [local comparison](benchmarks/README.md) runs one compiled client with both 
 
 DELETE can use a unique key lookup to release a row and maintain its indexes without moving neighboring records. Removing a page or changing an index separator can require a full rewrite. Released slots may retain deleted bytes. Commit still publishes the complete file.
 
-UPDATE can use the same unique key lookup. If all indexed values retain their encoded keys and the replacement fits on the original packed page, the provider updates that page in its private image. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
+UPDATE can use the same unique key lookup. When encoded index keys stay unchanged, the provider can preserve the original row pointer while shortening, moving or splitting the record across existing pages. Shortened and moved records can leave old bytes in free space. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
 
 Consecutive autocommit inserts can avoid rebuilding the entire table if the row fits on the last page and each index key sorts after its predecessor. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
 

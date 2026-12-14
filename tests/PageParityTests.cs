@@ -11,7 +11,28 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice }
+
     public static void Prepare(string path, bool encrypted)
+    {
+        Create(path, encrypted, 8);
+        Create(path + ".dense", encrypted, 156);
+        foreach (Operation operation in Enum.GetValues(typeof(Operation)))
+        {
+            string target = path + "." + operation + ".sdf";
+            File.Copy(IsDense(operation) ? path + ".dense" : path, target);
+            Write(target, encrypted, CommitMode.Immediate, operation);
+        }
+        File.Copy(path, path + ".deferred.sdf");
+        Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, Operation.Delete);
+    }
+
+    public static bool IsDense(Operation operation)
+    {
+        return operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
+    }
+
+    static void Create(string path, bool encrypted, int count)
     {
         string cs = Connection(path, encrypted);
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
@@ -19,42 +40,54 @@ public static class PageParityTests
         using (var command = db.CreateCommand())
         {
             db.Open();
-            command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(10))";
+            command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(80))";
             command.ExecuteNonQuery();
             command.CommandText = "CREATE INDEX IXCode ON Entries(Code)";
             command.ExecuteNonQuery();
-            for (int i = 1; i <= 8; i++)
+            for (int i = 1; i <= count; i++)
             {
                 command.CommandText = "INSERT INTO Entries VALUES (" + i + "," + (i == 3 ? 2 : i) + ",'ABC')";
                 command.ExecuteNonQuery();
             }
         }
-        File.Copy(path, path + ".copy.sdf");
-        File.Copy(path, path + ".deferred.sdf");
-        File.Copy(path, path + ".update.sdf");
-        Write(path, encrypted, CommitMode.Immediate, false);
-        Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, false);
-        Write(path + ".update.sdf", encrypted, CommitMode.Immediate, true);
     }
 
-    public static void Write(string path, bool encrypted, CommitMode mode, bool update)
+    public static void Write(string path, bool encrypted, CommitMode mode, Operation operation)
     {
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
             db.Open();
             using (var tx = db.BeginTransaction())
-            using (var command = new SqlCeCommand("DELETE FROM Entries WHERE Id=3", db, tx))
+            using (var command = new SqlCeCommand("", db, tx))
             {
-                if (update)
+                if (operation == Operation.Delete)
                 {
-                    command.CommandText = "UPDATE Entries SET Label='DEF' WHERE Id=5";
-                    if (command.ExecuteNonQuery() != 1) throw new Exception("Missing update.");
-                    tx.Commit(mode);
-                    return;
+                    command.CommandText = "DELETE FROM Entries WHERE Id=3";
+                    if (command.ExecuteNonQuery() != 1) throw new Exception("Missing duplicate.");
+                    command.CommandText = "DELETE FROM Entries WHERE Id=4";
                 }
-                if (command.ExecuteNonQuery() != 1) throw new Exception("Missing duplicate.");
-                command.CommandText = "DELETE FROM Entries WHERE Id=4";
-                if (command.ExecuteNonQuery() != 1) throw new Exception("Missing distinct value.");
+                else
+                {
+                    string value;
+                    int id = 5;
+                    switch (operation)
+                    {
+                        case Operation.Update: value = "'DEF'"; break;
+                        case Operation.Shrink: value = "'Q'"; break;
+                        case Operation.Clear: value = "NULL"; break;
+                        case Operation.Compact: value = "'" + new string('Z', 24) + "'"; break;
+                        case Operation.Split: value = "'" + new string('Z', 60) + "'"; break;
+                        case Operation.MoveTwice:
+                            command.CommandText = "UPDATE Entries SET Label='LONGER' WHERE Id=5";
+                            if (command.ExecuteNonQuery() != 1) throw new Exception("Missing initial update.");
+                            id = 7;
+                            value = "'LONGERRRRRR'";
+                            break;
+                        default: value = "'LONGER'"; break;
+                    }
+                    command.CommandText = "UPDATE Entries SET Label=" + value + " WHERE Id=" + id;
+                }
+                if (command.ExecuteNonQuery() != 1) throw new Exception("Missing row.");
                 tx.Commit(mode);
             }
         }

@@ -236,7 +236,7 @@ internal sealed class Heap
         return result;
     }
 
-    internal byte[] Encode(object[] values)
+    internal byte[] Encode(object[] values, byte[]? previous = null)
     {
         var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Long ? 256 : c.Size))];
         WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
@@ -277,8 +277,10 @@ internal sealed class Heap
                 end += bytes.Length;
             }
         }
-        // Native CE omits the entire directory when every variable value is NULL.
-        if (end == payload && !Columns.Where((c, i) => c.Variable && values[i] != DBNull.Value).Any())
+        // Inserts with only NULL variable fields omit the directory. An
+        // update retains an existing directory even after clearing its last value.
+        if (end == payload && (previous == null || previous.Length == directory) &&
+            !Columns.Where((c, i) => c.Variable && values[i] != DBNull.Value).Any())
             end = directory;
         CheckLength(end);
         return row[..end];
