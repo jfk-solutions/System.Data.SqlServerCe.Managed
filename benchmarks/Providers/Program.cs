@@ -13,7 +13,7 @@ public static partial class Program
     static int rows, run;
     static int? bufferKiB;
 #if !NATIVE
-    static bool shadow;
+    static bool shadow, allocations;
 #endif
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
@@ -61,9 +61,21 @@ public static partial class Program
 
     static void Measure(string name, Action action)
     {
+#if !NATIVE
+        long before = allocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
+#endif
         var t = Stopwatch.StartNew();
         action();
         t.Stop();
+#if !NATIVE
+        long bytes = allocations ? GC.GetAllocatedBytesForCurrentThread() - before : 0;
+        if (allocations && run > 0)
+        {
+            Console.WriteLine("{0},{1},{2},{3},{4},{5}", provider, rows, run, name,
+                t.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture), bytes);
+            return;
+        }
+#endif
         if (run > 0) Console.WriteLine("{0},{1},{2},{3},{4}", provider, rows, run, name,
             t.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture));
     }
@@ -191,6 +203,12 @@ public static partial class Program
         if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
 #if !NATIVE
+        if (provider == "Managed" && args.Length == 4 && args[3] == "--allocations")
+        {
+            allocations = true;
+            Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+            Array.Resize(ref args, 3);
+        }
         if (provider == "Managed" && args.Length >= 4 && args[args.Length - 1] == "--shadow")
         {
             shadow = true;
