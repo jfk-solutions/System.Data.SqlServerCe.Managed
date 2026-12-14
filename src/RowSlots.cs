@@ -27,8 +27,33 @@ internal sealed class RowSlots(long[] prefix, long next, int generation)
     }
 }
 
-internal sealed record FileVersion(byte[] Image, ImmutableDictionary<string, RowSlots> Slots)
+// Keep at most one replacement per physical offset, independent of the
+// number of commits. Readers may still hold earlier immutable versions.
+internal sealed class FileVersion(byte[] original, ImmutableDictionary<string, RowSlots> slots,
+    ImmutableDictionary<int, byte[]>? replacements = null)
 {
+    internal readonly ImmutableDictionary<string, RowSlots> Slots = slots;
+    internal readonly byte[] Base = original;
+    internal readonly ImmutableDictionary<int, byte[]> Pages = replacements ?? ImmutableDictionary<int, byte[]>.Empty;
+    byte[]? materialized;
+
+    internal byte[] Image
+    {
+        get
+        {
+            if (Pages.IsEmpty) return Base;
+            if (Volatile.Read(ref materialized) is { } cached) return cached;
+            var bytes = (byte[])Base.Clone();
+            foreach (var (offset, page) in Pages) page.CopyTo(bytes, offset);
+            return Interlocked.CompareExchange(ref materialized, bytes, null) ?? bytes;
+        }
+    }
+
+    internal FileVersion Replace(ImmutableDictionary<string, RowSlots> bookmarks, Dictionary<int, byte[]> pages) =>
+        Volatile.Read(ref materialized) is { } bytes
+            ? new(bytes, bookmarks, pages.ToImmutableDictionary())
+            : new(Base, bookmarks, Pages.SetItems(pages));
+
     internal FileVersion(byte[] bytes) : this(bytes,
         ImmutableDictionary.Create<string, RowSlots>(StringComparer.OrdinalIgnoreCase)) { }
 }
@@ -36,14 +61,40 @@ internal sealed record FileVersion(byte[] Image, ImmutableDictionary<string, Row
 internal sealed partial class Sdf
 {
     internal object Revision { get; private set; } = new();
-    internal FileVersion Version => new(Image, slots);
+    readonly FileVersion? committed;
+    FileVersion? origin;
+    Dictionary<int, byte[]>? changes;
+    internal FileVersion Version => committed ?? new(Image, slots);
+    internal int Length => image.Length;
+    ReadOnlySpan<byte> Encoded(int offset) =>
+        committed != null && committed.Pages.TryGetValue(offset, out var page)
+            ? page : image.AsSpan(offset, Size);
+
+    // Clone validated metadata from this connection only. A transaction
+    // snapshot can contain unencoded changes and must use the normal loader.
+    Sdf(Sdf source)
+    {
+        origin = source.committed!;
+        image = origin.Base;
+        changes = new();
+        slots = source.slots;
+        cipher = source.cipher;
+        pages = new SnapshotPages(true);
+        offsets = new(source.offsets);
+        foreach (int id in offsets.Keys)
+            if (!pages.Reuse(id, source.pages)) throw new InvalidOperationException();
+        foreach (var row in source.catalog) catalog.Add((byte[])row.Clone());
+        catalogPointers.AddRange(source.catalogPointers);
+    }
+
     ImmutableDictionary<string, RowSlots> slots =
         ImmutableDictionary.Create<string, RowSlots>(StringComparer.OrdinalIgnoreCase);
 
     internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options, Sdf? previous = null, bool writable = false) :
-        this(version.Image, options, previous: previous, writable: writable) => slots = version.Slots;
+        this(version.Base, options, previous: previous, writable: writable, version: writable ? null : version) => slots = version.Slots;
 
     internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options) =>
+        committed != null ? new Sdf(this) :
         new(new FileVersion((byte[])Image.Clone(), slots), options, this, writable: true)
         {
             statisticsSaved = new(statisticsSaved),

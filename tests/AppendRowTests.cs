@@ -16,9 +16,63 @@ internal static class AppendRowTests
         // Both files must be durable after each insert to compare physical bytes.
         const string synchronous = "System.Data.SqlServerCe.Managed.SynchronousWrites";
         AppContext.TryGetSwitch(synchronous, out bool previous);
-        AppContext.SetSwitch(synchronous, true);
-        try { Compare(); }
+        try
+        {
+            AppContext.SetSwitch(synchronous, false);
+            foreach (bool encrypted in new[] { false, true }) DeferredAppend(encrypted);
+            AppContext.SetSwitch(synchronous, true);
+            Compare();
+        }
         finally { AppContext.SetSwitch(synchronous, previous); }
+    }
+
+    static void DeferredAppend(bool encrypted)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + (encrypted ? ";Password=Append123" : "");
+        try
+        {
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY)";
+            q.ExecuteNonQuery();
+            q.CommandText = "INSERT INTO Entries VALUES (0)";
+            q.ExecuteNonQuery();
+            db.Close();
+            // Unallocated extents should cost nothing on a point insert.
+            const int length = 2 * 1024 * 1024;
+            using (var file = File.OpenWrite(path)) file.SetLength(length);
+            db.Open();
+            using var peer = new SqlCeConnection(cs);
+            peer.Open();
+            using var count = new SqlCeCommand("SELECT COUNT(*) FROM Entries", peer);
+            q.CommandText = "SELECT * FROM Entries";
+            using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
+            {
+                for (int i = 1; i <= 16; i++)
+                {
+                    var row = cursor.CreateRecord();
+                    row.SetInt32(0, i);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    cursor.Insert(row);
+                    long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (i > 1 && allocated >= length)
+                        throw new Exception($"Point insert allocated {allocated} bytes for a {length}-byte file.");
+                    if ((int)count.ExecuteScalar()! != i + 1) throw new Exception("Stale peer after point insert.");
+                }
+            }
+            peer.Close();
+            db.Close();
+            peer.Open();
+            count.CommandText = "SELECT Id FROM Entries ORDER BY Id";
+            using var reader = count.ExecuteReader();
+            for (int i = 0; i <= 16; i++)
+                if (!reader.Read() || reader.GetInt32(0) != i) throw new Exception("Missing durable insert.");
+            if (reader.Read()) throw new Exception("Unexpected durable insert.");
+        }
+        finally { File.Delete(path); }
     }
 
     static void Compare()

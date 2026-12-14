@@ -180,7 +180,7 @@ internal sealed partial class Sdf
             // inserts can repeat the payload length there, including for mapped values.
             int length = ReadInt32LittleEndian(descriptor);
             int secondary = ReadInt32LittleEndian(descriptor[4..]);
-            if (length < 0 || length > 0x3fffffff || length > db.Image.Length ||
+            if (length < 0 || length > 0x3fffffff || length > db.Length ||
                 (secondary != 0 && secondary != length))
                 throw new InvalidDataException("Invalid large value size.");
             if (length <= Inline)

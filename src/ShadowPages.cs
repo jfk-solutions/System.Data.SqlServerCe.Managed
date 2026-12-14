@@ -17,17 +17,20 @@ internal sealed partial class Sdf
 
     internal FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity, bool consume)
     {
-        if (pointOrder.Count == 0 || Image.Length != committed.Image.Length) return Version;
+        if (pointOrder.Count == 0 || Length != committed.Length) return Version;
 
         // Only relocate point writes with an unchanged allocation tree.
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
         var occupied = new HashSet<int>(committed.offsets.Values);
-        for (int offset = 0; offset < Image.Length; offset += Size)
+        bool sparse = consume && origin != null && origin == committed.Version;
+        IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, Length / Size).Select(i => i * Size);
+        foreach (int offset in candidates)
         {
-            if (Image.AsSpan(offset, Size).SequenceEqual(committed.Image.AsSpan(offset, Size))) continue;
-            int id = Int(Image, offset + 4) & Mask;
+            var bytes = sparse ? changes![offset].AsSpan() : Image.AsSpan(offset, Size);
+            if (bytes.SequenceEqual(committed.Encoded(offset))) continue;
+            int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
                 !committed.offsets.TryGetValue(id, out int old) || old != offset ||
                 !offsets.TryGetValue(id, out int current) || current != offset) return Version;
@@ -36,13 +39,14 @@ internal sealed partial class Sdf
 
         var maps = pointOrder.GroupBy(id => 2 + (id - 1027) / 1527).OrderBy(g => g.Key).ToArray();
         int required = occupied.Count + pointOrder.Count + maps.Length + 1;
-        long length = Math.Max(Image.Length, ((required + 15L) / 16) * 16 * Size);
+        long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity || length > Array.MaxLength) return Version;
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
-        bool reuse = consume && Image.Length == length && Image != committed.Image;
-        byte[] image = reuse ? Image : new byte[(int)length];
-        if (!reuse) committed.Image.CopyTo(image, 0);
+        bool reuse = !sparse && consume && Length == length && Image != committed.Image;
+        var patches = sparse && length == Length ? new Dictionary<int, byte[]>() : null;
+        byte[] image = patches != null ? [] : reuse ? Image : new byte[(int)length];
+        if (patches == null && !reuse) committed.Image.CopyTo(image, 0);
         int next = 1;
         int Reserve()
         {
@@ -52,7 +56,8 @@ internal sealed partial class Sdf
         void Place(byte[] page, int physical)
         {
             WriteUInt32LittleEndian(page, Checksum(page));
-            page.CopyTo(image, physical * Size);
+            if (patches != null) patches.Add(physical * Size, page);
+            else page.CopyTo(image, physical * Size);
         }
 
         var locations = new Dictionary<int, int>();
@@ -63,7 +68,8 @@ internal sealed partial class Sdf
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
             int source = offsets[id];
-            Image.AsSpan(source, Size).CopyTo(image.AsSpan(target * Size));
+            if (patches != null) patches.Add(target * Size, changes![source]);
+            else Image.AsSpan(source, Size).CopyTo(image.AsSpan(target * Size));
             // Targets are disjoint from every old active address. Restore
             // the old generation after moving each modified page out of it.
             if (reuse) committed.Image.AsSpan(source, Size).CopyTo(image.AsSpan(source));
@@ -85,6 +91,6 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(header.AsSpan(44), (Int(header, 44) & ~Mask) | rootAddress);
         AdvancePage(header);
         Place(header, 0);
-        return new FileVersion(image, slots);
+        return patches != null ? origin!.Replace(slots, patches) : new FileVersion(image, slots);
     }
 }

@@ -142,7 +142,7 @@ public sealed partial class SqlCeConnection
                             "System.Data.SqlServerCe.Managed.SynchronousWrites", out bool enabled) && enabled;
                         shared.FlushSeconds = synchronous ? 0 : settings.FlushInterval;
                     }
-                    CheckSize(shared.Image.Length);
+                    CheckSize(shared.Version.Base.Length);
                     var snapshot = new Sdf(shared.Version, settings);
                     if (!ReadOnly && !shared.Stream!.CanWrite)
                     {
@@ -187,8 +187,8 @@ public sealed partial class SqlCeConnection
         var shared = file!.Shared;
         if (shared.Faulted) throw new DBConcurrencyException("Database must be reopened.");
         var version = shared.Version;
-        if (database!.Image == version.Image) return;
-        CheckSize(version.Image.Length);
+        if (database!.Version == version) return;
+        CheckSize(version.Base.Length);
         database = new Sdf(version, settings);
     }
 

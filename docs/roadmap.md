@@ -100,6 +100,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Verify recovery from an interrupted header write before using incremental file publication.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.
+- [x] Keep immutable encoded page replacements for eligible autocommit writes and test allocation cost, peer visibility and durability after final close.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.
 - [x] Check exact binary and varbinary conversion bytes at widths 1 through 24 on both providers and decode independently supplied bytes.
 - [x] Compare CAST and CONVERT in projections, filters, grouping and writes, including target metadata, typed parameters, date styles, binary layout and errors.

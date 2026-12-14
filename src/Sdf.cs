@@ -12,7 +12,24 @@ internal sealed partial class Sdf
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
     internal bool LatinSort => Int(pages[0], 40) is 1031 or 1033;
-    internal byte[] Image { get; private set; }
+    byte[] image;
+    internal byte[] Image
+    {
+        get
+        {
+            if (committed != null) return committed.Image;
+            // Allocation changes and full rewrites require a private contiguous image.
+            if (origin != null)
+            {
+                image = (byte[])origin.Image.Clone();
+                foreach (var (offset, page) in changes!) page.CopyTo(image, offset);
+                origin = null;
+                changes = null;
+            }
+            return image;
+        }
+        private set => image = value;
+    }
 
     readonly PageCipher? cipher;
     readonly RepairOption? repair;
@@ -50,11 +67,12 @@ internal sealed partial class Sdf
     }
 
     internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false,
-        RepairOption? repair = null, Sdf? previous = null, bool writable = false)
+        RepairOption? repair = null, Sdf? previous = null, bool writable = false, FileVersion? version = null)
     {
         pages = new SnapshotPages(writable);
         this.repair = repair;
-        Image = image;
+        this.image = image;
+        committed = version;
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
         var header = Load(0, 0, 0);
@@ -73,7 +91,7 @@ internal sealed partial class Sdf
 
         // The password has been verified independently for this snapshot.
         // Never reuse decoded bytes across a change of encryption parameters.
-        if (previous != null && !header.AsSpan(76, 136).SequenceEqual(previous.Image.AsSpan(76, 136)))
+        if (previous != null && !header.AsSpan(76, 136).SequenceEqual(previous.Encoded(0).Slice(76, 136)))
             previous = null;
         var root = Load(1, Int(header, 44) & Mask, 1);
         for (int i = 0; i < 1025; i++)
@@ -86,10 +104,10 @@ internal sealed partial class Sdf
                 int physical = Address(map, j);
                 if (physical == 0) continue;
                 int id = 1027 + i * 1527 + j;
-                if (physical >= Image.Length / Size) throw new InvalidDataException("Page outside file.");
+                if (physical >= Length / Size) throw new InvalidDataException("Page outside file.");
                 int offset = physical * Size;
                 if (previous != null && previous.offsets.TryGetValue(id, out int old) && old == offset &&
-                    Image.AsSpan(offset, Size).SequenceEqual(previous.Image.AsSpan(offset, Size)) &&
+                    Encoded(offset).SequenceEqual(previous.Encoded(offset)) &&
                     pages.Reuse(id, previous.pages))
                     offsets.Add(id, offset);
                 else Load(id, physical);
@@ -121,12 +139,12 @@ internal sealed partial class Sdf
 
     byte[] Load(int id, int physical, int? type = null)
     {
-        if (physical >= Image.Length / Size)
+        if (physical >= Length / Size)
             throw new InvalidDataException("Page outside file.");
         int offset = physical * Size;
-        byte[] page = Image.AsSpan(offset, Size).ToArray();
+        byte[] page = Encoded(offset).ToArray();
         int tag = Int(page, 4);
-        if (tag >> 20 > 2) cipher?.Page(Image.AsSpan(offset, Size), page, false);
+        if (tag >> 20 > 2) cipher?.Page(Encoded(offset), page, false);
         int kind = tag >> 20;
         if ((tag & Mask) != id || (type.HasValue && kind != type))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
@@ -300,8 +318,9 @@ internal sealed partial class Sdf
     {
         WriteUInt32LittleEndian(page, Checksum(page));
         int offset = offsets[Int(page, 4) & Mask];
-        page.CopyTo(Image, offset);
-        if (Int(page, 4) >> 20 > 2) cipher?.Page(page, Image.AsSpan(offset, Size), true);
+        Span<byte> target = changes == null ? Image.AsSpan(offset, Size) : changes[offset] = new byte[Size];
+        page.CopyTo(target);
+        if (Int(page, 4) >> 20 > 2) cipher?.Page(page, target, true);
     }
 
     readonly Queue<int> released = new();

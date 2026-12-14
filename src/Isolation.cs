@@ -124,6 +124,6 @@ public sealed partial class SqlCeConnection
         session.Shared.Locks.Read(session, table, transaction.IsolationLevel, settings.DefaultLockTimeout);
         // Re-run the projection if a writer committed while this statement was
         // acquiring its locks. All previously acquired read locks stay held.
-        return session.Writing || session.Shared.Image == database!.Image;
+        return session.Writing || session.Shared.Version == database!.Version;
     }
 }

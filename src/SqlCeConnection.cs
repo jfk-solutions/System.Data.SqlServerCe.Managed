@@ -253,7 +253,7 @@ public sealed partial class SqlCeConnection : DbConnection
         try
         {
             image.FlushInserts();
-            CheckSize(image.Image.Length);
+            CheckSize(image.Length);
             // The opt-in cursor batch promises disk publication at its boundary.
             Publish(image.CommitImage(settings), CommitMode.Immediate);
         }
@@ -294,7 +294,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     internal int Insert(Sdf db, Heap heap, byte[] row, object[] values)
     {
-        CheckSize(db.Image.Length);
+        CheckSize(db.Length);
         if (transaction != null || db == deferred)
         {
             db.StageInsert(heap, row, values);
@@ -315,7 +315,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     internal void Apply(Sdf next)
     {
-        CheckSize(next.Image.Length);
+        CheckSize(next.Length);
         if (transaction == null) Publish(next.CommitImage(settings), consume: true);
         else pending = next;
     }
@@ -327,7 +327,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (commit && pending != null)
         {
             pending.FlushInserts();
-            CheckSize(pending.Image.Length);
+            CheckSize(pending.Length);
             Publish(pending.CommitImage(settings), mode);
         }
         if (!commit && reserved.Count != 0 && file != null)
@@ -402,7 +402,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false)
     {
-        CheckSize(next.Image.Length);
+        CheckSize(next.Length);
         var version = next.PublicationVersion(database!, mode, settings.MaxDatabaseSize * 1024L * 1024, consume);
         next = new Sdf(version, settings, database);
         var session = file!;
@@ -422,7 +422,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     Exception? PublishLocked(SharedFile shared, Sdf next, CommitMode mode)
     {
-        if (shared.Faulted || shared.Image != database!.Image)
+        if (shared.Faulted || shared.Version != database!.Version)
             throw new DBConcurrencyException("Database changed during write.");
 
         Exception? retry = null;
