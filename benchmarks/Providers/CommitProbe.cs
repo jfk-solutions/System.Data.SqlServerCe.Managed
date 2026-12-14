@@ -47,19 +47,26 @@ public static partial class Program
 
     // Isolate point writes from the cost of flushing a fresh database copy.
     // Include final close so deferred and immediate commits both reach disk.
-    static void MeasurePointClose(string directory, string input)
+    static void MeasurePointClose(string directory, string input, bool batch)
     {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, Guid.NewGuid() + ".sdf");
         Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
         allocations = true;
         for (run = 0; run <= 9; run++)
-        for (int step = 0; step < 4; step++)
+        for (int step = 0; step < (batch ? 2 : 4); step++)
         {
-            int variant = (run + step) % 4;
+            int variant = batch ? (run + step) % 2 * 2 + 1 : (run + step) % 4;
             bool delete = variant >= 2, immediate = variant % 2 == 1;
             string name = (delete ? "Delete" : "Update") + (immediate ? "Immediate" : "Auto") + "Close";
-            string sql = delete ? "DELETE FROM Entries WHERE Id = 7" : "UPDATE Entries SET Payload = 'changed' WHERE Id = 7";
+            if (batch) name += "10";
+            var ids = new int[batch ? 10 : 1];
+            var statements = new string[ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = batch ? 1 + i * (rows / 10) : 7;
+                statements[i] = (delete ? "DELETE FROM Entries WHERE Id = " : "UPDATE Entries SET Payload = 'changed' WHERE Id = ") + ids[i];
+            }
             File.Copy(input, path);
             try
             {
@@ -71,7 +78,8 @@ public static partial class Program
                     {
                         using (var tx = immediate ? db.BeginTransaction() : null)
                         {
-                            using (var q = Query(db, sql, tx)) Check(q.ExecuteNonQuery() == 1);
+                            foreach (string sql in statements)
+                                using (var q = Query(db, sql, tx)) Check(q.ExecuteNonQuery() == 1);
                             if (tx != null) Commit(tx);
                         }
                         db.Close();
@@ -80,10 +88,11 @@ public static partial class Program
                 using (var db = Connect(path))
                 {
                     db.Open();
-                    using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = 7"))
-                        Check((string)q.ExecuteScalar() == (delete ? null : "changed"));
+                    foreach (int id in ids)
+                        using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = " + id))
+                            Check((string)q.ExecuteScalar() == (delete ? null : "changed"));
                     using (var q = Query(db, "SELECT COUNT(*) FROM Entries"))
-                        Check(Convert.ToInt32(q.ExecuteScalar()) == rows - (delete ? 1 : 0));
+                        Check(Convert.ToInt32(q.ExecuteScalar()) == rows - (delete ? ids.Length : 0));
                 }
             }
             finally { File.Delete(path); }

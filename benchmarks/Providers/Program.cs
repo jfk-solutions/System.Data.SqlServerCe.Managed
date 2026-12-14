@@ -236,11 +236,12 @@ public static partial class Program
             Run(args[2], seedOnly: true);
             return;
         }
-        if (args.Length == 5 && args[3] == "--point-close-from")
+        if (args.Length == 5 && (args[3] == "--point-close-from" || args[3] == "--batch-close-from"))
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);
             if (!Ce || rows < 9) throw new ArgumentException("Expected a CE seed with at least nine rows.");
-            MeasurePointClose(args[2], args[4]);
+            if (args[3] == "--batch-close-from" && rows < 10) throw new ArgumentException("Expected at least ten rows.");
+            MeasurePointClose(args[2], args[4], args[3] == "--batch-close-from");
             return;
         }
         if (args.Length == 5 && args[3] == "--commits-from")

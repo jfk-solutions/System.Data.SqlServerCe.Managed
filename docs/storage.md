@@ -89,6 +89,8 @@ For eligible inserts, indexed updates and deletes the writer preserves the previ
 
 For a staged replacement of at least 4 MiB on multicore Windows machines, the provider holds both files open against writers while comparing their bytes concurrently. It checks permissions and links before replacement and checks the published file again after reopening. Each retry repeats the comparisons. On systems with advisory sharing the target comparison stays last. The [commit measurements](../benchmarks/README.md#immediate-commit-costs) include all of these checks.
 
+Several indexed updates or deletes in one explicit transaction can share the same committed page directory. Each statement starts from the original directory plus the encoded pages saved by earlier statements. Writes detach borrowed buffers, so rolling back to a savepoint restores its own version. Changes to allocation maps or the catalog use the full loader. A single commit can still require a staged replacement when the file has too few inactive pages for the changed rows, indexes and maps.
+
 ## Exclusive shadow commits
 
 For disposable working copies on trusted local storage, opt in before opening a database.
@@ -102,8 +104,6 @@ using var cmd = new SqlCeCommand("UPDATE Items SET V=1 WHERE Id=7", db, tx);
 cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
-
-Several indexed updates or deletes in one explicit transaction can share the same committed page directory. Each statement starts from the original directory plus the encoded pages saved by earlier statements. Writes detach borrowed buffers, so rolling back to a savepoint restores its own version. Changes to allocation maps or the catalog use the full loader. A single commit can still require a staged replacement when the file has too few inactive pages for the changed rows, indexes and maps.
 
 The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. The option applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Growth and full rewrites also use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 

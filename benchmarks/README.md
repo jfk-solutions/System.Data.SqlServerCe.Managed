@@ -103,6 +103,30 @@ To reproduce, create a seed with `--create-commit-seed` as above. On a working c
 & $native CE4 1000000 $env:TEMP --point-close-from $prepared
 ```
 
+### Ten keyed changes in one transaction
+
+The [raw measurements](batch-close-x86.csv) compare the managed provider at `e4891fe` (A) and `600bdcf` (B) using the same benchmark client. Each sample updates or deletes ten rows at IDs 1, 100001, …, 900001 in a million-row database. Timing includes ten commands, one immediate transaction and the last close. Copying, flushing the initial copy, opening and verifying every affected key and the row count after reopening are outside the timer.
+
+| File and mode | Update ms A → B | Delete ms A → B | Update MB A → B | Delete MB A → B |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh seed, exclusive shadow | 371.23 → 79.41 | 514.99 → 153.03 | 400.19 → 3.89 | 535.78 → 136.90 |
+| Extra 256 KiB, exclusive shadow | 272.37 → 10.70 | 325.58 → 97.23 | 400.45 → 1.17 | 536.04 → 133.38 |
+| Extra 256 KiB, default | 265.85 → 75.11 | 339.91 → 178.10 | 400.44 → 1.18 | 536.04 → 133.40 |
+
+Medians of 18 samples per cell on Windows ARM64, .NET 10.0.15 x86. Each configuration ran twice in A B B A order with one warm-up and nine timed iterations per series. MB measures managed allocation on the calling thread in decimal megabytes. Timings varied between series. Compare builds within a row. The exclusive option still stages a replacement when relocation needs more space. Deletes also walk preceding heap pages to maintain bookmark positions.
+
+Use a new seed path and a separate disposable copy for the extra space.
+
+```powershell
+& $managed Managed 1000000 $seed --create-commit-seed
+& $managed Managed 1000000 $env:TEMP --batch-close-from $seed --shadow
+Copy-Item $seed $extra
+$file = [IO.File]::OpenWrite($extra)
+try { $file.SetLength($file.Length + 256KB); $file.Flush($true) } finally { $file.Dispose() }
+& $managed Managed 1000000 $env:TEMP --batch-close-from $extra --shadow
+& $managed Managed 1000000 $env:TEMP --batch-close-from $extra
+```
+
 ### Opening and committing on a fresh copy
 
 The [one-million-row comparison](commits-1000000-x86.csv) used `c35b515` on Windows ARM64 with all four clients running as x86 processes. Each provider creates its own seed. After a warm-up, each of nine iterations starts with a file copy. The OS cache remains active. Values are median milliseconds.
