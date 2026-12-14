@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Both SQL CE 4 encryption modes are supported for file creation, reopening and updates. Platform Default uses AES-128/SHA-256 and Engine Default uses AES-256/SHA-512. Shrink preserves the mode. **Compact(null) rewrites a password-protected file using Platform Default.** Supply the password and Engine Default in the destination connection string to keep mode 4. The builder exposes the CE 4 property names, categories, visibility, password masking and encryption mode choices.
+
 The current reflection test matches all 849 CE 4 entries. The reference records exported type names and base types, public declared methods, constructors and fields. The Windows interoperability run also compares the live assemblies for introduced interfaces, sealed and abstract types, method dispatch flags, parameter names, parameter flags and params arrays. These comparisons do not verify strong naming, all attributes or runtime behavior.
 
 SqlCeCommand implements ICloneable. Clones share their source connection and active transaction, clone parameters and start without the source index selection. SqlCeProviderFactory implements IServiceProvider and returns null for unregistered services. This package does not supply the separate Entity Framework provider. ResultSetEnumerator is sealed. Precision and Scale on SqlCeParameter follow CE 4 when accessed through the concrete parameter, DbParameter or IDbDataParameter.
@@ -159,7 +161,7 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 | API contract | 849 of 849 reference entries, no extra entries | Attributes and binary loading require additional checks. |
 | Replication and Remote Data Access | Local configuration, validation, disposal and asynchronous replication errors | Subscription storage, remote operations, progress and conflicts |
 | Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits, retention cleanup, public tracking upgrades, compaction and appended columns | Other legacy tracking modes and keys on internal columns |
-| Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |
+| Storage | CE 4 plain, AES-128/SHA-256 and AES-256/SHA-512, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |
 | Writes | SQL and cursor writes, INSERT SELECT, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |
 | Queries | Parameters, filters, selected joins and subqueries, UNION and UNION ALL, scalar expressions, paging and grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |
 | Transactions | Local rollback and commit, read isolation, overlapping local transactions and local System.Transactions scopes | Concurrent writers, distributed promotion, native lock and flush timing |

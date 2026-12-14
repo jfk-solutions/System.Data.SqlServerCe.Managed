@@ -98,7 +98,16 @@ Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(1
 
 ## Password-protected files
 
-Protected.sdf is a synthetic CE 4 database created by the original provider with the public test password RoundTrip123. The tests use companion files ending in `.secure.sdf` and `.newsecure.sdf`. They exercise native and managed creation, wrong-password rejection and read/write interoperability. The managed writer encrypts the page payload before storing it in the file image, including images used for transaction snapshots and temporary output. CE 4 compatibility currently covers mode 3 with AES-128 and SHA-256. Other modes are rejected.
+Protected.sdf is a synthetic CE 4 database created by the original provider with the public test password RoundTrip123. The tests use companion files ending in `.secure.sdf` and `.newsecure.sdf`. They exercise native and managed creation, wrong-password rejection and read/write interoperability. The managed writer encrypts the page payload before storing it in the file image, including images used for transaction snapshots and temporary output. The CE 4 header selects the encryption mode and algorithm identifiers. The reader rejects unknown combinations.
+
+| Connection option | Header mode | Hash | Cipher |
+| --- | --- | --- | --- |
+| Platform Default | 3 | SHA-256 (0x800c) | AES-128 (0x660e) |
+| Engine Default | 4 | SHA-512 (0x800e) | AES-256 (0x6610) |
+
+When creating a file, specifying a password alone selects Platform Default. An explicit mode requires a password. When opening a file, the stored mode wins even if a different mode is supplied. Both providers read, verify and modify synthetic mode 4 files created by the other provider. The physical comparison starts each writer from identical native files and checks 28 operations for each of the two encrypted modes and plain files. It excludes the header checksum and 13 runtime counters.
+
+Shrink retains the existing encryption mode. Compact creates a new file image. With a null destination, SQL CE 4 uses Platform Default for a protected file, including an Engine Default source. Specify the destination password and Engine Default explicitly to retain AES-256.
 
 ## Foreign keys
 

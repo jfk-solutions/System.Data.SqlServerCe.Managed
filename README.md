@@ -124,7 +124,9 @@ Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updat
 
 ## Current limits
 
-The tested path covers plain and AES-128/SHA-256 protected CE 4.0 files with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Persist Security Info, Max Database Size, Enlist, Mode, Default Lock Timeout, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain and password-protected CE 4.0 files (AES-128/SHA-256 and AES-256/SHA-512) with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. Storage accepts Data Source, Locale Identifier, Password, Encrypt Database, Encryption Mode, Persist Security Info, Max Database Size, Enlist, Mode, Default Lock Timeout, Temp File Directory and File Access Retry Timeout and rejects unsupported non-default options. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+
+**Encrypted files.** Use `Encryption Mode=Engine Default` with a password to create a mode 4 database. The default with a password alone is mode 3. Opening an existing file uses its header. As in Microsoft CE 4, `Compact(null)` rewrites a mode 4 file with mode 3. To retain mode 4, pass a destination connection string with a password and `Encryption Mode=Engine Default`. See [storage details](docs/storage.md#password-protected-files).
 
 Queries can project several aggregates together, group by multiple columns, filter groups with HAVING and order by aggregate aliases. For example, the following query returns the five categories with the largest totals among those with at least two recorded quantities.
 

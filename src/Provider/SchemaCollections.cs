@@ -25,7 +25,7 @@ internal sealed partial class Sdf
     internal List<KeyValuePair<string, string>> DatabaseInfo() =>
     [
         new("Locale Identifier", Int(pages[0], 40).ToString(CultureInfo.InvariantCulture)),
-        new("Encryption Mode", cipher == null ? "" : "Platform Default"),
+        new("Encryption Mode", cipher?.Mode ?? ""),
         new("Case Sensitive", bool.FalseString)
     ];
 }

@@ -16,12 +16,17 @@ public static class PageParityTests
 
     public static void Prepare(string path, bool encrypted)
     {
-        Create(path, encrypted, 8);
+        Prepare(path, encrypted, false);
+    }
+
+    public static void Prepare(string path, bool encrypted, bool engineDefault)
+    {
+        Create(path, encrypted, 8, true, engineDefault);
         foreach (Operation operation in Enum.GetValues(typeof(Operation)))
         {
             string target = path + "." + operation + ".sdf";
             string source = Source(path, operation);
-            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation), HasSecondary(operation));
+            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation), HasSecondary(operation), engineDefault);
             File.Copy(source, target);
             if (operation == Operation.SecondaryDelete)
             {
@@ -107,9 +112,9 @@ public static class PageParityTests
         return operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
     }
 
-    static void Create(string path, bool encrypted, int count, bool secondary = true)
+    static void Create(string path, bool encrypted, int count, bool secondary, bool engineDefault)
     {
-        string cs = Connection(path, encrypted);
+        string cs = Connection(path, encrypted) + (engineDefault ? ";Encryption Mode=Engine Default" : "");
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
         using (var db = new SqlCeConnection(cs))
         using (var command = db.CreateCommand())

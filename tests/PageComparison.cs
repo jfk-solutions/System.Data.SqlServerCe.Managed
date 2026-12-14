@@ -98,7 +98,7 @@ internal static class PageComparison
         if (!Equals(expected, command.ExecuteScalar())) throw new Exception($"Invalid row after {operation}.");
     }
 
-    internal static void Check(string path, bool encrypted)
+    internal static void Check(string path, bool encrypted, bool engineDefault = false)
     {
         string copy = path + ".managed.sdf";
         var cases = Enum.GetValues<Operation>().Select(op => (op, CommitMode.Immediate))
@@ -110,6 +110,8 @@ internal static class PageComparison
             File.WriteAllBytes(copy, before);
             PageParityTests.Write(copy, encrypted, mode, operation);
             var actual = File.ReadAllBytes(copy);
+            if (BitConverter.ToInt32(actual, 184) != (engineDefault ? 4 : encrypted ? 3 : 0))
+                throw new Exception("Unexpected encryption mode.");
             var expected = File.ReadAllBytes(path + suffix);
             int added = PageParityTests.AddedPages(operation);
             if (added != 0)
@@ -132,7 +134,7 @@ internal static class PageComparison
             CheckPublished(copy, encrypted, operation);
             CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, PageParityTests.InitialRows(operation));
             string commit = PageParityTests.IsAuto(operation) ? "autocommit" : mode.ToString();
-            Console.WriteLine($"Matched physical pages, {commit}, {operation}, encrypted={encrypted}.");
+            Console.WriteLine($"Matched physical pages, {commit}, {operation}, encryption mode={BitConverter.ToInt32(actual, 184)}.");
         }
     }
 }

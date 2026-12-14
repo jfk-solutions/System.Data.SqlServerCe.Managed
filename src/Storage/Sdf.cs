@@ -39,11 +39,12 @@ internal sealed partial class Sdf
     bool PartialRecovery => repair is RepairOption.RecoverAllPossibleRows or RepairOption.DeleteCorruptedRows;
     bool DiscardPage(int id) => repair == RepairOption.DeleteCorruptedRows && damaged.Contains(id);
 
-    internal static byte[] Empty(int locale, string password)
+    internal static byte[] Empty(int locale, SqlCeConnectionStringBuilder options)
     {
         // CE 4 starts with one 64 KiB extent. Pages 5 through 15 are free.
         var image = new byte[16 * Size];
-        var cipher = password.Length == 0 ? null : new PageCipher(password);
+        var cipher = options.Password.Length == 0 ? null :
+            new PageCipher(options.Password, options.EncryptionMode == "Engine Default");
         void Initialize(int physical, int logical, int kind, params (int Offset, int Value)[] fields)
         {
             var page = new byte[Size];

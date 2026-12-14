@@ -71,8 +71,12 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 if (args is ["--after-native", var nativePath])
 {
     ApiMetadata.Compare(nativePath + ".api.txt");
+    EncryptionModeTests.Verify(nativePath + ".engine.sdf");
+    EncryptionModeTests.Change(nativePath + ".engine-native.sdf");
+    EncryptionModeTests.Verify(nativePath + ".engine-native.sdf");
     PageComparison.Check(nativePath + ".pages.sdf", false);
     PageComparison.Check(nativePath + ".pages-encrypted.sdf", true);
+    PageComparison.Check(nativePath + ".pages-engine.sdf", true, true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes.sdf", false, false, true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes-encrypted.sdf", true, false, true);
     IndexedUpdateTests.Check(nativePath + ".updates.sdf", false, true);
@@ -255,6 +259,26 @@ finally { if (args.Length == 0) File.Delete(deepPath); }
 string prefixPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".prefix.sdf";
 try { CatalogPrefixTests.Create(prefixPath); }
 finally { if (args.Length == 0) File.Delete(prefixPath); }
+
+string enginePath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".engine.sdf";
+try
+{
+    EncryptionModeTests.Create(enginePath);
+    if (args.Length != 0) File.Copy(enginePath, args[0] + ".engine-managed.sdf");
+    else
+    {
+        EncryptionModeTests.Change(enginePath);
+        EncryptionModeTests.Verify(enginePath);
+    }
+}
+finally
+{
+    if (args.Length == 0)
+    {
+        File.Delete(enginePath);
+        File.Delete(enginePath + ".copy");
+    }
+}
 
 string alterPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".alter.sdf";
 try

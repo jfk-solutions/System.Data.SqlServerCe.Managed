@@ -26,6 +26,7 @@ public sealed class SqlCeEngine : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         var options = new SqlCeConnectionStringBuilder(LocalConnectionString);
         options.ValidateStorageOptions();
+        options.CheckEncryptionPassword();
         if (string.IsNullOrEmpty(options.DataSource))
             throw new InvalidOperationException("Data Source is required.");
         options.DataSource = options.ExpandedDataSource();
@@ -51,7 +52,7 @@ public sealed class SqlCeEngine : IDisposable
         }
         else if (locale <= 0 || locale is 127 or 4096)
             throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
-        var image = Sdf.Empty(locale, options.Password);
+        var image = Sdf.Empty(locale, options);
         string target = Path.GetFullPath(options.DataSource);
         using var output = new DatabaseImageFile(target, image);
         output.Publish();
@@ -84,7 +85,15 @@ public sealed class SqlCeEngine : IDisposable
         var destination = connectionString == null ? source : new SqlCeConnectionStringBuilder(connectionString);
         if (destination.DataSource.Length == 0) destination.DataSource = source.DataSource;
         else if (destination != source) destination.DataSource = destination.ExpandedDataSource();
+        // Compact(null) uses the default output cipher even when the
+        // source specified Engine Default. Shrink keeps the original pages.
+        if (connectionString == null && !shrink && !upgrade && repair == null && source.EncryptionMode != null)
+        {
+            destination = new SqlCeConnectionStringBuilder(source.ConnectionString);
+            destination.Remove("Encryption Mode");
+        }
         destination.ValidateStorageOptions();
+        destination.CheckEncryptionPassword();
         CheckWritable(destination);
         string target = Path.GetFullPath(destination.DataSource);
         bool replace = string.Equals(target, Path.GetFullPath(source.DataSource),

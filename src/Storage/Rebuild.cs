@@ -85,7 +85,7 @@ internal sealed partial class Sdf
             throw new NotSupportedException("Unsupported catalog object.");
         int locale = options.InitialLcid == -1 ? Int(pages[0], 40) : options.InitialLcid;
         if (locale <= 0 || locale is 127 or 4096) throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
-        var result = new Sdf(Empty(locale, options.Password), options);
+        var result = new Sdf(Empty(locale, options), options);
         var systemTables = catalog.Where(r => Short(r, 15) == 1 && (r[13] & 1) != 0)
             .Select(r => Name(r, 1)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (systemTables.Any(name => name is not (TrackingTable or SequenceTable or DeletedRows)) ||

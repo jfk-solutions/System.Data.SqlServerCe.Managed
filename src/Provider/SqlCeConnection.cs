@@ -105,6 +105,7 @@ public sealed partial class SqlCeConnection : DbConnection
     public override void Open()
     {
         if (file != null || path == "") throw new InvalidOperationException();
+        settings.CheckEncryptionPassword();
         if (ReadOnly && string.IsNullOrEmpty(settings.TempFilePath))
             throw new SqlCeException(new SqlCeError(25120, -2147467259,
                 $"Opening a database as read-only requires a temp path to be specified. [ Db name = {path} ]",

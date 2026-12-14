@@ -13,6 +13,7 @@ Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [PageParityTests]::Prepare("$Database.pages.sdf", $false)
 [PageParityTests]::Prepare("$Database.pages-encrypted.sdf", $true)
+[PageParityTests]::Prepare("$Database.pages-engine.sdf", $true, $true)
 Add-Type -Path "$PSScriptRoot/DdlTransactionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [DdlTransactionTests]::Run("$Database.ddl.sdf")
@@ -63,6 +64,13 @@ Add-Type -Path "$PSScriptRoot/DataDirectoryTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/RemoteAccessTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [RemoteAccessTests]::Run()
+Add-Type -Path "$PSScriptRoot/EncryptionModeTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[EncryptionModeTests]::Change("$Database.engine.sdf")
+[EncryptionModeTests]::Create("$Database.engine-native.sdf")
+[EncryptionModeTests]::Change("$Database.engine-managed.sdf")
+[EncryptionModeTests]::Verify("$Database.engine-managed.sdf")
+Write-Output 'Native Engine Default verification, modification, shrink and compact passed.'
 Add-Type -Path "$PSScriptRoot/AlterColumnTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AlterColumnTests]::Verify("$Database.alter.sdf")

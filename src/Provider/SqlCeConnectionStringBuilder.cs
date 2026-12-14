@@ -111,6 +111,13 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
             string key = Canonical(keyword);
             if (value == null) { Remove(key); return; }
             var converted = ConvertOption(key, value);
+            if (key == "Encryption Mode")
+                converted = ((string)converted).ToUpperInvariant() switch
+                {
+                    "ENGINE DEFAULT" => "Engine Default",
+                    "PLATFORM DEFAULT" => "Platform Default",
+                    _ => throw new ArgumentException($"Invalid 'Encryption Mode' value in the connection string: {value}.")
+                };
             if (key == "Mode")
                 converted = ((string)converted).ToUpperInvariant() switch
                 {
@@ -148,13 +155,20 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         return Path.Combine(root, relative.Replace('\\', Path.DirectorySeparatorChar));
     }
 
+    internal void CheckEncryptionPassword()
+    {
+        if (EncryptionMode != null && Password.Length == 0)
+            throw new SqlCeException(new SqlCeError(25079, -2147467259,
+                "A password must be specified when a database is created by using encryption.", ["", "", ""]));
+    }
+
     internal void ValidateStorageOptions()
     {
         if (Password.Length > 40 || Password.Contains('\0')) throw new ArgumentException("Invalid password length or character.");
-        if (Encrypt && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
+        if (Encrypt && EncryptionMode == null && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
         if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
-            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Persist Security Info" or "Max Database Size"
+            if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Encryption Mode" or "Persist Security Info" or "Max Database Size"
                 or "Enlist" or "Mode" or "Flush Interval" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");

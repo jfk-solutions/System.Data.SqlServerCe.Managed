@@ -35,7 +35,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Cover every SQL CE type, nulls, collation, variable lengths, numeric precision, chained rows and long values.
 - [x] Verify managed and native reads and writes of password-protected CE 4 AES-128/SHA-256 files, including managed creation and invalid password errors.
 - [x] Upgrade a CE 3.5 SP2 database in place and to an encrypted destination. Check native cascade behavior and source preservation on rejected schemas.
-- [ ] Support other encryption modes, format variants and legacy upgrade paths.
+- [x] Check Engine Default mode 4 creation, read, update, shrink and compact in both directions. Compare the same physical page scenarios as mode 3 and unencrypted files.
+- [ ] Support additional legacy encryption modes, format variants and upgrade paths.
 
 ## 2. Writes and recovery
 - [x] Round-trip INSERT, UPDATE and DELETE on the single-page Items heap through native verification.
