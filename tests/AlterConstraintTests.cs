@@ -42,6 +42,71 @@ public static class AlterConstraintTests
         Count(q, "INFORMATION_SCHEMA.INDEXES", "TABLE_NAME='Parents' AND INDEX_NAME='UX_Pair'", parents == 0 ? 0 : 2);
     }
 
+    static void LastIdentity(SqlCeCommand q, decimal expected)
+    {
+        q.CommandText = "SELECT @@IDENTITY";
+        if (!Equals(expected, q.ExecuteScalar())) throw new Exception("Expected identity " + expected);
+    }
+
+    static void AddGeneratedKeys(SqlCeConnection db, SqlCeCommand q)
+    {
+        const int failure = -2147467259;
+        Reject(q, "CREATE TABLE BadSequence (Id int IDENTITY DEFAULT 7)", 25554, failure);
+        Reject(q, "CREATE TABLE BadSequence (Id int IDENTITY, Other bigint IDENTITY)", 25550, failure);
+        Execute(q, "CREATE TABLE SourceRows (N int, Label nvarchar(20))");
+        const string add = "ALTER TABLE SourceRows ADD ";
+        Reject(q, add + "Id int PRIMARY KEY", 25582, failure);
+        Reject(q, add + "Id int NOT NULL", 25582, failure);
+        Reject(q, add + "Id int NULL PRIMARY KEY", 25072, failure);
+        Execute(q, "INSERT INTO SourceRows VALUES(7,'first')");
+        Execute(q, "INSERT INTO SourceRows VALUES(3,'second')");
+        Execute(q, "INSERT INTO SourceRows VALUES(6,NULL)");
+        Execute(q, "CREATE INDEX IX_Source ON SourceRows(N)");
+        Reject(q, add + "Id int PRIMARY KEY", 25022, failure);
+        Reject(q, add + "Id int UNIQUE", 25016, failure);
+        Reject(q, add + "Id int DEFAULT 3 PRIMARY KEY", 25016, failure);
+        Reject(q, add + "Id int NOT NULL DEFAULT NULL", 25005, failure);
+        Reject(q, add + "Id smallint IDENTITY", 25551, failure);
+        Reject(q, add + "Id int IDENTITY DEFAULT 7", 25554, failure);
+        Reject(q, add + "Id int IDENTITY, Other bigint IDENTITY", 25550, failure);
+        Reject(q, add + "Id int IDENTITY(2147483647,1)", 25081, failure);
+        LastIdentity(q, 2147483647m);
+        using (var tx = db.BeginTransaction())
+        using (var change = new SqlCeCommand("", db, tx))
+        {
+            Execute(change, add + "Id bigint IDENTITY(100,-3) PRIMARY KEY");
+            Count(change, "SourceRows", "N=6 AND Id=94", 1);
+            LastIdentity(change, 94m);
+            tx.Rollback();
+        }
+        Count(q, "INFORMATION_SCHEMA.COLUMNS", "TABLE_NAME='SourceRows' AND COLUMN_NAME='Id'", 0);
+        Execute(q, add + "Id int IDENTITY(5,3) PRIMARY KEY");
+        LastIdentity(q, 11m);
+        Reject(q, add + "Other int IDENTITY", 25550, failure);
+        Execute(q, "CREATE TABLE ReverseRows (N int)");
+        Execute(q, "INSERT INTO ReverseRows VALUES(3)");
+        Execute(q, "INSERT INTO ReverseRows VALUES(1)");
+        Execute(q, "ALTER TABLE ReverseRows ADD Id bigint IDENTITY(100,-3) UNIQUE, Flag int NOT NULL DEFAULT 7");
+        LastIdentity(q, 97m);
+        Execute(q, "CREATE TABLE NoRows (N int)");
+        Execute(q, "ALTER TABLE NoRows ADD Id int IDENTITY(42,1) PRIMARY KEY");
+        LastIdentity(q, 97m);
+        Execute(q, "CREATE TABLE SingleRow (N int)");
+        Execute(q, "INSERT INTO SingleRow VALUES(1)");
+        Execute(q, "ALTER TABLE SingleRow ADD Id int DEFAULT 3 PRIMARY KEY");
+        CheckGeneratedKeys(q);
+    }
+
+    static void CheckGeneratedKeys(SqlCeCommand q)
+    {
+        Count(q, "SourceRows", "N=7 AND Id=5 AND Label='first'", 1);
+        Count(q, "SourceRows", "N=3 AND Id=8 AND Label='second'", 1);
+        Count(q, "SourceRows", "N=6 AND Id=11 AND Label IS NULL", 1);
+        Count(q, "ReverseRows", "N=3 AND Id=100 AND Flag=7", 1);
+        Count(q, "ReverseRows", "N=1 AND Id=97 AND Flag=7", 1);
+        Count(q, "SingleRow", "N=1 AND Id=3", 1);
+    }
+
     static void CheckReferenceTypes(SqlCeConnection db)
     {
         using (var tx = db.BeginTransaction())
@@ -125,6 +190,7 @@ public static class AlterConstraintTests
         {
             db.Open();
             CheckReferenceTypes(db);
+            AddGeneratedKeys(db, q);
             Execute(q, "CREATE TABLE Parents (Id int NOT NULL, Grp int NOT NULL, Seq int)");
             Execute(q, "CREATE TABLE Children (RefId int)");
             Execute(q, "INSERT INTO Parents VALUES(1,7,10)");
@@ -185,6 +251,13 @@ public static class AlterConstraintTests
         {
             db.Open();
             CheckCycle(db, q);
+            CheckGeneratedKeys(q);
+            Execute(q, "INSERT INTO SourceRows(N) VALUES(8)");
+            LastIdentity(q, 14m);
+            Execute(q, "INSERT INTO ReverseRows(N) VALUES(9)");
+            LastIdentity(q, 94m);
+            Execute(q, "INSERT INTO NoRows(N) VALUES(1)");
+            LastIdentity(q, 42m);
             Catalog(q, 2, 1);
             Reject(q, "INSERT INTO Parents VALUES(1,9,10)", 25016, -2147217873);
             Reject(q, "INSERT INTO Parents VALUES(3,7,20)", 25016, -2147217873);
@@ -222,6 +295,10 @@ public static class AlterConstraintTests
         {
             db.Open();
             CheckCycle(db, q);
+            CheckGeneratedKeys(q);
+            Count(q, "SourceRows", "N=8 AND Id=14", 1);
+            Count(q, "ReverseRows", "N=9 AND Id=94 AND Flag=7", 1);
+            Count(q, "NoRows", "N=1 AND Id=42", 1);
             Catalog(q, 0, 0);
             Count(q, "Parents", "Id=1", 2);
             Count(q, "Children", "RefId=3", 1);

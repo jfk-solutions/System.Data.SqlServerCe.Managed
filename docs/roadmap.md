@@ -68,7 +68,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Preserve 38-digit numeric values during ALTER COLUMN, index creation, verification and compact. Check rounding, money truncation, nulls and overflow with both providers.
 - [ ] Compare remaining ALTER COLUMN conversions and high-precision numeric handling in queries, parameter binding and updates.
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.
-- [ ] Compare default constraint removal, tracked key changes and inline key additions with CE 4.
+- [x] Add inline primary and unique keys with new columns. Compare identity backfill, overflow, nullable declarations, defaults, rollback, compact and subsequent inserts in both providers.
+- [ ] Compare default constraint removal and tracked key changes with CE 4.
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.

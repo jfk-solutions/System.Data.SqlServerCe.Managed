@@ -318,6 +318,14 @@ internal sealed class Heap
         return result;
     }
 
+    // Expand preserves all existing bytes, including long-value descriptors.
+    internal void SetAddedIdentity(byte[] row, int ordinal, object value)
+    {
+        var column = Columns[ordinal];
+        row[8 + ordinal / 8] &= (byte)~(1 << (ordinal % 8));
+        column.Encode(row.AsSpan(fixedStart + column.Position, column.Size), value);
+    }
+
     // Copy surviving fields without decoding numeric values, recompressing
     // strings or allocating new long-value pages. Save releases orphaned pages.
     internal byte[] RemoveFields(Heap source, byte[] row, int first, int count)

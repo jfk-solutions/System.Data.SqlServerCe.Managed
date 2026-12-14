@@ -523,7 +523,7 @@ try
     ddl.Transaction = null;
     ddl.CommandText = "ALTER TABLE Batch0 ADD Missing int NOT NULL";
     try { ddl.ExecuteNonQuery(); throw new Exception("Added required column without a value."); }
-    catch (NoNullAllowedException) { }
+    catch (SqlCeException error) when (error.NativeError == 25582) { }
     ddl.CommandText = "ALTER TABLE Batch0 ADD Flag bit, Note nvarchar(20), Stamp bigint, Extra image, RankNo int";
     ddl.ExecuteNonQuery();
     ddl.CommandText = "SELECT * FROM Batch0";

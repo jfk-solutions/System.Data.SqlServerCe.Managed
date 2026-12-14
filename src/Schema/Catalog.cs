@@ -43,8 +43,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(table.AsSpan(31), Int(root, 4) & Mask);
         catalog.Add(table);
 
-        if (columns.Count(c => c.Identity != null) > 1)
-            throw new ArgumentException("Only one identity column is allowed.");
+        ValidateIdentity(name, columns);
         if (columns.Find(c => c.Identity != null) is { } generated)
             generated.Identity!.Initialize(root, generated.Code, generated.Name);
         AddColumns(name, columns, 0, ref objectId, system);
@@ -61,7 +60,17 @@ internal sealed partial class Sdf
     static bool IsRowGuid(byte[] descriptor) =>
         (CeType)Short(descriptor, 45) == CeType.UniqueIdentifier && Short(descriptor, 51) == 1;
 
-    internal void AppendColumns(string name, List<Column> additions, bool system = false)
+    static void ValidateIdentity(string name, List<Column> columns)
+    {
+        if (columns.Count(c => c.Identity != null) > 1)
+            throw AlterError(25550, "Too many identity columns are specified for the table. Only one identity column for each table is allowed.");
+        if (columns.Find(c => c.Identity != null && c.Default != null) is { } invalid)
+            throw AlterError(25554, $"Defaults cannot be created on identity columns. [ Name of table = {name},Name of column = {invalid.Name} ]",
+                name, invalid.Name);
+    }
+
+    internal void AppendColumns(string name, List<Column> additions, bool system = false,
+        KeyDefinition? primary = null, HashSet<string>? explicitNulls = null, Action<long>? generated = null)
     {
         ValidateCatalog();
         var table = catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), name));
@@ -71,17 +80,36 @@ internal sealed partial class Sdf
         int bits = columns.Count(c => c.Bit);
         int variables = columns.Count(c => c.Variable);
         int bytes = columns.Where(c => !c.Bit && !c.Variable).Sum(c => c.Size);
-        foreach (var column in additions)
+        for (int i = 0; i < additions.Count; i++)
         {
-            if (column.Identity != null) throw new NotSupportedException("Cannot append an identity column.");
+            var column = additions[i];
             if (column.Name.Length is 0 or > 128 || columns.Any(c => Same(c.Name, column.Name)))
                 throw new ArgumentException("Invalid or duplicate column name.");
-            if (!column.Nullable && column.Default == null && !column.RowGuid && original.Rows.Count != 0)
-                throw new NoNullAllowedException(column.Name);
+            bool key = primary?.Columns.Any(k => Same(k, column.Name)) == true;
+            if (key && explicitNulls?.Contains(column.Name) == true)
+                throw AlterError(25072, $"Primary keys cannot be created on columns that support null values. [ Column name = {column.Name} ]",
+                    column.Name);
+            if (key) additions[i] = column = column with { Nullable = false };
+            if (!column.Nullable && column.Default == null && column.Identity == null)
+            {
+                if (key && original.Rows.Count != 0) throw AlterError(25022, "Null values are not allowed in indexes.");
+                throw AlterError(25582, "Alter table only allows columns to be added which can contain null values. " +
+                    "The column cannot be added to the table because it does not allow null values.");
+            }
             int position = column.Bit ? bits : column.Variable ? variables : bytes;
             columns.Add(column with { Position = position + column.Position });
         }
+        ValidateIdentity(name, columns);
         Heap.ValidateLayout(columns);
+        int addedIdentity = additions.FindIndex(c => c.Identity != null);
+        int ordinal = original.Columns.Length + addedIdentity;
+        IdentityCounter counter = default;
+        if (addedIdentity >= 0)
+        {
+            var column = columns[ordinal];
+            column.Identity!.Initialize(original.Root!, column.Code, column.Name);
+            counter = IdentityCounter.Read(original.Root!, column.Code);
+        }
 
         var expanded = new Heap(columns.ToArray(), [], original.Root)
         {
@@ -92,13 +120,32 @@ internal sealed partial class Sdf
         bool fill = additions.Any(c => c.Default != null || c.RowGuid);
         foreach (var row in original.Rows)
         {
+            object? value = null;
+            if (addedIdentity >= 0)
+            {
+                long current = counter.Value;
+                counter = counter.Advance(columns[ordinal].Identity!.Increment);
+                generated?.Invoke(current);
+                value = counter.Type == CeType.Int ? (object)(int)current : current;
+            }
             if (fill)
             {
-                object[] values = [.. original.Decode(row), .. additions.Select(Statement.DefaultValue)];
+                object[] values = [.. original.DecodeStorage(row), .. additions.Select(Statement.DefaultValue)];
+                if (value != null) values[ordinal] = value;
+                for (int i = original.Columns.Length; i < columns.Count; i++)
+                    if (values[i] is DBNull && !columns[i].Nullable)
+                        throw AlterError(25005, $"The column cannot contain null values. [ Column name = {columns[i].Name},Table name = {name} ]",
+                            columns[i].Name, name);
                 expanded.Rows.Add(expanded.Encode(values));
             }
-            else expanded.Rows.Add(expanded.Expand(original, row));
+            else
+            {
+                var record = expanded.Expand(original, row);
+                if (value != null) expanded.SetAddedIdentity(record, ordinal, value);
+                expanded.Rows.Add(record);
+            }
         }
+        if (addedIdentity >= 0) counter.Write(original.Root!);
 
         int objectId = Int(pages[0], 24);
         AddColumns(name, columns, original.Columns.Length, ref objectId, system);

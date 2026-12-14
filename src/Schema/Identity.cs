@@ -209,6 +209,12 @@ public sealed partial class SqlCeConnection
         }
     }
 
+    internal void RecordIdentity(long value)
+    {
+        if (transaction == null) sessionIdentity = value;
+        else transactionIdentity = value;
+    }
+
     internal Reservation? GenerateIdentity(Sdf db, Heap heap, object[] values)
     {
         int i = Array.FindIndex(heap.Columns, c => c.Identity != null);
@@ -228,10 +234,9 @@ public sealed partial class SqlCeConnection
         long value = counter.Value;
         values[i] = column.Code == CeType.Int ? (object)checked((int)value) : value;
         next.Write(heap.Root!);
-        if (transaction == null) sessionIdentity = value;
-        else
+        RecordIdentity(value);
+        if (transaction != null)
         {
-            transactionIdentity = value;
             long id = db.IdentityId(heap.Name!);
             if (!reseeded.Contains(id)) reserved[id] = next;
         }

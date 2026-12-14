@@ -496,6 +496,7 @@ internal sealed partial class Statement
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
         var references = new List<ForeignKeyDefinition>();
+        var explicitNulls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int bits = 0, variables = 0, fixedBytes = 0;
         do
         {
@@ -519,9 +520,13 @@ internal sealed partial class Statement
             string? expression = ColumnDefault();
             bool nullable = !Take("NOT");
             if (!nullable) Require("NULL");
-            else if (Take("NULL") && identity != null)
-                throw new SqlCeException(new SqlCeError(25075, -2147467259,
-                    "Nullable columns cannot be identity columns.", ["", "", ""]));
+            else if (Take("NULL"))
+            {
+                explicitNulls.Add(name);
+                if (identity != null)
+                    throw new SqlCeException(new SqlCeError(25075, -2147467259,
+                        "Nullable columns cannot be identity columns.", ["", "", ""]));
+            }
             expression ??= ColumnDefault();
             if (identity != null || required) nullable = false;
             if (ForeignKey(name) is { } reference) references.Add(reference);
@@ -546,7 +551,9 @@ internal sealed partial class Statement
         {
             // All additions share the private statement snapshot. Publish
             // only after the final key has validated the existing rows.
-            if (columns.Count != 0) db.AppendColumns(table, columns);
+            if (columns.Count != 0)
+                db.AppendColumns(table, columns, primary: keys.FirstOrDefault(k => k.Primary),
+                    explicitNulls: explicitNulls, generated: connection.RecordIdentity);
             foreach (var key in keys) db.CreateIndex(table, key);
             foreach (var reference in references) db.CreateForeignKey(table, reference);
         }
