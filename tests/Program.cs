@@ -121,6 +121,7 @@ if (args is ["--after-native", var nativePath])
     DropColumnTests.Change(nativePath + ".drop-managed.sdf");
     DropColumnTests.Verify(nativePath + ".drop-managed.sdf");
     AlterConstraintTests.Verify(nativePath + ".keys.sdf");
+    AlterConstraintTests.Compact(nativePath + ".keys-native.sdf");
     AlterConstraintTests.Change(nativePath + ".keys-native.sdf");
     AlterConstraintTests.Verify(nativePath + ".keys-native.sdf");
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
@@ -331,6 +332,7 @@ string keyPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGui
 try
 {
     AlterConstraintTests.Create(keyPath);
+    AlterConstraintTests.Compact(keyPath);
     if (args.Length == 0)
     {
         AlterConstraintTests.Change(keyPath);

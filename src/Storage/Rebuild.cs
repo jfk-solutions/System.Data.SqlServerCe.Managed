@@ -96,11 +96,14 @@ internal sealed partial class Sdf
         var pending = catalog.Where(r => Short(r, 15) == 1).Select(r => Name(r, 1))
             .ToDictionary(name => name, name => Table(name, true), StringComparer.OrdinalIgnoreCase);
         var constraints = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) != 3).ToLookup(r => Name(r, 0), StringComparer.OrdinalIgnoreCase);
+        var deferred = new List<(string Table, ForeignKeyDefinition Key)>();
         while (pending.Count != 0)
         {
+            // Keep the existing order for acyclic schemas. If no table is
+            // ready, break the dependency cycle by postponing only references
+            // whose parent has not been copied yet.
             string table = pending.Keys.FirstOrDefault(name => constraints[name].All(r =>
-                Int(r, 61) != 2 || Same(name, Name(r, 7)) || !pending.ContainsKey(Name(r, 7)))) ??
-                throw new NotSupportedException("Cyclic foreign keys cannot be rebuilt.");
+                Int(r, 61) != 2 || Same(name, Name(r, 7)) || !pending.ContainsKey(Name(r, 7)))) ?? pending.Keys.First();
             var source = pending[table];
             var keys = new List<KeyDefinition>();
             var references = new List<ForeignKeyDefinition>();
@@ -116,16 +119,19 @@ internal sealed partial class Sdf
                 }
                 if (Int(r, 65) is < 0 or > 3 || Int(r, 69) is < 0 or > 3)
                     throw new NotSupportedException("Unsupported referential action.");
-                var parent = Same(table, Name(r, 7)) ? source : result.Table(Name(r, 7), true);
+                string parentName = Name(r, 7);
+                var parent = pending.GetValueOrDefault(parentName) ?? result.Table(parentName, true);
                 var index = parent.Indexes.Single(i => Same(i.Name, Name(r, 6)));
                 int start = 93 + (Short(r, 89) & 32767);
                 if (start + index.Parts.Length * 20 != r.Length)
                     throw new InvalidDataException("Foreign key descriptor length mismatch.");
                 var columns = Enumerable.Range(0, index.Parts.Length)
                     .Select(i => source.Columns[Int(r, start + 20 * i) & 4095].Name).ToList();
-                references.Add(new(Name(r, 1), columns, Name(r, 7),
+                var key = new ForeignKeyDefinition(Name(r, 1), columns, parentName,
                     index.Parts.Select(p => parent.Columns[p.Ordinal].Name).ToList(),
-                    (ReferenceAction)Int(r, 65), (ReferenceAction)Int(r, 69)));
+                    (ReferenceAction)Int(r, 65), (ReferenceAction)Int(r, 69));
+                if (!Same(table, parentName) && pending.ContainsKey(parentName)) deferred.Add((table, key));
+                else references.Add(key);
             }
             foreach (var ix in source.Indexes.Where(ix => !keys.Any(k => Same(k.Name!, ix.Name))))
             {
@@ -159,6 +165,8 @@ internal sealed partial class Sdf
             result.Save(target);
             pending.Remove(table);
         }
+        // ALTER-style creation checks all copied rows before publication.
+        foreach (var (table, key) in deferred) result.CreateForeignKey(table, key);
         if (Int(result.pages[0], 24) < Int(pages[0], 24))
         {
             // Preserve the high water mark for existing row versions.

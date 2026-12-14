@@ -12,9 +12,15 @@ Version 1 keeps the SQL CE 4 file format. An extension such as `ROW_NUMBER()` co
 | Heap and large values | Inline directories and multiple bitmap groups, including empty leading slots | The writer supports up to 93 maps of 1,527 pages per individual IMAGE or NTEXT value (579,404,880 payload bytes). This is an encoding limit. Available memory may limit writes earlier. |
 | Index maintenance | Common multi-level indexes and supported column combinations | Unknown tree layouts, null policies, separator sizes and unrecognized index descriptors may prevent writes. |
 | Collation | Printable ASCII plus tested Latin and Cyrillic weights for LCIDs 1031 and 1033 | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
-| Schema and rebuilds | Supported defaults, keys, foreign keys, identity, rowversion and tracked tables | Unknown generated columns, unsupported constraints or an incomplete system catalog can block writes. Rebuilding a cycle of foreign keys is unsupported. |
+| Schema and rebuilds | Supported defaults, keys, [mutual foreign keys](#foreign-key-cycles), identity, rowversion and tracked tables | Unknown generated columns, unsupported constraints or an incomplete system catalog can block writes. |
 
 Use a copy to test the operations your application needs, including updates to indexed values, commit, close and reopen. A read-only scan cannot validate the write path. These limits describe the current implementation and can change as new native fixtures become available.
+
+## Foreign key cycles
+
+`Compact` normally copies parent tables before their children. When every remaining table depends on another pending table, the provider copies one table with its keys and rows and defers the references to missing parents. After copying all tables it installs those references using the same checks as `ALTER TABLE ... ADD CONSTRAINT`. A failed check prevents publication. This ordering is internal to the rebuild. Ordinary writes still enforce foreign keys immediately.
+
+The [cross-provider tests](../tests/AlterConstraintTests.cs) compact populated databases with two tables referencing each other through composite keys and a three-table cycle with one `ON UPDATE CASCADE` edge. They check constraint names, invalid inserts, restricted deletes, a cascaded update and rollback. A cycle of references does not permit a loop of cascading updates or deletes.
 
 ## Native fixture
 

@@ -154,6 +154,7 @@ Add-Type -Path "$PSScriptRoot/AlterConstraintTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AlterConstraintTests]::Change("$Database.keys.sdf")
 [AlterConstraintTests]::Create("$Database.keys-native.sdf")
+[AlterConstraintTests]::Compact("$Database.keys-native.sdf")
 Write-Output 'Native constraint creation, enforcement, rollback and removal passed.'
 Add-Type -Path "$PSScriptRoot/InsertSelectTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)

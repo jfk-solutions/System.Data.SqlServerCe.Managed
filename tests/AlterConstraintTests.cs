@@ -42,6 +42,47 @@ public static class AlterConstraintTests
         Count(q, "INFORMATION_SCHEMA.INDEXES", "TABLE_NAME='Parents' AND INDEX_NAME='UX_Pair'", parents == 0 ? 0 : 2);
     }
 
+    static void CheckCycle(SqlCeConnection db, SqlCeCommand q)
+    {
+        Count(q, "FirstNode", "Id=1 AND RefId=3", 1);
+        Count(q, "SecondNode", "Id=2 AND RefId=1", 1);
+        Count(q, "ThirdNode", "Id=3 AND RefId=2", 1);
+        Reject(q, "DELETE FROM FirstNode WHERE Id=1", 25025, -2147217873);
+        Reject(q, "DELETE FROM SecondNode WHERE Id=2", 25025, -2147217873);
+        using (var tx = db.BeginTransaction())
+        using (var change = new SqlCeCommand("", db, tx))
+        {
+            Execute(change, "UPDATE ThirdNode SET Id=9 WHERE Id=3");
+            Count(change, "FirstNode", "Id=1 AND RefId=9", 1);
+            tx.Rollback();
+        }
+        Count(q, "FirstNode", "Id=1 AND RefId=3", 1);
+        Count(q, "LeftSide", "Id=1 AND RefId=2 AND Grp=7", 1);
+        Count(q, "RightSide", "Id=2 AND RefId=1 AND Grp=7", 1);
+        Count(q, "INFORMATION_SCHEMA.TABLE_CONSTRAINTS", "CONSTRAINT_NAME='FK_Left'", 1);
+        Count(q, "INFORMATION_SCHEMA.TABLE_CONSTRAINTS", "CONSTRAINT_NAME='FK_Right'", 1);
+        Reject(q, "DELETE FROM LeftSide WHERE Id=1", 25025, -2147217873);
+        Reject(q, "DELETE FROM RightSide WHERE Id=2", 25025, -2147217873);
+        Reject(q, "INSERT INTO LeftSide VALUES(5,2,8)", 25026, -2147217873);
+        Reject(q, "INSERT INTO RightSide VALUES(5,1,8)", 25026, -2147217873);
+    }
+
+    public static void Compact(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs))
+        {
+            engine.Compact(null);
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Cycle verification failed.");
+        }
+        using (var db = new SqlCeConnection(cs))
+        using (var q = db.CreateCommand())
+        {
+            db.Open();
+            CheckCycle(db, q);
+        }
+    }
+
     public static void Create(string path)
     {
         string cs = "Data Source=" + path;
@@ -81,6 +122,22 @@ public static class AlterConstraintTests
             Reject(q, "ALTER TABLE Parents ADD CONSTRAINT PK_2 PRIMARY KEY(Grp)", 25085, -2147217767);
             Reject(q, "ALTER TABLE Parents ADD CONSTRAINT UX_Pair UNIQUE(Id)", 0, -2147217767);
             Execute(q, "CREATE INDEX IX_Seq ON Parents(Seq)");
+            Execute(q, "CREATE TABLE LeftSide (Id int NOT NULL, RefId int, Grp int NOT NULL, PRIMARY KEY(Grp,Id))");
+            Execute(q, "CREATE TABLE RightSide (Id int NOT NULL, RefId int, Grp int NOT NULL, PRIMARY KEY(Grp,Id), " +
+                "CONSTRAINT FK_Right FOREIGN KEY(Grp,RefId) REFERENCES LeftSide(Grp,Id))");
+            Execute(q, "INSERT INTO LeftSide VALUES(1,2,7)");
+            Execute(q, "INSERT INTO RightSide VALUES(2,1,7)");
+            Execute(q, "ALTER TABLE LeftSide ADD CONSTRAINT FK_Left FOREIGN KEY(Grp,RefId) REFERENCES RightSide(Grp,Id)");
+            Execute(q, "CREATE TABLE FirstNode (Id int PRIMARY KEY, RefId int)");
+            Execute(q, "CREATE TABLE SecondNode (Id int PRIMARY KEY, RefId int, " +
+                "CONSTRAINT FK_Second FOREIGN KEY(RefId) REFERENCES FirstNode(Id))");
+            Execute(q, "CREATE TABLE ThirdNode (Id int PRIMARY KEY, RefId int, " +
+                "CONSTRAINT FK_Third FOREIGN KEY(RefId) REFERENCES SecondNode(Id))");
+            Execute(q, "INSERT INTO FirstNode VALUES(1,3)");
+            Execute(q, "INSERT INTO SecondNode VALUES(2,1)");
+            Execute(q, "INSERT INTO ThirdNode VALUES(3,2)");
+            Execute(q, "ALTER TABLE FirstNode ADD CONSTRAINT FK_First FOREIGN KEY(RefId) REFERENCES ThirdNode(Id) ON UPDATE CASCADE");
+            CheckCycle(db, q);
         }
     }
 
@@ -93,6 +150,7 @@ public static class AlterConstraintTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckCycle(db, q);
             Catalog(q, 2, 1);
             Reject(q, "INSERT INTO Parents VALUES(1,9,10)", 25016, -2147217873);
             Reject(q, "INSERT INTO Parents VALUES(3,7,20)", 25016, -2147217873);
@@ -129,6 +187,7 @@ public static class AlterConstraintTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckCycle(db, q);
             Catalog(q, 0, 0);
             Count(q, "Parents", "Id=1", 2);
             Count(q, "Children", "RefId=3", 1);

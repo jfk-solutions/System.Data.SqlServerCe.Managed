@@ -81,6 +81,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Verify owner-only Unix creation and separate copies plus mode preservation on Linux and macOS. Cover extended ACLs and ownership changes.
 - [x] On Windows, terminate a writer before, during and after publication. Reject modified temporary images and verify the original survives.
 - [ ] Test power loss, crash recovery, disk full, additional file permissions and cross-process access on all platforms.
+- [x] Compact populated tables with mutual composite foreign keys and a three-table reference cycle. Verify constraints, update propagation and rollback in files exchanged with Microsoft SQL CE 4.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.
 - [x] Compare all three repair policies on a corrupt record, isolate a damaged IMAGE and rebuild a damaged index to an encrypted destination. Check native verification and subsequent writes.
