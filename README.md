@@ -478,6 +478,8 @@ For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, a
 ./tests/CompareLinqToDB.ps1 -Provider C:\SqlCe\System.Data.SqlServerCe.dll -Suite Regression
 ```
 
+After the full run, a separate `-Suite BulkCopy` comparison matched all 138 outcomes including database creation. Both providers passed 130 cases and skipped the same eight. The changes cover `ALTER TABLE ... ALTER COLUMN ... IDENTITY(seed, increment)` and the SQL CE parse error for `INSERT ... DEFAULT VALUES`. Rolling back the alteration restores the previous sequence, including any values consumed before the alteration.
+
 Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
 Lock hints use the managed provider’s table-level transaction locks. Row and page granularity are unavailable. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.
