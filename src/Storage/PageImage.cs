@@ -32,22 +32,24 @@ internal sealed class PageImage
 
     // Only the first session can borrow direct spans during validation.
     // The persistent snapshot retains record addresses after this scope.
-    internal IDisposable? CaptureMappedInput()
+    internal IDisposable? CaptureMappedInput(bool checkPages)
     {
         if (Cache == null || Cache.Active || blocks.Length < 2 || blocks[1] is not FileStream stream ||
             Length <= (long)Cache.Capacity * Extent || Length > 64L * 1024 * 1024) return null;
         var read = new InitialRead(this);
         try
         {
-            int complete = (int)(Length / Extent);
+            int complete = (int)(Length / Extent), reserved = 0;
             for (int first = 1; first < complete; first += ExtentCache.ExtentsPerChunk)
             {
                 int count = Math.Min(complete - first, ExtentCache.ExtentsPerChunk);
-                var owner = Cache.Capture(stream, blocks, first, count);
+                var owner = Cache.Reserve(blocks, first, count);
                 if (owner == null) break;
                 read.Chunks.Add(owner);
-                loaded += count;
+                reserved += count;
             }
+            read.Load(stream, reserved, checkPages);
+            loaded += reserved;
             return opening = read;
         }
         catch
@@ -57,9 +59,52 @@ internal sealed class PageImage
         }
     }
 
+    internal bool Prechecked(int physical) => opening?.Checked is { } valid &&
+        (uint)physical < valid.Length && valid[physical];
+
     sealed class InitialRead(PageImage image) : IDisposable
     {
         internal readonly List<IMemoryOwner<byte>> Chunks = new(16);
+        internal bool[]? Checked;
+
+        internal void Load(FileStream stream, int count, bool checkPages)
+        {
+            if (count == 0) return;
+            var handle = stream.SafeFileHandle;
+            const int chunk = ExtentCache.ExtentsPerChunk * Extent;
+            if (checkPages && Chunks.Count >= 2 && Environment.ProcessorCount > 1)
+                Checked = new bool[(count + 1) * 16];
+
+            void ReadChunk(int i)
+            {
+                int offset = i * chunk + Extent;
+                var bytes = Chunks[i].Memory.Span[..Math.Min(chunk, count * Extent - i * chunk)];
+                for (int done = 0; done < bytes.Length;)
+                {
+                    int n = RandomAccess.Read(handle, bytes[done..], offset + done);
+                    if (n == 0) throw new EndOfStreamException();
+                    done += n;
+                }
+                if (Checked == null) return;
+                // Only cache successful checks. The map walk still verifies
+                // identity, type and every active page outside this range.
+                for (int j = 0; j < bytes.Length; j += Size)
+                    Checked[(offset + j) / Size] = Sdf.ValidChecksum(bytes.Slice(j, Size));
+            }
+
+            if (Checked == null)
+                for (int i = 0; i < Chunks.Count; i++) ReadChunk(i);
+            else
+            {
+                var options = new ParallelOptions { MaxDegreeOfParallelism = 4, TaskScheduler = TaskScheduler.Default };
+                try { Parallel.For(0, Chunks.Count, options, ReadChunk); }
+                catch (AggregateException e)
+                {
+                    // Preserve the loader's IOException contract for failed reads.
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();
+                }
+            }
+        }
 
         public void Dispose()
         {

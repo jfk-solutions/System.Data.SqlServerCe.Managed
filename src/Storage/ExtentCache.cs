@@ -77,17 +77,15 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         }
     }
 
-    // A fresh cache can capture consecutive extents in one read. Mapping
+    // Reserve consecutive slots before starting independent reads. Mapping
     // allocations can fail partway through. The ordinary loader handles
     // the remaining extents, including the final partial extent.
-    internal IMemoryOwner<byte>? Capture(FileStream source, object?[] blocks, int first, int count)
+    internal IMemoryOwner<byte>? Reserve(object?[] blocks, int first, int count)
     {
         if (length != (long)chunks.Count * Chunk || !TryGrow()) return null;
         var mapping = new Mapping(chunks[^1]);
         try
         {
-            source.Position = (long)first * PageImage.Extent;
-            source.ReadExactly(mapping.GetSpan()[..(count * PageImage.Extent)]);
             for (int i = 0; i < count; i++)
             {
                 var record = new Record(length, []);

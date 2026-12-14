@@ -168,7 +168,9 @@ internal static class ExtentCacheTests
             db.Close();
             var data = File.ReadAllBytes(path);
             var damaged = (byte[])data.Clone();
-            for (int i = extent; i < damaged.Length; i += 4096) damaged[i] ^= 1;
+            // Leave the first mapped chunk intact. A later worker must
+            // report invalid active pages even when the first chunk passed.
+            for (int i = 65 * extent; i < damaged.Length; i += 4096) damaged[i] ^= 1;
             File.WriteAllBytes(path, damaged);
             try { db.Open(); throw new Exception("Invalid page accepted on mapped open."); }
             catch (InvalidDataException) { }

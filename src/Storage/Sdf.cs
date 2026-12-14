@@ -91,7 +91,7 @@ internal sealed partial class Sdf
                 "Database upgrade is not required, the database is already in a compatible format. " +
                 $"[ Db name = {options.DataSource} ]", [options.DataSource, "", ""]));
         cipher = PageCipher.Open(header, options);
-        using var mapped = committed != null && previous == null ? image.CaptureMappedInput() : null;
+        using var mapped = committed != null && previous == null ? image.CaptureMappedInput(cipher == null && committed.Pages.IsEmpty) : null;
 
         // The password has been verified independently for this snapshot.
         // Never reuse decoded bytes across a change of encryption parameters.
@@ -193,7 +193,7 @@ internal sealed partial class Sdf
         int kind = tag >> 20;
         if ((tag & Mask) != id || (type.HasValue && kind != type))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
-        if (ReadUInt32LittleEndian(page) != Checksum(page))
+        if (!image.Prechecked(physical) && !ValidChecksum(page))
         {
             // Index contents can be rebuilt entirely from the catalog and heap.
             // Never guess the mapping of a damaged header or allocation map.
@@ -202,6 +202,8 @@ internal sealed partial class Sdf
             damaged.Add(id);
         }
     }
+
+    internal static bool ValidChecksum(ReadOnlySpan<byte> page) => ReadUInt32LittleEndian(page) == Checksum(page);
 
     static uint Checksum(ReadOnlySpan<byte> page) => ComputeChecksum(page[4..]);
 
