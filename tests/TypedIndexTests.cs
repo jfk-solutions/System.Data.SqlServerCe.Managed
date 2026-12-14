@@ -42,11 +42,9 @@ public static class TypedIndexTests
         }
     }
 
-    // Only the original runtime creates these weights. The reader can use
-    // them without knowing how to generate non-ASCII collation keys.
-    public static void CreateLocalized(string cs)
+    public static void CreateLocalized(string cs, int locale)
     {
-        using (var engine = new SqlCeEngine(cs + ";Locale Identifier=1033")) engine.CreateDatabase();
+        using (var engine = new SqlCeEngine(cs + ";Locale Identifier=" + locale)) engine.CreateDatabase();
         using (var c = new SqlCeConnection(cs))
         {
             c.Open();
@@ -55,7 +53,9 @@ public static class TypedIndexTests
                 foreach (string sql in new[] {
                     "CREATE TABLE Labels (Title nvarchar(32), CONSTRAINT IXLabel PRIMARY KEY(Title))",
                     "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
-                    "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')" })
+                    "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')",
+                    "INSERT INTO Labels VALUES('Stra\u00dfe')", "INSERT INTO Labels VALUES('\u00dcbergr\u00f6\u00dfe')",
+                    "INSERT INTO Labels VALUES('\u0141\u00f3d\u017a')", "INSERT INTO Labels VALUES('Apfel')" })
                 {
                     q.CommandText = sql;
                     q.ExecuteNonQuery();
@@ -74,11 +74,37 @@ public static class TypedIndexTests
                 q.SetRange(DbRangeOptions.Default, new object[] { "A" }, new object[] { "D" });
                 using (var r = q.ExecuteReader())
                 {
-                    if (!r.Read() || r.GetString(0) != "\u00c4pfel" ||
+                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel" ||
                         !r.Seek(DbSeekOptions.FirstEqual, "Bravo") || !r.Read() || r.GetString(0) != "Bravo" ||
                         !r.Read() || r.GetString(0) != "Caf\u00e9" || r.Read())
                         throw new Exception("Localized index range or seek failed.");
                 }
+                q.SetRange(DbRangeOptions.Prefix, new object[] { "\u00c4p" }, null);
+                using (var r = q.ExecuteReader())
+                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel" || r.Read())
+                        throw new Exception("Accent prefix.");
+                q.SetRange(DbRangeOptions.Default, null, null);
+                using (var r = q.ExecuteReader())
+                {
+                    foreach (string key in new[] { "A\u0308pfel", "CAF\u00c9", "STRASSE", "\u00fcbergr\u00f6sse", "\u0142\u00f3d\u017a" })
+                        if (!r.Seek(DbSeekOptions.FirstEqual, key) || !r.Read()) throw new Exception("Seek " + key);
+                }
+            }
+            using (var q = c.CreateCommand())
+            {
+                q.CommandText = "SELECT Title FROM Labels WHERE Title='STRASSE'";
+                if (!object.Equals(q.ExecuteScalar(), "Stra\u00dfe")) throw new Exception("Expanded sharp S.");
+                q.CommandText = "SELECT Title FROM Labels ORDER BY Title";
+                using (var r = q.ExecuteReader())
+                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel")
+                        throw new Exception("Accent ordering.");
+                q.CommandText = "INSERT INTO Labels VALUES('STRASSE')";
+                try { q.ExecuteNonQuery(); throw new Exception("Accepted a duplicate expanded key."); }
+                catch (SqlCeException e) { if (e.NativeError != 25016) throw; }
+                q.CommandText = "UPDATE Labels SET Title='M\u00fcnchen' WHERE Title='Zebra'";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Localized update.");
+                q.CommandText = "UPDATE Labels SET Title='Zebra' WHERE Title='M\u00dcNCHEN'";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Localized lookup.");
             }
         }
     }

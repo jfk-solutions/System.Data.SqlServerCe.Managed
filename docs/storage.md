@@ -125,3 +125,9 @@ Disabling tracking removes three fixed-width fields. Later fixed offsets decreas
 CE index keys sort as unsigned byte strings. GUIDs are ordered by the last six bytes first, then the clock sequence and the three remaining fields in reverse field order. This differs from Guid.CompareTo. Numeric keys use the declared scale, a sign byte and a big-endian magnitude. Negative magnitudes are complemented. Floating-point keys invert the sign bit for nonnegative values and complement negative values.
 
 Fixed binary keys omit trailing zero padding. Variable binary keys preserve it. Both use blocks of eight bytes followed by a length or continuation byte. The empty key payload is encoded as 45 70 in hexadecimal. The typed index tests exercise actual table-direct seeks with both providers.
+
+### Latin text index keys
+
+For LCIDs 1031 and 1033, the provider generates two-byte primary weights and a separate accent level. A plain letter has accent weight 2. Trailing plain weights are omitted. An expansion such as ß contributes two primary weights. Precomposed Ä and A followed by U+0308 produce the same key. Prefix bounds end before the accent level. The implementation uses explicit CE weights to keep output independent of host ICU and Windows versions.
+
+Comparison probes covered Latin-1 and selected mixed strings in both locales, plus Latin Extended-A and selected combining marks in US English. Other scripts and locale-specific tailoring still need comparison. LIKE uses a separate matcher.

@@ -34,7 +34,10 @@ if (args is ["--after-native", var nativePath])
 {
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
-    TypedIndexTests.CheckLocalized("Data Source=" + nativePath + ".localized.sdf");
+    var localized = "Data Source=" + nativePath + ".localized.sdf";
+    TypedIndexTests.CheckLocalized(localized);
+    using (var engine = new SqlCeEngine(localized)) engine.Compact(null);
+    TypedIndexTests.CheckLocalized(localized);
     var typedCs = "Data Source=" + nativePath + ".typed-native.sdf";
     TypedIndexTests.Check(typedCs);
     using (var typed = new SqlCeEngine(typedCs)) typed.Compact(null);
@@ -108,6 +111,17 @@ if (args is ["--after-native", var nativePath])
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
 }
+
+string latinFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".latin.sdf";
+try
+{
+    var cs = "Data Source=" + latinFile;
+    TypedIndexTests.CreateLocalized(cs, 1031);
+    TypedIndexTests.CheckLocalized(cs);
+    using var engine = new SqlCeEngine(cs);
+    Check(engine.Verify(VerifyOption.Enhanced), "Localized keys after update.");
+}
+finally { if (args.Length == 0) File.Delete(latinFile); }
 
 string typedFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".typed-managed.sdf";
 try

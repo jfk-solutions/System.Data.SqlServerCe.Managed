@@ -681,7 +681,8 @@ Write-Output 'Native change tracking metadata, context and tombstones passed.'
 
 Add-Type -Path "$PSScriptRoot/TypedIndexTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
-[TypedIndexTests]::CreateLocalized("Data Source=$Database.localized.sdf")
+[TypedIndexTests]::CreateLocalized("Data Source=$Database.localized.sdf", 1033)
+[TypedIndexTests]::CheckLocalized("Data Source=$Database.latin.sdf")
 [TypedIndexTests]::CheckLocalized("Data Source=$Database.localized.sdf")
 [TypedIndexTests]::Check("Data Source=$Database.typed-managed.sdf")
 [TypedIndexTests]::Create("Data Source=$Database.typed-native.sdf")

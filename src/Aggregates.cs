@@ -90,7 +90,7 @@ internal sealed partial class Statement
             {
                 object best = DBNull.Value;
                 foreach (var value in values)
-                    if (best is DBNull || (Function == "MAX" ? Compare(value, best) > 0 : Compare(value, best) < 0))
+                    if (best is DBNull || (Function == "MAX" ? Compare(value, best, Result.LatinSort) > 0 : Compare(value, best, Result.LatinSort) < 0))
                         best = value;
                 return best;
             }
@@ -172,7 +172,7 @@ internal sealed partial class Statement
         }
     }
 
-    sealed class GroupPlan(Field[] input, int[] keys)
+    sealed class GroupPlan(Field[] input, int[] keys, bool latin)
     {
         readonly List<Aggregate> aggregates = [];
         internal readonly Field[] Keys = keys.Select(i => input[i]).ToArray();
@@ -213,7 +213,7 @@ internal sealed partial class Statement
                 yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
                 yield break;
             }
-            foreach (var group in source.GroupBy(row => keys.Select(i => row.Values[i]).ToArray(), new ValueComparer()))
+            foreach (var group in source.GroupBy(row => keys.Select(i => row.Values[i]).ToArray(), new ValueComparer(latin)))
                 yield return Project(group.Key, group);
         }
     }

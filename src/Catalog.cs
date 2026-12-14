@@ -219,32 +219,8 @@ internal sealed partial class Sdf
         return record;
     }
 
-    static byte[] CatalogSortKey(string name)
-    {
-        // CE 4 primary weights in printable ASCII order, with lowercase folded to uppercase.
-        ReadOnlySpan<ushort> weights = [
-            0x0702, 0x071c, 0x071d, 0x071f, 0x0721, 0x0723, 0x0725, 0x0680,
-            0x0727, 0x072a, 0x072d, 0x0803, 0x072f, 0x0682, 0x0733, 0x0735,
-            0x0d03, 0x0d1a, 0x0d1c, 0x0d1e, 0x0d20, 0x0d22, 0x0d24, 0x0d26,
-            0x0d28, 0x0d2a, 0x0737, 0x073a, 0x080e, 0x0812, 0x0814, 0x073c,
-            0x073e, 0x0e02, 0x0e09, 0x0e0a, 0x0e1a, 0x0e21, 0x0e23, 0x0e25,
-            0x0e2c, 0x0e32, 0x0e35, 0x0e36, 0x0e48, 0x0e51, 0x0e70, 0x0e7c,
-            0x0e7e, 0x0e89, 0x0e8a, 0x0e91, 0x0e99, 0x0e9f, 0x0ea2, 0x0ea4,
-            0x0ea6, 0x0ea7, 0x0ea9, 0x073f, 0x0741, 0x0742, 0x0743, 0x0744,
-            0x0748, 0x074a, 0x074c, 0x074e, 0x0750
-        ];
-        var key = new List<byte> { 0x45, 0x71 };
-        foreach (char ch in name.TrimEnd(' '))
-        {
-            if (ch is < ' ' or > '~') throw new NotSupportedException("Unsupported index sort weight.");
-            int offset = ch >= '{' ? ch - '{' + 65 : char.ToUpperInvariant(ch) - ' ';
-            ushort weight = weights[offset];
-            key.Add((byte)(weight >> 8));
-            key.Add((byte)weight);
-        }
-        key.AddRange([1, 1, 1, 1, 0]);
-        return key.ToArray();
-    }
+    static byte[] CatalogSortKey(string name) =>
+        TextKey(name, false) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
 
     List<(int Pointer, byte[] Key)> CatalogEntries(List<int> pointers)
     {

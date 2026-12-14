@@ -11,6 +11,7 @@ internal sealed partial class Sdf
     readonly Dictionary<int, int> offsets = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
+    internal bool LatinSort => Int(pages[0], 40) is 1031 or 1033;
     internal byte[] Image { get; private set; }
 
     readonly PageCipher? cipher;
@@ -235,7 +236,8 @@ internal sealed partial class Sdf
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
             .OrderBy(r => Short(r, 25))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
-                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r))).ToArray();
+                (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r),
+                LatinSort)).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
         {
             Name = name, Pointers = pointers,

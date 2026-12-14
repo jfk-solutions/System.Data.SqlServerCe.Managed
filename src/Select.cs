@@ -83,12 +83,11 @@ internal sealed partial class Statement
         }
     }
 
-    static int Compare(object a, object b)
+    static int Compare(object a, object b, bool latin)
     {
         if (a is DBNull) return b is DBNull ? 0 : -1;
         if (b is DBNull) return 1;
-        if (a is string x && b is string y)
-            return StringComparer.OrdinalIgnoreCase.Compare(x.TrimEnd(' '), y.TrimEnd(' '));
+        if (a is string x && b is string y) return Sdf.CompareText(x, y, latin);
         if (a is Guid left && b is Guid right) return new SqlTypes.SqlGuid(left).CompareTo(new SqlTypes.SqlGuid(right));
         if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
         return ((IComparable)a).CompareTo(b);
@@ -217,7 +216,7 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(int index, bool negate)
+        internal Test Membership(int index, bool negate, bool latin)
         {
             if (!correlated) Choices = Choices.ToArray();
             return row =>
@@ -227,7 +226,7 @@ internal sealed partial class Statement
                 foreach (object choice in Choices)
                 {
                     if (row[index] is DBNull || choice is DBNull) result = null;
-                    else if (Compare(row[index], choice) == 0) return !negate;
+                    else if (Compare(row[index], choice, latin) == 0) return !negate;
                 }
                 return result;
             };
@@ -354,8 +353,8 @@ internal sealed partial class Statement
             {
                 if (row[i] is DBNull) return null;
                 object low = lower(row), high = upper(row);
-                bool? above = low is DBNull ? null : Compare(row[i], low) >= 0;
-                bool? below = high is DBNull ? null : Compare(row[i], high) <= 0;
+                bool? above = low is DBNull ? null : Compare(row[i], low, column.LatinSort) >= 0;
+                bool? below = high is DBNull ? null : Compare(row[i], high, column.LatinSort) <= 0;
                 return (above & below) ^ negate;
             };
         }
@@ -382,7 +381,7 @@ internal sealed partial class Statement
                 query.Choices = choices;
             }
             Require(")");
-            return query.Membership(i, negate);
+            return query.Membership(i, negate, db.LatinSort);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -393,7 +392,7 @@ internal sealed partial class Statement
         {
             object right = operand(row);
             if (row[i] is DBNull || right is DBNull) return null;
-            int cmp = Compare(row[i], right);
+            int cmp = Compare(row[i], right, column.LatinSort);
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
@@ -449,7 +448,7 @@ internal sealed partial class Statement
         }
         if (keys.Count > 0 || projection.Any(p => p.Function != null))
         {
-            var plan = new GroupPlan(source.Fields, keys.ToArray());
+            var plan = new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort);
             foreach (var item in projection)
             {
                 var (index, column) = plan.Bind(item);
@@ -494,7 +493,8 @@ internal sealed partial class Statement
                 int index = alias < 0 ? Resolve(source.Fields, item) : indices[alias];
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
-                var comparer = Comparer<object>.Create(desc ? (a, b) => Compare(b, a) : Compare);
+                bool latin = db.LatinSort;
+                var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, latin) : Compare(a, b, latin));
                 sorted = sorted == null ? rows.OrderBy(r => r.Values[index], comparer)
                     : sorted.ThenBy(r => r.Values[index], comparer);
             } while (Take(","));
@@ -511,7 +511,7 @@ internal sealed partial class Statement
         {
             if (indices.Count != 1) throw Syntax();
             var projected = rows.Select(row => new[] { row.Values[indices[0]] });
-            if (distinct) projected = projected.Distinct(new ValueComparer());
+            if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
             query.Choices = projected.Take(limit).Select(values => values[0]);
             return result;
         }
@@ -529,7 +529,7 @@ internal sealed partial class Statement
             result.ExtendedProperties["Binding"] = binding;
         }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
-        var seen = distinct ? new HashSet<object[]>(new ValueComparer()) : null;
+        var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.LatinSort)) : null;
         if (limit == 0) return result;
         foreach (var row in rows)
         {
@@ -543,16 +543,20 @@ internal sealed partial class Statement
         return result;
     }
 
-    sealed class ValueComparer : IEqualityComparer<object[]>
+    sealed class ValueComparer(bool latin) : IEqualityComparer<object[]>
     {
         public bool Equals(object[]? a, object[]? b) => a != null && b != null &&
-            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second) == 0);
+            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second, latin) == 0);
 
         public int GetHashCode(object[] values)
         {
             var hash = new HashCode();
             foreach (var value in values)
-                if (value is string text) hash.Add(text.TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
+                if (value is string text)
+                {
+                    if (latin && Sdf.TextKey(text, true) is { } key) hash.AddBytes(key);
+                    else hash.Add(text.TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
+                }
                 else hash.Add(StructuralComparisons.StructuralEqualityComparer.GetHashCode(value));
             return hash.ToHashCode();
         }

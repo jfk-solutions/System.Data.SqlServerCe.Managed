@@ -262,7 +262,8 @@ internal sealed partial class Sdf
     internal static byte[] KeyPart(object value, Column column)
     {
         if (value is DBNull) return [5];
-        if (value is string text) return text.TrimEnd(' ').Length == 0 ? [0x45, 0x70] : CatalogSortKey(text);
+        if (value is string text) return TextKey(text, column.LatinSort)
+            ?? throw new NotSupportedException("Unsupported index sort weight.");
         if (value is Guid guid)
         {
             // SQL GUID comparison starts with the node, then the clock sequence.
