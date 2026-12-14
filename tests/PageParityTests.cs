@@ -69,10 +69,68 @@ public static class PageParityTests
                 }
                 File.Copy(target, path + ".stats");
             }
-            Write(target, encrypted, CommitMode.Immediate, operation);
+            Write(target, encrypted, CommitMode.Immediate, operation, false,
+                operation == Operation.Update || operation == Operation.Delete);
         }
         File.Copy(path, path + ".deferred.sdf");
         Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, Operation.Delete);
+    }
+
+    // Before last close, the native update changes three header fields.
+    // Test both directions of a partial publication and damaged selectors
+    // independently of the final close-time counters.
+    public static void CheckImmediateHeader(string path, bool encrypted)
+    {
+        byte[] before = File.ReadAllBytes(path);
+        byte[] after = File.ReadAllBytes(path + ".Update.sdf.committed");
+        if (before.Length != after.Length) throw new Exception("Unexpected growth.");
+        for (int i = 0; i < 4096; i++)
+            if (i >= 4 && (i < 8 || i >= 16) && (i < 44 || i >= 48) && before[i] != after[i])
+                throw new Exception("Unexpected immediate header change at " + i);
+        string input = path + ".immediate.sdf";
+        string output = path + ".immediate-repair.sdf";
+        string cs = Connection(input, encrypted);
+        try
+        {
+            for (int test = 0; test < 10; test++)
+            {
+                byte[] mixed = (byte[])after.Clone();
+                switch (test)
+                {
+                    case 0: Array.Copy(before, mixed, 4096); break;
+                    case 1: Array.Copy(before, 48, mixed, 48, 4096 - 48); break;
+                    case 2: Array.Copy(before, 512, mixed, 512, 4096 - 512); break;
+                    case 3: Array.Copy(before, 4, mixed, 4, 4096 - 4); break;
+                    case 4: Array.Copy(before, 44, mixed, 44, 4096 - 44); break;
+                    case 5: Array.Copy(before, mixed, 4); break;
+                    case 6: Array.Copy(before, 8, mixed, 8, 8); break;
+                    case 7: mixed[45] ^= 8; break;
+                    case 8: mixed[9] ^= 4; break;
+                    case 9: mixed[45] ^= 8; mixed[9] ^= 4; break;
+                }
+                File.WriteAllBytes(input, mixed);
+                using (var engine = new SqlCeEngine(cs))
+                {
+                    bool valid = test <= 2;
+                    if (engine.Verify(VerifyOption.Enhanced) != valid)
+                        throw new Exception("Immediate verification case " + test);
+                    if (valid)
+                    {
+                        CheckLabel(cs, test == 0 ? "ABC" : "DEF");
+                        continue;
+                    }
+                    CheckOpenFailure(cs, input, 25017);
+                    engine.Repair(Connection(output, encrypted), RepairOption.RecoverAllPossibleRows);
+                    CheckLabel(Connection(output, encrypted), "DEF");
+                    File.Delete(output);
+                    byte[] source = File.ReadAllBytes(input);
+                    if (source.Length != mixed.Length) throw new Exception("Source length changed.");
+                    for (int i = 0; i < source.Length; i++)
+                        if (source[i] != mixed[i]) throw new Exception("Recovery touched source.");
+                }
+            }
+        }
+        finally { File.Delete(input); File.Delete(output); }
     }
 
     // Mix a prefix of the committed CE header with the preceding generation.
@@ -271,7 +329,7 @@ public static class PageParityTests
         }
     }
 
-    public static void Write(string path, bool encrypted, CommitMode mode, Operation operation, bool seedWide = false)
+    public static void Write(string path, bool encrypted, CommitMode mode, Operation operation, bool seedWide = false, bool captureCommit = false)
     {
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
@@ -336,6 +394,14 @@ public static class PageParityTests
                 }
                 if (command.ExecuteNonQuery() != 1) throw new Exception("Missing row.");
                 tx.Commit(mode);
+                // The native last close persists additional runtime counters.
+                // Capture the bytes visible immediately after Commit returns.
+                if (captureCommit)
+                {
+                    using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (var output = new FileStream(path + ".committed", FileMode.CreateNew, FileAccess.Write))
+                        file.CopyTo(output);
+                }
             }
         }
     }

@@ -93,6 +93,11 @@ static class RepairTests
         torn.CopyTo(duplicate, 0);
         Array.Copy(torn, root * 4096, duplicate, torn.Length, 4096);
         Reject(duplicate);
+        // Bad pointer and bad checksum together provide no evidence for
+        // either candidate. An explicit salvage must leave this file alone.
+        byte[] unknown = torn.ToArray();
+        unknown[45] ^= 8;
+        Reject(unknown);
         byte[] badMap = torn.ToArray();
         badMap[map * 4096] ^= 1;
         Reject(badMap);

@@ -54,17 +54,34 @@ internal sealed partial class Sdf
 
         long counter = ReadInt64LittleEndian(first[8..]);
         int address = Int(first, 44) & Mask;
-        if (prior == 0 || revision - previous != 1 ||
-            (address != newest && address != prior) || (counter != revision && counter != previous))
+        if (prior == 0 || revision - previous != 1)
             throw new InvalidDataException("No matching pair of recovery roots.");
 
         var candidate = bytes.Fork();
-        Sdf ReadGeneration(int root, long version)
+        uint SetSelector(int root, long version)
         {
             var header = candidate.WritePage(0);
             WriteInt64LittleEndian(header[8..], version);
             WriteInt32LittleEndian(header[44..], (Int(header, 44) & ~Mask) | root);
-            WriteUInt32LittleEndian(header, Checksum(header));
+            return Checksum(header);
+        }
+
+        // If a torn field no longer names either generation, require the
+        // original checksum to identify one complete reconstructed header.
+        // Never infer encryption metadata or accept two possible matches.
+        if ((address != newest && address != prior) || (counter != revision && counter != previous))
+        {
+            uint stored = ReadUInt32LittleEndian(first);
+            bool matchesPrior = stored == SetSelector(prior, previous);
+            bool matchesNewest = stored == SetSelector(newest, revision);
+            if (matchesPrior == matchesNewest)
+                throw new InvalidDataException("No unique header checksum for recovery.");
+        }
+
+        Sdf ReadGeneration(int root, long version)
+        {
+            uint checksum = SetSelector(root, version);
+            WriteUInt32LittleEndian(candidate.WritePage(0), checksum);
             var database = new Sdf(candidate, options);
             if (!database.pages.TryGetValue(1027, out var catalogRoot) || Int(catalogRoot, 4) >> 20 != 3 ||
                 database.catalog.Count != Int(catalogRoot, 388))

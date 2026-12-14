@@ -116,6 +116,7 @@ internal static class PageComparison
 
     internal static void Check(string path, bool encrypted, bool engineDefault = false)
     {
+        PageParityTests.CheckImmediateHeader(path, encrypted);
         PageParityTests.CheckInterruptedHeader(path, encrypted);
         string copy = path + ".managed.sdf";
         var cases = Enum.GetValues<Operation>().Select(op => (op, CommitMode.Immediate))
@@ -130,6 +131,12 @@ internal static class PageComparison
             if (BitConverter.ToInt32(actual, 184) != (engineDefault ? 4 : encrypted ? 3 : 0))
                 throw new Exception("Unexpected encryption mode.");
             var expected = File.ReadAllBytes(path + suffix);
+            if (mode == CommitMode.Immediate && operation is Operation.Update or Operation.Delete)
+            {
+                var immediate = File.ReadAllBytes(path + suffix + ".committed");
+                if (!actual.AsSpan().SequenceEqual(immediate))
+                    throw new Exception($"Immediate {operation} differed before native close.");
+            }
             int added = PageParityTests.AddedPages(operation);
             if (added != 0)
             {
