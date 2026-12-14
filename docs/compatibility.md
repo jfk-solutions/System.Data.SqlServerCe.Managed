@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The [mixed numeric suite](../tests/NumericComparison.cs) runs 372 expressions on CE 4 and the managed provider. It compares values, result types, schema precision and scale for successful queries and native error numbers for rejected expressions. Inputs include numeric(38,30), numeric(38,4), integer types, bit, money, real, float and Unicode text. The suite also compares binary casts, datetime ticks and floating-point bit patterns. A numeric cast to varbinary(19) can lose the most significant magnitude byte. This conversion is distinct from SDF row storage.
+
+For mixed bigint expressions the scale reported in the schema can differ from the returned scale. Adding a bigint value of 2 to numeric(38,30) reports scale 18 and returns 30 fractional digits in the tested case. Multiplication rounds at the result scale. Division truncates and can raise 25901 when the scaled numerator overflows.
+
+[Window tests](../tests/WindowTests.cs) cover high-precision rolling SUM and AVG, partition totals, tied order keys, MIN, MAX, LAG, NULL and overflow. Window syntax is a managed extension. The Windows test reads a persisted sliding sum of 0.000000000000000000000000000001 with the native provider.
+
 The [numeric comparison](../tests/AlterColumnTests.cs) writes indexed numeric(38,30) values one unit apart in the last fractional digit. Both providers read each other's files. The tests cover SQL literals, SqlDecimal parameters, filtered and ordered reads, updates to other fields, transaction rollback, cursor updates, inserts and deletes. They compare SUM, AVG, MIN, MAX, the four basic arithmetic operations, ABS, SIGN, CEILING, FLOOR, ROUND, truncation and conversions to text, money and bigint. Assignments that exceed the tested target precision raise 25901.
 
 [Tracked DDL tests](../tests/TrackingTests.cs) exercise a primary key and a ROWGUIDCOL tracking key in both file directions. With primary-key tracking, adding or dropping a primary key fails with CE error 28605. With GUID tracking the primary key can be replaced. Both modes allow changing a user column from int to bigint and replacing its default. The tests verify rollback, preserved insert sequence numbers and the keys decoded from subsequent delete tombstones. Direct changes to internal tracking columns remain restricted in the managed provider.
@@ -158,7 +164,7 @@ The public contract matches 712 of 849 entries with 137 missing and no extras. T
 
 Paging tests compare named and positional parameters, constant arithmetic, DISTINCT, grouped results, subqueries, invalid counts and updates through a scrollable page.
 
-Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, general implicit type conversions and high-precision conversions in mixed expressions and window functions.
+Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, implicit conversions between unrelated types and untested precision and scale combinations.
 
 Grouped queries can combine scalar functions and arithmetic with aggregates in the SELECT list and HAVING clause. Computed grouping keys are matched by expression structure and resolved column identity. Tests cover multiple keys, equivalent qualified references, NULL keys, repeated columns and rejected partial matches. The differential tests cover NULL inputs, empty groups, explicit ALL, grouped columns inside functions, and errors for nested aggregates and aggregates in WHERE.
 

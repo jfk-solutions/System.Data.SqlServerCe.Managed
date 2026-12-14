@@ -162,6 +162,8 @@ while (reader.Read()) Console.WriteLine(reader.GetSqlDecimal(0));
 
 With a `numeric(38,30)` column, GetValue, GetDecimal and ExecuteScalar can throw OverflowException even for small values because the declared scale exceeds 28. A string parameter can also overflow during binding. The [precision tests](tests/AlterColumnTests.cs) demonstrate typed parameters, cursor writes and rollback.
 
+Mixed numeric arithmetic and casts are checked against [372 CE 4 expressions](tests/NumericComparison.cs). Use the returned `SqlDecimal.Scale` when formatting a value. The schema scale can differ for expressions involving bigint. Windowed SUM and AVG use the same exact decimal accumulator as grouped queries. Sliding frames retain fractional digits when earlier rows leave the frame.
+
 WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries), LIKE, IS NULL and grouped NOT, AND and OR with SQL three-valued logic. LIKE accepts % and _ wildcards and a single ESCAPE character. Brackets are literal and trailing spaces count. Matching uses invariant case folding and does not yet reproduce every database collation.
 
 Use named parameters such as `@id` or positional `?` markers in a single command. Named parameters can be reused. Size limits the bound text or binary value while retaining the original Value. Only input parameters are supported.
