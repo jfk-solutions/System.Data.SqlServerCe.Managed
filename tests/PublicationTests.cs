@@ -31,7 +31,10 @@ internal static class PublicationTests
         Console.ReadLine();
     }
 
-    static Process Start(string path, int interval = 60)
+    static Process Start(string path, int interval = 60) =>
+        StartWorker("--publication-worker", path, interval.ToString());
+
+    internal static Process StartWorker(params string[] args)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath!)
         {
@@ -40,13 +43,11 @@ internal static class PublicationTests
         };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             info.ArgumentList.Add(typeof(PublicationTests).Assembly.Location);
-        info.ArgumentList.Add("--publication-worker");
-        info.ArgumentList.Add(path);
-        info.ArgumentList.Add(interval.ToString());
+        foreach (var argument in args) info.ArgumentList.Add(argument);
         return Process.Start(info) ?? throw new Exception("Cannot start publication worker.");
     }
 
-    static void Expect(Process worker, string expected)
+    internal static void Expect(Process worker, string expected)
     {
         string? actual = worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         if (actual != expected) throw new Exception($"Expected worker state {expected}, got {actual ?? "EOF"}.");

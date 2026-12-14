@@ -111,6 +111,19 @@ The switch is process-wide and off by default. Keep other writers, replacements 
 
 A write or readback failure faults the session. Close it and check the file before reuse. **A power loss can still tear the header.** Caches can mask missing writes and a successful readback cannot establish sector atomicity. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) inject a damaged page and a short header write in all three encryption settings. They also compare successful output with staged publication across repeated changes, rollback and deferred writes. Native CE verifies, reads and writes the results.
 
+### Process termination during publication
+
+The [shadow worker](../tests/ShadowCommitTests.cs) pauses inside the file write and the parent kills the process before the transaction returns. Each test uses a new copy, reads every row after reopening and checks the resulting database with enhanced verification. Run `dotnet run -c Release --project tests -- --shadow` to repeat all four cases for plaintext and both encryption modes.
+
+| Last bytes flushed before termination | Result for the 256-row fixture |
+| --- | --- |
+| First 256 bytes of an inactive page | Previous generation |
+| All relocated pages, before the header switch | Previous generation |
+| First four bytes of the new header | Verification failed. Explicit salvage into a separate file recovered the update. |
+| All 512 bytes of the header switch | Updated generation, even though the caller did not receive confirmation |
+
+A caller that loses the connection during commit must check the data before retrying. These tests force specific bytes through the file system and terminate the writer process. They leave the OS and storage controller running.
+
 ## Interrupted headers
 
 We captured Microsoft SQL CE 4 files immediately after `Commit(CommitMode.Immediate)` while the connection was still open. In a fixed-length update the previous data remained readable with the old header. The new image changed a data page, a secondary map and the root map. Only three header fields changed, the checksum at offset 0, the revision at 8 and the root address at 44. The final close changed activity counters starting at offset 512 and recomputed the checksum. These snapshots show file contents at each boundary. They cannot establish the order of device writes.

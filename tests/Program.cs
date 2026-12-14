@@ -36,6 +36,12 @@ if (args is ["--large-write"])
     return;
 }
 
+if (args is ["--shadow-worker", var shadowPath, var encryption, var phase])
+{
+    ShadowCommitTests.Worker(shadowPath, int.Parse(encryption), phase);
+    return;
+}
+
 if (args is ["--shadow"])
 {
     ShadowCommitTests.Run(null);

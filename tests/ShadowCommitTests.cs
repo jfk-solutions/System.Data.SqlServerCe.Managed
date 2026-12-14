@@ -5,13 +5,103 @@ internal static class ShadowCommitTests
 {
     const string Switch = "System.Data.SqlServerCe.Managed.InPlaceShadowCommits";
 
+    const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly string[] Modes = ["", ";Password=Shadow123", ";Password=Shadow123;Encryption Mode=Engine Default"];
+
+    static object Shared(SqlCeConnection db)
+    {
+        var session = db.GetType().GetField("file", Flags)!.GetValue(db)!;
+        return session.GetType().GetField("Shared", Flags)!.GetValue(session)!;
+    }
+
     // A staged replacement closes the original stream. Check the handle so
     // this test cannot silently pass by falling back on every transaction.
     static FileStream Handle(SqlCeConnection db)
     {
-        static object Get(object owner, string name) =>
-            owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
-        return (FileStream)Get(Get(Get(db, "file"), "Shared"), "Stream");
+        var shared = Shared(db);
+        return (FileStream)shared.GetType().GetField("Stream", Flags)!.GetValue(shared)!;
+    }
+
+    static T Inject<T>(SqlCeConnection db, Func<T> create) where T : FileStream
+    {
+        var shared = Shared(db);
+        Handle(db).Dispose();
+        var stream = create();
+        shared.GetType().GetField("Stream", Flags)!.SetValue(shared, stream);
+        return stream;
+    }
+
+    // Pause on a real file descriptor. The parent terminates this process
+    // without letting Commit return, or running rollback or close handlers.
+    sealed class InterruptedWrite(string path, string phase)
+        : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+    {
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Position != 0 && phase != "page")
+            {
+                base.Write(buffer);
+                return;
+            }
+            int length = phase switch { "page" => 256, "before" => 0, "torn" => 4, "published" => 512,
+                _ => throw new ArgumentException(phase) };
+            if (length != 0) base.Write(buffer[..length]);
+            base.Flush(true);
+            Console.WriteLine(phase);
+            Console.ReadLine();
+            throw new Exception("Worker resumed unexpectedly.");
+        }
+    }
+
+    internal static void Worker(string path, int encryption, string phase)
+    {
+        AppContext.SetSwitch(Switch, true);
+        using var db = new SqlCeConnection("Data Source=" + path + ";Mode=Exclusive" + Modes[encryption]);
+        db.Open();
+        using var stream = Inject(db, () => new InterruptedWrite(path, phase));
+        using var tx = db.BeginTransaction();
+        using var q = new SqlCeCommand("UPDATE Items SET V=99 WHERE Id=7", db, tx);
+        if (q.ExecuteNonQuery() != 1) throw new Exception("Missing interruption row.");
+        tx.Commit(CommitMode.Immediate);
+        throw new Exception("Unexpected staged fallback.");
+    }
+
+    static void Interrupt(string seed, string mode, string phase)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string result = path + ".repaired.sdf";
+        string Options(string file) => "Data Source=" + file + ";Mode=Exclusive" + mode;
+        File.Copy(seed, path);
+        try
+        {
+            using var worker = PublicationTests.StartWorker("--shadow-worker", path,
+                Array.IndexOf(Modes, mode).ToString(), phase);
+            try { PublicationTests.Expect(worker, phase); }
+            finally
+            {
+                if (!worker.HasExited) worker.Kill();
+                if (!worker.WaitForExit(10000)) throw new Exception("Worker did not terminate.");
+            }
+            using var engine = new SqlCeEngine(Options(path));
+            if (phase == "torn")
+            {
+                if (engine.Verify()) throw new Exception("Torn selector verified.");
+                engine.Repair(Options(result), RepairOption.RecoverAllPossibleRows);
+            }
+            string cs = Options(phase == "torn" ? result : path);
+            using var check = new SqlCeEngine(cs);
+            if (!check.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid interrupted image.");
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = new SqlCeCommand("SELECT Id, V FROM Items ORDER BY Id", db);
+            using var reader = q.ExecuteReader();
+            bool updated = phase is "torn" or "published";
+            for (int id = 1; id <= 256; id++)
+                if (!reader.Read() || reader.GetInt32(0) != id || reader.GetInt32(1) != (updated && id == 7 ? 99 : 0))
+                    throw new Exception($"Incorrect row {id} after interruption at {phase}.");
+            if (reader.Read()) throw new Exception("Unexpected row after interruption.");
+        }
+        finally { File.Delete(path); File.Delete(result); }
     }
 
     // Inject a write that reports success with incorrect contents. The
@@ -48,12 +138,7 @@ internal static class ShadowCommitTests
             using (var db = new SqlCeConnection(cs))
             {
                 db.Open();
-                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-                var session = db.GetType().GetField("file", flags)!.GetValue(db)!;
-                var shared = session.GetType().GetField("Shared", flags)!.GetValue(session)!;
-                Handle(db).Dispose();
-                using var fault = new DamagedWrite(path, header);
-                shared.GetType().GetField("Stream", flags)!.SetValue(shared, fault);
+                using var fault = Inject(db, () => new DamagedWrite(path, header));
                 using var tx = db.BeginTransaction();
                 using var q = new SqlCeCommand("UPDATE Items SET V=99 WHERE Id=7", db, tx);
                 if (q.ExecuteNonQuery() != 1) throw new Exception("Missing readback test row.");
@@ -86,7 +171,7 @@ internal static class ShadowCommitTests
         AppContext.TryGetSwitch(Switch, out bool original);
         try
         {
-            foreach (var mode in new[] { "", ";Password=Shadow123", ";Password=Shadow123;Encryption Mode=Engine Default" })
+            foreach (var mode in Modes)
             {
                 string path = prefix + ".shadow" + (mode == "" ? 0 : mode.Contains("Default") ? 4 : 3) + ".sdf";
                 string control = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -114,6 +199,8 @@ internal static class ShadowCommitTests
                     using (var file = new FileStream(path, FileMode.Append))
                         file.Write(new byte[65536]);
                     AppContext.SetSwitch(Switch, true);
+                    foreach (var phase in new[] { "page", "before", "torn", "published" })
+                        Interrupt(path, mode, phase);
                     CheckReadback(path, mode, false);
                     CheckReadback(path, mode, true);
                     File.Copy(path, control);
