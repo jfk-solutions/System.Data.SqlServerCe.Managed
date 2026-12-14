@@ -20,10 +20,12 @@ public class SqlCeDataReader : DbDataReader
     SqlCeConnection? session;
 
     SqlCeCommand? command;
+    bool tableDirect;
     internal bool ClosesConnection => close != null;
 
     internal void Attach(SqlCeConnection owner, SqlCeCommand source)
     {
+        tableDirect = source.CommandType == CommandType.TableDirect;
         if (session == owner && command == source) return;
         command?.Cursors.Remove(this);
         source.Cursors.Add(this, source);
@@ -59,9 +61,31 @@ public class SqlCeDataReader : DbDataReader
     public override int RecordsAffected => recordsAffected;
     public override int Depth => 0;
     public override int FieldCount => reader.FieldCount;
-    public override bool HasRows => this is SqlCeResultSet { Scrollable: false }
-        ? throw new InvalidOperationException("The cursor is not scrollable.")
-        : scan?.HasRows ?? stream?.HasRows ?? reader.HasRows;
+    public override bool HasRows
+    {
+        get
+        {
+            if (IsClosed) throw new InvalidOperationException("The reader is closed.");
+            if (!tableDirect && this is not SqlCeResultSet { Scrollable: true })
+                throw new InvalidOperationException("SQL Server Compact does not support calls to HasRows property if the underlying cursor is not scrollable.");
+
+            // CE probes the cursor and returns to the position before row one.
+            BeforeMove();
+            RefreshRows();
+            ResetReader();
+            if (stream != null)
+            {
+                lock (stream.Gate)
+                {
+                    stream = stream.Refresh(seeking: true);
+                    stream.Rewind();
+                    return stream.HasRows;
+                }
+            }
+            scan?.Rewind();
+            return scan?.HasRows ?? reader.HasRows;
+        }
+    }
     public override bool IsClosed => reader.IsClosed;
     object[]? streamed;
     private protected bool onRow, invalidAbsolute;
@@ -128,6 +152,9 @@ public class SqlCeDataReader : DbDataReader
 
     public override bool Read()
     {
+        if (IsClosed) throw new InvalidOperationException("The reader is closed.");
+        // SingleRow stops before moving off the returned record.
+        if (IsCommandBehavior(CommandBehavior.SingleRow) && (streamed != null || onRow)) return false;
         BeforeMove();
         if (scan != null || stream != null)
         {
@@ -165,16 +192,10 @@ public class SqlCeDataReader : DbDataReader
         AfterRead(found);
         return found;
     }
-    public override bool NextResult()
-    {
-        BeforeMove();
-        streamed = null;
-        scan?.Dispose();
-        scan = null;
-        stream = null;
-        onRow = false;
-        return reader.NextResult();
-    }
+    // CE supports one result per command. Probing for another preserves
+    // both the current row and the remaining records.
+    public override bool NextResult() => false;
+
     public override void Close()
     {
         if (reader.IsClosed) return;
@@ -198,11 +219,21 @@ public class SqlCeDataReader : DbDataReader
         command = null;
     }
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, false);
-    Column Metadata(int ordinal) => (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;
+    void CheckMetadata()
+    {
+        if (IsClosed || table.Columns.Count == 0) throw new InvalidOperationException("No column metadata is available.");
+    }
+
+    Column Metadata(int ordinal)
+    {
+        CheckMetadata();
+        return (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;
+    }
 
     public override DataTable GetSchemaTable()
     {
         if (IsClosed) throw new InvalidOperationException();
+        if (FieldCount == 0) return null!;
         var schema = new DataTable("SchemaTable");
         schema.Columns.Add("ColumnName", typeof(string));
         schema.Columns.Add("ColumnOrdinal", typeof(int));
@@ -276,7 +307,13 @@ public class SqlCeDataReader : DbDataReader
     public virtual SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
     public virtual SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
 
-    public override int GetOrdinal(string name) => reader.GetOrdinal(name);
+    public override int GetOrdinal(string name)
+    {
+        CheckMetadata();
+        ArgumentNullException.ThrowIfNull(name);
+        int index = table.Columns.IndexOf(name);
+        return index >= 0 ? index : throw new IndexOutOfRangeException(name);
+    }
     public override int GetValues(object[] values)
     {
         if (streamed == null) return Current.GetValues(values);
@@ -324,10 +361,15 @@ public class SqlCeDataReader : DbDataReader
         ? number.Value : streamed?[ordinal] ?? Current.GetValue(ordinal);
     public override string GetName(int index)
     {
+        CheckMetadata();
         string name = reader.GetName(index);
         return name.StartsWith('\0') ? table.Columns[index].Caption : name;
     }
-    public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
+    public override Type GetFieldType(int ordinal)
+    {
+        CheckMetadata();
+        return reader.GetFieldType(ordinal);
+    }
     public override string GetDataTypeName(int index) => Metadata(index).Code.ToString();
     public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)streamed[ordinal];
     public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)streamed[ordinal];

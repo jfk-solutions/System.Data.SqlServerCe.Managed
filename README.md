@@ -387,6 +387,8 @@ if (reader.Seek(DbSeekOptions.FirstEqual, 3) && reader.Read())
     Console.WriteLine(reader.GetString(1));
 ```
 
+Use `Read()` to test for a first row on a forward SQL reader. As in CE 4, `HasRows` throws on these readers and rewinds scrollable and table-direct cursors. `NextResult()` always returns false and leaves the cursor in place.
+
 For indexed table-direct commands, ExecuteReader reads one record at a time. Seek searches the stored keys without loading the preceding rows. This works with or without SetRange. With CommandBehavior.SingleRow, each successful seek allows one read. Outside a transaction the reader retains the committed database image and a list of the relevant index pages until closed.
 
 In a transaction, opening an indexed reader can rebuild pending index entries on the transaction's private image. This does not commit the transaction. Navigation checks for changes and uses the previous index key and row bookmark to resume. If a command deletes the target between Seek and Read, Read returns true and accessing the deleted value raises SqlCeException. The following Read can advance to the next key.

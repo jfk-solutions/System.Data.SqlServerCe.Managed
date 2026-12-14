@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+[Reader state tests](../tests/ReaderStateTests.cs) compare forward SQL, scrollable and table-direct cursors with CE 4. A forward SQL reader throws `InvalidOperationException` on `HasRows`, even for empty results. Scrollable and table-direct cursors rewind when asked for `HasRows`. `NextResult()` returns false without discarding the current or remaining rows. A `SingleRow` reader retains the first record after subsequent calls to `Read()` return false.
+
 The connection string builder now exposes an expandable type converter and descriptions for its 18 settings. Its complete constructor descriptor captures the connection string at conversion time, including any password. Keep serialized descriptors out of logs. The managed descriptions are in English. `SqlCeParameter.SqlDbType` carries the provider-specific type marker used by component tooling.
 
 Explicit salvage can rebuild plaintext files with an [erased header](storage.md#erased-header) when two consecutive generations validate. Shared tests compare all three repair policies and verify recovered rows, error codes and unchanged input bytes with a separate destination.

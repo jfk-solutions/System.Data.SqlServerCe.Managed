@@ -57,7 +57,7 @@ static class HeapReaderTests
             q.ExecuteNonQuery();
             q.CommandText = "SELECT Id FROM Entries";
             using (var empty = q.ExecuteReader())
-                Check(!empty.HasRows && !empty.Read(), "Empty scan.");
+                Check(!empty.Read(), "Empty scan.");
             const int count = 1000;
             using (var tx = db.BeginTransaction())
             {
@@ -86,7 +86,7 @@ static class HeapReaderTests
             q.CommandText = "SELECT Id AS K FROM Entries";
             using (var first = q.ExecuteReader(CommandBehavior.SingleRow | CommandBehavior.KeyInfo))
             {
-                Check(first.HasRows && first.GetName(0) == "K" && (bool)first.GetSchemaTable().Rows[0]["IsKey"],
+                Check(first.GetName(0) == "K" && (bool)first.GetSchemaTable().Rows[0]["IsKey"],
                     "Projected key metadata.");
                 Check(first.Read() && (int)first["K"] == first.GetInt32(0) && !first.Read(), "SingleRow scan.");
             }

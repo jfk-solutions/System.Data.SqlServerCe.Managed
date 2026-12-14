@@ -212,6 +212,13 @@ internal sealed partial class Sdf
 
         internal bool HasRows => start < end;
 
+        internal void Rewind()
+        {
+            next = start;
+            anchor = null;
+            Deleted = missingSeek = false;
+        }
+
         internal bool Seek(DbSeekOptions mode, object[] values)
         {
             int found = origin + cursor.Find(keys, mode, values);

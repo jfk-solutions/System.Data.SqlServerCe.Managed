@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--readers"])
+{
+    ReaderStateTests.Run();
+    return;
+}
+
 if (args is ["--hyphens"])
 {
     HyphenOrderTests.Run();
@@ -94,6 +100,7 @@ if (args is not ["--after-native", _])
         finally { if (args.Length == 0) File.Delete(updatePath); }
     }
 }
+ReaderStateTests.Run();
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
 ReplicationTests.Run();

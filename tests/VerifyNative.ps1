@@ -156,6 +156,10 @@ Add-Type -Path "$PSScriptRoot/CatalogPrefixTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [CatalogPrefixTests]::Verify("$Database.prefix.sdf")
 Write-Output 'Native wide catalog reads and transactional DDL passed.'
+Add-Type -Path "$PSScriptRoot/ReaderStateTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[ReaderStateTests]::Run()
+Write-Output 'Native forward, scrollable and table-direct reader states passed.'
 Add-Type -Path "$PSScriptRoot/DataDirectoryTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [DataDirectoryTests]::Run()
