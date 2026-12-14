@@ -45,6 +45,9 @@ public sealed partial class SqlCeConnection
         readonly string path;
         readonly bool writable;
         internal bool Writing;
+        // An explicit transaction publishes on a separate session. Leave its
+        // immutable snapshot for this connection's next normal refresh.
+        internal Sdf? LocalCommit;
         bool detached;
 
         internal Session(SharedFile shared, string path, string mode)
@@ -188,7 +191,8 @@ public sealed partial class SqlCeConnection
         var version = shared.Version;
         if (database!.Version == version) return;
         CheckSize(version.Base.Length);
-        database = new Sdf(version, settings);
+        var local = Interlocked.Exchange(ref file.LocalCommit, null);
+        database = local?.Version == version ? local : new Sdf(version, settings);
     }
 
     // Writer ownership belongs to the session, not a thread. A transaction

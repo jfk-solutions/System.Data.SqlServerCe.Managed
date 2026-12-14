@@ -438,6 +438,8 @@ public sealed partial class SqlCeConnection : DbConnection
         }
         else retry = PersistLocked(shared, next.Version, target, settings.FileMode, settings.FileAccessRetryTimeout);
         database = next;
+        if (parent?.file is { } session && session.Shared == shared)
+            Volatile.Write(ref session.LocalCommit, next);
         return retry;
     }
 }

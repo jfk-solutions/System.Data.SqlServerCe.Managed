@@ -122,7 +122,10 @@ static class HeapReaderTests
             // A second checkpoint must also compare a sparse original correctly.
             foreach (int id in new[] { 95, 750 })
             {
+                long begin = GC.GetAllocatedBytesForCurrentThread();
                 using var tx = db.BeginTransaction();
+                long refreshed = GC.GetAllocatedBytesForCurrentThread() - begin;
+                Check(refreshed < 64 * 1024, $"Reloaded the last local commit ({refreshed} bytes).");
                 using var change = new SqlCeCommand($"UPDATE Entries SET Payload='persisted' WHERE Id={id}", db, tx);
                 Check(change.ExecuteNonQuery() == 1, "Immediate single-row transaction.");
                 long start = GC.GetAllocatedBytesForCurrentThread();
