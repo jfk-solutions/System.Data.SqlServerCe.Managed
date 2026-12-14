@@ -1,4 +1,3 @@
-using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -62,18 +61,8 @@ internal sealed partial class Sdf
         if (value is string text && !column.Long && text.Length > column.Size / 2)
             throw new ArgumentException("Default value exceeds column size.");
 
-        // The third variable field contains the original expression, including
-        // quotes. Its high bit selects single-byte or UTF-16 storage.
-        bool narrow = expression.All(c => c <= 255);
-        var encoding = narrow ? Encoding.Latin1 : Encoding.Unicode;
-        byte[] bytes = encoding.GetBytes(expression + '\0');
-        int start = descriptor.Length;
-        Array.Resize(ref descriptor, start + bytes.Length);
-        bytes.CopyTo(descriptor, start);
+        AppendCatalogText(ref descriptor, 2, expression);
         descriptor[10] = 0;
-        if (narrow) descriptor[78] |= 128;
-        for (int i = 79; i <= 91; i += 2)
-            WriteUInt16LittleEndian(descriptor.AsSpan(i), checked((ushort)(descriptor.Length - 93)));
 
         // A separate kind-3 constraint points back to the column by name.
         string suffix = $"__{++objectId:X16}";
@@ -88,10 +77,7 @@ internal sealed partial class Sdf
         constraint[25] = constraint[26] = 255;
         constraint[61] = 3;
         constraint.AsSpan(65, 8).Fill(255);
-        constraint[92] |= 128;
-        start = constraint.Length;
-        Array.Resize(ref constraint, start + column.Name.Length + 1);
-        Encoding.ASCII.GetBytes(column.Name, constraint.AsSpan(start));
+        AppendCatalogText(ref constraint, 9, column.Name);
         catalog.Add(constraint);
         objectId += 3;
     }

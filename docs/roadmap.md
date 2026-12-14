@@ -72,6 +72,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare LIKE patterns and escapes, BETWEEN, grouped negation and NULL membership with native SELECT, UPDATE and DELETE.
 - [x] Compare correlated NOT EXISTS and LEFT OUTER JOIN on the same parent and child tables. Use EXISTS predicates in managed DML.
 - [x] Compare correlated IN and NOT IN against native CE with nested scopes, NULLs, empty results and MAX.
+- [x] Write Latin-1 and UTF-16 catalog names for tables, indexes, defaults and references. Check cascades and compaction across providers.
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).

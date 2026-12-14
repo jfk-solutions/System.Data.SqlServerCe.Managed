@@ -204,23 +204,35 @@ internal sealed partial class Sdf
         Store(index);
     }
 
-    static byte[] CatalogRecord(string owner, string name)
+    byte[] CatalogRecord(string owner, string name)
     {
         CatalogSortKey(owner);
         CatalogSortKey(name);
-        byte[] record = new byte[93 + owner.Length + name.Length + 2];
+        var record = new byte[93];
         record[4] = 38;
-        WriteUInt16LittleEndian(record.AsSpan(73), 0x8000);
-        WriteUInt16LittleEndian(record.AsSpan(75), (ushort)(0x8000 + owner.Length + 1));
-        for (int i = 77; i < 93; i += 2)
-            WriteUInt16LittleEndian(record.AsSpan(i), (ushort)(record.Length - 93));
-        Encoding.ASCII.GetBytes(owner, record.AsSpan(93));
-        Encoding.ASCII.GetBytes(name, record.AsSpan(94 + owner.Length));
+        AppendCatalogText(ref record, 0, owner);
+        AppendCatalogText(ref record, 1, name);
         return record;
     }
 
-    static byte[] CatalogSortKey(string name) =>
-        TextKey(name, false) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
+    // Every variable field independently selects Latin-1 or UTF-16LE.
+    // The directory stores byte offsets, including the terminating null.
+    static void AppendCatalogText(ref byte[] record, int field, string value)
+    {
+        bool narrow = value.All(ch => ch <= 255);
+        var encoding = narrow ? Encoding.Latin1 : Encoding.Unicode;
+        int start = record.Length;
+        int slot = 73 + 2 * field;
+        int length = encoding.GetByteCount(value) + (narrow ? 1 : 2);
+        Array.Resize(ref record, start + length);
+        encoding.GetBytes(value, record.AsSpan(start));
+        WriteUInt16LittleEndian(record.AsSpan(slot), checked((ushort)((start - 93) | (narrow ? 0x8000 : 0))));
+        for (int i = slot + 2; i < 93; i += 2)
+            WriteUInt16LittleEndian(record.AsSpan(i), checked((ushort)(record.Length - 93)));
+    }
+
+    byte[] CatalogSortKey(string name) =>
+        TextKey(name, LatinSort) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
 
     List<(int Pointer, byte[] Key)> CatalogEntries(List<int> pointers)
     {

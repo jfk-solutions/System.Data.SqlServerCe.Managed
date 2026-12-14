@@ -1,4 +1,3 @@
-using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -134,8 +133,7 @@ internal sealed partial class Sdf
             return;
         }
         var constraint = CatalogRecord(table, name);
-        start = constraint.Length;
-        Array.Resize(ref constraint, start + name.Length + 1);
+        AppendCatalogText(ref constraint, 5, name);
         constraint[8] = 128;
         constraint[9] = constraint[10] = 255;
         constraint[11] = 63;
@@ -145,10 +143,7 @@ internal sealed partial class Sdf
         constraint[25] = constraint[26] = 255;
         constraint[61] = key.Primary ? (byte)0 : (byte)1;
         constraint.AsSpan(65, 8).Fill(255);
-        constraint[84] |= 128;
-        Encoding.ASCII.GetBytes(name, constraint.AsSpan(start));
-        for (int i = 85; i <= 91; i += 2)
-            WriteUInt16LittleEndian(constraint.AsSpan(i), (ushort)(constraint.Length - 93));
+
         catalog.Add(constraint);
         objectId += 4;
     }

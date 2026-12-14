@@ -131,3 +131,7 @@ Fixed binary keys omit trailing zero padding. Variable binary keys preserve it. 
 For LCIDs 1031 and 1033, the provider generates two-byte primary weights and a separate accent level. A plain letter has accent weight 2. Trailing plain weights are omitted. An expansion such as ß contributes two primary weights. Precomposed Ä and A followed by U+0308 produce the same key. Prefix bounds end before the accent level. The implementation uses explicit CE weights to keep output independent of host ICU and Windows versions.
 
 Comparison probes covered Latin-1 and selected mixed strings in both locales, plus Latin Extended-A and selected combining marks in US English. Other scripts and locale-specific tailoring still need comparison. LIKE uses a separate matcher.
+
+### Catalog text storage
+
+Each variable catalog field tracks its own text encoding in the high bit of the corresponding directory entry. Latin-1 uses a set bit and a single zero terminator. UTF-16LE uses a clear bit and a two-byte terminator. Offsets count bytes from position 93. The same record can contain a wide owner name, a compressed column name and a wide default expression. Index constraints and foreign keys also carry encoded names in later fields.

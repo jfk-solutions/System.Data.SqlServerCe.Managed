@@ -51,6 +51,11 @@ public static class TypedIndexTests
             using (var q = c.CreateCommand())
             {
                 foreach (string sql in new[] {
+                    "CREATE TABLE [Ger\u00e4te_\u0141] ([Schl\u00fcssel] int NOT NULL, [Gr\u00f6\u00dfe] int DEFAULT 7, " +
+                        "CONSTRAINT [PK_\u010c] PRIMARY KEY ([Schl\u00fcssel]))",
+                    "CREATE TABLE [St\u00e4dte] ([Ort] int, CONSTRAINT [FK_\u010c] FOREIGN KEY ([Ort]) " +
+                        "REFERENCES [Ger\u00e4te_\u0141]([Schl\u00fcssel]) ON DELETE CASCADE)",
+                    "CREATE INDEX [IX_\u0141] ON [Ger\u00e4te_\u0141]([Gr\u00f6\u00dfe])",
                     "CREATE TABLE Labels (Title nvarchar(32), CONSTRAINT IXLabel PRIMARY KEY(Title))",
                     "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
                     "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')",
@@ -92,6 +97,16 @@ public static class TypedIndexTests
             }
             using (var q = c.CreateCommand())
             {
+                q.CommandText = "INSERT INTO [Ger\u00e4te_\u0141] ([Schl\u00fcssel]) VALUES (42)";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO [St\u00e4dte] VALUES (42)";
+                q.ExecuteNonQuery();
+                q.CommandText = "SELECT [Gr\u00f6\u00dfe] FROM [Ger\u00e4te_\u0141] WHERE [Schl\u00fcssel]=42";
+                if (!object.Equals(q.ExecuteScalar(), 7)) throw new Exception("Localized default.");
+                q.CommandText = "DELETE FROM [Ger\u00e4te_\u0141] WHERE [Schl\u00fcssel]=42";
+                q.ExecuteNonQuery();
+                q.CommandText = "SELECT COUNT(*) FROM [St\u00e4dte]";
+                if (!object.Equals(q.ExecuteScalar(), 0)) throw new Exception("Localized cascade.");
                 q.CommandText = "SELECT Title FROM Labels WHERE Title='STRASSE'";
                 if (!object.Equals(q.ExecuteScalar(), "Stra\u00dfe")) throw new Exception("Expanded sharp S.");
                 q.CommandText = "SELECT Title FROM Labels ORDER BY Title";

@@ -1,4 +1,3 @@
-using System.Text;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -37,9 +36,9 @@ internal sealed partial class Sdf
             ix.Parts.Select(p => p.Ordinal).SequenceEqual(target)) ??
             throw new ArgumentException("The referenced columns require a unique key.");
         var record = CatalogRecord(table, name);
-        int start = record.Length;
-        int parentAt = start + index.Name.Length + 1;
-        int parts = parentAt + index.Table.Length + 1;
+        AppendCatalogText(ref record, 6, index.Name);
+        AppendCatalogText(ref record, 7, index.Table);
+        int parts = record.Length;
         Array.Resize(ref record, parts + 20 * target.Length);
         record[8] = 128;
         record[9] = record[10] = 255;
@@ -51,12 +50,7 @@ internal sealed partial class Sdf
         record[61] = 2;
         record[65] = (byte)key.Delete;
         record[69] = (byte)key.Update;
-        record[86] |= 128;
-        WriteUInt16LittleEndian(record.AsSpan(87), (ushort)(0x8000 | (parentAt - 93)));
-        WriteUInt16LittleEndian(record.AsSpan(89), (ushort)(parts - 93));
         WriteUInt16LittleEndian(record.AsSpan(91), (ushort)(record.Length - 93));
-        Encoding.ASCII.GetBytes(index.Name, record.AsSpan(start));
-        Encoding.ASCII.GetBytes(index.Table, record.AsSpan(parentAt));
         for (int i = 0; i < target.Length; i++)
         {
             int id = columns.FindIndex(c => Same(c.Name, key.Columns[i]));
