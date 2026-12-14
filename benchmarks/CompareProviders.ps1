@@ -2,9 +2,11 @@
 param(
     [Parameter(Mandatory)][string]$Provider,
     [switch]$Features,
+    [switch]$Transactions,
     [ValidateRange(5000,1000000)][int[]]$Sizes = @(5000,50000,100000,1000000)
 )
 $ErrorActionPreference = 'Stop'
+if ($Features -and $Transactions) { throw 'Choose either -Features or -Transactions.' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ce-providers-" + [guid]::NewGuid())
 $native = Join-Path $root 'native'
 $project = Join-Path $PSScriptRoot 'Providers'
@@ -25,6 +27,11 @@ try {
     }
     $results = foreach ($name in 'CE4','Microsoft.Data.Sqlite','System.Data.SQLite','Managed') {
         $exe = if ($name -eq 'CE4') { "$native/Providers.exe" } else { "$project/bin/Release/net10.0/win-x86/Providers.exe" }
+        if ($Transactions) {
+            & $exe $name --transactions $root
+            if ($LASTEXITCODE) { throw "Transaction check failed for $name" }
+            continue
+        }
         if ($Features) {
             $library = if ($name -eq 'CE4') { "$native/System.Data.SqlServerCe.dll" }
                        else { "$project/bin/Release/net10.0/win-x86/System.Data.SqlServerCe.dll" }
@@ -63,7 +70,8 @@ try {
             $samples
         }
     }
-    if ($Features) { 'Provider,Feature,Outcome' } else { 'Provider,Rows,Run,Workload,Milliseconds' }
+    if ($Transactions) { 'Provider,Requested,Reported,PeerUpdate,PeerInsert' }
+    elseif ($Features) { 'Provider,Feature,Outcome' } else { 'Provider,Rows,Run,Workload,Milliseconds' }
     $results
 }
 finally {

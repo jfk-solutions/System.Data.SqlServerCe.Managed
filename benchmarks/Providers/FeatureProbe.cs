@@ -140,6 +140,73 @@ public static partial class Program
         });
     }
 
+    static void ProbeTransactions(string root)
+    {
+        string path = Path.Combine(root, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
+        using (var db = Connect(path))
+        using (var peer = Connect(path))
+        {
+            if (Ce)
+            {
+                using (var engine = new System.Data.SqlServerCe.SqlCeEngine(db.ConnectionString)) engine.CreateDatabase();
+                db.ConnectionString += ";Default Lock Timeout=200";
+                peer.ConnectionString += ";Default Lock Timeout=200";
+            }
+            db.Open();
+            Execute(db, "CREATE TABLE Entries (Id int NOT NULL PRIMARY KEY, V int NOT NULL)");
+            Execute(db, "INSERT INTO Entries VALUES(1,7)");
+            peer.Open();
+            if (Ce)
+            {
+                using (var typed = ((System.Data.SqlServerCe.SqlCeConnection)db).BeginTransaction())
+                {
+                    Console.WriteLine("{0},TypedDefault,{1},-,-", provider, typed.IsolationLevel);
+                    typed.Rollback();
+                }
+            }
+            foreach (string request in new[] { "Default", "Unspecified", "ReadCommitted", "RepeatableRead",
+                                                "Serializable", "ReadUncommitted", "Snapshot", "Chaos" })
+            {
+                DbTransaction tx;
+                try
+                {
+                    tx = request == "Default" ? db.BeginTransaction() :
+                        db.BeginTransaction((System.Data.IsolationLevel)Enum.Parse(typeof(System.Data.IsolationLevel), request));
+                }
+                catch (Exception e)
+                {
+                    if (!(e is ArgumentException || e is NotSupportedException || e is DbException)) throw;
+                    Console.WriteLine("{0},{1},{2},-,-", provider, request, e.GetType().Name);
+                    continue;
+                }
+                using (tx)
+                {
+                    Check(Convert.ToInt32(Scalar(db, "SELECT V FROM Entries WHERE Id=1", tx)) == 7);
+                    string update = TryPeerWrite(peer, "UPDATE Entries SET V=8 WHERE Id=1");
+                    string insert = TryPeerWrite(peer, "INSERT INTO Entries VALUES(2,9)");
+                    Console.WriteLine("{0},{1},{2},{3},{4}", provider, request, tx.IsolationLevel, update, insert);
+                    tx.Rollback();
+                }
+                Execute(db, "UPDATE Entries SET V=7 WHERE Id=1");
+                Execute(db, "DELETE FROM Entries WHERE Id=2");
+            }
+        }
+    }
+
+    static string TryPeerWrite(DbConnection db, string sql)
+    {
+        using (var cmd = Query(db, sql))
+        {
+            if (!Ce) cmd.CommandTimeout = 1;
+            try { Check(cmd.ExecuteNonQuery() == 1); return "Committed"; }
+            catch (System.Data.SqlServerCe.SqlCeLockTimeoutException) { return "LockTimeout"; }
+#if !NATIVE
+            catch (Microsoft.Data.Sqlite.SqliteException e) { if (e.SqliteErrorCode != 5) throw; return "Busy"; }
+            catch (System.Data.SQLite.SQLiteException e) { if ((int)e.ResultCode != 5) throw; return "Busy"; }
+#endif
+        }
+    }
+
     static void ProbeFeatures(string root)
     {
         string path = Path.Combine(root, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));

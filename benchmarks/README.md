@@ -107,3 +107,16 @@ For each provider the script starts a separate writer in its temporary directory
 [BulkCopy](BulkCopy/Program.cs) uses LINQ to DB 6.0.0 on .NET 10 x86 for all four providers. Each process loads one provider. The same 128 values are copied with a batch size of 32 using synchronous and asynchronous calls, explicit identity values and a transaction rollback. The test checks counts and sums before commit or rollback and the final row count afterward. These are correctness checks. The timed charts use prepared statements.
 
 The window probes compare all four output rows, including a tie and a second partition. The checks use the built-in functions and SQL dialect of the installed versions. A rejected statement only describes that particular syntax. The [CSV](../docs/features.csv) includes the provider and outcome of each probe. The result-set loop runs only on SQL CE and the SQLite backup and WAL probes run only on SQLite.
+
+## Transaction comparison
+
+Run the following command using the Windows prerequisites above.
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll -Transactions |
+    Set-Content -Encoding utf8 transactions.csv
+```
+
+The [observations](../docs/transactions.csv) record the requested isolation level and the level returned by the transaction, or the exception from BeginTransaction. Default calls DbConnection.BeginTransaction() with no arguments. TypedDefault checks the separate parameterless SqlCeConnection method. Dashes mark operations that were not attempted.
+
+For each accepted DbConnection request, one connection reads the value of an existing primary key in the transaction. A second connection attempts an autocommit update to that key and an insert at a different key. SQL CE uses a 200 ms lock timeout. SQLite commands use a one-second timeout with pooling disabled and no shared cache or WAL configuration. The first transaction rolls back before the next case. The tests distinguish peer write outcomes for these statements. They do not prove row-level locking or rule out every isolation anomaly.
