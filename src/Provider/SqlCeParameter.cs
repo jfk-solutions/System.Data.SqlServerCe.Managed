@@ -93,7 +93,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
             DbType.Binary => SqlDbType.VarBinary,
             DbType.String => SqlDbType.NVarChar,
             _ => Types.ContainsValue(value) ? Types.First(p => p.Value == value).Key :
-                throw new ArgumentException($"Unsupported DbType {value}.")
+                throw new ArgumentException($"No mapping exists from DbType {value} to a known SqlDbType.")
         };
     }
 

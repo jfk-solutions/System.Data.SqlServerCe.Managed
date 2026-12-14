@@ -92,6 +92,8 @@ public static class UnionTests
                     "CROSS APPLY (SELECT TOP(1) c.Id FROM Entries c WHERE c.Id=a.Qty ORDER BY c.Id) d " +
                     "WHERE b.Id=d.Id)", 2);
 #endif
+                Rows(q, "SELECT a.Id FROM Entries a WHERE 1 IN (SELECT d.V FROM " +
+                    "(SELECT a.Qty AS V UNION ALL SELECT 5 AS V) d)", 2);
                 Rows(q, "SELECT Id FROM Entries WHERE NULL IN (0,1)");
                 Rows(q, "SELECT Id FROM Entries WHERE 2 NOT IN (Qty,Id)");
                 Rows(q, "SELECT Id FROM Entries WHERE 1 IN (Qty,Id) ORDER BY Id", 1, 2);

@@ -204,9 +204,10 @@ internal sealed partial class Statement
         var (min, max) = name switch
         {
             "GETDATE" or "NEWID" => (0, 0),
-            "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
+            "SPACE" or "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
             "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" => (3, 3),
+            "STUFF" => (4, 4),
             "CHARINDEX" => (2, 3),
             "COALESCE" => (2, int.MaxValue),
             _ => MathArity(name) ?? throw new SqlCeException(new SqlCeError(25921, -2147217900,
@@ -256,6 +257,23 @@ internal sealed partial class Statement
         return BindFunction(op, operands);
     }
 
+    // Failed conversions yield an empty result. A negative argument yields SQL NULL.
+    static int? TextOffset(object value)
+    {
+        try
+        {
+            return value switch
+            {
+                string { Length: 0 } => 0,
+                string text => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : null,
+                byte[] bytes => (int)BinaryValue(bytes, new("", CeType.Int, 4, 0, true)),
+                _ => (int)Convert.ToDecimal(value, CultureInfo.InvariantCulture)
+            };
+        }
+        catch (OverflowException) { return null; }
+        catch (InvalidCastException) { return null; }
+    }
+
     BoundScalar BindFunction(string name, BoundScalar[] operands)
     {
         if (name == "COALESCE")
@@ -288,6 +306,11 @@ internal sealed partial class Statement
             object first = operands[0].Read(row);
             if (name == "ISNULL") return first is DBNull;
             if (first is DBNull) return DBNull.Value;
+            if (name == "SPACE")
+            {
+                if (TextOffset(first) is not int count) return "";
+                return count < 0 ? DBNull.Value : new string(' ', Math.Min(4000, count));
+            }
             if (name == "DATALENGTH") return first switch
             {
                 string s => s.Length * 2, byte[] bytes => bytes.Length, _ => operands[0].Column.Size
@@ -307,6 +330,20 @@ internal sealed partial class Statement
             object second = operands[1].Read(row);
             object third = operands.Length > 2 ? operands[2].Read(row) : 1;
             if (second is DBNull || third is DBNull) return DBNull.Value;
+            if (name == "STUFF")
+            {
+                if (TextOffset(second) is not int start || TextOffset(third) is not int length) return "";
+                if (start < 1 || start > text.Length || length < 0) return DBNull.Value;
+                object fourth = operands[3].Read(row);
+                if (fourth is DBNull) return DBNull.Value;
+                string insert = fourth is byte[] bytes
+                    ? (string)FromBytes(bytes, new("", CeType.NVarChar, 8000, 0, true))
+                    : Convert.ToString(fourth, CultureInfo.InvariantCulture)!;
+                int index = start - 1;
+                int end = index + Math.Min(length, text.Length - index);
+                if (text.Length - (end - index) + insert.Length > 4000) return "";
+                return string.Concat(text.AsSpan(0, index), insert, text.AsSpan(end));
+            }
             if (name == "REPLICATE")
             {
                 int count = Convert.ToInt32(second, CultureInfo.InvariantCulture);
@@ -326,7 +363,9 @@ internal sealed partial class Statement
                 int end = (int)Math.Clamp(start + length, begin, size);
                 return first is byte[] bytes ? bytes[begin..end] : text[begin..end];
             }
-            string other = Convert.ToString(second, CultureInfo.InvariantCulture)!;
+            string other = second is byte[] buffer
+                ? (string)FromBytes(buffer, new("", CeType.NVarChar, 8000, 0, true))
+                : Convert.ToString(second, CultureInfo.InvariantCulture)!;
             if (name == "CHARINDEX")
             {
                 int start = Math.Max(1, Convert.ToInt32(third, CultureInfo.InvariantCulture)) - 1;

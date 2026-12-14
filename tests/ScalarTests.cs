@@ -440,6 +440,26 @@ public static class ScalarTests
                     12, "a", "abc", DBNull.Value);
                 Row(q, "SELECT SUBSTRING('abc',0,2), SUBSTRING('abc',4,1), CHARINDEX('B','abc'), CHARINDEX('a','abc',2)",
                     "a", "", 2, 0);
+                Row(q, "SELECT CHARINDEX(0x6100,0x42004100), CHARINDEX('A',0x42006100)", 2, 2);
+                Row(q, "SELECT CAST('10:20:30:123' AS datetime), CAST('10:20:30:12' AS datetime)",
+                    new DateTime(1900, 1, 1, 10, 20, 30, 123), new DateTime(1900, 1, 1, 10, 20, 30, 13));
+                Row(q, "SELECT CASE WHEN '2026-06-01 10:00:00.500' > CAST('2026-06-01' AS datetime) THEN 1 ELSE 0 END", 1);
+                const string guid = "ab8c8210-89a8-4cae-9ef5-b4550c9df01f";
+                Row(q, "SELECT CASE WHEN '" + guid + "'=CAST('" + guid + "' AS uniqueidentifier) THEN 1 ELSE 0 END", 1);
+                try { new SqlCeParameter().DbType = System.Data.DbType.Time; throw new Exception("Accepted DbType.Time"); }
+                catch (ArgumentException e)
+                {
+                    Check(e.Message == "No mapping exists from DbType Time to a known SqlDbType.", e.Message);
+                }
+                Row(q, "SELECT SPACE(-1), SPACE(0), SPACE(2.8), SPACE(4001), SPACE(NULL), SPACE('x')",
+                    DBNull.Value, "", "  ", new string(' ', 4000), DBNull.Value, "");
+                Row(q, "SELECT SPACE(2147483648), STUFF('abc',2,'x','y'), STUFF(SPACE(4000),2,0,'a')", "", "", "");
+                Row(q, "SELECT STUFF('abc',2,1,'X'), STUFF('abc',2,0,'X'), STUFF('abc',2,2147483647,'X')",
+                    "aXc", "aXbc", "aX");
+                Row(q, "SELECT STUFF('abc',0,1,'X'), STUFF('abc',4,0,'X'), STUFF('abc',1,-1,'X'), STUFF('abc',1,1,NULL)",
+                    DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+                ScalarError(q, "STUFF('abc',1,1)", 25946, -2147217900, "STUFF", 4);
+                ScalarError(q, "SPACE()", 25946, -2147217900, "SPACE", 1);
                 Row(q, "SELECT REPLACE('aA','A','x'), LEN(REPLICATE('xyz',2000)), REPLICATE('x',-1)", "ax", 3999, DBNull.Value);
                 Row(q, "SELECT REPLACE(REPLICATE('a',100), 'a',REPLICATE('x',100))", DBNull.Value);
                 q.CommandText = "SELECT GETDATE(), NEWID(), NEWID()";

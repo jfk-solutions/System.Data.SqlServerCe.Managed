@@ -102,7 +102,7 @@ internal sealed partial class Statement
 
     Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
-        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.IsApply == true ? scope : null);
+        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
         string table = Identifier();
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
@@ -162,7 +162,21 @@ internal sealed partial class Statement
     {
         if (!binaryKey && a is byte[] x && b is byte[] y)
             return x.AsSpan().TrimEnd((byte)0).SequenceCompareTo(y.AsSpan().TrimEnd((byte)0));
+        if (a is DateTime && b is string) b = DateValue(b).Value;
+        if (b is DateTime && a is string) a = DateValue(a).Value;
+        if (a is Guid && b is string right) b = GuidOperand(right, false);
+        if (b is Guid && a is string left) a = GuidOperand(left, true);
         return Compare(a, b, latin);
+    }
+
+    static Guid GuidOperand(string text, bool first)
+    {
+        if (Guid.TryParse(text, out var guid)) return guid;
+        string left = first ? "nvarchar" : "uniqueidentifier";
+        string right = first ? "uniqueidentifier" : "nvarchar";
+        throw new SqlCeException(new SqlCeError(25955, -2147467259,
+            $"The data type is not valid for the boolean operation. [ Data type (if known) = {left},Data type (if known) = {right} ]",
+            [left, right, ""]));
     }
 
     static int Compare(object a, object b, bool latin)
@@ -341,12 +355,22 @@ internal sealed partial class Statement
 
     // Each subquery owns its bindings. A reference to a grandparent also marks
     // the intervening scope as correlated, so its results cannot be cached.
-    sealed class Subquery(Field[] outer, bool existence = false, bool apply = false)
+    sealed class Subquery(Field[] outer, bool existence = false, bool apply = false, Subquery? parent = null)
     {
         bool correlated;
         object[] current = [];
         internal readonly bool Existence = existence;
         internal readonly bool IsApply = apply;
+
+        // A derived SELECT has its own projection but inherits the enclosing
+        // subquery's outer row, including when it contains UNION branches.
+        internal Subquery DerivedScope() => new(outer, apply: true, parent: this);
+        object[] CurrentRow => parent?.CurrentRow ?? current;
+        void Correlate()
+        {
+            correlated = true;
+            parent?.Correlate();
+        }
 
         internal IEnumerable<Row> Apply(IEnumerable<Row> left, int localCount, int pad)
         {
@@ -378,11 +402,11 @@ internal sealed partial class Statement
             var fields = positions.Select((i, slot) => outer[i] with
             {
                 Scope = outer[i].Scope + 1,
-                OuterValue = () => used[slot] ? current[i] : DBNull.Value,
+                OuterValue = () => used[slot] ? CurrentRow[i] : DBNull.Value,
                 OnResolve = () =>
                 {
                     used[slot] = true;
-                    correlated = true;
+                    Correlate();
                     outer[i].OnResolve?.Invoke();
                 }
             });
@@ -392,7 +416,7 @@ internal sealed partial class Statement
                 var values = new object[row.Length + positions.Length];
                 row.CopyTo(values, 0);
                 for (int i = 0; i < positions.Length; i++)
-                    values[row.Length + i] = used[i] ? current[positions[i]] : DBNull.Value;
+                    values[row.Length + i] = used[i] ? CurrentRow[positions[i]] : DBNull.Value;
                 return values;
             }
             return ([.. localFields, .. fields], Expand);

@@ -57,6 +57,15 @@ internal sealed partial class Statement
         {
             text = text.Trim().Replace('T', ' ');
             if (text.Length == 0) return new SqlDateTime(0, 0);
+            // Style 114 uses a colon and an integer millisecond count.
+            int separator = text.LastIndexOf(':');
+            if (separator > 0 && text.AsSpan(0, separator).Count(':') == 2)
+            {
+                var milliseconds = text[(separator + 1)..];
+                if (milliseconds.Length is < 1 or > 3 || !milliseconds.All(char.IsAsciiDigit))
+                    throw InvalidDate(25941);
+                text = text[..separator] + "." + milliseconds.PadLeft(3, '0');
+            }
             if (!DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture,
                 DateTimeStyles.NoCurrentDateDefault, out date))
             {
