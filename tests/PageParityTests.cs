@@ -11,24 +11,48 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne }
 
     public static void Prepare(string path, bool encrypted)
     {
         Create(path, encrypted, 8);
-        Create(path + ".dense", encrypted, 156);
-        Create(path + ".full", encrypted, 155);
         foreach (Operation operation in Enum.GetValues(typeof(Operation)))
         {
             string target = path + "." + operation + ".sdf";
-            File.Copy(operation == Operation.Extend ? path + ".full" : IsDense(operation) ? path + ".dense" : path, target);
+            string source = Source(path, operation);
+            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation));
+            File.Copy(source, target);
             Write(target, encrypted, CommitMode.Immediate, operation);
         }
         File.Copy(path, path + ".deferred.sdf");
         Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, Operation.Delete);
     }
 
-    public static bool IsDense(Operation operation)
+    public static string Source(string path, Operation operation)
+    {
+        int count = InitialRows(operation);
+        return count == 8 ? path : path + "." + count;
+    }
+
+    public static bool IsAppend(Operation operation)
+    {
+        return operation == Operation.Append || operation == Operation.Extend ||
+            operation == Operation.Compress || operation == Operation.Recompress || operation == Operation.CompressOne;
+    }
+
+    public static int InitialRows(Operation operation)
+    {
+        switch (operation)
+        {
+            case Operation.Compress: return 369;
+            case Operation.Recompress: return 466;
+            case Operation.CompressOne: return 500;
+            case Operation.Extend: return 155;
+            default: return IsDense(operation) ? 156 : 8;
+        }
+    }
+
+    static bool IsDense(Operation operation)
     {
         return operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
     }
@@ -67,8 +91,11 @@ public static class PageParityTests
             using (var tx = db.BeginTransaction())
             using (var command = new SqlCeCommand("", db, tx))
             {
-                if (operation == Operation.Extend) command.CommandText = "INSERT INTO Entries VALUES (156,156,'ok')";
-                else if (operation == Operation.Append) command.CommandText = "INSERT INTO Entries VALUES (9,9,'ok')";
+                if (IsAppend(operation))
+                {
+                    int id = InitialRows(operation) + 1;
+                    command.CommandText = "INSERT INTO Entries VALUES (" + id + "," + id + ",'ok')";
+                }
                 else if (operation == Operation.DuplicateKey) command.CommandText = "INSERT INTO Entries VALUES (9,2,'ok')";
                 else if (operation == Operation.InsertFirst) command.CommandText = "INSERT INTO Entries VALUES (0,3,'ok')";
                 else if (operation == Operation.AppendPair)

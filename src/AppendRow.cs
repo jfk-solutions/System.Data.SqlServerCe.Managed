@@ -114,7 +114,12 @@ internal sealed partial class Sdf
                 }
                 if (at == 0 && depth != 0) return false;
                 if (duplicate && index.Unique) throw SqlCeException.Duplicate(index.Table, index.Name);
-                if (!TryInsertIndexSlot(planned, at, entryCount + i, pointer, key)) return false;
+                int count = entryCount + i;
+                if (!TryInsertIndexSlot(planned, at, count, pointer, key))
+                {
+                    if (at != count || !CompressLeaf(planned, count) ||
+                        !TryInsertIndexSlot(planned, at, count, pointer, key)) return false;
+                }
                 entries?.Insert(at, (pointer, key));
                 if (!duplicate && !index.Unique) newKeys++;
             }
@@ -220,6 +225,42 @@ internal sealed partial class Sdf
             if (order > 0 || order == 0 && (uint)candidate >= (uint)pointer) at = i;
         }
         return (at, duplicate);
+    }
+
+    // Before splitting a full leaf CE compresses the existing slots in
+    // place, then appends the incoming key without prefix compression.
+    static bool CompressLeaf(byte[] leaf, int count)
+    {
+        Span<byte> previous = stackalloc byte[Size];
+        int target = 32, previousLength = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var (_, start, end, oldPrefix) = IndexSlot(leaf, i, count, false);
+            int slot = Size - 2 * (i + 1);
+            int source = 32 + (Short(leaf, slot) >> 4);
+            var suffix = leaf.AsSpan(start, end - start);
+            if (oldPrefix > previousLength || oldPrefix + suffix.Length > Size)
+                throw new InvalidDataException("Invalid index prefix.");
+            int prefix = oldPrefix;
+            if (oldPrefix == 0 && i % 32 != 0)
+                prefix = SharedPrefix(previous[..previousLength], suffix);
+            if (prefix >= 128 || (Short(leaf, slot) & 14) != 0) return false;
+            suffix.CopyTo(previous[oldPrefix..]);
+            previousLength = oldPrefix + suffix.Length;
+            int length = 4 + PrefixSize(prefix) + previousLength - prefix;
+            if (source + length > end) return false;
+            if (prefix != 0 && oldPrefix == 0)
+            {
+                leaf[source + 4] = (byte)prefix;
+                previous[prefix..previousLength].CopyTo(leaf.AsSpan(source + 5));
+            }
+            leaf.AsSpan(source, length).CopyTo(leaf.AsSpan(target));
+            WriteUInt16LittleEndian(leaf.AsSpan(slot), (ushort)(((target - 32) << 4) | (prefix == 0 ? 0 : 1)));
+            target += length;
+        }
+        WriteUInt16LittleEndian(leaf.AsSpan(Size - 2 * (count + 1)), (ushort)((target - 32) << 4));
+        AdvancePage(leaf);
+        return true;
     }
 
     static bool TryInsertIndexSlot(byte[] leaf, int at, int count, int pointer, byte[] key)

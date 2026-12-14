@@ -49,6 +49,9 @@ internal static class PageComparison
         if (reader.Read()) throw new Exception("Extra row in previous generation.");
     }
 
+    static bool InsertsRow(Operation operation) => PageParityTests.IsAppend(operation) ||
+        operation is Operation.AutoInsert or Operation.DuplicateKey or Operation.InsertFirst or Operation.AppendPair;
+
     static void CheckPublished(string path, bool encrypted, Operation operation)
     {
         string cs = "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
@@ -57,9 +60,9 @@ internal static class PageComparison
         using var db = new SqlCeConnection(cs);
         db.Open();
         using var command = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", db);
-        if (operation is Operation.Extend or Operation.AutoInsert or Operation.Append or Operation.DuplicateKey or Operation.InsertFirst or Operation.AppendPair)
+        if (InsertsRow(operation))
         {
-            int id = operation == Operation.Extend ? 156 : operation == Operation.InsertFirst ? 0 : operation == Operation.AppendPair ? 10 : 9;
+            int id = operation == Operation.InsertFirst ? 0 : operation == Operation.AppendPair ? 10 : PageParityTests.InitialRows(operation) + 1;
             command.CommandText = $"SELECT Label FROM Entries WHERE Id={id}";
             if (!Equals("ok", command.ExecuteScalar())) throw new Exception($"Missing row after {operation}.");
             return;
@@ -85,8 +88,7 @@ internal static class PageComparison
             .Append((Operation.Delete, CommitMode.Deferred));
         foreach (var (operation, mode) in cases)
         {
-            bool dense = PageParityTests.IsDense(operation);
-            var before = File.ReadAllBytes(operation == Operation.Extend ? path + ".full" : dense ? path + ".dense" : path);
+            var before = File.ReadAllBytes(PageParityTests.Source(path, operation));
             string suffix = mode == CommitMode.Deferred ? ".deferred.sdf" : $".{operation}.sdf";
             File.WriteAllBytes(copy, before);
             PageParityTests.Write(copy, encrypted, mode, operation);
@@ -96,7 +98,8 @@ internal static class PageComparison
             {
                 if (ReadPages(actual).Count != ReadPages(before).Count + 1) throw new Exception("Missing new heap page.");
             }
-            else CheckChanges(before, actual, operation switch { Operation.Delete or Operation.AutoInsert or Operation.Append or Operation.DuplicateKey or Operation.InsertFirst or Operation.AppendPair => 4, Operation.Split => 3, _ => 1 });
+            else CheckChanges(before, actual, operation == Operation.Delete || InsertsRow(operation)
+                ? 4 : operation == Operation.Split ? 3 : 1);
             // CE records runtime activity counters starting at offset 512.
             // Compare all physical pages, including both maps and old copies.
             if (actual.Length != expected.Length) throw new Exception("File length mismatch.");
@@ -108,7 +111,7 @@ internal static class PageComparison
                     throw new Exception($"Physical difference at byte {i}, {mode}, {operation}.");
             }
             CheckPublished(copy, encrypted, operation);
-            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, operation == Operation.Extend ? 155 : dense ? 156 : 8);
+            CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, PageParityTests.InitialRows(operation));
             string commit = operation == Operation.AutoInsert ? "autocommit" : mode.ToString();
             Console.WriteLine($"Matched physical pages, {commit}, {operation}, encrypted={encrypted}.");
         }
