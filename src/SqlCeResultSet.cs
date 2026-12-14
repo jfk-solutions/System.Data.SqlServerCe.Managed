@@ -14,7 +14,7 @@ public enum DbInsertOptions
     KeepCurrentPosition = 1, PositionOnInsertedRow = 2
 }
 
-internal enum CursorShape { Aggregate, Distinct, Schema }
+internal enum CursorShape { Aggregate, Distinct, Schema, Union }
 
 internal sealed record SourceRow(long Id, byte[] Bytes);
 
@@ -211,6 +211,14 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     static SqlCeException CursorError(CursorShape shape, ResultSetOptions options, bool scroll)
     {
+        if (shape == CursorShape.Union)
+        {
+            var union = new SqlCeError(25609, -2147217900,
+                $"Cannot generate an updatable cursor for the query because one or more tables are not explicitly joined together. [ Cursor Option = {(int)options} ]",
+                ["", "", ""]);
+            union.NumericErrorParameters[0] = (int)options;
+            return new SqlCeException(union);
+        }
         var (code, reason) = shape switch
         {
             CursorShape.Aggregate => (scroll ? 25596 : 25600, "an explicit or implicit GROUP BY operator"),

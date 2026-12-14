@@ -116,6 +116,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare correlated EXISTS and NOT EXISTS with TOP, OFFSET, implicit and explicit groups, HAVING, filtered writes and trailing LIKE escapes after row removal.
 - [x] Copy SELECT results into another table or the same table. Check encrypted IMAGE data, defaults, identity consumption, duplicate and foreign key failures, transaction rollback and native reopen.
 - [x] Compare DATEPART, DATENAME, DATEADD and DATEDIFF against CE 4 for calendar boundaries, aliases, datetime precision and errors.
+- [x] Compare UNION and UNION ALL chains, common type conversions, paging, subqueries, cursor restrictions and atomic inserts with CE 4.
+- [ ] Extend UNION coverage to parenthesized branches, remaining type pairs, collations, cursor plans and ordering expressions.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.

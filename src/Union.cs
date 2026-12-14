@@ -1,0 +1,169 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    // A UNION inside a predicate belongs to that subquery. Quoted names
+    // and literals are already single tokens, including their delimiters.
+    bool HasUnion()
+    {
+        int nesting = 0;
+        for (int i = position; i < tokens.Count; i++)
+        {
+            string token = tokens[i];
+            if (token == "(") nesting++;
+            else if (token == ";" || token == ")" && --nesting < 0) break;
+            else if (nesting == 0 && Same(token, "UNION")) return true;
+        }
+        return false;
+    }
+
+    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
+        bool insertSource = false)
+    {
+        if (!HasUnion()) return SelectCore(db, behavior, forResultSet, depth, query, insertSource);
+
+        // Keep projections lazy so each correlated execution sees its own outer row.
+        IEnumerable<object[]> branch = [];
+        DataTable Part() => SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, depth, query,
+            insertSource, rows => branch = rows);
+        using var first = Part();
+        var types = UnionColumns(first);
+        var rows = branch;
+        int count = 1;
+        do
+        {
+            Require("UNION");
+            bool all = Take("ALL");
+            Require("SELECT");
+            if (++count > 64) throw Syntax();
+            using var next = Part();
+            var other = UnionColumns(next);
+            if (types.Length != other.Length)
+            {
+                var error = new SqlCeError(25557, -2147217900,
+                    "Expressions combined by a UNION operator must have the same number of columns. " +
+                    $"[ Number of columns in first UNION expression = {types.Length}, Number of columns in other UNION expression = {other.Length} ]",
+                    ["", "", ""]);
+                error.NumericErrorParameters[0] = types.Length;
+                error.NumericErrorParameters[1] = other.Length;
+                throw new SqlCeException(error);
+            }
+            var merged = types.Zip(other, UnionColumn).ToArray();
+            rows = ConvertUnion(rows, types, merged).Concat(ConvertUnion(branch, other, merged));
+            types = merged;
+            if (!all)
+            {
+                bool latin = db.LatinSort;
+                rows = rows.Distinct(new ValueComparer(latin)).OrderBy(row => row,
+                    Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
+            }
+        } while (position < tokens.Count && Same(tokens[position], "UNION"));
+
+        var result = new DataTable(first.TableName);
+        for (int i = 0; i < types.Length; i++)
+        {
+            var column = result.Columns.Add(first.Columns[i].ColumnName, types[i].Type);
+            column.ExtendedProperties["Column"] = types[i];
+            if (first.Columns[i].ExtendedProperties["Expression"] is true)
+                column.ExtendedProperties["Expression"] = true;
+        }
+        if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
+        bool ordered = Take("ORDER");
+        if (ordered) rows = OrderUnion(rows, first, types, db.LatinSort);
+        var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null, false);
+        if (behavior.HasFlag(CommandBehavior.SchemaOnly)) return result;
+        if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
+        rows = rows.Skip(offset).Take(limit);
+        if (query != null)
+        {
+            query.Choices = query.Existence ? rows : rows.Select(row => row[0]);
+            return result;
+        }
+        foreach (var row in rows) result.Rows.Add(row);
+        return result;
+    }
+
+    static Column[] UnionColumns(DataTable table) => table.Columns.Cast<DataColumn>()
+        .Select(c => (Column)c.ExtendedProperties["Column"]!).ToArray();
+
+    static int CompareUnion(object[] a, object[] b, bool latin)
+    {
+        for (int i = 0; i < a.Length; i++)
+        {
+            int order = Compare(a[i], b[i], latin);
+            if (order != 0) return order;
+        }
+        return 0;
+    }
+
+    IEnumerable<object[]> OrderUnion(IEnumerable<object[]> rows, DataTable table, Column[] types, bool latin)
+    {
+        Require("BY");
+        IOrderedEnumerable<object[]>? sorted = null;
+        do
+        {
+            if (position < tokens.Count && tokens[position].All(char.IsDigit) && !HasArithmetic)
+                throw PageError(25547, "ORDER BY <column number> not supported.");
+            if (IsScalar) throw PageError(25638,
+                "ORDER BY items must appear in the select list if the statement contains a UNION.");
+            var item = ReadReference();
+            int index = item.Source == null ? table.Columns.IndexOf(item.Name) : -1;
+            if (index < 0 || table.Columns[index].ExtendedProperties["Unnamed"] is true)
+                index = Resolve(Fields(table.TableName, types), item);
+            bool desc = Take("DESC");
+            if (!desc) Take("ASC");
+            var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, latin) : Compare(a, b, latin));
+            sorted = sorted == null ? rows.OrderBy(r => r[index], comparer) : sorted.ThenBy(r => r[index], comparer);
+        } while (Take(","));
+        return sorted;
+    }
+
+    static Column UnionColumn(Column first, Column second)
+    {
+        static int Rank(CeType code) => code switch
+        {
+            CeType.DateTime => 15, CeType.Float => 14, CeType.Real => 13, CeType.Numeric => 12,
+            CeType.Money => 11, CeType.BigInt => 10, CeType.Int => 9, CeType.SmallInt => 8,
+            CeType.TinyInt => 7, CeType.Bit => 6, CeType.UniqueIdentifier => 5, CeType.NText => 4,
+            CeType.NVarChar => 3, CeType.NChar => 2, CeType.Image => 1, CeType.VarBinary => 0, _ => -1
+        };
+        var target = Rank(first.Code) >= Rank(second.Code) ? first : second;
+        if (first.Code == CeType.VarBinary && first.Size == 0) target = second;
+        else if (second.Code == CeType.VarBinary && second.Size == 0) target = first;
+        else if (first.Code == CeType.Numeric && second.Code == CeType.Numeric &&
+            (first.Precision != second.Precision || first.Scale != second.Scale))
+        {
+            int digits = Math.Max(first.Precision - first.Scale, second.Precision - second.Scale);
+            byte scale = Math.Max(first.Scale, second.Scale);
+            target = target with { Precision = (byte)Math.Min(38, digits + scale + 1), Scale = scale };
+        }
+        else if (first.Type == second.Type && first.Code != CeType.Numeric && second.Code != CeType.Numeric)
+            target = target with { Size = Math.Max(first.Size, second.Size) };
+        return target with { Name = first.Name, Nullable = first.Nullable, Identity = null, Default = null };
+    }
+
+    static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target)
+    {
+        foreach (var row in rows)
+        {
+            for (int i = 0; i < row.Length; i++)
+            {
+                if (row[i] is DBNull || input[i].Code == target[i].Code && input[i].Size == target[i].Size &&
+                    input[i].Scale == target[i].Scale && input[i].Precision == target[i].Precision) continue;
+                try { row[i] = CastValue(row[i], input[i], target[i], 0); }
+                catch (Exception e) when (e is ArithmeticException or SqlTypes.SqlTypeException)
+                {
+                    throw ArithmeticError(-2147217900);
+                }
+                catch (Exception e) when (e is FormatException or InvalidCastException)
+                {
+                    var error = new SqlCeError(26306, -2147217900,
+                        "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);
+                    error.NumericErrorParameters[0] = 2;
+                    throw new SqlCeException(error);
+                }
+            }
+            yield return row;
+        }
+    }
+}

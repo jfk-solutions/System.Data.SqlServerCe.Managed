@@ -474,8 +474,8 @@ internal sealed partial class Statement
         };
     }
 
-    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
-        bool insertSource = false)
+    DataTable SelectCore(Sdf db, CommandBehavior behavior, bool forResultSet, int depth, Subquery? query,
+        bool insertSource, Action<IEnumerable<object[]>>? collect = null)
     {
         if (depth > 64) throw Syntax();
         bool distinct = Take("DISTINCT");
@@ -521,7 +521,9 @@ internal sealed partial class Statement
             string label = alias ?? c.Name;
             // INSERT maps columns by position and allows a repeated source column.
             if (insertSource && result.Columns.Contains(label)) label = "";
-            result.Columns.Add(label, c.Type).ExtendedProperties["Column"] = c;
+            var column = result.Columns.Add(label, c.Type);
+            column.ExtendedProperties["Column"] = c;
+            if (collect != null && label.Length == 0) column.ExtendedProperties["Unnamed"] = true;
             indices.Add(index);
         }
         var keys = new List<GroupKey>();
@@ -576,7 +578,7 @@ internal sealed partial class Statement
         else if (Take("HAVING"))
             throw new SqlCeException(new SqlCeError(25524, -2147217900,
                 "A HAVING clause must have a GROUP BY clause (implicit or explicit).", ["", "", ""]));
-        bool ordered = Take("ORDER");
+        bool ordered = collect == null && Take("ORDER");
         if (ordered)
         {
             Require("BY");
@@ -622,26 +624,9 @@ internal sealed partial class Statement
             rows = sorted;
         }
         int offset = 0;
-        bool paging = Take("OFFSET");
-        if (query != null && ordered && !top && !paging)
-            throw PageError(25628, "The ORDER BY clause is invalid in subqueries unless TOP or OFFSET is also specified.");
-        if (query?.Existence == true && ordered && distinct && projection.Count == 0)
-            throw PageError(25571, "ORDER BY items must appear in the select list if SELECT DISTINCT is specified.");
-        if (paging)
-        {
-            if (!ordered) throw PageError(25649, "OFFSET clause is invalid unless ORDER BY clause is specified.");
-            if (top) throw PageError(25651, "TOP and OFFSET clause cannot be used together in the same query.");
-            offset = RowCount(CountClause.Offset);
-            if (!Take("ROW")) Require("ROWS");
-        }
-        if (Take("FETCH"))
-        {
-            if (!paging) throw PageError(25650, "FETCH clause is invalid unless OFFSET clause is specified.");
-            if (!Take("FIRST")) Require("NEXT");
-            limit = RowCount(CountClause.Fetch);
-            if (!Take("ROW")) Require("ROWS");
-            Require("ONLY");
-        }
+        if (collect == null)
+            (offset, limit) = ReadPaging(ordered, top, limit, query != null,
+                query?.Existence == true && distinct && projection.Count == 0);
         if (source.Heap != null)
         {
             result.TableName = source.Heap.Name;
@@ -664,6 +649,13 @@ internal sealed partial class Statement
             return result;
         }
         var readers = indices.Select(Reader).ToArray();
+        if (collect != null)
+        {
+            var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
+            if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
+            collect(projected.Take(limit));
+            return result;
+        }
         if (query?.Existence == true)
         {
             query.Choices = rows.Skip(offset).Take(limit).Select(row => (object)row.Values);

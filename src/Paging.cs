@@ -9,6 +9,32 @@ internal sealed partial class Statement
     static SqlCeException PageError(int code, string message) =>
         new(new SqlCeError(code, -2147467259, message, ["", "", ""]));
 
+    (int Offset, int Limit) ReadPaging(bool ordered, bool top, int limit, bool subquery, bool emptyDistinctExists)
+    {
+        int offset = 0;
+        bool paging = Take("OFFSET");
+        if (subquery && ordered && !top && !paging)
+            throw PageError(25628, "The ORDER BY clause is invalid in subqueries unless TOP or OFFSET is also specified.");
+        if (emptyDistinctExists && ordered)
+            throw PageError(25571, "ORDER BY items must appear in the select list if SELECT DISTINCT is specified.");
+        if (paging)
+        {
+            if (!ordered) throw PageError(25649, "OFFSET clause is invalid unless ORDER BY clause is specified.");
+            if (top) throw PageError(25651, "TOP and OFFSET clause cannot be used together in the same query.");
+            offset = RowCount(CountClause.Offset);
+            if (!Take("ROW")) Require("ROWS");
+        }
+        if (Take("FETCH"))
+        {
+            if (!paging) throw PageError(25650, "FETCH clause is invalid unless OFFSET clause is specified.");
+            if (!Take("FIRST")) Require("NEXT");
+            limit = RowCount(CountClause.Fetch);
+            if (!Take("ROW")) Require("ROWS");
+            Require("ONLY");
+        }
+        return (offset, limit);
+    }
+
     int RowCount(CountClause clause)
     {
         bool offset = clause == CountClause.Offset;

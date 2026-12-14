@@ -10,6 +10,10 @@ Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [PageParityTests]::Prepare("$Database.pages.sdf", $false)
 [PageParityTests]::Prepare("$Database.pages-encrypted.sdf", $true)
+Add-Type -Path "$PSScriptRoot/UnionTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[UnionTests]::Run("$Database.union.sdf")
+Write-Output 'Native UNION, ordering, subqueries and insert checks passed.'
 Add-Type -Path "$PSScriptRoot/CommandPreparationTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [CommandPreparationTests]::Run("$Database.cmd.sdf")

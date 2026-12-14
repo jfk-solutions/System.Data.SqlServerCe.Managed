@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+UNION and UNION ALL support up to 64 SELECT branches in one chain. Shared tests cover mixed operators, multiple columns, case-insensitive duplicates, NULL, empty inputs, integer, bigint, text and decimal conversion, trailing ordering and paging, IN, correlated EXISTS, cursor restrictions and atomic INSERT SELECT. The managed provider uses the first projection for names and converts rows before duplicate removal. Parenthesized branches, all type combinations, expression ordering and collation-specific differences remain open. The display label generated for an unnamed expression is not an alias.
+
 Command preparation checks for an open connection. CE 4 defers validation of empty text, mixed parameter styles and missing tables until execution. The managed provider caches tokens after successful tokenization, scoped to one command. Changing the command text or type discards the tokens. Each execution binds the current parameters, resolves the current schema and starts with a new ordinal and timestamp. This cache does not store a compiled query plan.
 
 Shared command tests cover defaults, zero-only timeouts, unsupported command types, invalid update row sources, late validation, named and positional parameter changes, switching from direct access to SQL text, and reading an open cursor after command disposal.
@@ -116,7 +118,7 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 | Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits, retention cleanup, public tracking upgrades, compaction and appended columns | Other legacy tracking modes and keys on internal columns |
 | Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |
 | Writes | SQL and cursor writes, INSERT SELECT, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |
-| Queries | Parameters, filters, selected joins and subqueries, scalar expressions, paging and grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |
+| Queries | Parameters, filters, selected joins and subqueries, UNION and UNION ALL, scalar expressions, paging and grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |
 | Transactions | Local rollback and commit, read isolation, overlapping local transactions and local System.Transactions scopes | Concurrent writers, distributed promotion, native lock and flush timing |
 | Deployment | One managed library, no package dependencies, namespace and assembly name retained | Strong-name enforcement, additional consumer binaries and release qualification |
 
