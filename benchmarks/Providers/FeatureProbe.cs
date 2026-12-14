@@ -161,12 +161,13 @@ public static partial class Program
             db.Open();
             Execute(db, "CREATE TABLE Entries (Id int NOT NULL PRIMARY KEY, V int NOT NULL)");
             Execute(db, "INSERT INTO Entries VALUES(1,7)");
+            Execute(db, "INSERT INTO Entries VALUES(3,7)");
             peer.Open();
             if (Ce)
             {
                 using (var typed = ((System.Data.SqlServerCe.SqlCeConnection)db).BeginTransaction())
                 {
-                    Console.WriteLine("{0},TypedDefault,{1},-,-", provider, typed.IsolationLevel);
+                    Console.WriteLine("{0},TypedDefault,{1},-,-,-", provider, typed.IsolationLevel);
                     typed.Rollback();
                 }
             }
@@ -182,7 +183,7 @@ public static partial class Program
                 catch (Exception e)
                 {
                     if (!(e is ArgumentException || e is NotSupportedException || e is DbException)) throw;
-                    Console.WriteLine("{0},{1},{2},-,-", provider, request, e.GetType().Name);
+                    Console.WriteLine("{0},{1},{2},-,-,-", provider, request, e.GetType().Name);
                     continue;
                 }
                 using (tx)
@@ -190,10 +191,11 @@ public static partial class Program
                     Check(Convert.ToInt32(Scalar(db, "SELECT V FROM Entries WHERE Id=1", tx)) == 7);
                     string update = TryPeerWrite(peer, "UPDATE Entries SET V=8 WHERE Id=1");
                     string insert = TryPeerWrite(peer, "INSERT INTO Entries VALUES(2,9)");
-                    Console.WriteLine("{0},{1},{2},{3},{4}", provider, request, tx.IsolationLevel, update, insert);
+                    string other = TryPeerWrite(peer, "UPDATE Entries SET V=9 WHERE Id=3");
+                    Console.WriteLine("{0},{1},{2},{3},{4},{5}", provider, request, tx.IsolationLevel, update, insert, other);
                     tx.Rollback();
                 }
-                Execute(db, "UPDATE Entries SET V=7 WHERE Id=1");
+                Execute(db, "UPDATE Entries SET V=7");
                 Execute(db, "DELETE FROM Entries WHERE Id=2");
             }
         }

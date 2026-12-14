@@ -295,7 +295,7 @@ The reader and writer support inline page directories and multiple bitmap groups
 
 Independent Read Write connections in one process share a database identifier and the last committed image for the same absolute path. Each connection verifies its own credentials. Readers see committed changes on the next statement. An open cursor can retain an earlier snapshot. Use a separate connection for each concurrent operation.
 
-BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest committed data. RepeatableRead protects queried tables against updates and deletes until transaction completion while permitting inserts. Serializable also prevents inserts into those tables. These locks cover the entire table even for a filtered query. This can block updates to rows outside the filter. ReadUncommitted, Snapshot and Chaos are rejected.
+SqlCeConnection.BeginTransaction() defaults to ReadCommitted. DbConnection.BeginTransaction() reports Unspecified and also reads the latest committed data. RepeatableRead protects reads until transaction completion while permitting inserts. A simple equality on a single INT or BIGINT primary key permits a peer to delete another key or update one non-key column on another key. Broader queries can lock the entire table. Serializable protects the whole table against inserts, updates and deletes. ReadUncommitted, Snapshot and Chaos are rejected.
 
 ### Closing an explicit transaction
 
@@ -517,4 +517,4 @@ The `-Suite Joins` comparison covers database creation, joins, right joins, conc
 
 Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
-Lock hints use the managed provider’s table-level transaction locks. Row and page granularity are unavailable. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.
+Lock hints use the managed provider’s table-level transaction locks. Hints cannot force row or page granularity. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.

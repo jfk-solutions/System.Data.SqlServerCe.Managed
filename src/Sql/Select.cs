@@ -65,7 +65,9 @@ internal sealed partial class Statement
         string? index = null;
         if (position == tokens.Count || !Same(tokens[position], "WITH"))
         {
-            if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
+            var point = command.EffectiveTransaction?.IsolationLevel == IsolationLevel.RepeatableRead
+                ? PointPredicate(position) : null;
+            if (!command.ExecutionConnection.ProtectRead(table, point: point)) throw new RefreshQueryException();
             return null;
         }
         HashSet<string> hints = new(StringComparer.OrdinalIgnoreCase);

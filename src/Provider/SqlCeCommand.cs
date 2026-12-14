@@ -296,12 +296,12 @@ internal sealed partial class Statement
         return true;
     }
     void Require(string token) { if (!Take(token)) throw Syntax(); }
-    string Identifier()
+    string Identifier() => DecodeIdentifier(Next()) ?? throw Syntax();
+    static string? DecodeIdentifier(string name)
     {
-        string name = Next();
         if (name[0] == '[') return name[1..^1].Replace("]]", "]");
         if (name[0] == '"') return name[1..^1].Replace("\"\"", "\"");
-        return char.IsLetter(name[0]) || name[0] == '_' ? name : throw Syntax();
+        return char.IsLetter(name[0]) || name[0] == '_' ? name : null;
     }
     List<string> Names()
     {
@@ -720,7 +720,8 @@ internal sealed partial class Statement
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
-            insert: verb == "INSERT" && !conflict, delete: verb == "DELETE");
+            insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
+            point: verb == "INSERT" ? null : WritePoint(verb == "DELETE"));
         Sdf.Definition[]? triggers = null;
         if (verb == "INSERT")
         {

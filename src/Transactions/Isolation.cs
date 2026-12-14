@@ -29,9 +29,30 @@ public sealed partial class SqlCeConnection
     // be collectible so its finalizer can release any outstanding locks.
     sealed class TableLocks
     {
-        readonly Dictionary<int, Dictionary<string, IsolationLevel>> readers = [];
+        sealed class Footprint
+        {
+            HashSet<long>? keys = [];
+            internal bool Serializable { get; private set; }
+
+            internal void Add(long? key, bool serializable = false)
+            {
+                Serializable |= serializable;
+                if (key == null || Serializable) keys = null;
+                else keys?.Add(key.Value);
+            }
+
+            internal bool Overlaps(long? key) => keys == null || key == null || keys.Contains(key.Value);
+        }
+
+        static Footprint For(Dictionary<string, Footprint> tables, string table)
+        {
+            if (!tables.TryGetValue(table, out var item)) tables.Add(table, item = new());
+            return item;
+        }
+
+        readonly Dictionary<int, Dictionary<string, Footprint>> readers = [];
         readonly Dictionary<string, (int Session, bool Exclusive)> reservations = new(StringComparer.OrdinalIgnoreCase);
-        readonly HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, Footprint> written = new(StringComparer.OrdinalIgnoreCase);
         int writer;
 
         internal void Release(int session, bool endTransaction)
@@ -68,12 +89,12 @@ public sealed partial class SqlCeConnection
             throw SqlCeException.FromError(error);
         }
 
-        internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive)
+        internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive, long? key)
         {
             lock (this)
             {
                 long deadline = Environment.TickCount64 + timeout;
-                while (writer != session.Number && written.Contains(table) ||
+                while (writer != session.Number && written.TryGetValue(table, out var changes) && changes.Overlaps(key) ||
                     reservations.TryGetValue(table, out var other) && other.Session != session.Number &&
                         (other.Exclusive || update || exclusive) ||
                     exclusive && readers.Any(p => p.Key != session.Number && p.Value.ContainsKey(table)))
@@ -82,11 +103,11 @@ public sealed partial class SqlCeConnection
                     readers.Add(session.Number, held = new(StringComparer.OrdinalIgnoreCase));
                 if (update || exclusive)
                     reservations[table] = (session.Number, exclusive || reservations.GetValueOrDefault(table).Exclusive);
-                if (held.GetValueOrDefault(table) != IsolationLevel.Serializable) held[table] = level;
+                For(held, table).Add(key, level == IsolationLevel.Serializable);
             }
         }
 
-        internal void Write(SqlCeConnection owner, string table, bool insert, bool delete)
+        internal void Write(SqlCeConnection owner, string table, bool insert, bool delete, PointLock? point = null)
         {
             var session = owner.file!;
             lock (this)
@@ -102,13 +123,16 @@ public sealed partial class SqlCeConnection
                     // A previous writer may have committed a different schema
                     // while we waited. Resolve cascades against the new image.
                     if (!session.Writing) owner.RefreshCommitted();
-                    var affected = insert ? null : (owner.pending ?? owner.database!).CascadeTargets(table, delete);
+                    var current = owner.pending ?? owner.database!;
+                    long? key = current.LockKey(table, point);
+                    var affected = insert ? null : current.CascadeTargets(table, delete);
+                    affected?.Remove(table);
                     string? blocked = null;
                     foreach (var pair in readers)
                     {
                         if (pair.Key == session.Number) continue;
-                        if (pair.Value.TryGetValue(table, out var level) &&
-                            (!insert || level == IsolationLevel.Serializable))
+                        if (pair.Value.TryGetValue(table, out var footprint) &&
+                            (insert ? footprint.Serializable : footprint.Overlaps(key)))
                             blocked = table;
                         else if (affected != null) blocked = affected.FirstOrDefault(pair.Value.ContainsKey);
                         if (blocked != null) break;
@@ -120,22 +144,25 @@ public sealed partial class SqlCeConnection
                     }
                     writer = session.Number;
                     session.Writing = true;
-                    written.Add(table);
-                    if (affected != null) written.UnionWith(affected);
+                    For(written, table).Add(key);
+                    if (affected != null)
+                        foreach (var target in affected) For(written, target).Add(null);
                     return;
                 }
             }
         }
     }
 
-    internal bool ProtectRead(string table, bool hold = false, bool update = false, bool exclusive = false)
+    internal bool ProtectRead(string table, bool hold = false, bool update = false, bool exclusive = false, PointLock? point = null)
     {
         if (transaction == null) return true;
         var level = hold || exclusive ? IsolationLevel.Serializable : transaction.IsolationLevel;
         if (!update && level is not (IsolationLevel.Serializable or IsolationLevel.RepeatableRead))
             return true;
         var session = file!;
-        session.Shared.Locks.Read(session, table, level, settings.DefaultLockTimeout, update, exclusive);
+        long? key = level == IsolationLevel.RepeatableRead && !update && !exclusive
+            ? (pending ?? database!).LockKey(table, point) : null;
+        session.Shared.Locks.Read(session, table, level, settings.DefaultLockTimeout, update, exclusive, key);
         // Re-run the projection if a writer committed while this statement was
         // acquiring its locks. All previously acquired read locks stay held.
         return session.Writing || session.Shared.Version == database!.Version;

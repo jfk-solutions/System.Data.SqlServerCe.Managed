@@ -70,7 +70,7 @@ try {
             $samples
         }
     }
-    if ($Transactions) { 'Provider,Requested,Reported,PeerUpdate,PeerInsert' }
+    if ($Transactions) { 'Provider,Requested,Reported,PeerUpdate,PeerInsert,PeerOtherUpdate' }
     elseif ($Features) { 'Provider,Feature,Outcome' } else { 'Provider,Rows,Run,Workload,Milliseconds' }
     $results
 }

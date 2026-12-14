@@ -67,6 +67,38 @@ static class IsolationTests
             other.CommandText = "SELECT V FROM Markers WHERE Id=2";
             Check(other.ExecuteScalar() is 9, "Commit after savepoint rollback.");
 
+            Execute("CREATE TABLE LockRows (Id int PRIMARY KEY, V int)");
+            Execute("INSERT INTO LockRows VALUES(1,7),(2,7)");
+            foreach (var level in new[] { IsolationLevel.RepeatableRead, IsolationLevel.Serializable })
+            {
+                using (var read = a.BeginTransaction(level))
+                using (var get = new SqlCeCommand("SELECT V FROM LockRows WHERE Id=@key", a, read))
+                {
+                    get.Parameters.AddWithValue("@key", 1);
+                    Check(get.ExecuteScalar() is 7, "Initial point lock.");
+                    const string different = "UPDATE LockRows SET V=9 WHERE Id=2";
+                    if (level == IsolationLevel.Serializable) Timeout(() => Execute(different), "LockRows");
+                    else Execute(different);
+                    Timeout(() => Execute("UPDATE LockRows SET V=8 WHERE Id=1"), "LockRows");
+                    Timeout(() => Execute("UPDATE LockRows SET Id=3 WHERE Id=2"), "LockRows");
+                    Timeout(() => Execute("DELETE FROM LockRows WHERE Id=1 OR Id=2"), "LockRows");
+                    read.Rollback();
+                }
+                using (var writer = b.BeginTransaction())
+                using (var change = new SqlCeCommand("UPDATE LockRows SET V=8 WHERE Id=1", b, writer))
+                using (var read = a.BeginTransaction(level))
+                using (var get = new SqlCeCommand("SELECT V FROM LockRows WHERE Id=2", a, read))
+                {
+                    change.ExecuteNonQuery();
+                    if (level == IsolationLevel.Serializable) Timeout(() => get.ExecuteScalar(), "LockRows");
+                    else Check(get.ExecuteScalar() is 9, "Disjoint read was blocked.");
+                    get.CommandText = "SELECT V FROM LockRows WHERE Id=1";
+                    Timeout(() => get.ExecuteScalar(), "LockRows");
+                    writer.Rollback();
+                    read.Rollback();
+                }
+            }
+
             Execute("CREATE TABLE Parents (Id int PRIMARY KEY, V int)");
             Execute("CREATE TABLE Children (Id int PRIMARY KEY, P int, FOREIGN KEY(P) REFERENCES Parents(Id) ON DELETE CASCADE ON UPDATE CASCADE)");
             Execute("INSERT INTO Parents VALUES(1,10)");
