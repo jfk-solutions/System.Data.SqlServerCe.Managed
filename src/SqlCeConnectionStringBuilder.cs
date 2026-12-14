@@ -41,6 +41,33 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         ["Encrypt"] = "Encrypt Database"
     };
 
+    static SqlCeConnectionStringBuilder()
+    {
+        foreach (string key in Defaults.Keys)
+            if (RemoteKey(key).StartsWith("ssce:", StringComparison.Ordinal))
+                Aliases[RemoteKey(key)] = key;
+    }
+
+    static string RemoteKey(string key) => key switch
+    {
+        "Data Source" or "Enlist" or "File Access Retry Timeout" or "Locale Identifier"
+            or "Persist Security Info" => key.ToLowerInvariant(),
+        "Password" => "ssce:database password",
+        _ => "ssce:" + key.ToLowerInvariant()
+    };
+
+    internal string RemoteConnectionString()
+    {
+        var result = new System.Text.StringBuilder();
+        foreach (string key in Defaults.Keys)
+        {
+            if (key != "Data Source" && !ShouldSerialize(key)) continue;
+            object value = key == "Data Source" ? ExpandedDataSource() : this[key];
+            result.Append(RemoteKey(key)).Append('=').Append(Convert.ToString(value, CultureInfo.InvariantCulture)).Append(';');
+        }
+        return result.ToString();
+    }
+
     public SqlCeConnectionStringBuilder() { }
     public SqlCeConnectionStringBuilder(string connectionString) => ConnectionString = connectionString;
     public override bool IsFixedSize => true;

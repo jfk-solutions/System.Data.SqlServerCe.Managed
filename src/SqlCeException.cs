@@ -51,7 +51,8 @@ public class SqlCeException : DbException
     public SqlCeErrorCollection Errors { get; }
     public int NativeError => Errors[0].NativeError;
     public new int HResult => Errors[0].HResult;
-    public override string Message => Errors[0].Message;
+    public override string Message => Errors.Count == 1 ? Errors[0].Message :
+        string.Join("; ", Errors.Cast<SqlCeError>().Select(e => e.Message));
     public override string Source => Errors[0].Source;
 
     internal static SqlCeException Duplicate(string table, string index) => new(new SqlCeError(
@@ -101,7 +102,7 @@ public sealed class SqlCeError
     public int NativeError { get; }
     public int HResult { get; }
     public string Message { get; }
-    public string Source => "SQL Server Compact ADO.NET Data Provider";
+    public string Source { get; internal init; } = "SQL Server Compact ADO.NET Data Provider";
     public string[] ErrorParameters { get; }
     public int[] NumericErrorParameters { get; } = new int[3];
     public override string ToString() => Message;

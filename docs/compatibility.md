@@ -1,8 +1,14 @@
 # Compatibility matrix
 
+## Unreleased
+
+The public contract matches 712 of 849 entries with 137 missing and no extras. The new Remote Data Access signatures cover local configuration, disposal and request validation. Configured Pull, Push and SubmitSql requests cannot communicate with a server and throw NotSupportedException. The comparison tests use no server. They check defaults, local connection string conversion, ordered validation errors, transport option limits and an invalid URL.
+
+A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify and Compact with both providers.
+
 ## 0.1.0-preview.3
 
-The current API comparison matches 665 of 849 entries with 184 missing and no extras. The remaining missing entries concern replication and remote data access. UpgradePublicTracking, SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
+The preview.3 API comparison matches 665 of 849 entries with 184 missing and no extras. The remaining missing entries concern replication and remote data access. UpgradePublicTracking, SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
 
 An unchanged Framework-compiled client exercises overlapping local transactions on one connection under .NET 10. The tests cover isolation from autocommit commands, out-of-order completion, rollback, schema visibility, command reuse and close. Simultaneous writers still serialize per file.
 

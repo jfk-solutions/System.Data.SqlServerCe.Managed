@@ -101,7 +101,9 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Disable tracking after adding fixed, variable and bit columns. Verify the surviving index and later nullable columns with both providers.
 - [x] Migrate legacy public tracking after CE 3.5 SP2 file upgrade. Verify primary and GUID tombstones, repeat calls, read-only results and subsequent updates in both directions.
 - [ ] Cover other legacy tracking modes and keys that reference tracking fields.
-- [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
+- [x] Compare local remote access settings, transport validation and error collections against CE 4.
+- [ ] Implement Remote Data Access transport and verify Pull, Push and SubmitSql against a compatible server.
+- [ ] Cover replication, synchronization and all remaining exported APIs.
 
 ## 4. Release gates
 - [ ] Compile unchanged consumer projects and compare public contracts, binary identity requirements and exceptions.
