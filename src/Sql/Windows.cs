@@ -44,7 +44,7 @@ internal sealed partial class Statement
                 }
                 break;
             default:
-                if (name != "COUNT" || !Take("*")) argument = ReadScalar(1);
+                if (name is not ("COUNT" or "COUNT_BIG") || !Take("*")) argument = ReadScalar(1);
                 break;
         }
         Require(")");
@@ -221,7 +221,7 @@ internal sealed partial class Statement
                 if (n == 0) extrema.Remove(value);
                 else extrema[value] = n;
             }
-            else if (plan.Spec.Name != "COUNT")
+            else if (plan.Spec.Name is not ("COUNT" or "COUNT_BIG"))
             {
                 if (plan.Type.Code == CeType.Float) floating += direction * Convert.ToDouble(value);
                 else
@@ -234,6 +234,7 @@ internal sealed partial class Statement
 
         internal object Value()
         {
+            if (plan.Spec.Name == "COUNT_BIG") return (long)count;
             if (plan.Spec.Name == "COUNT") return count;
             if (count == 0) return DBNull.Value;
             if (extrema != null) return extrema.First().Key;

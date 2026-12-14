@@ -5,9 +5,9 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    enum DateUnit { Year, Quarter, Month, DayOfYear, Day, Week, Weekday, Hour, Minute, Second, Millisecond }
+    enum DateUnit { Year, Quarter, Month, DayOfYear, Day, Week, Weekday, Hour, Minute, Second, Millisecond, Microsecond, Nanosecond }
 
-    DateUnit ReadDateUnit()
+    DateUnit ReadDateUnit(bool wide)
     {
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
@@ -26,6 +26,8 @@ internal sealed partial class Statement
             "MINUTE" or "MI" or "N" => DateUnit.Minute,
             "SECOND" or "SS" or "S" => DateUnit.Second,
             "MILLISECOND" or "MS" => DateUnit.Millisecond,
+            "MICROSECOND" or "MCS" when wide => DateUnit.Microsecond,
+            "NANOSECOND" or "NS" when wide => DateUnit.Nanosecond,
             _ => throw new SqlCeException(new SqlCeError(25540, -2147217900,
                 $"The datepart is not valid. [ Portion of data in error = {part} ]", [part, "", ""]))
         };
@@ -112,7 +114,7 @@ internal sealed partial class Statement
         _ => date.Millisecond
     };
 
-    static int Difference(DateUnit unit, SqlDateTime first, SqlDateTime last)
+    static long Difference(DateUnit unit, SqlDateTime first, SqlDateTime last)
     {
         long Boundary(DateTime d) => unit switch
         {
@@ -127,10 +129,14 @@ internal sealed partial class Statement
         };
         // CE converts the signed time-of-day difference from 300 Hz ticks
         // separately from the day count, truncating toward zero.
-        long difference = unit == DateUnit.Millisecond
+        if (unit is DateUnit.Microsecond or DateUnit.Nanosecond)
+        {
+            long ticks = last.Value.Ticks - first.Value.Ticks;
+            return unit == DateUnit.Microsecond ? ticks / 10 : checked(ticks * 100);
+        }
+        return unit == DateUnit.Millisecond
             ? (last.DayTicks - first.DayTicks) * 86400000L + (last.TimeTicks - first.TimeTicks) * 10L / 3
             : Boundary(last.Value) - Boundary(first.Value);
-        return checked((int)difference);
     }
 
     static DateTime AddDate(DateUnit unit, int count, SqlDateTime input)
@@ -181,6 +187,7 @@ internal sealed partial class Statement
         }
         Column result = op switch
         {
+            "DATEDIFF_BIG" => new("", CeType.BigInt, 8, 0, true),
             "DATEADD" => new("", CeType.DateTime, 8, 0, true),
             "DATENAME" => new("", CeType.NVarChar, 8000, 0, true),
             _ => new("", CeType.Int, 4, 0, true)
@@ -194,7 +201,8 @@ internal sealed partial class Statement
             {
                 var date = DateValue(last);
                 if (op == "DATEADD") return AddDate(unit, checked((int)Convert.ToDecimal(first, CultureInfo.InvariantCulture)), date);
-                if (op == "DATEDIFF") return Difference(unit, DateValue(first), date);
+                if (op == "DATEDIFF_BIG") return Difference(unit, DateValue(first), date);
+                if (op == "DATEDIFF") return checked((int)Difference(unit, DateValue(first), date));
                 if (op == "DATEPART") return Part(unit, date.Value);
                 return unit switch
                 {

@@ -62,7 +62,7 @@ internal sealed partial class Statement
     }
 
     bool IsAggregate => position + 1 < tokens.Count && tokens[position + 1] == "(" &&
-        tokens[position].ToUpperInvariant() is "COUNT" or "MIN" or "MAX" or "SUM" or "AVG";
+        tokens[position].ToUpperInvariant() is "COUNT" or "COUNT_BIG" or "MIN" or "MAX" or "SUM" or "AVG";
 
     int aggregateCount;
 
@@ -88,6 +88,7 @@ internal sealed partial class Statement
 
         internal static Column Type(string function, Column? input)
         {
+            if (function == "COUNT_BIG") return new("", CeType.BigInt, 8, 0, true);
             if (function == "COUNT") return new("", CeType.Int, 4, 0, true);
             var c = input!;
             if (function is "MIN" or "MAX" && !c.Long && !c.Bit)
@@ -117,8 +118,9 @@ internal sealed partial class Statement
 
         internal object Evaluate(IEnumerable<Row> rows)
         {
-            if (Argument == null) return rows.Count();
+            if (Argument == null) return Function == "COUNT_BIG" ? (object)rows.LongCount() : rows.Count();
             var values = rows.Select(r => Argument.Read(r.Values)).Where(v => v is not DBNull);
+            if (Function == "COUNT_BIG") return values.LongCount();
             if (Function == "COUNT") return values.Count();
             if (Function is "MIN" or "MAX")
             {
@@ -282,9 +284,9 @@ internal sealed partial class Statement
             for (int i = 0; i < aggregates.Count; ++i)
             {
                 var a = aggregates[i];
-                if (a.Function == "COUNT" && (a.Argument == null ||
+                if (a.Function is "COUNT" or "COUNT_BIG" && (a.Argument == null ||
                     a.Argument is { Ordinal: >= 0, Column.Nullable: false }))
-                    values[i] = db.RowCount(heap);
+                    values[i] = a.Function == "COUNT_BIG" ? (object)(long)db.RowCount(heap) : db.RowCount(heap);
                 else if (a.Function is "MIN" or "MAX" && a.Argument is { Ordinal: >= 0 } arg &&
                     db.IndexExtreme(heap, arg.Ordinal, a.Function == "MAX") is { } value)
                     values[i] = value;

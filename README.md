@@ -434,6 +434,17 @@ UPDATE can use the same unique key lookup. When encoded index keys stay unchange
 
 Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. Explicit transactions remain preferable for bulk loads.
 
+## 64-bit expressions
+
+SQL CE 4 stores `bigint` values natively. The managed provider also accepts `DATEDIFF_BIG` and `COUNT_BIG` as query extensions. Both return `Int64`. Use `GetInt64` to read the result.
+
+```sql
+SELECT DATEDIFF_BIG(ms, '1900-01-01', '2020-01-01') AS ElapsedMs
+SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
+```
+
+`DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
+
 ## Maintain a CE 4 database
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It checks supported user indexes for missing or duplicate row pointers, key order, uniqueness and agreement with row values. For text outside the supported sort weights, verification checks the index structure and pointers without reconstructing the affected keys. This is not a full catalog or foreign key consistency check.

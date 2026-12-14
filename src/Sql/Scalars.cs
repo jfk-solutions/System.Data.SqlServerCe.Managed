@@ -179,7 +179,7 @@ internal sealed partial class Statement
             int current = ++aggregateCount;
             bool all = Take("ALL");
             Scalar? argument = Take("*") ? null : ReadScalar(depth + 1);
-            if (argument == null && (name != "COUNT" || all)) throw Syntax();
+            if (argument == null && (name is not ("COUNT" or "COUNT_BIG") || all)) throw Syntax();
             Require(")");
             if (aggregateCount != current)
                 throw new SqlCeException(new SqlCeError(25516, -2147217900,
@@ -187,12 +187,12 @@ internal sealed partial class Statement
             return new(name, argument == null ? [] : [argument]);
         }
         var arguments = new List<Scalar>();
-        bool dateFunction = name is "DATEPART" or "DATENAME" or "DATEADD" or "DATEDIFF";
+        bool dateFunction = name is "DATEPART" or "DATENAME" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG";
         DateUnit? unit = null;
         if (!Take(")"))
         {
             if (dateFunction)
-                unit = ReadDateUnit();
+                unit = ReadDateUnit(name == "DATEDIFF_BIG");
             if (unit == null || Take(","))
                 do arguments.Add(ReadScalar(depth + 1)); while (Take(","));
             Require(")");
@@ -206,7 +206,7 @@ internal sealed partial class Statement
             "GETDATE" or "NEWID" => (0, 0),
             "SPACE" or "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
             "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
-            "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" => (3, 3),
+            "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG" => (3, 3),
             "STUFF" => (4, 4),
             "CHARINDEX" => (2, 3),
             "COALESCE" => (2, int.MaxValue),
@@ -240,7 +240,7 @@ internal sealed partial class Statement
         if (expression.Conditions != null) return BindCase(expression, fields, plan);
         string op = expression.Op;
         var args = expression.Arguments;
-        if (op is "COUNT" or "MIN" or "MAX" or "SUM" or "AVG")
+        if (op is "COUNT" or "COUNT_BIG" or "MIN" or "MAX" or "SUM" or "AVG")
         {
             if (plan == null) throw new SqlCeException(new SqlCeError(25525, -2147217900,
                 "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]));

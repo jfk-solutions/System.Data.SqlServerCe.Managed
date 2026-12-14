@@ -35,6 +35,29 @@ static class WindowTests
             Execute("INSERT INTO Scores VALUES(3,'A',10)");
             Execute("INSERT INTO Scores VALUES(4,'B',NULL)");
             Execute("INSERT INTO Scores VALUES(5,'B',5)");
+            Check("SELECT COUNT_BIG(*),COUNT_BIG(V),COUNT(*) FROM Scores", 5L, 4L, 5);
+            Check("SELECT COUNT_BIG(*) FROM Scores WHERE Id<0", 0L);
+            Check("SELECT COUNT_BIG(V) FROM Scores GROUP BY Team ORDER BY Team", 3L, 1L);
+            Check("SELECT COUNT_BIG(*) OVER (ORDER BY Id) FROM Scores ORDER BY Id", 1L, 2L, 3L, 4L, 5L);
+            Check("SELECT COUNT_BIG(V) OVER (PARTITION BY Team) FROM Scores ORDER BY Id", 3L, 3L, 3L, 1L, 1L);
+            Check("SELECT DATEDIFF_BIG(ms,'1900-01-01','2020-01-01'),DATEDIFF_BIG(second,'2020-01-01','1900-01-01')",
+                3786825600000L, -3786825600L);
+            Check("SELECT DATEDIFF_BIG(year,'2023-12-31','2024-01-01'),DATEDIFF_BIG(day,NULL,0)," +
+                "DATEDIFF_BIG(mcs,0,1),DATEDIFF_BIG(ns,1,0)", 1L, DBNull.Value, 86400000000L, -86400000000000L);
+            foreach (string op in new[] { "DATEDIFF(ms", "DATEDIFF_BIG(ns" })
+            {
+                q.CommandText = "SELECT " + op + ",'1800-01-01','2200-01-01')";
+                try { q.ExecuteScalar(); throw new Exception("Expected date overflow."); }
+                catch (SqlCeException e) when (e.NativeError == 25901) { }
+            }
+            q.CommandText = "SELECT DATEDIFF_BIG(ms,@start,@end),DATEDIFF(ms,@start,@end)";
+            q.Parameters.AddWithValue("@start", new DateTime(2020,1,1));
+            q.Parameters.AddWithValue("@end", new DateTime(2020,1,2));
+            using (var dates = q.ExecuteReader())
+                if (dates.GetFieldType(0) != typeof(long) || dates.GetFieldType(1) != typeof(int) ||
+                    !dates.Read() || dates.GetInt64(0) != 86400000L || dates.GetInt32(1) != 86400000)
+                    throw new Exception("Date difference metadata");
+            q.Parameters.Clear();
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +
