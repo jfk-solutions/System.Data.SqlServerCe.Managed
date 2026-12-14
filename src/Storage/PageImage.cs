@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace System.Data.SqlServerCe;
 
 // Physical page numbers stay within CE's 20-bit address space. Only file
@@ -26,6 +28,45 @@ internal sealed class PageImage
     }
 
     int loaded;
+    InitialRead? opening;
+
+    // Only the first session can borrow direct spans during validation.
+    // The persistent snapshot retains record addresses after this scope.
+    internal IDisposable? CaptureMappedInput()
+    {
+        if (Cache == null || Cache.Active || blocks.Length < 2 || blocks[1] is not FileStream stream ||
+            Length <= (long)Cache.Capacity * Extent || Length > 64L * 1024 * 1024) return null;
+        var read = new InitialRead(this);
+        try
+        {
+            int complete = (int)(Length / Extent);
+            for (int first = 1; first < complete; first += ExtentCache.ExtentsPerChunk)
+            {
+                int count = Math.Min(complete - first, ExtentCache.ExtentsPerChunk);
+                var owner = Cache.Capture(stream, blocks, first, count);
+                if (owner == null) break;
+                read.Chunks.Add(owner);
+                loaded += count;
+            }
+            return opening = read;
+        }
+        catch
+        {
+            read.Dispose();
+            throw;
+        }
+    }
+
+    sealed class InitialRead(PageImage image) : IDisposable
+    {
+        internal readonly List<IMemoryOwner<byte>> Chunks = new(16);
+
+        public void Dispose()
+        {
+            image.opening = null;
+            foreach (var owner in Chunks) owner.Dispose();
+        }
+    }
 
     // During the initial connection open, the map walk loads active extents
     // directly into the cache. FinishRead captures all gaps for exact conflict
@@ -161,7 +202,17 @@ internal sealed class PageImage
             : Block(physical).AsMemory(Within(physical), Size);
 
     internal static int Within(int physical) => physical % 16 * Size;
-    internal ReadOnlySpan<byte> ReadPage(int physical) => Block(physical).AsSpan(Within(physical), Size);
+    internal ReadOnlySpan<byte> ReadPage(int physical)
+    {
+        if (opening != null && physical >= 16)
+        {
+            int offset = (physical - 16) * Size;
+            const int chunk = ExtentCache.ExtentsPerChunk * Extent;
+            if (offset / chunk < opening.Chunks.Count)
+                return opening.Chunks[offset / chunk].Memory.Span.Slice(offset % chunk, Size);
+        }
+        return Block(physical).AsSpan(Within(physical), Size);
+    }
 
     void RequireWritable()
     {
@@ -204,6 +255,21 @@ internal sealed class PageImage
     {
         while (start < end)
         {
+            // Adjacent anonymous extents can be staged or compared directly
+            // without copying them through the spill reader or its LRU.
+            int index = start / 16;
+            if (blocks[index] is ExtentCache.Record { Hash.Length: 0 } record)
+            {
+                using var owner = Cache!.Borrow(record, out int offset);
+                int run = 1;
+                while ((index + run) * 16 < end && offset + run * Extent < owner.Memory.Length &&
+                    blocks[index + run] is ExtentCache.Record { Hash.Length: 0 } next &&
+                    next.Offset == record.Offset + run * Extent) run++;
+                int stop = Math.Min(end, (index + run) * 16);
+                yield return owner.Memory.Slice(offset + Within(start), (stop - start) * Size);
+                start = stop;
+                continue;
+            }
             if (scan != null && start % 16 == 0 && end - start >= 64)
             {
                 int first = start / 16, n = 0;

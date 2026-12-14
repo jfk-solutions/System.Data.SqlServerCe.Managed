@@ -155,6 +155,25 @@ internal static class ExtentCacheTests
                 tx.Commit(CommitMode.Immediate);
             }
             db.Close();
+            // This dense image fits the direct mapped input path. Exercise
+            // an open, a point update and a checksum failure beyond extent 0.
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            {
+                using var change = new SqlCeCommand("UPDATE T SET Payload=@p WHERE Id=1000", db, tx);
+                change.Parameters.AddWithValue("@p", new byte[] { 1, 2 });
+                if (change.ExecuteNonQuery() != 1) throw new Exception("Mapped point update failed.");
+                tx.Commit(CommitMode.Immediate);
+            }
+            db.Close();
+            var data = File.ReadAllBytes(path);
+            var damaged = (byte[])data.Clone();
+            for (int i = extent; i < damaged.Length; i += 4096) damaged[i] ^= 1;
+            File.WriteAllBytes(path, damaged);
+            try { db.Open(); throw new Exception("Invalid page accepted on mapped open."); }
+            catch (InvalidDataException) { }
+            catch (SqlCeException e) when (e.NativeError == 25156) { }
+            File.WriteAllBytes(path, data);
             var buffer = new byte[extent];
             long start = new FileInfo(path).Length;
             using (var file = new FileStream(path, FileMode.Append))

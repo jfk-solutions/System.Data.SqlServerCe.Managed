@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.IO.MemoryMappedFiles;
 
@@ -45,6 +46,72 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         {
             Interlocked.Decrement(ref allocated);
             return false;
+        }
+    }
+
+    // Publication consumes each slice synchronously before advancing.
+    // Hold a SafeHandle reference across the entire span lifetime, including
+    // exceptions and early termination of the comparison iterator.
+    sealed unsafe class Mapping : MemoryManager<byte>
+    {
+        readonly Microsoft.Win32.SafeHandles.SafeMemoryMappedViewHandle handle;
+        byte* address;
+
+        internal Mapping(MemoryMappedViewStream view)
+        {
+            handle = view.SafeMemoryMappedViewHandle;
+            byte* start = null;
+            handle.AcquirePointer(ref start);
+            address = start + view.PointerOffset;
+        }
+
+        public override Span<byte> GetSpan() => address == null
+            ? throw new ObjectDisposedException(nameof(Mapping)) : new Span<byte>(address, Chunk);
+        public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+        public override void Unpin() { }
+        protected override void Dispose(bool disposing)
+        {
+            if (address == null) return;
+            address = null;
+            handle.ReleasePointer();
+        }
+    }
+
+    // A fresh cache can capture consecutive extents in one read. Mapping
+    // allocations can fail partway through. The ordinary loader handles
+    // the remaining extents, including the final partial extent.
+    internal IMemoryOwner<byte>? Capture(FileStream source, object?[] blocks, int first, int count)
+    {
+        if (length != (long)chunks.Count * Chunk || !TryGrow()) return null;
+        var mapping = new Mapping(chunks[^1]);
+        try
+        {
+            source.Position = (long)first * PageImage.Extent;
+            source.ReadExactly(mapping.GetSpan()[..(count * PageImage.Extent)]);
+            for (int i = 0; i < count; i++)
+            {
+                var record = new Record(length, []);
+                blocks[first + i] = record;
+                slots.Enqueue((length, new(record)));
+                length += PageImage.Extent;
+            }
+            return mapping;
+        }
+        catch
+        {
+            ((IDisposable)mapping).Dispose();
+            throw;
+        }
+    }
+
+    internal const int ExtentsPerChunk = Chunk / PageImage.Extent;
+
+    internal IMemoryOwner<byte> Borrow(Record first, out int start)
+    {
+        lock (recent)
+        {
+            start = (int)(first.Offset % Chunk);
+            return new Mapping(chunks[(int)(first.Offset / Chunk)]);
         }
     }
 

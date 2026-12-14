@@ -91,6 +91,7 @@ internal sealed partial class Sdf
                 "Database upgrade is not required, the database is already in a compatible format. " +
                 $"[ Db name = {options.DataSource} ]", [options.DataSource, "", ""]));
         cipher = PageCipher.Open(header, options);
+        using var mapped = committed != null && previous == null ? image.CaptureMappedInput() : null;
 
         // The password has been verified independently for this snapshot.
         // Never reuse decoded bytes across a change of encryption parameters.
@@ -207,6 +208,7 @@ internal sealed partial class Sdf
     static readonly Vector<uint> LaneWeights = new(
         Enumerable.Range(1, Vector<uint>.Count).Reverse().Select(i => (uint)i).ToArray());
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     static uint ComputeChecksum(ReadOnlySpan<byte> bytes)
     {
         ulong first = 0, second = 0;
@@ -224,7 +226,7 @@ internal sealed partial class Sdf
             int used = 0;
             while (used <= words.Length - width)
             {
-                var block = new Vector<ushort>(words.Slice(used, width));
+                var block = Vector.LoadUnsafe(ref MemoryMarshal.GetReference(words), (nuint)used);
                 prior += low + high;
                 low += Vector.WidenLower(block);
                 high += Vector.WidenUpper(block);
