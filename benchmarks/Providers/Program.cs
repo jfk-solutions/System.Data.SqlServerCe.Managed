@@ -61,6 +61,7 @@ public static partial class Program
 
     static void Measure(string name, Action action)
     {
+        if (memory != null) { memory.Measure(name, action); return; }
 #if !NATIVE
         long before = allocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
 #endif
@@ -197,6 +198,11 @@ public static partial class Program
     public static void Main(string[] args)
     {
         provider = args[0];
+        if (args.Length == 4 && args[3] == "--memory")
+        {
+            memory = new MemoryProbe();
+            Array.Resize(ref args, 3);
+        }
         if (args[1] == "--transactions") { ProbeTransactions(args[2]); return; }
         if (args[1] == "--features") { ProbeFeatures(args[2]); return; }
         if (args[1] == "--writer") { CrashWriter(args[2]); return; }

@@ -1,11 +1,13 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)][string]$Provider,
+    [switch]$Memory,
     [switch]$Features,
     [switch]$Transactions,
     [ValidateRange(5000,1000000)][int[]]$Sizes = @(5000,50000,100000,1000000)
 )
 $ErrorActionPreference = 'Stop'
+if ($Memory -and ($Features -or $Transactions)) { throw "Memory runs use the SQL workloads." }
 if ($Features -and $Transactions) { throw 'Choose either -Features or -Transactions.' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ce-providers-" + [guid]::NewGuid())
 $native = Join-Path $root 'native'
@@ -15,7 +17,7 @@ $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
 try {
     New-Item -ItemType Directory -Path $native | Out-Null
     Copy-Item (Join-Path (Split-Path $original) '*') $native -Recurse
-    & $compiler /nologo /define:NATIVE /optimize+ /platform:x86 "/out:$native/Providers.exe" "/reference:$original" "$project\Program.cs" "$project\FeatureProbe.cs" | Out-Host
+    & $compiler /nologo /define:NATIVE /optimize+ /platform:x86 "/out:$native/Providers.exe" "/reference:$original" "$project\Program.cs" "$project\FeatureProbe.cs" "$project\MemoryProbe.cs" | Out-Host
     if ($LASTEXITCODE) { throw 'CE 4 benchmark compilation failed.' }
     dotnet build $project -c Release -r win-x86 | Out-Host
     if ($LASTEXITCODE) { throw 'Modern benchmark compilation failed.' }
@@ -65,12 +67,13 @@ try {
         }
         foreach ($size in $Sizes) {
             Write-Host "Running $name with $size rows"
-            $samples = & $exe $name $size $root
+            $samples = if ($Memory) { & $exe $name $size $root --memory } else { & $exe $name $size $root }
             if ($LASTEXITCODE -or $samples.Count -ne 27) { throw "Incomplete run for $name with $size rows." }
             $samples
         }
     }
-    if ($Transactions) { 'Provider,Requested,Reported,PeerUpdate,PeerInsert,PeerOtherUpdate' }
+    if ($Memory) { 'Provider,Rows,Run,Workload,CallerAllocated,RuntimeAllocatedEstimate,PrivateStart,PrivatePeak,PrivateEnd,WorkingStart,WorkingPeak,WorkingEnd,Samples,DefaultHeapStart,DefaultHeapEnd,SqliteHeapPeak' }
+    elseif ($Transactions) { 'Provider,Requested,Reported,PeerUpdate,PeerInsert,PeerOtherUpdate' }
     elseif ($Features) { 'Provider,Feature,Outcome' } else { 'Provider,Rows,Run,Workload,Milliseconds' }
     $results
 }
