@@ -44,7 +44,7 @@ internal sealed partial class Sdf
         if (columns.Count(c => c.Identity != null) > 1)
             throw new ArgumentException("Only one identity column is allowed.");
         if (columns.Find(c => c.Identity != null) is { } generated)
-            generated.Identity!.Initialize(root, generated.Code);
+            generated.Identity!.Initialize(root, generated.Code, generated.Name);
         AddColumns(name, columns, 0, ref objectId, system);
         for (int i = 0; i < keys.Count; i++)
             AddKey(name, columns, keys[i], i, ref objectId, system);

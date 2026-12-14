@@ -466,15 +466,18 @@ internal sealed partial class Statement
                 identity = new(1, 1);
                 if (Take("("))
                 {
-                    long seed = long.Parse(Next(), CultureInfo.InvariantCulture);
-                    Require(",");
-                    identity = new(seed, long.Parse(Next(), CultureInfo.InvariantCulture));
+                    long seed = IdentityLiteral();
+                    if (!Take(",")) throw TokenError(position);
+                    identity = new(seed, IdentityLiteral());
                     Require(")");
                 }
             }
             string? expression = ColumnDefault();
             bool nullable = !Take("NOT");
-            if (nullable) Take("NULL"); else Require("NULL");
+            if (!nullable) Require("NULL");
+            else if (Take("NULL") && identity != null)
+                throw new SqlCeException(new SqlCeError(25075, -2147467259,
+                    "Nullable columns cannot be identity columns.", ["", "", ""]));
             expression ??= ColumnDefault();
             if (identity != null) nullable = false;
             if (Key(name) is { } inline) keys.Add(inline);

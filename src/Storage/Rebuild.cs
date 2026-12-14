@@ -133,8 +133,15 @@ internal sealed partial class Sdf
             }
             result.CreateTable(table, source.Columns.ToList(), keys, references, systemTables.Contains(table));
             var target = result.Table(table, true);
-            if (source.Columns.Any(c => c.Identity != null))
-                Identity.SetNext(target.Root!, Identity.Next(source.Root!));
+            if (source.Columns.FirstOrDefault(c => c.Identity != null) is { } generated)
+            {
+                var counter = IdentityCounter.Read(source.Root!, generated.Code);
+                // Compact stores an int counter at column width even when a
+                // previous narrowing retained the full bigint next value.
+                if (generated.Code == CeType.Int)
+                    counter = counter with { Value = unchecked((int)counter.Value) };
+                counter.Write(target.Root!);
+            }
             foreach (var row in source.Rows)
             {
                 object[] values;

@@ -26,6 +26,24 @@ public static class AlterColumnTests
         throw new Exception("Accepted " + sql);
     }
 
+    static void Exhausted(SqlCeCommand q, string table, int generated)
+    {
+        try { Execute(q, "INSERT INTO " + table + "(V) VALUES(2)"); }
+        catch (SqlCeException e)
+        {
+            if (e.NativeError == 25081 && e.HResult == -2147467259 &&
+                e.Errors[0].NumericErrorParameters[0] == generated) return;
+            throw new Exception("Wrong identity error for " + table, e);
+        }
+        throw new Exception("Generated an identity after exhaustion in " + table);
+    }
+
+    static void Next(SqlCeCommand q, string table, long expected)
+    {
+        Check(q, "SELECT AUTOINC_NEXT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='" +
+            table + "' AND COLUMN_NAME='Id'", expected);
+    }
+
     public static void Create(string path)
     {
         string cs = "Data Source=" + path;
@@ -42,6 +60,31 @@ public static class AlterColumnTests
             Execute(q, "CREATE TABLE Child (Seq int IDENTITY(5,2), RefId int, " +
                 "CONSTRAINT FK_Ref FOREIGN KEY(RefId) REFERENCES Entries(Id))");
             Execute(q, "INSERT INTO Child(RefId) VALUES(1)");
+            Reject(q, "CREATE TABLE InvalidId(Id int IDENTITY(1,1) NULL,V int)", 25075);
+            Reject(q, "CREATE TABLE InvalidId(Id smallint IDENTITY(1,1),V int)", 25551);
+            Reject(q, "CREATE TABLE InvalidId(Id int IDENTITY(1.0,1),V int)", 25580, -2147217900);
+            Reject(q, "CREATE TABLE InvalidId(Id bigint IDENTITY(-9223372036854775809,1),V int)", 25901, -2147217900);
+            Reject(q, "CREATE TABLE BadStep(Id int IDENTITY(1,0),V int)", 25086);
+            Reject(q, "CREATE TABLE BadStep(Id int IDENTITY(1,2147483648),V int)", 25901);
+            Reject(q, "CREATE TABLE BadSeed(Id int IDENTITY(-2147483649,1),V int)", 25901);
+            Execute(q, "CREATE TABLE UpperId(Id int IDENTITY(2147483647,3),V int)");
+            Execute(q, "CREATE TABLE LowerId(Id int IDENTITY(-2147483648,-2),V int)");
+            Execute(q, "CREATE TABLE NarrowId(Id bigint IDENTITY(2147483647,3),V int)");
+            Execute(q, "CREATE TABLE HugeId(Id bigint IDENTITY(9223372036854775806,5),V int)");
+            Execute(q, "CREATE TABLE TinyId(Id bigint IDENTITY(-9223372036854775808,-1),V int)");
+            Execute(q, "CREATE TABLE WideStep(Id bigint IDENTITY(1,2147483648),V int)");
+            Execute(q, "INSERT INTO UpperId(V) VALUES(1)");
+            Exhausted(q, "UpperId", -2147483646);
+            Check(q, "SELECT @@IDENTITY", 2147483647m);
+            using (var tx = db.BeginTransaction())
+            using (var insert = new SqlCeCommand("", db, tx))
+            {
+                Execute(insert, "INSERT INTO LowerId(V) VALUES(1)");
+                tx.Rollback();
+            }
+            Execute(q, "INSERT INTO NarrowId(V) VALUES(1)");
+            Execute(q, "INSERT INTO HugeId(V) VALUES(1)");
+            Execute(q, "INSERT INTO TinyId(V) VALUES(1)");
         }
     }
 
@@ -71,6 +114,17 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Next(q, "UpperId", -2147483646);
+            Next(q, "LowerId", 2147483646);
+            Check(q, "SELECT COUNT(*) FROM LowerId", 0);
+            Exhausted(q, "UpperId", -2147483646);
+            Exhausted(q, "LowerId", 2147483646);
+            Exhausted(q, "HugeId", 3);
+            Exhausted(q, "TinyId", -1);
+            Reject(q, "ALTER TABLE WideStep ALTER COLUMN Id int", 25901);
+            Execute(q, "ALTER TABLE NarrowId ALTER COLUMN Id int");
+            Execute(q, "ALTER TABLE UpperId ALTER COLUMN Id bigint");
+            Execute(q, "ALTER TABLE LowerId ALTER COLUMN Id bigint");
             Reject(q, "ALTER TABLE Entries ALTER COLUMN Id int NULL", 25584);
             Reject(q, "ALTER TABLE Entries ALTER COLUMN Code bigint", 25119);
             Reject(q, "ALTER TABLE Child ALTER COLUMN RefId bigint", 25119);
@@ -111,6 +165,8 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Next(q, "NarrowId", 2147483650L);
+            Exhausted(q, "NarrowId", -2147483646);
             Reject(q, "ALTER TABLE Entries ALTER COLUMN Body nvarchar(20)", 25594);
             Check(q, "SELECT V FROM Entries WHERE Code=8", 12345);
             Check(q, "SELECT Body FROM Entries WHERE Code=9", "Test");
@@ -126,6 +182,22 @@ public static class AlterColumnTests
             Check(q, "SELECT Qty FROM Entries WHERE Id=3", 19L);
             Execute(q, "ALTER TABLE Entries DROP COLUMN Body");
             Check(q, "SELECT Label FROM Entries WHERE Id=3", "longer than ten");
+        }
+        using (var engine = new SqlCeEngine(cs)) engine.Compact(null);
+        using (var db = new SqlCeConnection(cs))
+        using (var q = db.CreateCommand())
+        {
+            db.Open();
+            Next(q, "NarrowId", -2147483646);
+            Exhausted(q, "NarrowId", -2147483646);
+            Execute(q, "ALTER TABLE NarrowId ALTER COLUMN Id bigint");
+            foreach (string table in new[] { "UpperId", "LowerId", "NarrowId" })
+            {
+                Execute(q, "INSERT INTO " + table + "(V) VALUES(2)");
+                Check(q, "SELECT Id FROM " + table + " WHERE V=2", table == "LowerId" ? -2147483650L : 2147483650L);
+            }
+            Exhausted(q, "HugeId", 3);
+            Exhausted(q, "TinyId", -1);
         }
     }
 }

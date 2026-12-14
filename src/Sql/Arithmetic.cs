@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    static SqlCeException ArithmeticError(int hresult = -2147467259) => new(new SqlCeError(25901, hresult,
+    internal static SqlCeException ArithmeticError(int hresult = -2147467259) => new(new SqlCeError(25901, hresult,
         "Expression evaluation caused an overflow. [ Name of function (if known) =  ]", ["", "", ""]));
 
     static object AssignmentValue(object value, Column column)

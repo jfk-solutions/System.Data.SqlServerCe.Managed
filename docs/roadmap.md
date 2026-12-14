@@ -60,7 +60,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Add and drop primary, unique and foreign keys on populated tables. Verify constraints, rollback and removal in files exchanged with CE 4.
 - [x] Drop individual columns on populated tables, shift key ordinals, retain large values and verify rollback and file exchange.
 - [x] Implement ALTER TABLE ALTER COLUMN and verify conversion, nullability, defaults and rollback on populated tables.
-- [ ] Compare remaining ALTER COLUMN conversions, especially decimal precision, binary narrowing and identity limits.
+- [x] Check identity limits for both signed widths, rollback, narrowing, widening and compact with both engines.
+- [ ] Compare remaining ALTER COLUMN conversions, especially decimal precision and binary narrowing.
 - [ ] Compare default constraint removal, tracked key changes, inline key additions and foreign key type and length restrictions with CE 4.
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.

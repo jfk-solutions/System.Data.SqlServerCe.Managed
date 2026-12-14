@@ -2,10 +2,50 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
 
+// CE saves the next value and exhaustion separately. An int increment
+// wraps at 32 bits, but narrowing a bigint keeps its full next value.
+internal readonly record struct IdentityCounter(long Value, bool Exhausted, CeType Type)
+{
+    internal static IdentityCounter Read(byte[] root, CeType type) =>
+        new(Identity.Next(root), ReadInt32LittleEndian(root.AsSpan(376)) != 0, type);
+
+    internal void Write(byte[] root)
+    {
+        WriteInt64LittleEndian(root.AsSpan(312), Value);
+        WriteInt32LittleEndian(root.AsSpan(376), Exhausted ? 1 : 0);
+    }
+
+    internal IdentityCounter ConvertTo(CeType type, long increment)
+    {
+        if (type == Type) return this;
+        if (type == CeType.Int)
+            return new(Value, Exhausted || Value is < int.MinValue or > int.MaxValue, type);
+        long next = Value;
+        if (Exhausted && Value is >= int.MinValue and <= int.MaxValue)
+            next += increment > 0 ? 1L << 32 : -(1L << 32);
+        return new(next, false, type);
+    }
+
+    internal IdentityCounter Advance(long increment)
+    {
+        if (Exhausted || Type == CeType.Int && Value is < int.MinValue or > int.MaxValue)
+        {
+            int generated = unchecked((int)Value);
+            var error = new SqlCeError(25081, -2147467259,
+                "The new value generated for the inserted row is outside the range for an INTEGER or BIGINT data type. " +
+                $"[ Generated value = {generated} ]", ["", "", ""]);
+            error.NumericErrorParameters[0] = generated;
+            throw new SqlCeException(error);
+        }
+        Int128 sum = (Int128)Value + increment;
+        long stored = Type == CeType.Int ? unchecked((int)sum) : unchecked((long)sum);
+        return new(stored, stored != sum, Type);
+    }
+}
+
 internal sealed record Identity(long Seed, long Increment)
 {
     internal static long Next(byte[] root) => ReadInt64LittleEndian(root.AsSpan(312));
-    internal static void SetNext(byte[] root, long value) => WriteInt64LittleEndian(root.AsSpan(312), value);
 
     internal static Identity? Read(byte[] descriptor, byte[] root)
     {
@@ -16,12 +56,19 @@ internal sealed record Identity(long Seed, long Increment)
         return new(ReadInt64LittleEndian(root.AsSpan(320)), increment);
     }
 
-    internal void Initialize(byte[] root, CeType type)
+    internal void Initialize(byte[] root, CeType type, string name)
     {
-        if (type is not (CeType.Int or CeType.BigInt) || Increment == 0 ||
-            type == CeType.Int && Seed is < int.MinValue or > int.MaxValue)
-            throw new ArgumentException("Invalid identity definition.");
-        SetNext(root, Seed);
+        if (type is not (CeType.Int or CeType.BigInt))
+            throw new SqlCeException(new SqlCeError(25551, -2147467259,
+                "The identity column must be either an integer or big integer data type and cannot be NULL.", ["", "", ""]));
+        if (type == CeType.Int && (Seed is < int.MinValue or > int.MaxValue ||
+            Increment is < int.MinValue or > int.MaxValue))
+            throw Statement.ArithmeticError();
+        if (Increment == 0)
+            throw new SqlCeException(new SqlCeError(25086, -2147467259,
+                $"The identity column contains an increment value that is not valid. [ Column name = {name} ]",
+                [name, "", ""]));
+        new IdentityCounter(Seed, false, type).Write(root);
         WriteInt64LittleEndian(root.AsSpan(320), Seed);
         WriteInt64LittleEndian(root.AsSpan(328), Increment);
         WriteInt64LittleEndian(root.AsSpan(336), type == CeType.Int ? int.MinValue : long.MinValue);
@@ -31,6 +78,23 @@ internal sealed record Identity(long Seed, long Increment)
     internal static SqlCeException ReadOnly(Column column, bool update) => new(new SqlCeError(
         update ? 25546 : 25004, update ? -2147217900 : -2147467259,
         $"The column cannot be modified. [ Column name = {column.Name} ]", [column.Name, "", ""]));
+}
+
+internal sealed partial class Statement
+{
+    long IdentityLiteral()
+    {
+        int start = position;
+        string token = Next();
+        if (token is "+" or "-") token += Next();
+        if (token.Contains('.') && decimal.TryParse(token, System.Globalization.NumberStyles.AllowLeadingSign |
+            System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out _))
+            throw new SqlCeException(new SqlCeError(25580, -2147217900,
+                "Identity seed or increment value is invalid.", ["", "", ""]));
+        try { return long.Parse(token, System.Globalization.CultureInfo.InvariantCulture); }
+        catch (OverflowException) { throw ArithmeticError(-2147217900); }
+        catch (FormatException) { throw TokenError(start); }
+    }
 }
 
 internal sealed partial class Sdf
@@ -54,15 +118,15 @@ internal sealed partial class Sdf
         return (Name(row, 1), IdentityId(table));
     }
 
-    internal bool RestoreCounters(Dictionary<long, long> counters)
+    internal bool RestoreCounters(Dictionary<long, IdentityCounter> counters)
     {
         bool changed = false;
         foreach (var column in catalog.Where(r => Short(r, 15) == 4 && Short(r, 51) == 0))
         {
-            if (!counters.TryGetValue(ReadInt64BigEndian(column.AsSpan(17)), out long next)) continue;
+            if (!counters.TryGetValue(ReadInt64BigEndian(column.AsSpan(17)), out var next)) continue;
             var table = catalog.Single(t => Short(t, 15) == 1 && Same(Name(t, 1), Name(column, 0)));
             var root = pages[Int(table, 31)];
-            Identity.SetNext(root, next);
+            next.ConvertTo((CeType)column[45], ReadInt64LittleEndian(root.AsSpan(328))).Write(root);
             Store(root);
             changed = true;
         }
@@ -90,13 +154,13 @@ public sealed partial class SqlCeConnection
         current = enabled ? target : null;
     }
 
-    readonly Dictionary<long, long> reserved = [];
+    readonly Dictionary<long, IdentityCounter> reserved = [];
     decimal? sessionIdentity, transactionIdentity;
     internal object LastIdentity => (object?)(transaction == null ? sessionIdentity : transactionIdentity) ?? DBNull.Value;
 
     // A failed statement still consumes its identity. Publish just the counter
     // from a fresh snapshot, never the failed statement's partial changes.
-    internal sealed class Reservation(SqlCeConnection owner, Sdf db, Heap heap, long next) : IDisposable
+    internal sealed class Reservation(SqlCeConnection owner, Sdf db, Heap heap, IdentityCounter next) : IDisposable
     {
         bool accepted;
         internal void Accept() => accepted = true;
@@ -126,10 +190,11 @@ public sealed partial class SqlCeConnection
                     [column.Name, active.Name, ""]));
             return null;
         }
-        long value = Identity.Next(heap.Root!);
-        long next = checked(value + column.Identity!.Increment);
+        var counter = IdentityCounter.Read(heap.Root!, column.Code);
+        var next = counter.Advance(column.Identity!.Increment);
+        long value = counter.Value;
         values[i] = column.Code == CeType.Int ? (object)checked((int)value) : value;
-        Identity.SetNext(heap.Root!, next);
+        next.Write(heap.Root!);
         if (transaction == null) sessionIdentity = value;
         else
         {

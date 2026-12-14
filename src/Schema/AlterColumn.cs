@@ -76,9 +76,9 @@ internal sealed partial class Sdf
         var root = old.Root!;
         if (change && source.Identity != null)
         {
-            long next = Identity.Next(root);
-            source.Identity.Initialize(root, target.Code);
-            Identity.SetNext(root, next);
+            var next = IdentityCounter.Read(root, source.Code);
+            source.Identity.Initialize(root, target.Code, name);
+            next.ConvertTo(target.Code, source.Identity.Increment).Write(root);
         }
         var altered = new Heap(columns, [], root)
         {

@@ -52,6 +52,12 @@ The writer repacks heap data pages and recomputes their checksums. It grows file
 
 Column ordinals select values and NULL bits. Fixed fields, bit fields and variable-length fields have separate physical offsets. CE 4 can move a converted column to the end of its section while preserving its ordinal. The reader validates that each section is contiguous. The writer emits variable fields in directory order, including when a later DROP COLUMN shifts the offsets of an earlier logical column.
 
+## Identity counters
+
+The table root stores the next value at offset 312, the seed at 320 and the increment at 328 as signed little-endian 64-bit integers. A separate 32-bit flag at 376 records exhaustion. Generating the last valid value succeeds and reserves the wrapped next value even on rollback. A later automatic insert raises error 25081. The numeric error parameter contains the low 32 bits of the counter.
+
+For an int column, generation wraps at 32 bits. Narrowing a bigint column can leave the full next value in the root until compact writes the signed 32-bit value back. Widening an exhausted int column restores the next value using the direction of the increment. The cross-provider tests check both representations through AUTOINC_NEXT, insert failures and successful inserts after widening.
+
 ## Multi-page tests
 
 Chained.sdf contains the same Items schema with 160 copies of (1, REPLICATE('a',60), 10, NULL) inserted by the original provider. It includes records split across pages. Each chunk begins with a 32-bit pointer to the next chunk. The high 20 bits select the logical page and the low 12 bits select the slot. The reader rejects missing, reused and cyclic links.
