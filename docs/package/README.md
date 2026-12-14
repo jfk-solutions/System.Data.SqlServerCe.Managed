@@ -17,6 +17,6 @@ command.CommandText = "CREATE TABLE Notes (Id int PRIMARY KEY, Title nvarchar(80
 command.ExecuteNonQuery();
 ```
 
-The example requires a new file path. For an existing supported CE 4 file, skip CreateDatabase. Compatibility is partial, including SQL grammar, collations, encryption modes, schema changes and concurrency. CE 4 change tracking supports primary keys and ROWGUIDCOL keys. Tracking upgrades, replication and remote data access are pending. Strong-name enforcement can prevent existing binaries from loading this assembly.
+The example requires a new file path. For an existing supported CE 4 file, skip CreateDatabase. Compatibility is partial, including SQL grammar, collations, encryption modes, schema changes and concurrency. CE 4 change tracking supports primary keys and ROWGUIDCOL keys. For older public tracking, call SqlCeChangeTracking.UpgradePublicTracking after upgrading the database file. Replication and remote data access are pending. Strong-name enforcement can prevent existing binaries from loading this assembly.
 
 See the [migration guide](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md) and [compatibility roadmap](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/roadmap.md).

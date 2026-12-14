@@ -28,6 +28,8 @@ try
         using var command = new SqlCeCommand(
             "CREATE TABLE Notes (Id int PRIMARY KEY, Title nvarchar(80))", connection, tx);
         command.ExecuteNonQuery();
+        command.CommandText = "CREATE INDEX IX_Title ON Notes(Title)";
+        command.ExecuteNonQuery();
         command.CommandText = "INSERT INTO Notes VALUES (1, @title)";
         command.Parameters.AddWithValue("@title", "Café");
         command.ExecuteNonQuery();
@@ -38,21 +40,33 @@ try
     }
 
     if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Verification failed.");
+    if (!SqlCeChangeTracking.UpgradePublicTracking(options.ConnectionString))
+        throw new Exception("Tracking compatibility check failed.");
     using var reopened = factory.CreateConnection() as SqlCeConnection
         ?? throw new Exception("Factory did not return a SQL CE connection.");
     reopened.ConnectionString = options.ConnectionString;
     reopened.Open();
     using var query = new SqlCeCommand("SELECT Title FROM Notes WHERE Id=1", reopened);
     if (query.ExecuteScalar() is not "Updated café") throw new Exception("Readback failed.");
+    using (var indexed = new SqlCeCommand("Notes", reopened)
+        { CommandType = System.Data.CommandType.TableDirect, IndexName = "IX_Title" })
+    using (var rows = indexed.ExecuteReader())
+        if (!rows.Seek(DbSeekOptions.FirstEqual, "UPDATED CAFÉ") || !rows.Read() || rows.GetInt32(0) != 1)
+            throw new Exception("Localized seek failed.");
     using var tracking = new SqlCeChangeTracking(reopened);
     tracking.EnableTracking("Notes", TrackingKeyType.PrimaryKey, TrackingOptions.All);
+    using var observer = reopened.BeginTransaction();
+    using var count = new SqlCeCommand("SELECT COUNT(*) FROM Notes", reopened, observer);
     using (var deletion = reopened.BeginTransaction())
     {
         query.Transaction = deletion;
         query.CommandText = "DELETE FROM Notes WHERE Id=1";
         if (query.ExecuteNonQuery() != 1) throw new Exception("Tracked delete failed.");
+        if (count.ExecuteScalar() is not 1) throw new Exception("Uncommitted delete visible.");
         deletion.Commit(CommitMode.Immediate);
     }
+    if (count.ExecuteScalar() is not 0) throw new Exception("Committed delete missing.");
+    observer.Rollback();
     query.Transaction = null;
     query.CommandText = "SELECT __sysRK FROM __sysOCSDeletedRows WHERE __sysTName='Notes'";
     if (query.ExecuteScalar() is not byte[] key || tracking.UnpackTombstoneKey("Notes", key)[0] is not 1)
