@@ -56,7 +56,7 @@ public sealed class SqlMetaData
     }
 
     public SqlMetaData(string name, SqlDbType dbType, long maxLength, byte precision, byte scale,
-        long locale, SqlCompareOptions compareOptions, Type? userDefinedType)
+        long localeId, SqlCompareOptions compareOptions, Type? userDefinedType)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length > 128) throw new ArgumentException("Column name exceeds 128 characters.", nameof(name));
@@ -74,7 +74,7 @@ public sealed class SqlMetaData
             if (compareOptions != SqlCompareOptions.BinarySort &&
                 (compareOptions & ~(DefaultComparison | SqlCompareOptions.IgnoreNonSpace)) != 0)
                 throw new ArgumentOutOfRangeException(nameof(compareOptions));
-            LocaleId = locale;
+            LocaleId = localeId;
             CompareOptions = compareOptions;
         }
         if (dbType == SqlDbType.Decimal && (precision is < 1 or > 38 || scale > precision))

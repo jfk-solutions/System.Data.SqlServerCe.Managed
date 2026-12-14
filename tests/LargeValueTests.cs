@@ -85,7 +85,7 @@ internal static class LargeValueTests
                     using (var result = command.ExecuteResultSet(ResultSetOptions.Updatable))
                     {
                         var record = result.CreateRecord();
-                        record.SetValues(77L, Pattern(length), new string('界', 4097), "new");
+                        record.SetValues(new object[] { 77L, Pattern(length), new string('界', 4097), "new" });
                         result.Insert(record);
                     }
                     tx.Commit();

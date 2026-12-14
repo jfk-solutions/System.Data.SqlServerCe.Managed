@@ -110,6 +110,14 @@ public static class Client
     {
         if (Environment.Version.Major != 10) throw new Exception("Expected .NET 10.");
         ReplicationTests.Run();
+        using (var command = new SqlCeCommand(commandText: "SELECT @id"))
+        {
+            command.Parameters.AddWithValue(parameterName: "@id", value: 1);
+            using (var copy = (SqlCeCommand)((ICloneable)command).Clone())
+                if (copy.Parameters[0] == command.Parameters[0]) throw new Exception("Shared parameter.");
+        }
+        var services = (IServiceProvider)SqlCeProviderFactory.Instance;
+        if (services.GetService(typeof(Client)) != null) throw new Exception("Unexpected service.");
         string source = "Data Source=" + args[0];
         using (var old = new SqlCeConnection(source))
         {

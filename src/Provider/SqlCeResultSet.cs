@@ -95,7 +95,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
         return n;
     }
 
-    public int SetValues(params object[] values)
+    public int SetValues(object[] values)
     {
         int n = Math.Min(values.Length, FieldCount);
         for (int i = 0; i < n; i++) SetValue(i, values[i]);
@@ -114,10 +114,10 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     }
 
     public IDataReader GetData(int ordinal) => throw new NotSupportedException();
-    public long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
-        Copy((byte[])RecordValues.Unwrap(GetValue(ordinal))!, offset, buffer, index, length);
-    public long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
-        Copy(GetString(ordinal).ToCharArray(), offset, buffer, index, length);
+    public long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
+        Copy((byte[])RecordValues.Unwrap(GetValue(ordinal))!, dataIndex, buffer, bufferIndex, length);
+    public long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
+        Copy(GetString(ordinal).ToCharArray(), dataIndex, buffer, bufferIndex, length);
     static long Copy<T>(T[] data, long offset, T[]? buffer, int index, int length)
     {
         if (buffer == null) return data.Length;
@@ -281,25 +281,25 @@ public partial class SqlCeResultSet : SqlCeDataReader
         return true;
     }
 
-    public bool ReadAbsolute(int index)
+    public bool ReadAbsolute(int position)
     {
         if (!Scrollable) throw new InvalidOperationException();
         RefreshRows();
-        return Move(index < 0 ? table.Rows.Count + index : index);
+        return Move(position < 0 ? table.Rows.Count + position : position);
     }
 
     public bool ReadFirst() => ReadAbsolute(0);
     public bool ReadLast() => ReadAbsolute(-1);
-    public bool ReadRelative(int offset)
+    public bool ReadRelative(int position)
     {
         if (!Scrollable) throw new InvalidOperationException();
-        if (offset == 0 && Index != null && !IsClosed)
+        if (position == 0 && Index != null && !IsClosed)
         {
             BeforeMove();
-            return position >= 0 && position < table.Rows.Count;
+            return this.position >= 0 && this.position < table.Rows.Count;
         }
-        RefreshRows(offset);
-        return Move(position + offset);
+        RefreshRows(position);
+        return Move(this.position + position);
     }
     public bool ReadPrevious() => ReadRelative(-1);
 
@@ -317,11 +317,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
     }
 
     public void SetValue(int ordinal, object? value) => Edit().SetValue(ordinal, value);
-    public void SetObjectRef(int ordinal, object value) => Edit().SetObjectRef(ordinal, value);
+    public void SetObjectRef(int ordinal, object buffer) => Edit().SetObjectRef(ordinal, buffer);
     public void SetDefault(int ordinal) => Edit().SetDefault(ordinal);
     public bool IsSetAsDefault(int ordinal) => edit?.IsSetAsDefault(ordinal) ?? false;
 
-    public int SetValues(params object[] values)
+    public int SetValues(object[] values)
     {
         int n = Math.Min(values.Length, FieldCount);
         for (int i = 0; i < n; i++) SetValue(i, values[i]);
@@ -339,7 +339,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public void SetDateTime(int ordinal, DateTime value) => SetValue(ordinal, value);
     public void SetGuid(int ordinal, Guid value) => SetValue(ordinal, value);
     public void SetString(int ordinal, string value) => SetValue(ordinal, value);
-    public void SetChar(int ordinal, char value) => SetValue(ordinal, value);
+    public void SetChar(int ordinal, char c) => SetValue(ordinal, c);
 
     public void Insert(SqlCeUpdatableRecord record) => Insert(record, DbInsertOptions.KeepCurrentPosition);
 

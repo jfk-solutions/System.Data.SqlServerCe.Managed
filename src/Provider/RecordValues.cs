@@ -5,12 +5,12 @@ namespace System.Data.SqlServerCe;
 
 public enum ResultSetSensitivity { Asensitive, Insensitive, Sensitive }
 
-public class ResultSetEnumerator : IEnumerator
+public sealed class ResultSetEnumerator : IEnumerator
 {
     readonly SqlCeResultSet result;
-    public ResultSetEnumerator(SqlCeResultSet result)
+    public ResultSetEnumerator(SqlCeResultSet resultSet)
     {
-        this.result = result;
+        result = resultSet;
         Reset();
     }
 
@@ -74,16 +74,16 @@ public partial class SqlCeUpdatableRecord
 {
     public SqlMetaData GetSqlMetaData(int ordinal) => SqlMetaData.From(Table.Columns[ordinal]);
 
-    public void SetBytes(int ordinal, long offset, byte[] buffer, int index, int length)
+    public void SetBytes(int ordinal, long dataIndex, byte[] buffer, int bufferIndex, int length)
     {
         var original = IsDBNull(ordinal) ? null : (byte[])RecordValues.Unwrap(GetValue(ordinal))!;
-        SetValue(ordinal, RecordValues.Patch(original, offset, buffer, index, length));
+        SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
     }
 
-    public void SetChars(int ordinal, long offset, char[] buffer, int index, int length)
+    public void SetChars(int ordinal, long dataIndex, char[] buffer, int bufferIndex, int length)
     {
         var original = IsDBNull(ordinal) ? null : GetString(ordinal).ToCharArray();
-        SetValue(ordinal, new string(RecordValues.Patch(original, offset, buffer, index, length)));
+        SetValue(ordinal, new string(RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length)));
     }
 
     public SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
@@ -126,7 +126,7 @@ public partial class SqlCeResultSet
         return edit;
     }
 
-    public override object this[int ordinal] => GetValue(ordinal);
+    public override object this[int index] => GetValue(index);
     public override object this[string name] => GetValue(GetOrdinal(name));
     public override object GetValue(int ordinal) => Pending(ordinal) is { } row ? row.GetValue(ordinal) : base.GetValue(ordinal);
     public override bool IsDBNull(int ordinal) => Pending(ordinal)?.IsDBNull(ordinal) ?? base.IsDBNull(ordinal);
@@ -138,14 +138,14 @@ public partial class SqlCeResultSet
         return count;
     }
 
-    public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
-        Pending(ordinal)?.GetBytes(ordinal, offset, buffer, index, length) ?? base.GetBytes(ordinal, offset, buffer, index, length);
-    public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
-        Pending(ordinal)?.GetChars(ordinal, offset, buffer, index, length) ?? base.GetChars(ordinal, offset, buffer, index, length);
-    public void SetBytes(int ordinal, long offset, byte[] buffer, int index, int length) =>
-        Edit().SetBytes(ordinal, offset, buffer, index, length);
-    public void SetChars(int ordinal, long offset, char[] buffer, int index, int length) =>
-        Edit().SetChars(ordinal, offset, buffer, index, length);
+    public override long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
+        Pending(ordinal)?.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
+    public override long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
+        Pending(ordinal)?.GetChars(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetChars(ordinal, dataIndex, buffer, bufferIndex, length);
+    public void SetBytes(int ordinal, long dataIndex, byte[] buffer, int bufferIndex, int length) =>
+        Edit().SetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
+    public void SetChars(int ordinal, long dataIndex, char[] buffer, int bufferIndex, int length) =>
+        Edit().SetChars(ordinal, dataIndex, buffer, bufferIndex, length);
 
     public override byte GetByte(int ordinal) => Pending(ordinal)?.GetByte(ordinal) ?? base.GetByte(ordinal);
     public override short GetInt16(int ordinal) => Pending(ordinal)?.GetInt16(ordinal) ?? base.GetInt16(ordinal);

@@ -443,6 +443,6 @@ The [migration tests](docs/storage.md#legacy-upgrade) cover unencrypted CE 3.5 s
 
 ## Measure API coverage
 
-Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run fails on missing or extra entries.
+Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run fails on missing or extra entries. The Windows comparison also checks parameter names, interfaces and modifiers directly against the supplied CE 4 assembly.
 
 The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/System.Data.SqlServerCe.dll` in Windows PowerShell against the Microsoft 4.0.8876.1 package. It includes 58 exported types with base classes, declared public methods (including property and event accessors), constructors, fields and constant values. The report is informational. Matching entries do not establish matching behavior, interface lists, attributes, assembly identity, parameter names or default values.

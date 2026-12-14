@@ -6,6 +6,9 @@ param(
 $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
+Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
+[ApiMetadata]::Export("$Database.api.txt")
 Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [PageParityTests]::Prepare("$Database.pages.sdf", $false)

@@ -24,13 +24,13 @@ static class InsertBatchTests
             using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {
                 var record = cursor.CreateRecord();
-                record.SetValues(1L, 2L, new byte[9000]);
+                record.SetValues(new object[] { 1L, 2L, new byte[9000] });
                 try { cursor.Insert(record); throw new Exception("Missing parent accepted."); }
                 catch (SqlCeException e) when (e.NativeError == 25026) { }
 
                 for (long i = 1; i < 5000; i++)
                 {
-                    record.SetValues(i, 1L, BitConverter.GetBytes(i));
+                    record.SetValues(new object[] { i, 1L, BitConverter.GetBytes(i) });
                     cursor.Insert(record);
                 }
                 record.SetValue(2, new byte[9500]);
@@ -39,7 +39,7 @@ static class InsertBatchTests
 
                 q.CommandText = "INSERT INTO Owners VALUES(2)";
                 q.ExecuteNonQuery();
-                record.SetValues(5000L, 2L, new byte[9500]);
+                record.SetValues(new object[] { 5000L, 2L, new byte[9500] });
                 cursor.Insert(record);
             }
             q.CommandText = "SELECT MAX(Id) FROM Entries";

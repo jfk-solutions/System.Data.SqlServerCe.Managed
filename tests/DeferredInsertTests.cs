@@ -14,7 +14,7 @@ static class DeferredInsertTests
         static void Add(SqlCeResultSet cursor, long id)
         {
             var row = cursor.CreateRecord();
-            row.SetValues(id, BitConverter.GetBytes(id));
+            row.SetValues(new object[] { id, BitConverter.GetBytes(id) });
             cursor.Insert(row);
         }
 

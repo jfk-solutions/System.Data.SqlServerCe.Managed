@@ -33,6 +33,20 @@ public static class CommandPreparationTests
                 q.Connection = db;
                 Reject<InvalidOperationException>(q.Prepare);
                 db.Open();
+                Check(!q.DesignTimeVisible, "Unexpected design-time visibility.");
+                q.DesignTimeVisible = false;
+                Reject<NotSupportedException>(() => q.DesignTimeVisible = true);
+                var number = new SqlCeParameter("@n", SqlDbType.Decimal);
+                number.Precision = 9;
+                number.Scale = 4;
+                System.Data.Common.DbParameter generic = number;
+                IDbDataParameter parameter = number;
+                generic.Precision = 8;
+                generic.Scale = 3;
+                parameter.Precision = 7;
+                parameter.Scale = 2;
+                Check(number.Precision == 9 && number.Scale == 4 && generic.Precision == 0 &&
+                    generic.Scale == 0 && parameter.Precision == 0 && parameter.Scale == 0, "Parameter dispatch.");
                 q.CommandTimeout = 0;
                 Reject<ArgumentException>(() => q.CommandTimeout = 1);
                 Reject<ArgumentException>(() => q.CommandTimeout = -1);
@@ -57,6 +71,34 @@ public static class CommandPreparationTests
                     ddl.ExecuteNonQuery();
                 }
 
+                using (var tx = db.BeginTransaction())
+                using (var source = new SqlCeCommand(commandText: "SELECT Id FROM Entries WHERE Id=@id",
+                    connection: db, transaction: tx))
+                {
+                    source.UpdatedRowSource = UpdateRowSource.None;
+                    source.Parameters.AddWithValue(parameterName: "@id", value: 1);
+                    source.Prepare();
+                    using (var clone = (SqlCeCommand)((ICloneable)source).Clone())
+                    {
+                        Check(clone.Connection == db && clone.Transaction == tx &&
+                            clone.UpdatedRowSource == UpdateRowSource.None, "Clone context.");
+                        clone.Parameters[0].Value = 2;
+                        Check(Equals(clone.ExecuteScalar(), 2) && Equals(source.ExecuteScalar(), 1), "Clone parameters.");
+                    }
+                    source.Parameters.Clear();
+                    var data = new byte[] { 1, 2 };
+                    source.Parameters.AddWithValue("@b", data);
+                    source.CommandType = CommandType.TableDirect;
+                    source.CommandText = "Entries";
+                    source.IndexName = "Dummy";
+                    using (var clone = (SqlCeCommand)((ICloneable)source).Clone())
+                    {
+                        Check(clone.CommandType == CommandType.TableDirect && clone.IndexName == null &&
+                            clone.CommandText == "Entries", "Clone index selection.");
+                        Check(!ReferenceEquals(clone.Parameters[0].Value, data), "Shared binary parameter.");
+                    }
+                    tx.Rollback();
+                }
                 var p = q.Parameters.Add("@p", SqlDbType.Int);
                 p.Value = 1;
                 Check(Equals(q.ExecuteScalar(), 1), "First binding.");

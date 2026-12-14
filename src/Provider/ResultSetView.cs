@@ -271,8 +271,8 @@ public sealed class RowView : IEditableObject, IDataErrorInfo, IDisposable
     }
     string IDataErrorInfo.Error => "";
     string IDataErrorInfo.this[string columnName] => "";
-    public override bool Equals(object? obj) => ReferenceEquals(this, obj) ||
-        Row != null && obj is RowView other && Row == other.Row;
+    public override bool Equals(object? other) => ReferenceEquals(this, other) ||
+        Row != null && other is RowView view && Row == view.Row;
     public override int GetHashCode() => Row?.GetHashCode() ?? base.GetHashCode();
     public void Dispose() => Refresh(Row);
 }

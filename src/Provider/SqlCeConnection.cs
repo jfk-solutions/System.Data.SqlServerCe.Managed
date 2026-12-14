@@ -68,7 +68,7 @@ public sealed partial class SqlCeConnection : DbConnection
     public override int ConnectionTimeout => 0;
     public override string ServerVersion => "4.0.8876.1";
     public override ConnectionState State => file == null ? ConnectionState.Closed : ConnectionState.Open;
-    public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+    public override void ChangeDatabase(string value) => throw new NotSupportedException();
     public new SqlCeCommand CreateCommand() => new("", this);
     protected override DbCommand CreateDbCommand() => CreateCommand();
     protected override DbProviderFactory DbProviderFactory => SqlCeProviderFactory.Instance;
@@ -510,10 +510,14 @@ public sealed class SqlCeTransaction : DbTransaction
     }
 }
 
-public sealed class SqlCeProviderFactory : DbProviderFactory
+public sealed class SqlCeProviderFactory : DbProviderFactory, IServiceProvider
 {
     public static readonly SqlCeProviderFactory Instance = new();
     public SqlCeProviderFactory() { }
+
+    // The .NET Framework Entity provider is a separate assembly. No
+    // additional provider services are registered by this managed package.
+    object? IServiceProvider.GetService(Type serviceType) => null;
     public override DbConnection CreateConnection() => new SqlCeConnection();
     public override DbDataAdapter CreateDataAdapter() => new SqlCeDataAdapter();
     public override DbCommandBuilder CreateCommandBuilder() => new SqlCeCommandBuilder();

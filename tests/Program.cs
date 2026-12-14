@@ -70,6 +70,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    ApiMetadata.Compare(nativePath + ".api.txt");
     PageComparison.Check(nativePath + ".pages.sdf", false);
     PageComparison.Check(nativePath + ".pages-encrypted.sdf", true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes.sdf", false, false, true);

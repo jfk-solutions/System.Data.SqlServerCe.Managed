@@ -10,23 +10,23 @@ public sealed partial class SqlCeConnection
     Enlistment? enlistment;
     internal SqlCeTransaction? EnlistedTransaction => enlistment == null ? null : transaction;
 
-    public override void EnlistTransaction(Transactions.Transaction? transaction)
+    public override void EnlistTransaction(Transactions.Transaction? SysTrans)
     {
         // CE also ignores explicit enlistment when Enlist is disabled.
         if (!settings.Enlist) return;
-        if (transaction == null) throw new NullReferenceException("SysTrans");
+        if (SysTrans == null) throw new NullReferenceException("SysTrans");
         lock (TransactionGate)
         {
             if (file == null) throw CannotEnlist();
             if (enlistment != null)
             {
-                if (enlistment.Scope == transaction) return;
+                if (enlistment.Scope == SysTrans) return;
                 throw CannotEnlist();
             }
             if (this.transaction != null || !locals.IsEmpty)
                 throw new InvalidOperationException("Cannot enlist while a local transaction is in progress.");
             if (Cursors.Any()) throw SqlCeCommand.PendingCursors();
-            var level = transaction.IsolationLevel switch
+            var level = SysTrans.IsolationLevel switch
             {
                 Transactions.IsolationLevel.Serializable => IsolationLevel.Serializable,
                 Transactions.IsolationLevel.RepeatableRead => IsolationLevel.RepeatableRead,
@@ -34,10 +34,10 @@ public sealed partial class SqlCeConnection
             };
             FlushDeferred();
             var local = this.transaction = new SqlCeTransaction(this, level);
-            var participant = new Enlistment(this, transaction);
+            var participant = new Enlistment(this, SysTrans);
             try
             {
-                if (!transaction.EnlistPromotableSinglePhase(participant)) throw CannotEnlist();
+                if (!SysTrans.EnlistPromotableSinglePhase(participant)) throw CannotEnlist();
                 enlistment = participant;
             }
             catch

@@ -5,13 +5,13 @@ using System.Text.RegularExpressions;
 
 namespace System.Data.SqlServerCe;
 
-public sealed class SqlCeCommand : DbCommand
+public sealed class SqlCeCommand : DbCommand, ICloneable
 {
     public SqlCeCommand() { }
-    public SqlCeCommand(string text) => CommandText = text;
-    public SqlCeCommand(string text, SqlCeConnection? connection) : this(text) => Connection = connection;
-    public SqlCeCommand(string text, SqlCeConnection? connection, SqlCeTransaction? transaction)
-        : this(text, connection) => Transaction = transaction;
+    public SqlCeCommand(string commandText) => CommandText = commandText;
+    public SqlCeCommand(string commandText, SqlCeConnection? connection) : this(commandText) => Connection = connection;
+    public SqlCeCommand(string commandText, SqlCeConnection? connection, SqlCeTransaction? transaction)
+        : this(commandText, connection) => Transaction = transaction;
 
     string text = "";
     string? indexName;
@@ -39,8 +39,8 @@ public sealed class SqlCeCommand : DbCommand
         set => indexName = string.IsNullOrEmpty(value) ? null : value;
     }
     internal KeyRange? Range { get; private set; }
-    public void SetRange(DbRangeOptions options, object[]? startData, object[]? endData) =>
-        Range = new(options, startData, endData);
+    public void SetRange(DbRangeOptions dbRangeOptions, object[]? startData, object[]? endData) =>
+        Range = new(dbRangeOptions, startData, endData);
 
     public override int CommandTimeout
     {
@@ -63,7 +63,26 @@ public sealed class SqlCeCommand : DbCommand
             tokens = null;
         }
     }
-    public override bool DesignTimeVisible { get; set; }
+    public override bool DesignTimeVisible
+    {
+        get => false;
+        set { if (value) throw new NotSupportedException(nameof(DesignTimeVisible)); }
+    }
+
+    object ICloneable.Clone()
+    {
+        // CE keeps the connection and transaction, but starts a fresh
+        // command without the original table cursor or index selection.
+        var clone = new SqlCeCommand(CommandText, Connection, Transaction)
+        {
+            CommandType = CommandType,
+            UpdatedRowSource = UpdatedRowSource
+        };
+        foreach (SqlCeParameter parameter in Parameters)
+            clone.Parameters.Add((SqlCeParameter)((ICloneable)parameter).Clone());
+        return clone;
+    }
+
     public override UpdateRowSource UpdatedRowSource
     {
         get => rowSource;

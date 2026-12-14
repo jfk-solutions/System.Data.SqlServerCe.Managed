@@ -127,12 +127,14 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         get => size;
         set => size = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(Size));
     }
-    public override byte Precision
+    // CE exposes these on the concrete parameter only. DbParameter and
+    // IDbDataParameter keep the base class defaults.
+    public new byte Precision
     {
         get => precision;
         set => precision = value <= 38 ? value : throw new ArgumentOutOfRangeException(nameof(Precision));
     }
-    public override byte Scale
+    public new byte Scale
     {
         get => scale;
         set => scale = value <= precision ? value : throw new ArgumentOutOfRangeException(nameof(Scale));
@@ -189,16 +191,16 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     public override bool IsReadOnly => false;
     public override bool IsFixedSize => false;
     public override bool IsSynchronized => false;
-    public new SqlCeParameter this[int i]
+    public new SqlCeParameter this[int index]
     {
-        get => (uint)i < (uint)Count ? items[i] : throw new IndexOutOfRangeException($"Parameter index {i}.");
+        get => (uint)index < (uint)Count ? items[index] : throw new IndexOutOfRangeException($"Parameter index {index}.");
         set
         {
-            var old = this[i];
+            var old = this[index];
             if (ReferenceEquals(old, value)) return;
             Attach(value, old);
             old.Owner = null;
-            items[i] = value;
+            items[index] = value;
         }
     }
 
@@ -207,7 +209,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         int i = IndexOf(name);
         return i >= 0 ? i : throw new IndexOutOfRangeException(name);
     }
-    public new SqlCeParameter this[string name] { get => this[Find(name)]; set => this[Find(name)] = value; }
+    public new SqlCeParameter this[string parameterName] { get => this[Find(parameterName)]; set => this[Find(parameterName)] = value; }
 
     internal void CheckName(string name, SqlCeParameter? except)
     {
@@ -235,12 +237,12 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         items.Add(value);
         return value;
     }
-    public SqlCeParameter AddWithValue(string name, object value) => Add(new SqlCeParameter(name, value));
-    public SqlCeParameter Add(string name, object value) => AddWithValue(name, value);
-    public SqlCeParameter Add(string name, SqlDbType type) => Add(new SqlCeParameter(name, type));
-    public SqlCeParameter Add(string name, SqlDbType type, int size) => Add(new SqlCeParameter(name, type, size));
-    public SqlCeParameter Add(string name, SqlDbType type, int size, string sourceColumn)
-        => Add(new SqlCeParameter(name, type, size, sourceColumn));
+    public SqlCeParameter AddWithValue(string parameterName, object value) => Add(new SqlCeParameter(parameterName, value));
+    public SqlCeParameter Add(string parameterName, object value) => AddWithValue(parameterName, value);
+    public SqlCeParameter Add(string parameterName, SqlDbType type) => Add(new SqlCeParameter(parameterName, type));
+    public SqlCeParameter Add(string parameterName, SqlDbType type, int size) => Add(new SqlCeParameter(parameterName, type, size));
+    public SqlCeParameter Add(string parameterName, SqlDbType type, int size, string sourceColumn)
+        => Add(new SqlCeParameter(parameterName, type, size, sourceColumn));
     public override int Add(object value) { Add((SqlCeParameter)value); return Count - 1; }
     public override void AddRange(Array values) { foreach (var v in values) Add(v!); }
     public override void Clear()
@@ -253,8 +255,8 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     public override void CopyTo(Array array, int index) => ((ICollection)items).CopyTo(array, index);
     public override IEnumerator GetEnumerator() => items.GetEnumerator();
     public override int IndexOf(object value) => value is SqlCeParameter p ? items.IndexOf(p) : -1;
-    public override int IndexOf(string name) => items.FindIndex(p =>
-        p.ParameterName.TrimStart('@').Equals(name.TrimStart('@'), StringComparison.OrdinalIgnoreCase));
+    public override int IndexOf(string parameterName) => items.FindIndex(p =>
+        p.ParameterName.TrimStart('@').Equals(parameterName.TrimStart('@'), StringComparison.OrdinalIgnoreCase));
     public override void Insert(int index, object value)
     {
         if ((uint)index > (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));
@@ -273,7 +275,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         this[index].Owner = null;
         items.RemoveAt(index);
     }
-    public override void RemoveAt(string name) => RemoveAt(Find(name));
+    public override void RemoveAt(string parameterName) => RemoveAt(Find(parameterName));
     protected override DbParameter GetParameter(int index) => this[index];
     protected override DbParameter GetParameter(string name) => this[name];
     protected override void SetParameter(int index, DbParameter value) => this[index] = (SqlCeParameter)value;

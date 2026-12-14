@@ -44,7 +44,7 @@ static class BindingTests
         ((IEditableObject)added).CancelEdit();
         Check(list.Count == 4, "Cancel bound insertion.");
         added = (RowView)list.AddNew()!;
-        added.UpdatableRecord.SetValues(99, 3, 41);
+        added.UpdatableRecord.SetValues(new object[] { 99, 3, 41 });
         ((IEditableObject)added).EndEdit();
         query.CommandText = "SELECT COUNT(*) FROM Ranks";
         Check((int)query.ExecuteScalar()! == 5 && list.Count == 5, "Persist bound insert.");

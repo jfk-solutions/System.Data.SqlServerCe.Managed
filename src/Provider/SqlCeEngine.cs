@@ -59,18 +59,18 @@ public sealed class SqlCeEngine : IDisposable
 
     public void Upgrade() => Upgrade("");
 
-    public void Upgrade(string destinationConnectionString) =>
-        Rewrite(string.IsNullOrEmpty(destinationConnectionString) ? null : destinationConnectionString, upgrade: true);
+    public void Upgrade(string destConnectionString) =>
+        Rewrite(string.IsNullOrEmpty(destConnectionString) ? null : destConnectionString, upgrade: true);
 
-    public void Compact(string? destinationConnectionString) => Rewrite(destinationConnectionString);
+    public void Compact(string? connectionString) => Rewrite(connectionString);
 
     public void Shrink() => Rewrite(null, shrink: true);
 
-    public void Repair(string? destinationConnectionString, RepairOption repairOption)
+    public void Repair(string? connectionString, RepairOption options)
     {
-        if (!Enum.IsDefined(repairOption)) throw new ArgumentOutOfRangeException(nameof(repairOption));
-        try { Rewrite(destinationConnectionString, repair: repairOption); }
-        catch (InvalidDataException) when (repairOption == RepairOption.RecoverAllOrFail)
+        if (!Enum.IsDefined(options)) throw new ArgumentOutOfRangeException(nameof(options));
+        try { Rewrite(connectionString, repair: options); }
+        catch (InvalidDataException) when (options == RepairOption.RecoverAllOrFail)
         {
             throw new SqlCeException(new SqlCeError(25142, -2147467259,
                 "The repair of the source database results in potential data loss. Full recovery is not possible.",

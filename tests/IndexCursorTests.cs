@@ -66,7 +66,7 @@ static class IndexCursorTests
             using var cursor = cmd.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable);
             Check(cursor.ReadLast(), "Range end.");
             var record = cursor.CreateRecord();
-            record.SetValues(4, "test", 0);
+            record.SetValues(new object[] { 4, "test", 0 });
             cursor.Insert(record);
             Check(cursor.GetInt32(0) == 5 && cursor.ReadPrevious() && cursor.GetInt32(0) == 4,
                 "Insert preserves position and ordering.");

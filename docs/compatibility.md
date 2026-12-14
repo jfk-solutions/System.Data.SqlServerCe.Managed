@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-The current reflection test matches all 849 CE 4 entries. The reference records exported type names and base types, public declared methods, constructors and fields. The comparison cannot verify strong naming, attributes, parameter names or runtime behavior.
+The current reflection test matches all 849 CE 4 entries. The reference records exported type names and base types, public declared methods, constructors and fields. The Windows interoperability run also compares the live assemblies for introduced interfaces, sealed and abstract types, method dispatch flags, parameter names, parameter flags and params arrays. These comparisons do not verify strong naming, all attributes or runtime behavior.
+
+SqlCeCommand implements ICloneable. Clones share their source connection and active transaction, clone parameters and start without the source index selection. SqlCeProviderFactory implements IServiceProvider and returns null for unregistered services. This package does not supply the separate Entity Framework provider. ResultSetEnumerator is sealed. Precision and Scale on SqlCeParameter follow CE 4 when accessed through the concrete parameter, DbParameter or IDbDataParameter.
 
 SqlCeReplication supports local settings, both authentication constructors, subscriber connection string normalization, validation and disposal. Tests compare ordered errors from Synchronize, AddSubscription and both BeginSynchronize overloads with CE 4. EndSynchronize can retrieve an error inside the completion callback. Oversized passwords and subscriber strings are omitted from diagnostic text and error parameters to avoid exposing secrets.
 

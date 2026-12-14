@@ -2,6 +2,12 @@
 
 This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.5 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
 
+## Source compatibility changes after preview 5
+
+The current source uses CE 4 parameter names for named arguments. For example, use `new SqlCeCommand(commandText: sql, connection: db)` and `command.Parameters.AddWithValue(parameterName: "@id", value: 1)`. Both SetValues methods accept a single object array. Pass `record.SetValues(new object[] { 1, "Alice" })` when migrating code that used separate arguments in earlier managed builds.
+
+Set Precision and Scale on a variable typed as SqlCeParameter. As in CE 4, those properties are hidden on the concrete class. Access through DbParameter or IDbDataParameter reads zero and ignores writes.
+
 ## Write timing in preview 5
 
 The default Flush Interval of 10 seconds now applies when omitted. The writer schedules publication in three-second increments. A file copy made while a connection is open may contain an earlier commit. Close all sessions before copying and handle exceptions from close. For a write that must reach the file before returning, use a transaction and call `Commit(CommitMode.Immediate)`. Committing an empty transaction does not flush earlier work.

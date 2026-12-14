@@ -66,10 +66,10 @@ public class SqlCeDataReader : DbDataReader
         }
     }
 
-    public override object this[int ordinal] => GetValue(ordinal);
+    public override object this[int index] => GetValue(index);
     public override object this[string name] => streamed == null ? Current[name] : GetValue(GetOrdinal(name));
     int pendingSeek = -1;
-    public bool Seek(DbSeekOptions options, params object[] index)
+    public bool Seek(DbSeekOptions dbSeekOptions, params object[] index)
     {
         if (IsClosed) throw new InvalidOperationException();
         if (stream != null)
@@ -77,7 +77,7 @@ public class SqlCeDataReader : DbDataReader
             lock (stream.Gate)
             {
                 var current = stream.Refresh(seeking: true);
-                if (!current.Seek(options, index)) return false;
+                if (!current.Seek(dbSeekOptions, index)) return false;
                 stream = current;
             }
             ResetReader();
@@ -89,11 +89,11 @@ public class SqlCeDataReader : DbDataReader
         int? refreshed = null;
         RefreshRows(accept: keys =>
         {
-            int found = cursor.Find(keys, options, index);
+            int found = cursor.Find(keys, dbSeekOptions, index);
             refreshed = found >= 0 && found < keys.Count ? found : -1;
             return refreshed >= 0;
         });
-        int target = refreshed ?? cursor.Find(cursor.Keys(table), options, index);
+        int target = refreshed ?? cursor.Find(cursor.Keys(table), dbSeekOptions, index);
         if (target < 0 || target >= table.Rows.Count) return false;
         BeforeMove();
         ResetReader();
@@ -269,16 +269,16 @@ public class SqlCeDataReader : DbDataReader
         for (int i = 0; i < count; i++) values[i] = GetValue(i);
         return count;
     }
-    public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length)
+    public override long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
     {
         if (IsDBNull(ordinal)) throw new SqlNullValueException();
-        return CopyField((byte[])GetValue(ordinal), offset, buffer, index, length);
+        return CopyField((byte[])GetValue(ordinal), dataIndex, buffer, bufferIndex, length);
     }
 
-    public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length)
+    public override long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
     {
         if (IsDBNull(ordinal)) throw new SqlNullValueException();
-        return CopyField(GetString(ordinal).AsSpan(), offset, buffer, index, length);
+        return CopyField(GetString(ordinal).AsSpan(), dataIndex, buffer, bufferIndex, length);
     }
 
     static long CopyField<T>(ReadOnlySpan<T> source, long offset, T[]? buffer, int index, int length)
@@ -306,9 +306,9 @@ public class SqlCeDataReader : DbDataReader
     public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
     public override object GetValue(int ordinal) => streamed?[ordinal] is SqlDecimal number
         ? number.Value : streamed?[ordinal] ?? Current.GetValue(ordinal);
-    public override string GetName(int ordinal) => reader.GetName(ordinal);
+    public override string GetName(int index) => reader.GetName(index);
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
-    public override string GetDataTypeName(int ordinal) => Metadata(ordinal).Code.ToString();
+    public override string GetDataTypeName(int index) => Metadata(index).Code.ToString();
     public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)streamed[ordinal];
     public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)streamed[ordinal];
     public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)streamed[ordinal];
