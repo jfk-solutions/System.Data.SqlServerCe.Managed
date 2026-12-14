@@ -13,16 +13,67 @@ public sealed class SqlCeCommand : DbCommand
     public SqlCeCommand(string text, SqlCeConnection? connection, SqlCeTransaction? transaction)
         : this(text, connection) => Transaction = transaction;
 
-    [AllowNull] public override string CommandText { get; set; } = "";
-    [AllowNull] public string IndexName { get; set; } = "";
+    string text = "";
+    string? indexName;
+    CommandType type = CommandType.Text;
+    UpdateRowSource rowSource = UpdateRowSource.Both;
+    IReadOnlyList<string>? tokens;
+    bool disposed;
+
+    [AllowNull]
+    public override string CommandText
+    {
+        get => text;
+        set
+        {
+            value ??= "";
+            if (text == value) return;
+            text = value;
+            tokens = null;
+        }
+    }
+
+    public string? IndexName
+    {
+        get => indexName;
+        set => indexName = string.IsNullOrEmpty(value) ? null : value;
+    }
     internal KeyRange? Range { get; private set; }
     public void SetRange(DbRangeOptions options, object[]? startData, object[]? endData) =>
         Range = new(options, startData, endData);
 
-    public override int CommandTimeout { get; set; }
-    public override CommandType CommandType { get; set; } = CommandType.Text;
+    public override int CommandTimeout
+    {
+        get => 0;
+        set
+        {
+            if (value != 0) throw new ArgumentException("SqlCeCommand.CommandTimeout does not support non-zero values.");
+        }
+    }
+
+    public override CommandType CommandType
+    {
+        get => type;
+        set
+        {
+            if (value is not (CommandType.Text or CommandType.TableDirect))
+                throw new ArgumentException($"The CommandType enumeration value, {value}, is invalid.");
+            if (type == value) return;
+            type = value;
+            tokens = null;
+        }
+    }
     public override bool DesignTimeVisible { get; set; }
-    public override UpdateRowSource UpdatedRowSource { get; set; } = UpdateRowSource.Both;
+    public override UpdateRowSource UpdatedRowSource
+    {
+        get => rowSource;
+        set
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentException($"The UpdateRowSource enumeration value, {(int)value}, is invalid.");
+            rowSource = value;
+        }
+    }
     public new SqlCeConnection? Connection { get; set; }
     SqlCeTransaction? transaction;
     internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<SqlCeDataReader, object> Cursors = new();
@@ -44,6 +95,7 @@ public sealed class SqlCeCommand : DbCommand
     {
         get
         {
+            ThrowIfDisposed();
             var connection = Connection ?? throw new InvalidOperationException();
             if (Transaction is not { } tx) return connection;
             if (tx.Connection != connection) throw new InvalidOperationException("Transaction belongs to another connection.");
@@ -57,8 +109,44 @@ public sealed class SqlCeCommand : DbCommand
     protected override DbTransaction? DbTransaction { get => Transaction; set => Transaction = (SqlCeTransaction?)value; }
     protected override DbParameterCollection DbParameterCollection => Parameters;
     protected override DbParameter CreateDbParameter() => CreateParameter();
-    public override void Cancel() => throw new NotSupportedException();
-    public override void Prepare() => _ = new Statement(this);
+    public override void Cancel() => throw new NotSupportedException(nameof(Cancel));
+
+    void ThrowIfDisposed()
+    {
+        if (disposed) throw new ObjectDisposedException(nameof(SqlCeCommand));
+    }
+
+    public override void Prepare()
+    {
+        ThrowIfDisposed();
+        if (Connection == null) throw new InvalidOperationException("Prepare: Connection property has not been initialized.");
+        if (Connection.State != ConnectionState.Open)
+            throw new InvalidOperationException($"Prepare requires an open and available Connection. The connection's current state is {Connection.State}.");
+        // CE defers SQL validation, including mixed parameter styles, until execution.
+    }
+
+    internal IReadOnlyList<string> Tokens()
+    {
+        ThrowIfDisposed();
+        return tokens ??= Statement.Tokenize(text, type);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !disposed)
+        {
+            disposed = true;
+            Connection = null;
+            transaction = null;
+            Parameters.Clear();
+            text = "";
+            tokens = null;
+            indexName = null;
+            Range = null;
+        }
+        base.Dispose(disposing);
+    }
+
     public override int ExecuteNonQuery() => new Statement(this).Run().Affected;
     public override object? ExecuteScalar()
     {
@@ -120,7 +208,7 @@ internal sealed partial class Statement
     static readonly Regex Token = new(
         @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-    readonly List<string> tokens = [];
+    readonly IReadOnlyList<string> tokens;
     readonly SqlCeCommand command;
     int position, parameterIndex;
     DateTime? timestamp;
@@ -128,15 +216,21 @@ internal sealed partial class Statement
     internal Statement(SqlCeCommand command)
     {
         this.command = command;
-        if (command.CommandType == CommandType.TableDirect)
+        tokens = command.Tokens();
+    }
+
+    // Cache lexical input only. Binding, ordinals and timestamps belong to
+    // each execution, including a retry after a failed parameter conversion.
+    internal static IReadOnlyList<string> Tokenize(string sql, CommandType type)
+    {
+        string text = sql.Trim();
+        if (type == CommandType.TableDirect)
         {
-            string table = command.CommandText.Trim();
+            string table = text;
             if (table.StartsWith('[') && table.EndsWith(']')) table = table[1..^1];
-            tokens.AddRange(["SELECT", "*", "FROM", "[" + table + "]"]);
-            return;
+            return ["SELECT", "*", "FROM", "[" + table + "]"];
         }
-        if (command.CommandType != CommandType.Text) throw new NotSupportedException();
-        string text = command.CommandText.Trim();
+        var tokens = new List<string>();
         for (int i = 0; i < text.Length;)
         {
             var match = Token.Match(text, i);
@@ -155,6 +249,7 @@ internal sealed partial class Statement
         if (tokens.Contains("?") && tokens.Any(t => t.StartsWith('@')))
             throw new SqlCeException(new SqlCeError(25573, -2147217900,
                 "Query cannot use both named and unnamed parameters at the same time.", ["", "", ""]));
+        return tokens;
     }
 
     static Exception Syntax() => new NotSupportedException("Unsupported SQL statement.");
@@ -369,6 +464,8 @@ internal sealed partial class Statement
 
     (DataTable Result, int Affected) Execute(SqlCeConnection connection, CommandBehavior behavior, bool forResultSet)
     {
+        if (command.CommandText.Length == 0)
+            throw new InvalidOperationException("Prepare: CommandText property has not been initialized");
         string verb = Next().ToUpperInvariant();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         if ((schemaOnly || forResultSet) && verb != "SELECT") throw new NotSupportedException();
@@ -466,7 +563,11 @@ internal sealed partial class Statement
             case "INSERT": Take("INTO"); break;
             case "UPDATE": break;
             case "DELETE": Take("FROM"); break;
-            default: throw Syntax();
+            default:
+                if (tokens.Count == 1 && (char.IsLetter(tokens[0][0]) || tokens[0][0] == '_'))
+                    throw new SqlCeException(new SqlCeError(25618, -2147217900,
+                        $"Invalid stored procedure name. [ Stored Proc Name = {tokens[0]} ]", [tokens[0], "", ""]));
+                throw Syntax();
         }
         string tableName = Identifier();
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,

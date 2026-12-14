@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Command preparation checks for an open connection. CE 4 defers validation of empty text, mixed parameter styles and missing tables until execution. The managed provider caches tokens after successful tokenization, scoped to one command. Changing the command text or type discards the tokens. Each execution binds the current parameters, resolves the current schema and starts with a new ordinal and timestamp. This cache does not store a compiled query plan.
+
+Shared command tests cover defaults, zero-only timeouts, unsupported command types, invalid update row sources, late validation, named and positional parameter changes, switching from direct access to SQL text, and reading an open cursor after command disposal.
+
 On little-endian runtimes with hardware acceleration, checksums for page payloads and index keys from 128 through 4,096 bytes use vector arithmetic. Remaining bytes and other input sizes use the scalar calculation. The managed test compares random and all-ones inputs at each length from 0 through 4,098 with an independent weighted sum. Run `dotnet run -c Release --project tests -- --checksum` for this check alone.
 
 The new heap extension comparison starts with 155 native rows and a cleared free-page hint. An immediate transaction appends row 156. The test compares the resulting physical pages, including the new heap page, allocation maps and previous generation, with the same header exclusions as the other physical comparisons. It runs with and without encryption.

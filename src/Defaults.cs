@@ -23,7 +23,7 @@ internal sealed partial class Statement
                 throw Syntax();
         }
         while (depth-- > 0) Require(")");
-        return string.Concat(tokens.GetRange(start, position - start));
+        return string.Concat(tokens.Skip(start).Take(position - start));
     }
 
     internal static object DefaultValue(Column column)

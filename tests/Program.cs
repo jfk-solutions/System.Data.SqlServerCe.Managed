@@ -17,6 +17,7 @@ if (args is ["--contract"]) return;
 
 ChecksumTests.Run();
 if (args is ["--checksum"]) return;
+CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
