@@ -82,6 +82,17 @@ internal sealed record Identity(long Seed, long Increment)
 
 internal sealed partial class Statement
 {
+    Identity? ReadIdentity()
+    {
+        if (!Take("IDENTITY")) return null;
+        if (!Take("(")) return new(1, 1);
+        long seed = IdentityLiteral();
+        if (!Take(",")) throw TokenError(position);
+        long increment = IdentityLiteral();
+        Require(")");
+        return new(seed, increment);
+    }
+
     long IdentityLiteral()
     {
         int start = position;
@@ -99,6 +110,18 @@ internal sealed partial class Statement
 
 internal sealed partial class Sdf
 {
+    internal long Reseed(string table, string name, Identity identity)
+    {
+        var (heap, ordinal) = ColumnForAlter(table, name);
+        var column = heap.Columns[ordinal];
+        if (column.Identity == null)
+            throw AlterError(27004,
+                $"The column cannot become an identity column after it is created. [ {table},{name} ]", table, name);
+        identity.Initialize(heap.Root!, column.Code, column.Name);
+        SaveCounter(heap);
+        return IdentityId(table);
+    }
+
     internal void SaveCounter(Heap heap) => Store(heap.Root!);
 
     // Match by column object ID because a transaction can drop
@@ -155,6 +178,16 @@ public sealed partial class SqlCeConnection
     }
 
     readonly Dictionary<long, IdentityCounter> reserved = [];
+    // A rollback keeps reservations before ALTER but discards the new sequence.
+    readonly HashSet<long> reseeded = [];
+
+    internal void Reseed(Sdf db, string table, string column, Identity identity)
+    {
+        long id = db.Reseed(table, column, identity);
+        Apply(db);
+        if (transaction != null) reseeded.Add(id);
+    }
+
     decimal? sessionIdentity, transactionIdentity;
     internal object LastIdentity => (object?)(transaction == null ? sessionIdentity : transactionIdentity) ?? DBNull.Value;
 
@@ -199,7 +232,8 @@ public sealed partial class SqlCeConnection
         else
         {
             transactionIdentity = value;
-            reserved[db.IdentityId(heap.Name!)] = next;
+            long id = db.IdentityId(heap.Name!);
+            if (!reseeded.Contains(id)) reserved[id] = next;
         }
         return new(this, db, heap, next);
     }

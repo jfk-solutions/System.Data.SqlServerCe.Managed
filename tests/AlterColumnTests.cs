@@ -61,6 +61,25 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Execute(q, "CREATE TABLE Reseeded (Id int IDENTITY(5,2) PRIMARY KEY, V int)");
+            Reject(q, "INSERT INTO Reseeded DEFAULT VALUES", 25501, -2147217900);
+            Reject(q, "ALTER TABLE Reseeded ALTER COLUMN V IDENTITY(3,1)", 27004);
+            Reject(q, "ALTER TABLE Reseeded ALTER COLUMN Id IDENTITY(3,0)", 25086);
+            using (var tx = db.BeginTransaction())
+            using (var insert = new SqlCeCommand("", db, tx))
+            {
+                Execute(insert, "INSERT INTO Reseeded(V) VALUES(1)");
+                Execute(insert, "ALTER TABLE Reseeded ALTER COLUMN Id IDENTITY(19,3)");
+                Execute(insert, "INSERT INTO Reseeded(V) VALUES(2)");
+                Next(insert, "Reseeded", 22);
+                tx.Rollback();
+            }
+            Next(q, "Reseeded", 7);
+            Execute(q, "INSERT INTO Reseeded(V) VALUES(3)");
+            Execute(q, "ALTER TABLE Reseeded ALTER COLUMN Id IDENTITY");
+            Next(q, "Reseeded", 1);
+            Execute(q, "ALTER TABLE Reseeded ALTER COLUMN Id IDENTITY(31,-3)");
+            Execute(q, "INSERT INTO Reseeded(V) VALUES(4)");
             Execute(q, "CREATE TABLE Entries (Id int PRIMARY KEY, V nvarchar(10) NOT NULL, Qty int DEFAULT 7, " +
                 "Flag bit, Label nvarchar(10), Code int NOT NULL, Body nvarchar(20))");
             Execute(q, "CREATE INDEX IX_Code ON Entries(Code)");
@@ -255,6 +274,9 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Next(q, "Reseeded", 28);
+            Check(q, "SELECT Id FROM Reseeded WHERE V=3", 7);
+            Check(q, "SELECT Id FROM Reseeded WHERE V=4", 31);
             CheckPrecision(db, false);
             CheckPrecision(db, true);
             CheckBytes(q, "A", "12-34-00");

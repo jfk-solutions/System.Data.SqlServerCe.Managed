@@ -449,24 +449,33 @@ internal sealed partial class Statement
             Column? type = null;
             bool? nullable = null;
             string? expression = null;
-            bool set = Take("SET");
-            if (set || Take("DROP"))
+            var identity = ReadIdentity();
+            if (identity == null)
             {
-                Require("DEFAULT");
-                if (set) expression = DefaultExpression();
-            }
-            else
-            {
-                type = ReadSqlType(conversion: false);
-                if (Take("NOT")) { Require("NULL"); nullable = false; }
-                else if (Take("NULL")) nullable = true;
+                bool set = Take("SET");
+                if (set || Take("DROP"))
+                {
+                    Require("DEFAULT");
+                    if (set) expression = DefaultExpression();
+                }
+                else
+                {
+                    type = ReadSqlType(conversion: false);
+                    if (Take("NOT")) { Require("NULL"); nullable = false; }
+                    else if (Take("NULL")) nullable = true;
+                }
             }
             Take(";");
             if (position != tokens.Count) throw Syntax();
             using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
-            snapshot.AlterColumn(table, target, type, nullable, expression);
-            connection.Apply(snapshot);
+            if (identity != null)
+                connection.Reseed(snapshot, table, target, identity);
+            else
+            {
+                snapshot.AlterColumn(table, target, type, nullable, expression);
+                connection.Apply(snapshot);
+            }
             return;
         }
         if (alter && Take("DROP"))
@@ -506,18 +515,7 @@ internal sealed partial class Statement
             bool rowGuid = code == CeType.UniqueIdentifier && Take("ROWGUIDCOL");
             bool required = Take("NOT");
             if (required) Require("NULL");
-            Identity? identity = null;
-            if (Take("IDENTITY"))
-            {
-                identity = new(1, 1);
-                if (Take("("))
-                {
-                    long seed = IdentityLiteral();
-                    if (!Take(",")) throw TokenError(position);
-                    identity = new(seed, IdentityLiteral());
-                    Require(")");
-                }
-            }
+            var identity = ReadIdentity();
             string? expression = ColumnDefault();
             bool nullable = !Take("NOT");
             if (!nullable) Require("NULL");
@@ -712,6 +710,7 @@ internal sealed partial class Statement
                 }
                 return (new DataTable(), InsertFromQuery(connection, db, heap, targets, names != null));
             }
+            if (Take("DEFAULT")) throw TokenError(position - 1);
             Require("VALUES");
             Require("(");
             foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
