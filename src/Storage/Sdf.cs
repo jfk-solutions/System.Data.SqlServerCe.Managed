@@ -346,7 +346,8 @@ internal sealed partial class Sdf
         if (!PartialRecovery) heap.LongValues?.ValidateOwnership(heap);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Matches(Name(r, 0))).ToArray();
         if (objects.Any(r => Short(r, 15) is not (2 or 4 or 8) ||
-                Short(r, 15) == 4 && Short(r, 51) != 1000 && !IsRowGuid(r) && Identity.Read(r, root) == null) ||
+                Short(r, 15) == 4 && Short(r, 51) != 1000 && !IsRowGuid(r) &&
+                !(Short(r, 51) == 2 && r[45] == (byte)CeType.RowVersion) && Identity.Read(r, root) == null) ||
             catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) is not (0 or 1 or 2 or 3)))
             throw new NotSupportedException("Unsupported constraint or generated column.");
         heap.Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray();

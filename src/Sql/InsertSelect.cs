@@ -34,7 +34,10 @@ internal sealed partial class Statement
                 for (int i = 0; i < targets.Count; i++)
                 {
                     int target = targets[i];
-                    values[target] = AssignmentValue(input[i], heap.Columns[target]);
+                    var column = heap.Columns[target];
+                    values[target] = column.Code is CeType.Binary or CeType.VarBinary && input[i] is not (DBNull or byte[])
+                        ? CastBytes(input[i], (Column)source.Columns[i].ExtendedProperties["Column"]!, column, false)
+                        : AssignmentValue(input[i], column);
                 }
                 for (int i = 0; i < values.Length; i++)
                     values[i] ??= DefaultValue(heap.Columns[i]);

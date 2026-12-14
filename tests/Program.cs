@@ -28,6 +28,13 @@ ParameterTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
+    string versions = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".rv.sdf";
+    try
+    {
+        RowVersionTests.Create(versions);
+        if (args.Length == 0) RowVersionTests.Change(versions);
+    }
+    finally { if (args.Length == 0) File.Delete(versions); }
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
     IndexAllocationTests.Run();
@@ -70,6 +77,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    RowVersionTests.Change(nativePath + ".rv-native.sdf");
     ApiMetadata.Compare(nativePath + ".api.txt");
     EncryptionModeTests.Verify(nativePath + ".engine.sdf");
     EncryptionModeTests.Change(nativePath + ".engine-native.sdf");

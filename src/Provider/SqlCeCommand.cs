@@ -254,6 +254,20 @@ internal sealed partial class Statement
         var tokens = new List<string>();
         for (int i = 0; i < text.Length;)
         {
+            if (char.IsWhiteSpace(text[i])) { i++; continue; }
+            if (text.AsSpan(i).StartsWith("--"))
+            {
+                i = text.IndexOfAny(['\r', '\n'], i + 2);
+                if (i < 0) break;
+                continue;
+            }
+            if (text.AsSpan(i).StartsWith("/*"))
+            {
+                int end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (end < 0) throw Syntax();
+                i = end + 2;
+                continue;
+            }
             var match = Token.Match(text, i);
             if (!match.Success) throw Syntax();
             string token = match.Groups[1].Value;
@@ -379,16 +393,25 @@ internal sealed partial class Statement
         return new(name, primary, columns);
     }
 
-    ForeignKeyDefinition? ForeignKey()
+    ForeignKeyDefinition? ForeignKey(string? column = null)
     {
         int before = position;
         string? name = Take("CONSTRAINT") ? Identifier() : null;
-        if (!Take("FOREIGN")) { position = before; return null; }
-        Require("KEY");
-        Require("(");
-        var columns = Names();
-        Require(")");
-        Require("REFERENCES");
+        List<string> columns;
+        if (column == null)
+        {
+            if (!Take("FOREIGN")) { position = before; return null; }
+            Require("KEY");
+            Require("(");
+            columns = Names();
+            Require(")");
+            Require("REFERENCES");
+        }
+        else
+        {
+            if (!Take("REFERENCES")) { position = before; return null; }
+            columns = [column];
+        }
         string parent = Identifier();
         Require("(");
         var targets = Names();
@@ -479,6 +502,8 @@ internal sealed partial class Statement
             var definition = ReadSqlType(conversion: false);
             var code = definition.Code;
             bool rowGuid = code == CeType.UniqueIdentifier && Take("ROWGUIDCOL");
+            bool required = Take("NOT");
+            if (required) Require("NULL");
             Identity? identity = null;
             if (Take("IDENTITY"))
             {
@@ -498,8 +523,13 @@ internal sealed partial class Statement
                 throw new SqlCeException(new SqlCeError(25075, -2147467259,
                     "Nullable columns cannot be identity columns.", ["", "", ""]));
             expression ??= ColumnDefault();
-            if (identity != null) nullable = false;
-            if (Key(name) is { } inline) keys.Add(inline);
+            if (identity != null || required) nullable = false;
+            if (ForeignKey(name) is { } reference) references.Add(reference);
+            else if (Key(name) is { } inline)
+            {
+                keys.Add(inline);
+                if (ForeignKey(name) is { } foreign) references.Add(foreign);
+            }
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
@@ -709,7 +739,7 @@ internal sealed partial class Statement
             do
             {
                 int i = TargetColumn(Identifier());
-                if (heap.Columns[i].Identity != null || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
+                if (heap.Columns[i].Identity != null || i == heap.RowVersionOrdinal || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
                 var column = heap.Columns[i];
                 if (Take("DEFAULT")) assignments.Add(i, _ => DefaultValue(column));

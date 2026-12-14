@@ -455,8 +455,8 @@ public partial class SqlCeResultSet : SqlCeDataReader
             {
                 int ordinal = binding.Ordinals[i];
                 if (ordinal < 0) continue;
-                if ((heap.Columns[ordinal].Identity != null || heap.Columns[ordinal].SystemColumn) &&
-                    !Equals(edit!.Stored(i), values[ordinal]))
+                if ((heap.Columns[ordinal].Identity != null || ordinal == heap.RowVersionOrdinal || heap.Columns[ordinal].SystemColumn) &&
+                    !Collections.StructuralComparisons.StructuralEqualityComparer.Equals(edit!.Stored(i), values[ordinal]))
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);
             }
             CopyFields(edit!, values);

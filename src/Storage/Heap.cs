@@ -9,7 +9,7 @@ internal enum CeType
 {
     TinyInt = 0, SmallInt = 1, Int = 3, BigInt = 5, NChar = 7, NVarChar = 8,
     NText = 9, Binary = 10, VarBinary = 11, Image = 12, DateTime = 13, UniqueIdentifier = 14, Bit = 15,
-    Real = 16, Float = 17, Money = 18, Numeric = 19
+    Real = 16, Float = 17, Money = 18, Numeric = 19, RowVersion = 20
 }
 
 internal sealed record Column(string Name, CeType Code, int Size, int Position, bool Nullable,
@@ -24,7 +24,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         CeType.Int => typeof(int), CeType.BigInt => typeof(long),
         CeType.Float => typeof(double), CeType.Real => typeof(float),
         CeType.NChar or CeType.NVarChar or CeType.NText => typeof(string),
-        CeType.Binary or CeType.VarBinary or CeType.Image => typeof(byte[]),
+        CeType.RowVersion or CeType.Binary or CeType.VarBinary or CeType.Image => typeof(byte[]),
         CeType.UniqueIdentifier => typeof(Guid), CeType.Bit => typeof(bool),
         CeType.Money or CeType.Numeric => typeof(decimal), CeType.DateTime => typeof(DateTime),
         _ => throw new NotSupportedException($"Unsupported SQL CE type {Code}.")
@@ -39,7 +39,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         CeType.TinyInt => data[0], CeType.SmallInt => ReadInt16LittleEndian(data),
         CeType.Int => ReadInt32LittleEndian(data), CeType.BigInt => ReadInt64LittleEndian(data),
         CeType.Float => ReadDoubleLittleEndian(data), CeType.Real => ReadSingleLittleEndian(data),
-        CeType.Binary or CeType.VarBinary => data.ToArray(), CeType.UniqueIdentifier => new Guid(data),
+        CeType.RowVersion or CeType.Binary or CeType.VarBinary => data.ToArray(), CeType.UniqueIdentifier => new Guid(data),
         CeType.NChar or CeType.NVarChar => (compressed ? Encoding.Latin1 : Encoding.Unicode).GetString(data),
         CeType.Money => ReadInt64LittleEndian(data) / 10000m,
         CeType.DateTime => new SqlDateTime(ReadInt32LittleEndian(data[4..]), ReadInt32LittleEndian(data)).Value,
@@ -58,6 +58,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
             case CeType.Float: WriteDoubleLittleEndian(data, (double)value); break;
             case CeType.Real: WriteSingleLittleEndian(data, (float)value); break;
             case CeType.UniqueIdentifier: ((Guid)value).TryWriteBytes(data); break;
+            case CeType.RowVersion:
             case CeType.Binary: ((byte[])value).CopyTo(data); break;
             case CeType.NChar: Encoding.Unicode.GetBytes(((string)value).PadRight(Size / 2), data); break;
             case CeType.Money:
@@ -88,6 +89,7 @@ internal sealed class Heap
     internal int? IndexOwner { get; init; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
+    internal readonly int RowVersionOrdinal;
     internal readonly List<byte[]> Rows;
     internal readonly byte[]? Root;
     readonly int bitStart, fixedStart, directory, payload;
@@ -109,6 +111,7 @@ internal sealed class Heap
     internal Heap(Column[] columns, List<byte[]> rows, byte[]? root)
     {
         Columns = columns;
+        RowVersionOrdinal = Array.FindIndex(columns, c => c.Code == CeType.RowVersion);
         Rows = rows;
         Root = root;
         bitStart = 8 + (columns.Length + 7) / 8;

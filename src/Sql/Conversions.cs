@@ -19,7 +19,7 @@ internal sealed partial class Statement
         string spelling = Next();
         string type = spelling.ToUpperInvariant() switch
         {
-            "INTEGER" => "INT", "DECIMAL" or "DEC" => "NUMERIC", _ => spelling
+            "TIMESTAMP" => "RowVersion", "INTEGER" => "INT", "DECIMAL" or "DEC" => "NUMERIC", _ => spelling
         };
         if (!char.IsLetter(type[0]) || !Enum.TryParse<CeType>(type, true, out var code))
         {
@@ -32,9 +32,8 @@ internal sealed partial class Statement
         bool specified = Take("(");
         if (code is CeType.NChar or CeType.NVarChar or CeType.Binary or CeType.VarBinary)
         {
-            if (!specified && !conversion) throw Syntax();
             int width = code is CeType.NChar or CeType.NVarChar ? 2 : 1;
-            int length = specified ? Number(int.MaxValue) : 8000 / width;
+            int length = specified ? Number(int.MaxValue) : conversion ? 8000 / width : 1;
             if (length == 0 || length > 8000 / width) throw conversion ? ConversionError(25922) : Syntax();
             size = length * width;
         }
@@ -57,7 +56,7 @@ internal sealed partial class Statement
                 CeType.TinyInt => 1,
                 CeType.SmallInt or CeType.Bit => 2,
                 CeType.Int or CeType.Real => 4,
-                CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime => 8,
+                CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime or CeType.RowVersion => 8,
                 CeType.UniqueIdentifier => 16,
                 CeType.Image or CeType.NText => 8000,
                 _ => throw Syntax()

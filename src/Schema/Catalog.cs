@@ -18,6 +18,8 @@ internal sealed partial class Sdf
         if (catalog.Any(r => Short(r, 15) == 1 && Name(r, 1).Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Table already exists.");
 
+        if (columns.Count(c => c.Code == CeType.RowVersion) > 1)
+            throw new ArgumentException("Only one rowversion column is allowed.");
         if (columns.Count == 0 || keys.Count(k => k.Primary) > 1)
             throw new ArgumentException("Expected columns and at most one primary key.");
         foreach (var key in keys.Where(k => k.Primary))
@@ -143,7 +145,7 @@ internal sealed partial class Sdf
             CeType.Bit => 11,
             CeType.NChar or CeType.NVarChar => 31,
             CeType.DateTime => 64,
-            CeType.Binary or CeType.VarBinary => 65,
+            CeType.RowVersion or CeType.Binary or CeType.VarBinary => 65,
             CeType.Image or CeType.NText => 100,
             CeType.UniqueIdentifier => 101,
             CeType.BigInt => 104,
@@ -153,7 +155,12 @@ internal sealed partial class Sdf
         WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
         r[49] = c.Precision;
         r[50] = c.Scale;
-        if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), c.RowGuid ? (ushort)1 : (ushort)1000);
+        if (c.Code == CeType.RowVersion)
+        {
+            r[13] &= 0xdf;
+            WriteUInt16LittleEndian(r.AsSpan(51), 2);
+        }
+        else if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), c.RowGuid ? (ushort)1 : (ushort)1000);
         else r[13] = 8;
         WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
     }
@@ -185,7 +192,7 @@ internal sealed partial class Sdf
     void ValidateCatalog()
     {
         var index = pages[1028];
-        if (Int(index, 4) >> 20 != 6 || (Int(index, 16) & 4095) != 1027 ||
+        if (Int(index, 4) >> 20 != 6 || (Int(index, 16) & 4095) is not (0 or 1027) ||
             catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
             throw new NotSupportedException("Unsupported catalog index.");
 

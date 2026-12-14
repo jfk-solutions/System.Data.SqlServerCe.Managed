@@ -1,0 +1,69 @@
+using System;
+using System.Data;
+using System.Data.SqlServerCe;
+
+public static class RowVersionTests
+{
+    static void Execute(SqlCeCommand command, string sql)
+    {
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    static long Version(SqlCeCommand command, int id)
+    {
+        command.CommandText = "SELECT Revision, B, V FROM Details WHERE Id=" + id;
+        using (var reader = command.ExecuteReader())
+        {
+            var field = reader.GetSchemaTable().Rows[0];
+            if (reader.GetDataTypeName(0) != "RowVersion" ||
+                ((SqlCeType)field["ProviderType"]).SqlDbType != SqlDbType.Timestamp ||
+                !(bool)field["IsRowVersion"] || !(bool)field["IsReadOnly"] || (bool)field["IsAutoIncrement"])
+                throw new Exception("Incorrect rowversion metadata.");
+            if (!reader.Read() || BitConverter.ToString((byte[])reader[1]) != "01" ||
+                BitConverter.ToString((byte[])reader[2]) != "00-00-01-02")
+                throw new Exception("Incorrect binary assignment.");
+            var bytes = (byte[])reader[0];
+            if (bytes.Length != 8) throw new Exception("Incorrect rowversion width.");
+            if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
+            return BitConverter.ToInt64(bytes, 0);
+        }
+    }
+
+    public static void Create(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+        using (var connection = new SqlCeConnection(cs))
+        using (var q = connection.CreateCommand())
+        {
+            connection.Open();
+            Execute(q, "CREATE TABLE Parents (Id int NOT NULL IDENTITY PRIMARY KEY, Label nvarchar)");
+            Execute(q, @"CREATE TABLE Details (
+                Id int NOT NULL PRIMARY KEY CONSTRAINT FK_Parent -- inline reference
+                REFERENCES Parents(Id) ON DELETE CASCADE,
+                Revision timestamp NULL, B binary, V varbinary(4), Label nchar)");
+            Execute(q, "INSERT INTO Parents(Label) VALUES ('-')");
+            Execute(q, "INSERT INTO Parents(Label) VALUES ('*')");
+            Execute(q, "INSERT INTO Details(Id,B,V) SELECT 1, /* literal */ 1,258 UNION ALL SELECT 2,1,258");
+            long first = Version(q, 1);
+            if (first <= 0 || Version(q, 2) != first + 1) throw new Exception("Invalid generated versions.");
+        }
+    }
+
+    public static void Change(string path)
+    {
+        using (var connection = new SqlCeConnection("Data Source=" + path))
+        using (var q = connection.CreateCommand())
+        {
+            connection.Open();
+            long previous = Version(q, 2);
+            Execute(q, "UPDATE Details SET Label='x' WHERE Id=1");
+            if (Version(q, 1) != previous + 1 || Version(q, 2) != previous)
+                throw new Exception("Incorrect rowversion after reopening and updating.");
+            try { Execute(q, "UPDATE Details SET Revision=0x44"); }
+            catch (SqlCeException e) { if (e.NativeError == 25546) return; throw; }
+            throw new Exception("Explicit rowversion update accepted.");
+        }
+    }
+}

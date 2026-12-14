@@ -8,6 +8,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -Path (Resolve-Path $Provider).Path
 Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
+Add-Type -Path "$PSScriptRoot/RowVersionTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[RowVersionTests]::Change("$Database.rv.sdf")
+[RowVersionTests]::Create("$Database.rv-native.sdf")
 [ApiMetadata]::Export("$Database.api.txt")
 Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)

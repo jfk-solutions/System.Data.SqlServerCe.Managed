@@ -8,7 +8,7 @@ public sealed class SqlCeType
 {
     readonly CeType code;
     internal SqlCeType(CeType code) => this.code = code;
-    public SqlDbType SqlDbType => code == CeType.Numeric ? SqlDbType.Decimal : Enum.Parse<SqlDbType>(code.ToString());
+    public SqlDbType SqlDbType => code == CeType.RowVersion ? SqlDbType.Timestamp : code == CeType.Numeric ? SqlDbType.Decimal : Enum.Parse<SqlDbType>(code.ToString());
     public override string ToString() => code.ToString();
 }
 
@@ -221,7 +221,7 @@ public class SqlCeDataReader : DbDataReader
             schema.Rows.Add(label, i, size, precision, scale, properties["IsUnique"] ?? DBNull.Value,
                 properties["IsKey"] ?? DBNull.Value, c.Name,
                 expression ? "" : table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, c.Identity != null,
-                c.Identity != null, false, c.Long, expression || c.Identity != null || c.SystemColumn);
+                c.Identity != null, c.Code == CeType.RowVersion, c.Long, expression || c.Code == CeType.RowVersion || c.Identity != null || c.SystemColumn);
         }
         schema.AcceptChanges();
         return schema;
@@ -241,7 +241,7 @@ public class SqlCeDataReader : DbDataReader
         CeType.Bit => typeof(SqlBoolean),
         CeType.UniqueIdentifier => typeof(SqlGuid),
         CeType.NChar or CeType.NVarChar or CeType.NText => typeof(SqlString),
-        CeType.Binary or CeType.VarBinary or CeType.Image => typeof(SqlBinary),
+        CeType.RowVersion or CeType.Binary or CeType.VarBinary or CeType.Image => typeof(SqlBinary),
         _ => throw new NotSupportedException()
     };
 

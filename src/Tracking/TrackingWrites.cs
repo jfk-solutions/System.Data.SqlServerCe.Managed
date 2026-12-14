@@ -25,6 +25,19 @@ internal sealed partial class Sdf
 
     internal void Stamp(Heap heap, object[] row, bool insert)
     {
+        int ordinal = heap.RowVersionOrdinal;
+        if (ordinal >= 0)
+        {
+            if (insert && row[ordinal] is not DBNull)
+                throw Identity.ReadOnly(heap.Columns[ordinal], false);
+            // Row versions share the catalog counter. The header and field use opposite byte orders.
+            int next = Int(pages[0], 24);
+            byte[] version = new byte[8];
+            WriteInt64BigEndian(version, next);
+            WriteInt32LittleEndian(pages[0].AsSpan(24), checked(next + 1));
+            Store(pages[0]);
+            row[ordinal] = version;
+        }
         var definition = ActiveTracking(heap);
         if (definition == null || !definition.Options.HasFlag(insert ? TrackingOptions.Insert : TrackingOptions.Update))
             return;

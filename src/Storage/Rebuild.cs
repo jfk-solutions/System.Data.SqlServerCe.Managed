@@ -159,6 +159,12 @@ internal sealed partial class Sdf
             result.Save(target);
             pending.Remove(table);
         }
+        if (Int(result.pages[0], 24) < Int(pages[0], 24))
+        {
+            // Preserve the high water mark for existing row versions.
+            pages[0].AsSpan(24, sizeof(int)).CopyTo(result.pages[0].AsSpan(24));
+            result.Store(result.pages[0]);
+        }
         if (systemTables.Contains(SequenceTable))
         {
             // Rebuilding tables is not a user transaction. Retain the source's
