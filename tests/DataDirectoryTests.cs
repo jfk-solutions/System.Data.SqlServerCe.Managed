@@ -1,11 +1,24 @@
 using System;
 using System.Data.SqlServerCe;
 using System.IO;
+using System.ComponentModel;
 
 public static class DataDirectoryTests
 {
     public static void Run()
     {
+        var builder = new SqlCeConnectionStringBuilder();
+        var properties = TypeDescriptor.GetProperties(builder);
+        var primary = TypeDescriptor.GetDefaultProperty(builder);
+        var password = properties["Password"];
+        var mode = properties["EncryptionMode"];
+        if (primary == null || primary.Name != "DataSource" || primary.DisplayName != "Data Source" ||
+            password == null || !password.Attributes.Contains(PasswordPropertyTextAttribute.Yes) ||
+            mode == null || mode.IsBrowsable || !mode.Converter.GetStandardValuesSupported() ||
+            mode.Converter.GetStandardValuesExclusive()) throw new Exception("Connection property descriptors.");
+        var modes = mode.Converter.GetStandardValues(null);
+        if (modes == null || modes.Count != 2 || !Equals(modes[0], "Engine Default") ||
+            !Equals(modes[1], "Platform Default")) throw new Exception("Encryption mode choices.");
         var domain = AppDomain.CurrentDomain;
         var previous = domain.GetData("DataDirectory");
         string root = Path.Combine(Path.GetTempPath(), "ce directory " + Guid.NewGuid().ToString("N"));

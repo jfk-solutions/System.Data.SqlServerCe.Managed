@@ -5,7 +5,7 @@ namespace System.Data.SqlServerCe;
 public enum RepairOption
 {
     DeleteCorruptedRows = 0,
-    [Obsolete("Use RecoverAllPossibleRows instead.")]
+    [Obsolete("This is deprecated, please use RecoverAllPossibleRows")]
     RecoverCorruptedRows = 1,
     RecoverAllPossibleRows = 1,
     RecoverAllOrFail = 2

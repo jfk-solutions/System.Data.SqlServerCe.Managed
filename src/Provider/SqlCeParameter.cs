@@ -238,6 +238,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         return value;
     }
     public SqlCeParameter AddWithValue(string parameterName, object value) => Add(new SqlCeParameter(parameterName, value));
+    [Obsolete("Add(String parameterName, Object value) has been deprecated.  Use AddWithValue(String parameterName, Object value).", false)]
     public SqlCeParameter Add(string parameterName, object value) => AddWithValue(parameterName, value);
     public SqlCeParameter Add(string parameterName, SqlDbType type) => Add(new SqlCeParameter(parameterName, type));
     public SqlCeParameter Add(string parameterName, SqlDbType type, int size) => Add(new SqlCeParameter(parameterName, type, size));

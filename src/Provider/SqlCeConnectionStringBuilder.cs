@@ -1,10 +1,12 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
+[DefaultProperty(nameof(DataSource))]
 public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
 {
     static readonly Dictionary<string, object?> Defaults = new()
@@ -158,22 +160,74 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }
 
+
+    [DisplayName("Autoshrink Threshold"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int AutoshrinkThreshold { get => (int)this["Autoshrink Threshold"]; set => this["Autoshrink Threshold"] = value; }
+
+    [DisplayName("Case Sensitive"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public bool CaseSensitive { get => (bool)this["Case Sensitive"]; set => this["Case Sensitive"] = value; }
+
+    [DisplayName("Data Source"), Category("Source"), RefreshProperties(RefreshProperties.All)]
     public string DataSource { get => (string)this["Data Source"]; set => this["Data Source"] = value; }
+
+    [DisplayName("Default Lock Escalation"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int DefaultLockEscalation { get => (int)this["Default Lock Escalation"]; set => this["Default Lock Escalation"] = value; }
+
+    [DisplayName("Default Lock Timeout"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int DefaultLockTimeout { get => (int)this["Default Lock Timeout"]; set => this["Default Lock Timeout"] = value; }
+
+    [DisplayName("Encrypt Database"), Category("Security"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public bool Encrypt { get => (bool)this["Encrypt Database"]; set => this["Encrypt Database"] = value; }
+
+    [DisplayName("Encryption Mode"), Category("Security"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
+    [TypeConverter(typeof(EncryptionModeConverter))]
     public string? EncryptionMode { get => (string?)this["Encryption Mode"]; set => this["Encryption Mode"] = value; }
+
+    [DisplayName("Enlist"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public bool Enlist { get => (bool)this["Enlist"]; set => this["Enlist"] = value; }
+
+    [DisplayName("File Access Retry Timeout"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public int FileAccessRetryTimeout { get => (int)this["File Access Retry Timeout"]; set => this["File Access Retry Timeout"] = value; }
+
+    [DisplayName("Mode"), Category("Source"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public string FileMode { get => (string)this["Mode"]; set => this["Mode"] = value; }
+
+    [DisplayName("Flush Interval"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int FlushInterval { get => (int)this["Flush Interval"]; set => this["Flush Interval"] = value; }
+
+    [DisplayName("Locale Identifier"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
+    [Browsable(false)]
     public int InitialLcid { get => (int)this["Locale Identifier"]; set => this["Locale Identifier"] = value; }
+
+    [DisplayName("Max Buffer Size"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int MaxBufferSize { get => (int)this["Max Buffer Size"]; set => this["Max Buffer Size"] = value; }
+
+    [DisplayName("Max Database Size"), Category("Source"), RefreshProperties(RefreshProperties.All)]
     public int MaxDatabaseSize { get => (int)this["Max Database Size"]; set => this["Max Database Size"] = value; }
+
+    [DisplayName("Password"), Category("Security"), RefreshProperties(RefreshProperties.All)]
+    [PasswordPropertyText(true)]
     public string Password { get => (string)this["Password"]; set => this["Password"] = value; }
+
+    [DisplayName("Persist Security Info"), Category("Security"), RefreshProperties(RefreshProperties.All)]
     public bool PersistSecurityInfo { get => (bool)this["Persist Security Info"]; set => this["Persist Security Info"] = value; }
+
+    [DisplayName("Temp File Max Size"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int TempFileMaxSize { get => (int)this["Temp File Max Size"]; set => this["Temp File Max Size"] = value; }
+
+    [DisplayName("Temp File Directory"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public string? TempFilePath { get => (string?)this["Temp File Directory"]; set => this["Temp File Directory"] = value; }
+
+    sealed class EncryptionModeConverter : StringConverter
+    {
+        public override bool GetStandardValuesSupported(ITypeDescriptorContext? context) => true;
+        public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext? context) =>
+            new(new[] { "Engine Default", "Platform Default" });
+    }
 }

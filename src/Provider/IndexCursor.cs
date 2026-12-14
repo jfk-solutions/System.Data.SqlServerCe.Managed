@@ -9,6 +9,7 @@ public enum DbRangeOptions
     ExcludeNulls = 4, Prefix = 8, Match = 16
 }
 
+[Flags]
 public enum DbSeekOptions
 {
     FirstEqual = 1, LastEqual = 2, AfterEqual = 4, After = 8, BeforeEqual = 16, Before = 32

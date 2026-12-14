@@ -9,6 +9,7 @@ public enum ResultSetOptions
     None = 0, Updatable = 1, Scrollable = 2, Sensitive = 4, Insensitive = 8
 }
 
+[Flags]
 public enum DbInsertOptions
 {
     KeepCurrentPosition = 1, PositionOnInsertedRow = 2
