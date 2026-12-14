@@ -83,6 +83,26 @@ A write starting from that connection’s committed snapshot clones the catalog 
 
 For eligible inserts, indexed updates and deletes the writer preserves the previous physical pages. It assigns new copies to the lowest free physical addresses, then places the affected secondary maps and finally the root map. The header selects the new root at offset 44. Deferred commits visit modified pages by logical ID. Immediate commits visit statements from newest to oldest, preserving the page order within each statement. A repeated page appears only at its most recent position. Secondary maps follow in reverse order of first encounter in that sequence. Each secondary map advances its counter by the number of relocated pages it covers. The root counter advances once per publication. Tests cover one and three secondary maps. The writer can add a heap page or new leaves from multiple indexes after checking the complete secondary map against the previous version with only the planned new entries. Unrecorded changes, other allocation tree changes or insufficient space for the extra copies trigger regular image publication.
 
+## Exclusive shadow commits
+
+For disposable working copies on trusted local storage, opt in before opening a database.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", true);
+using var db = new SqlCeConnection("Data Source=working.sdf;Mode=Exclusive");
+db.Open();
+using var tx = db.BeginTransaction();
+using var cmd = new SqlCeCommand("UPDATE Items SET V=1 WHERE Id=7", db, tx);
+cmd.ExecuteNonQuery();
+tx.Commit(CommitMode.Immediate);
+```
+
+The switch is process-wide and off by default. It requires exclusive access for the entire session, including on systems with advisory locks. Keep other writers, file replacements and copies away from the open database. A pending deferred flush, file growth, a full rewrite or a change outside the first 512 header bytes uses the regular staged publication path. The default continues to compare the complete files.
+
+For an eligible transaction the provider compares file length and the current header with its snapshot. It writes the new data and maps to inactive pages, flushes them to disk, then writes the first 512 header bytes and flushes again. It trusts the other bytes in the exclusive file. The on-disk layout is identical to staged publication. The provider faults the session after a write error. Close it and check the file before reuse.
+
+**A device or OS failure can tear the header.** Two flushes do not guarantee an atomic sector write. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) compare the complete output from both paths, including rollback, repeated updates, delete, pending deferred changes and both CE encryption modes. Native CE verifies, reads and writes the results. This does not simulate power loss.
+
 ## Interrupted headers
 
 The shared test takes an immediate fixed-length update made by CE 4 and replaces part of the header with bytes from the preceding generation. Both providers receive identical input copies for plain files and encryption modes 3 and 4.
@@ -95,7 +115,7 @@ The shared test takes an immediate fixed-length update made by CE 4 and replaces
 
 A damaged root or secondary map checksum raises error 25156 on open. Neither opening nor verifying attempts recovery. For the four torn prefixes, strict repair reports 25142. Both salvage policies recover all eight rows, including the updated value. The test checks every column and confirms the original file bytes are unchanged when using a separate destination.
 
-On a bad header checksum, explicit salvage checks the CE 4 format fields, rejects invalid or ambiguous root candidates and requires consecutive revisions for the two newest roots. The header address and revision must each match one of these generations. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These simulated interruptions do not establish atomicity for a storage device. The writer continues to stage a complete file.
+On a bad header checksum, explicit salvage checks the CE 4 format fields, rejects invalid or ambiguous root candidates and requires consecutive revisions for the two newest roots. The header address and revision must each match one of these generations. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These simulated interruptions do not establish atomicity for a storage device. The default writer stages a complete file.
 
 ## Committed snapshots
 

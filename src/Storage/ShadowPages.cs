@@ -22,10 +22,11 @@ internal sealed partial class Sdf
         pointOrder.Insert(statementPages++, id);
     }
 
-    internal Sdf PublishSnapshot(Sdf previous, CommitMode mode, SqlCeConnectionStringBuilder settings, bool consume)
+    internal Sdf PublishSnapshot(Sdf previous, CommitMode mode, SqlCeConnectionStringBuilder settings, bool consume,
+        out Dictionary<int, int>? moved)
     {
         var version = PublicationVersion(previous, mode, settings.MaxDatabaseSize * 1024L * 1024, consume,
-            out var moved);
+            out moved);
         if (version.Base.Cache is { } cache && version.Pages.Count > cache.Capacity * 16)
         {
             // Bound accumulated point replacements, including dirty metadata.
@@ -86,7 +87,13 @@ internal sealed partial class Sdf
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
-        var occupied = new HashSet<int>(committed.physicalPages.Values);
+        // One bit per physical page. Small and medium files need only
+        // stack space. The 20-bit page limit bounds the bitmap at 128 KiB.
+        int words = ((int)(committed.Length / Size) + 31) / 32;
+        Span<uint> occupied = words <= 512 ? stackalloc uint[words] : new uint[words];
+        occupied.Clear();
+        foreach (int physical in committed.physicalPages.Values)
+            occupied[physical >> 5] |= 1U << (physical & 31);
         int mapOffset = -1;
         int[]? added = null;
         if (physicalPages.Count != committed.physicalPages.Count)
@@ -101,7 +108,7 @@ internal sealed partial class Sdf
             foreach (int id in added)
             {
                 if (id < 1029 || 2 + (id - 1027) / 1527 != mapId ||
-                    !physicalPages.TryGetValue(id, out int address) || occupied.Contains(address) ||
+                    !physicalPages.TryGetValue(id, out int address) || (occupied[address >> 5] & (1U << (address & 31))) != 0 ||
                     Int(pages[id], 4) >> 20 is not (4 or 6)) return Version;
                 int slot = (id - 1027) % 1527;
                 if (Address(expected, slot) != 0) return Version;
@@ -131,7 +138,7 @@ internal sealed partial class Sdf
         // list. Revisiting a map changes its counter but keeps its position.
         IEnumerable<int> sequence = mode == CommitMode.Immediate ? pointOrder : pointOrder.Order().ToArray();
         var maps = sequence.GroupBy(id => 2 + (id - 1027) / 1527).Reverse().ToArray();
-        int required = occupied.Count + pointOrder.Count + maps.Length + 1;
+        int required = committed.physicalPages.Count + pointOrder.Count + maps.Length + 1;
         long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity) return Version;
         // Only a disposable autocommit statement can surrender its private
@@ -141,9 +148,19 @@ internal sealed partial class Sdf
         var image = patches != null ? null : reuse ? Image : committed.Image.Fork();
         image?.Grow(length);
         int next = 1;
-        int Reserve()
+        static int Reserve(ReadOnlySpan<uint> bits, ref int next)
         {
-            while (occupied.Contains(next)) next++;
+            while ((next >> 5) < bits.Length)
+            {
+                int word = next >> 5;
+                uint free = ~bits[word] & (uint.MaxValue << (next & 31));
+                if (free != 0)
+                {
+                    next = word * 32 + System.Numerics.BitOperations.TrailingZeroCount(free);
+                    break;
+                }
+                next = (word + 1) * 32;
+            }
             return next++;
         }
         void Place(byte[] page, int physical)
@@ -156,7 +173,7 @@ internal sealed partial class Sdf
         var locations = new Dictionary<int, int>();
         foreach (int id in sequence)
         {
-            int target = Reserve();
+            int target = Reserve(occupied, ref next);
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
             int source = physicalPages[id];
@@ -172,13 +189,13 @@ internal sealed partial class Sdf
             var map = pages.Copy(group.Key);
             foreach (int id in group) SetAddress(map, (id - 1027) % 1527, locations[id]);
             AdvancePage(map, group.Count());
-            int physical = Reserve();
+            int physical = Reserve(occupied, ref next);
             Place(map, physical);
             locations.Add(group.Key, physical);
             SetAddress(root, group.Key - 2, physical);
         }
         AdvancePage(root);
-        int rootAddress = Reserve();
+        int rootAddress = Reserve(occupied, ref next);
         Place(root, rootAddress);
         var header = pages.Copy(0);
         WriteInt32LittleEndian(header.AsSpan(44), (Int(header, 44) & ~Mask) | rootAddress);

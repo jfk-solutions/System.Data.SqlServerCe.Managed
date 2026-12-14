@@ -44,6 +44,24 @@ foreach ($secure in $false, $true) {
     }
 }
 Write-Output 'Native verification of plain and encrypted batch payloads passed.'
+foreach ($number in 0,3,4) {
+    $cs = "Data Source=$Database.shadow$number.sdf"
+    if ($number -ne 0) { $cs += ";Password=Shadow123" }
+    $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $cs
+    try {
+        if (!$engine.Verify([System.Data.SqlServerCe.VerifyOption]::Enhanced)) { throw "Invalid shadow file $number" }
+    } finally { $engine.Dispose() }
+    $db = New-Object System.Data.SqlServerCe.SqlCeConnection $cs
+    try {
+        $db.Open()
+        $q = $db.CreateCommand()
+        $q.CommandText = 'SELECT SUM(V) FROM Items'
+        if ($q.ExecuteScalar() -ne 42) { throw 'Unexpected shadow data' }
+        $q.CommandText = 'INSERT INTO Items VALUES(8,0)'
+        if ($q.ExecuteNonQuery() -ne 1) { throw 'Write after shadow commit failed' }
+    } finally { $db.Dispose() }
+}
+Write-Output 'Native verification, read and write after exclusive shadow commits passed.'
 $windowConnection = "Data Source=$Database.windows.sdf"
 $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $windowConnection
 try {

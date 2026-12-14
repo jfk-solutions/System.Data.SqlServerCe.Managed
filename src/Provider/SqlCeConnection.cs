@@ -363,7 +363,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (stream.Length != image.Base.Length) return false;
         // A commit checks the staged, original and reopened files. Read
         // multiple pages per request and return no database bytes to the pool.
-        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(image.Base.Length, 128 * 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(image.Base.Length, 512 * 1024));
         try
         {
             foreach (var segment in image.Segments())
@@ -410,13 +410,13 @@ public sealed partial class SqlCeConnection : DbConnection
     void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false)
     {
         CheckSize(next.Length);
-        next = next.PublishSnapshot(database!, mode, settings, consume);
+        next = next.PublishSnapshot(database!, mode, settings, consume, out var moved);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;
         try
         {
-            lock (session.Shared) retry = PublishLocked(session.Shared, next, mode);
+            lock (session.Shared) retry = PublishLocked(session.Shared, next, mode, moved);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -426,7 +426,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (retry != null) ReportWrite(retry, recovered: true);
     }
 
-    Exception? PublishLocked(SharedFile shared, Sdf next, CommitMode mode)
+    Exception? PublishLocked(SharedFile shared, Sdf next, CommitMode mode, Dictionary<int, int>? moved)
     {
         if (shared.Faulted || shared.Version != database!.Version)
             throw new DBConcurrencyException("Database changed during write.");
@@ -438,6 +438,11 @@ public sealed partial class SqlCeConnection : DbConnection
             shared.PendingFlush ??= new DeferredFlush(shared, this);
             shared.Version = next.Version;
         }
+        else if (mode == CommitMode.Immediate && moved != null && shared.PendingFlush == null &&
+            settings.FileMode == "Exclusive" && AppContext.TryGetSwitch(
+                "System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) && enabled &&
+            TryPublishShadow(shared, next.Version, moved))
+            shared.Version = next.Version;
         else retry = PersistLocked(shared, next.Version, target, settings.FileMode, settings.FileAccessRetryTimeout);
         database = next;
         if (parent?.file is { } session && session.Shared == shared)

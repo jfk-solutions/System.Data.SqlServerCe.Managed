@@ -53,6 +53,7 @@ if (args is not ["--after-native", _])
     finally { if (args.Length == 0) File.Delete(versions); }
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
+    ShadowCommitTests.Run(args.Length == 0 ? null : args[0]);
     IndexAllocationTests.Run();
     AppendRowTests.Run();
     foreach (bool encrypted in new[] { false, true })

@@ -85,6 +85,17 @@ These [separate measurements](../docs/cache-x86.csv) used provider revision `bee
 
 The larger cache can hold the encoded snapshot for this table. With a smaller budget, staging and checking a complete file can reload the same extents from temporary storage several times. The trade-off is additional memory per open database. A larger table can exceed either budget. Neither setting changes the SDF format or skips commit checks.
 
+### Exclusive shadow commit comparison
+
+Run the same one-million-row workload first with the default publication policy and then with [exclusive shadow commits](../docs/storage.md#exclusive-shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-x86
+$exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
+& $exe Managed 1000000 $env:TEMP
+& $exe Managed 1000000 $env:TEMP --shadow
+```
+
 ### Publication with a spilled snapshot
 
 The [before and after measurements](publication-x86.csv) repeat the 4096 KiB command above at `7ee6a24` and with batched [publication reads](../docs/storage.md#snapshot-cache). Both used the same Windows ARM64 host, x86 .NET 10.0.15 and one million rows. The median for a single update including commit fell from 659 to 243 ms. A single delete including commit fell from 812 to 369 ms. Each median covers three timed runs after warm-up. The four-provider charts use the earlier revision shown in their test setup.

@@ -12,6 +12,9 @@ public static partial class Program
     static string provider;
     static int rows, run;
     static int? bufferKiB;
+#if !NATIVE
+    static bool shadow;
+#endif
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
     static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
@@ -21,6 +24,9 @@ public static partial class Program
         if (Ce)
         {
             var options = new SqlCeConnectionStringBuilder { DataSource = path };
+#if !NATIVE
+            if (shadow) options.FileMode = "Exclusive";
+#endif
             if (bufferKiB.HasValue) options.MaxBufferSize = bufferKiB.Value;
             return new SqlCeConnection(options.ConnectionString);
         }
@@ -185,6 +191,12 @@ public static partial class Program
         if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
 #if !NATIVE
+        if (provider == "Managed" && args.Length >= 4 && args[args.Length - 1] == "--shadow")
+        {
+            shadow = true;
+            AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", true);
+            Array.Resize(ref args, args.Length - 1);
+        }
         if (args.Length == 4 && args[3] == "--commits")
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);
