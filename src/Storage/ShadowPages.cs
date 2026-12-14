@@ -4,15 +4,22 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    // Keep the last visit to each page for immediate commits. A deferred
-    // checkpoint instead visits dirty logical pages in ascending order.
+    // Immediate commits visit the most recent statement first, retaining
+    // its internal page order. A statement copy inherits the previous list
+    // with an empty prefix for its own writes.
     List<int> pointOrder = [];
+    int statementPages;
 
     void RememberPoint(byte[] page)
     {
         int id = Int(page, 4) & Mask;
-        pointOrder.Remove(id);
-        pointOrder.Add(id);
+        int prior = pointOrder.IndexOf(id);
+        if (prior >= 0)
+        {
+            pointOrder.RemoveAt(prior);
+            if (prior < statementPages) statementPages--;
+        }
+        pointOrder.Insert(statementPages++, id);
     }
 
     internal Sdf PublishSnapshot(Sdf previous, CommitMode mode, SqlCeConnectionStringBuilder settings, bool consume)
@@ -113,7 +120,10 @@ internal sealed partial class Sdf
         }
         if (dirty.Count != 0) return Version;
 
-        var maps = pointOrder.GroupBy(id => 2 + (id - 1027) / 1527).OrderBy(g => g.Key).ToArray();
+        // Each newly touched secondary map goes to the front of the map
+        // list. Revisiting a map changes its counter but keeps its position.
+        IEnumerable<int> sequence = mode == CommitMode.Immediate ? pointOrder : pointOrder.Order().ToArray();
+        var maps = sequence.GroupBy(id => 2 + (id - 1027) / 1527).Reverse().ToArray();
         int required = occupied.Count + pointOrder.Count + maps.Length + 1;
         long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity || length > Array.MaxLength) return Version;
@@ -137,7 +147,6 @@ internal sealed partial class Sdf
         }
 
         var locations = new Dictionary<int, int>();
-        IEnumerable<int> sequence = mode == CommitMode.Immediate ? pointOrder : pointOrder.Order();
         foreach (int id in sequence)
         {
             int target = Reserve();
@@ -161,7 +170,7 @@ internal sealed partial class Sdf
             locations.Add(group.Key, physical);
             SetAddress(root, group.Key - 2, physical);
         }
-        AdvancePage(root, maps.Length);
+        AdvancePage(root);
         int rootAddress = Reserve();
         Place(root, rootAddress);
         var header = pages.Copy(0);

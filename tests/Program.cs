@@ -77,6 +77,9 @@ if (args is ["--after-native", var nativePath])
     PageComparison.Check(nativePath + ".pages.sdf", false);
     PageComparison.Check(nativePath + ".pages-encrypted.sdf", true);
     PageComparison.Check(nativePath + ".pages-engine.sdf", true, true);
+    PageComparison.CheckMaps(nativePath + ".maps.sdf", false);
+    PageComparison.CheckMaps(nativePath + ".maps-encrypted.sdf", true);
+    PageComparison.CheckMaps(nativePath + ".maps-engine.sdf", true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes.sdf", false, false, true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes-encrypted.sdf", true, false, true);
     IndexedUpdateTests.Check(nativePath + ".updates.sdf", false, true);

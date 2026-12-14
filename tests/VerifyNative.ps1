@@ -17,6 +17,11 @@ Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
 [PageParityTests]::CheckInterruptedHeader("$Database.pages.sdf", $false)
 [PageParityTests]::CheckInterruptedHeader("$Database.pages-encrypted.sdf", $true)
 [PageParityTests]::CheckInterruptedHeader("$Database.pages-engine.sdf", $true)
+Add-Type -Path "$PSScriptRoot/MapParityTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[MapParityTests]::Prepare("$Database.maps.sdf", $false, $false)
+[MapParityTests]::Prepare("$Database.maps-encrypted.sdf", $true, $false)
+[MapParityTests]::Prepare("$Database.maps-engine.sdf", $true, $true)
 Add-Type -Path "$PSScriptRoot/DdlTransactionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [DdlTransactionTests]::Run("$Database.ddl.sdf")

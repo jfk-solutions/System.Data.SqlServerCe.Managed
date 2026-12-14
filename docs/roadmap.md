@@ -130,7 +130,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
 - [ ] Reproduce automatic catalog statistics creation on first predicate use where CE 4 creates statistics.
 - [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
-- [ ] Extend physical comparisons to middle and cascading index splits, multiple allocation maps, schema changes, fragment page allocation and removal, and header activity counters.
+- [x] Compare immediate and deferred changes across three secondary maps, including repeated updates, deletes, appends and previous-generation visibility.
+- [ ] Extend physical comparisons to middle and cascading index splits, schema changes, fragment page allocation and removal, and header activity counters.
 - [x] Compare six simulated header interruptions with CE 4 on plain and encrypted files. Check open, both verification modes and all repair policies.
 - [ ] Verify automatic crash recovery across interrupted header and page writes before using incremental file publication. Explicit salvage alone cannot guarantee atomic commits.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
