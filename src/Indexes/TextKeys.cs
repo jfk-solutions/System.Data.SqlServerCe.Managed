@@ -126,6 +126,27 @@ internal sealed partial class Sdf
             {
                 if (!latin) return null;
                 if (ch == '\u00ad') continue;
+                if (ch is >= '\u0400' and <= '\u045f')
+                {
+                    // SQL CE 4 uses these primary and accent weights for both
+                    // supported Latin locales. The lower-case blocks are reversed.
+                    ReadOnlySpan<byte> primary = [
+                        0x14, 0x14, 0x11, 0x0a, 0x19, 0x20, 0x26, 0x26,
+                        0x2c, 0x34, 0x44, 0x5d, 0x2e, 0x22, 0x63, 0x81,
+                        0x02, 0x06, 0x08, 0x0a, 0x0f, 0x14, 0x1b, 0x1e,
+                        0x22, 0x22, 0x2e, 0x32, 0x38, 0x3a, 0x48, 0x4f,
+                        0x51, 0x53, 0x57, 0x63, 0x6c, 0x6f, 0x75, 0x78,
+                        0x84, 0x87, 0x8a, 0x8d, 0x96, 0x9c, 0xa2, 0xa5
+                    ];
+                    int index = ch - (ch >= '\u0450' ? 0x450 : ch >= '\u0430' ? 0x420 : 0x400);
+                    key.Add(0x10);
+                    key.Add(primary[index]);
+                    RecordAccent(index switch
+                    {
+                        0 or 13 => 15, 1 or 7 => 19, 3 or 12 => 14, 14 or 25 => 21, _ => 2
+                    });
+                    continue;
+                }
                 if (Latin.TryGetValue(ch, out var item))
                 {
                     foreach (char letter in item.Letters)

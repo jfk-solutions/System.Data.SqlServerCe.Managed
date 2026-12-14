@@ -56,6 +56,7 @@ public static class TypedIndexTests
                     "CREATE TABLE [St\u00e4dte] ([Ort] int, CONSTRAINT [FK_\u010c] FOREIGN KEY ([Ort]) " +
                         "REFERENCES [Ger\u00e4te_\u0141]([Schl\u00fcssel]) ON DELETE CASCADE)",
                     "CREATE INDEX [IX_\u0141] ON [Ger\u00e4te_\u0141]([Gr\u00f6\u00dfe])",
+                    "CREATE TABLE [\u0422\u0435\u0441\u0442] ([\u0418\u043c\u044f] nvarchar(10) NOT NULL PRIMARY KEY)",
                     "CREATE TABLE Labels (Title nvarchar(32), CONSTRAINT IXLabel PRIMARY KEY(Title))",
                     "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
                     "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')",
@@ -63,6 +64,11 @@ public static class TypedIndexTests
                     "INSERT INTO Labels VALUES('\u0141\u00f3d\u017a')", "INSERT INTO Labels VALUES('Apfel')" })
                 {
                     q.CommandText = sql;
+                    q.ExecuteNonQuery();
+                }
+                for (int i = 0x400; i <= 0x42f; i++)
+                {
+                    q.CommandText = "INSERT INTO [\u0422\u0435\u0441\u0442] VALUES ('Z" + (char)i + "Z')";
                     q.ExecuteNonQuery();
                 }
             }
@@ -97,6 +103,13 @@ public static class TypedIndexTests
             }
             using (var q = c.CreateCommand())
             {
+                for (int i = 0x400; i <= 0x42f; i++)
+                {
+                    char lower = (char)(i + (i < 0x410 ? 0x50 : 0x20));
+                    q.CommandText = "SELECT [\u0418\u043c\u044f] FROM [\u0422\u0435\u0441\u0442] WHERE [\u0418\u043c\u044f]='z" + lower + "z'";
+                    if (!object.Equals(q.ExecuteScalar(), "Z" + (char)i + "Z"))
+                        throw new Exception("Cyrillic key mismatch for " + i);
+                }
                 q.CommandText = "INSERT INTO [Ger\u00e4te_\u0141] ([Schl\u00fcssel]) VALUES (42)";
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO [St\u00e4dte] VALUES (42)";
