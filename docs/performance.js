@@ -32,6 +32,7 @@ function render(size) {
   for (const button of controls.children)
     button.setAttribute('aria-pressed', Number(button.value) === size);
   const charts = [];
+  const rates = {};
   for (const [work, [name, description]] of Object.entries(workloads)) {
     const series = Object.entries(providers).map(([key, label]) => {
       const runs = samples.get([key, size, work].join());
@@ -43,9 +44,14 @@ function render(size) {
     const chart = document.createElement('article');
     chart.append(element('h3', name), element('p', description));
     const scale = Math.max(...series.map(entry => entry.value));
-    const format = ms => scale >= 1000 ? (ms / 1000).toFixed(3) + ' s' : ms.toFixed(2) + ' ms';
+    const best = Math.min(...series.map(entry => entry.value));
+    if (work === 'Insert' || work === 'Scan')
+      rates[work] = Math.round(size * 1000 / series[0].value).toLocaleString('en-US');
+    const format = ms => ms >= 1000 ? (ms / 1000).toFixed(3) + ' s'
+      : ms < 1 ? (ms * 1000).toFixed(1) + ' µs' : ms.toFixed(2) + ' ms';
     series.forEach(({ label, runs, value }) => {
       const row = element('div', label);
+      if (value === best) row.classList.add('fastest');
       row.title = 'Three runs, fastest to slowest · ' + runs.map(format).join(' · ');
       row.append(element('b', format(value)));
       row.style.setProperty('--extent', (100 * value / scale) + '%');
@@ -54,6 +60,9 @@ function render(size) {
     charts.push(chart);
   }
   plot.replaceChildren(...charts);
+  document.querySelector('#insert-rate').textContent = rates.Insert;
+  document.querySelector('#scan-rate').textContent = rates.Scan;
+  document.querySelector('#throughput').hidden = false;
   document.querySelector('#size-label').textContent = size.toLocaleString('en-US') + ' rows';
 }
 
