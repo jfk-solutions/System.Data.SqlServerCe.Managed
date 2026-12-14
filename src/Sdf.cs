@@ -1,5 +1,7 @@
 using static System.Buffers.Binary.BinaryPrimitives;
 using System.Text;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace System.Data.SqlServerCe;
 
@@ -163,9 +165,37 @@ internal sealed partial class Sdf
 
     static uint Checksum(byte[] page) => ComputeChecksum(page.AsSpan(4));
 
+    static readonly Vector<uint> LaneWeights = new(
+        Enumerable.Range(1, Vector<uint>.Count).Reverse().Select(i => (uint)i).ToArray());
+
     static uint ComputeChecksum(ReadOnlySpan<byte> bytes)
     {
         ulong first = 0, second = 0;
+        if (Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian && bytes.Length is >= 128 and <= Size)
+        {
+            // Each word contributes once per later block, then once for
+            // each remaining position in its own block (including itself).
+            // At most 256 blocks of 8 words fit in one page. Even with
+            // all bits set, 2 * 65535 * (0 + ... + 255) fits in a uint.
+            var words = MemoryMarshal.Cast<byte, ushort>(bytes);
+            int width = Vector<ushort>.Count;
+            var low = Vector<uint>.Zero;
+            var high = Vector<uint>.Zero;
+            var prior = Vector<uint>.Zero;
+            int used = 0;
+            while (used <= words.Length - width)
+            {
+                var block = new Vector<ushort>(words.Slice(used, width));
+                prior += low + high;
+                low += Vector.WidenLower(block);
+                high += Vector.WidenUpper(block);
+                used += width;
+            }
+            first = Vector.Sum(low + high);
+            second = (Vector.Sum(Vector.WidenLower(prior)) + Vector.Sum(Vector.WidenUpper(prior))) * (uint)width
+                + Vector.Dot(low + high, LaneWeights) + (ulong)Vector.Sum(low) * (uint)Vector<uint>.Count;
+            bytes = bytes[(used * 2)..];
+        }
         for (int i = 0; i + 1 < bytes.Length; i += 2)
         {
             first += ReadUInt16LittleEndian(bytes[i..]);

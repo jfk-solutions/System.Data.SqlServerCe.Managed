@@ -15,6 +15,8 @@ if (args is ["--publication-worker", var workerPath])
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
+ChecksumTests.Run();
+if (args is ["--checksum"]) return;
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
