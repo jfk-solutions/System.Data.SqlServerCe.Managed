@@ -45,6 +45,20 @@ Use `Temp File Directory` to choose the location. Otherwise the system temporary
 
 The budget applies to cached encoded extents. Page directories, indexes, query results, decoded values, pending writes and buffers still in use take additional memory. Full rewrites and large transactions can still require substantial working space. The [cache tests](../tests/ExtentCacheTests.cs) use 256 KiB with plain files and both CE 4 encryption modes. They exercise rollback, immediate commit, several heap rewrites, an older reader, verification and shrink. The [large directory test](../tests/VerifyLargeDirectories.ps1) checks retained managed memory separately from cumulative allocations.
 
+### Large writes and unchanged payloads
+
+A private working image can hold up to one additional `Max Buffer Size` window of modified 64 KiB extents. When the writer needs more space it spills older extents to the session's temporary file. The file contains the encoded pages, including encryption where applicable. A storage failure while evicting a dirty extent makes the incomplete transaction ineligible for commit. Roll it back before retrying. Row buffers, indexes, query results, sparse page replacements and the application's input values require additional memory.
+
+IMAGE and NTEXT inserts reuse a scratch page and retain page addresses once the contents have been encoded. Index construction and foreign key checks decode their key columns separately. An UPDATE preserves the existing long-value descriptor when the value is unchanged. The ownership check still verifies data and map page types, distinct references, lengths and map counts. Expressions such as `DATALENGTH(Payload)` can read the original value while a simultaneous assignment replaces it.
+
+[LargeWriteTests.cs](../tests/LargeWriteTests.cs) inserts 24 one-MiB images with a 256 KiB cache and a 26 MiB database limit. It rejects a duplicate key and reads an evicted value inside the transaction. It then changes a separate integer on every row and through an updatable result set, and checks that the file length stays constant. A separate failure case compares the file byte for byte after a failed spill and rollback. Run the managed cases with the following command.
+
+```sh
+dotnet run -c Release --project tests -- --large-write
+```
+
+The test checks retained managed memory after collection before commit. Its 8 MiB regression threshold excludes the caller's preallocated input buffer and does not measure peak process memory. The Windows interoperability workflow also verifies both output files with Microsoft SQL CE 4 and compares all keys, marker values and payload hashes.
+
 ### Testing high page addresses
 
 [LargeAddressTests.cs](../tests/LargeAddressTests.cs) moves a native heap page to the last physical page of a 4,091 MiB test file, clears the original location and recalculates the allocation map checksum independently. It checks rollback, immediate commit, the changed last page and its checksum, enhanced verification and reopening. The Windows script then verifies, reads and updates the file using Microsoft SQL CE 4 and reads that change with the managed provider. This test exercises the largest configured file size with a mostly empty database. It does not measure memory use for 4,091 MiB of populated rows.

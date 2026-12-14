@@ -38,7 +38,7 @@ internal sealed partial class Sdf
                             owned.Add(bit + group * BitmapBits);
                 }
             }
-            if (owned.Count != count || owned.Any(id => !db.pages.IsLargeValue(id)))
+            if (owned.Count != count || owned.Any(id => db.pages.LargeValueKind(id) is not (5 or 9)))
                 throw new InvalidDataException("Large value directory ownership mismatch.");
         }
 
@@ -91,7 +91,7 @@ internal sealed partial class Sdf
         void Store(int id, byte[] page)
         {
             db.Store(page);
-            db.pages.StoreLargeValue(id, db.Image, db.cipher, db.physicalPages[id]);
+            db.pages.StoreLargeValue(id, db.Image, db.cipher, db.physicalPages[id], Int(page, 4) >> 20);
         }
 
         internal byte[] Write(byte[] data)
@@ -162,12 +162,10 @@ internal sealed partial class Sdf
             return (int)(ReadUInt64LittleEndian(descriptor[offset..]) >> (i % 3 * 20)) & Mask;
         }
 
-        ReadOnlySpan<byte> Resolve(int id, int kind, HashSet<int> visited)
+        void CheckReference(int id, int kind, HashSet<int> visited)
         {
-            var page = db.pages.Read(id);
-            if (page.IsEmpty || db.DiscardPage(id) || !owned.Contains(id) || !visited.Add(id) || Int(page, 4) >> 20 != kind)
+            if (db.DiscardPage(id) || !owned.Contains(id) || !visited.Add(id) || db.pages.LargeValueKind(id) != kind)
                 throw new InvalidDataException("Invalid or duplicate large value page.");
-            return page;
         }
 
         internal byte[] Read(ReadOnlySpan<byte> descriptor, HashSet<int>? references = null)
@@ -195,14 +193,16 @@ internal sealed partial class Sdf
             {
                 if (count > 93 && i % MapSlots == 0)
                 {
-                    map = Resolve(Slot(descriptor, i / MapSlots), 9, visited);
+                    int mapId = Slot(descriptor, i / MapSlots);
+                    CheckReference(mapId, 9, visited);
+                    map = db.pages.Read(mapId);
                     if (Int(map, 4088) != Math.Min(MapSlots, count - i))
                         throw new InvalidDataException("Invalid large value map count.");
                 }
                 int id = map.IsEmpty ? Slot(descriptor, i) : Address(map, i % MapSlots);
-                var page = Resolve(id, 5, visited);
+                CheckReference(id, 5, visited);
                 if (references == null)
-                    page.Slice(16, Math.Min(Block, length - i * Block)).CopyTo(result.AsSpan(i * Block));
+                    db.pages.Read(id).Slice(16, Math.Min(Block, length - i * Block)).CopyTo(result.AsSpan(i * Block));
             }
             return result;
         }

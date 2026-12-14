@@ -244,6 +244,21 @@ internal sealed class Heap
 
     internal object[] Decode(byte[] row) => Decode(row, false);
 
+    // Used only by the mutation scan. Unreferenced non-null long columns
+    // keep their descriptors until an assignment supplies a replacement.
+    static readonly object UnreadLongValue = new();
+
+    internal object[] DecodeForChange(byte[] row, bool[]? required)
+    {
+        if (required == null) return Decode(row);
+        CheckLayout(row);
+        var values = new object[Columns.Length];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = Columns[i].Long && !required[i] && (row[8 + i / 8] & (1 << (i % 8))) == 0
+                ? UnreadLongValue : ReadColumn(row, i);
+        return values;
+    }
+
     // Keep all four magnitude words during storage operations. Converting
     // through System.Decimal would overflow for some valid CE numerics.
     internal object[] DecodeStorage(byte[] row) => Decode(row, true);
@@ -342,7 +357,11 @@ internal sealed class Heap
         return result;
     }
 
-    internal byte[] Encode(object[] values, byte[]? previous = null)
+    static bool SameLongValue(object original, object value) =>
+        Equals(original, value) ||
+        original is byte[] bytes && value is byte[] other && bytes.AsSpan().SequenceEqual(other);
+
+    internal byte[] Encode(object[] values, byte[]? previous = null, object[]? original = null)
     {
         var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Long ? 256 : c.Size))];
         WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
@@ -361,6 +380,16 @@ internal sealed class Heap
                 continue;
             }
             row[8 + i / 8] &= (byte)~(1 << (i % 8));
+            if (c.Long && previous != null && original != null && SameLongValue(original[i], value))
+            {
+                var descriptor = VariableData(previous, c, out bool compressed);
+                if (compressed)
+                    WriteUInt16LittleEndian(row.AsSpan(directory + c.Position * 2), (ushort)(0x8000 | (end - payload)));
+                CheckLength(end + descriptor.Length);
+                descriptor.CopyTo(row.AsSpan(end));
+                end += descriptor.Length;
+                continue;
+            }
             if (c.Bit)
             {
                 if ((bool)value) row[bitStart + c.Position / 8] |= (byte)(1 << (c.Position % 8));

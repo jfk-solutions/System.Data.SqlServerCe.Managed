@@ -144,7 +144,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Reuse the validated catalog and untouched decoded pages on autocommit publication. Verify old and new index readers, peer visibility and password rejection.
 - [x] Address pages beyond 2 GiB, share unchanged extents and verify a changed last page in a 4,091 MiB file with Microsoft CE 4.
 - [x] Bound resident encoded extents with Max Buffer Size. Validate evictions, snapshot isolation, failed opens and memory retained by a dense native file.
-- [ ] Reduce temporary I/O on open and scans. Bound decoded index, transaction and full rewrite memory while preserving snapshot lifetime and conflict detection.
+- [x] Bound dirty extents and reuse encoded long-value pages in transactions. Test rejected inserts, unavailable temporary storage, rollback, and updates near the database size limit.
+- [ ] Reduce temporary I/O on open and scans. Bound decoded index, row batch and full rewrite memory while preserving snapshot lifetime and conflict detection.
 - [x] Keep immutable encoded page replacements for eligible autocommit writes and test allocation cost, peer visibility and durability after final close.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.
 - [x] Check exact binary and varbinary conversion bytes at widths 1 through 24 on both providers and decode independently supplied bytes.

@@ -739,10 +739,23 @@ internal sealed partial class Statement
             }
             Require(")");
         }
+        bool[]? required = verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
+        Field[] ChangeFields(Sdf? source = null)
+        {
+            var fields = Fields(tableName, heap.Columns, source);
+            if (required != null)
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    if (!fields[i].Column.Long) continue;
+                    int ordinal = i;
+                    fields[i] = fields[i] with { OnResolve = () => required[ordinal] = true };
+                }
+            return fields;
+        }
         if (verb == "UPDATE")
         {
             assignments = [];
-            var fields = Fields(tableName, heap.Columns);
+            var fields = ChangeFields();
             Require("SET");
             do
             {
@@ -761,7 +774,7 @@ internal sealed partial class Statement
         Func<object[], bool> matches = _ => true;
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, Fields(tableName, heap.Columns, db), lookup: heap.IndexOwner == null ? null :
+            matches = Predicate(db, ChangeFields(db), lookup: heap.IndexOwner == null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
         Take(";");
         if (position != tokens.Count) throw Syntax();
@@ -792,7 +805,7 @@ internal sealed partial class Statement
                 var row = (object[])original.Clone();
                 foreach (var (index, evaluate) in assignments!) row[index] = evaluate(original);
                 db.Stamp(heap, row, false);
-                return heap.Encode(row, previous);
+                return heap.Encode(row, previous, original);
             }
             if (lookup != null)
             {
@@ -807,7 +820,7 @@ internal sealed partial class Statement
             var removed = new HashSet<int>();
             for (int i = heap.Rows.Count - 1; i >= 0; i--)
             {
-                var row = heap.Decode(heap.Rows[i]);
+                var row = heap.DecodeForChange(heap.Rows[i], required);
                 if (!matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
                 else heap.Rows[i] = Update(row, heap.Rows[i]);

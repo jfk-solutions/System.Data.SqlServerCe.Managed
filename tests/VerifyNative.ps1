@@ -22,12 +22,14 @@ foreach ($secure in $false, $true) {
     try {
         $batchDb.Open()
         $batchQuery = $batchDb.CreateCommand()
-        $batchQuery.CommandText = 'SELECT Id, Payload FROM Blobs ORDER BY Id'
+        $batchQuery.CommandText = 'SELECT Id, Payload, Marker FROM Blobs ORDER BY Id'
         $batchReader = $batchQuery.ExecuteReader()
         $expected = New-Object byte[] 1048576
         [Random]::new(358).NextBytes($expected)
         for ($i = 0; $i -lt 24; $i++) {
             if (!$batchReader.Read() -or $batchReader.GetInt32(0) -ne $i) { throw 'Missing batch key' }
+            $marker = if ($i -in 2,3) { $i + 40 } else { $i + 1 }
+            if ($batchReader.GetInt32(2) -ne $marker) { throw 'Incorrect marker' }
             $expected[0] = $i
             $want = [Convert]::ToBase64String($digest.ComputeHash($expected))
             if ($want -cne [Convert]::ToBase64String($digest.ComputeHash($batchReader.GetValue(1)))) {

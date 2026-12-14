@@ -111,11 +111,19 @@ internal sealed partial class Sdf
                 if (physical == 0) continue;
                 int id = 1027 + i * 1527 + j;
                 if (physical >= Length / Size) throw new InvalidDataException("Page outside file.");
-                if (previous != null && previous.physicalPages.TryGetValue(id, out int old) && old == physical &&
-                    Encoded(physical).SequenceEqual(previous.Encoded(physical)) &&
-                    pages.Reuse(id, previous.pages))
-                    physicalPages.Add(id, physical);
-                else if (committed?.Pages.ContainsKey(physical) != true &&
+                if (previous != null && previous.physicalPages.TryGetValue(id, out int old) && old == physical)
+                {
+                    bool shared = committed != null && previous.committed != null &&
+                        image.SharesExtent(previous.image, physical) &&
+                        !committed.Pages.ContainsKey(physical) && !previous.committed.Pages.ContainsKey(physical);
+                    if (shared && pages.RebindView(id, previous.pages, image, cipher, physical) ||
+                        (shared || Encoded(physical).SequenceEqual(previous.Encoded(physical))) && pages.Reuse(id, previous.pages))
+                    {
+                        physicalPages.Add(id, physical);
+                        continue;
+                    }
+                }
+                if (committed?.Pages.ContainsKey(physical) != true &&
                     (useViews && Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9 ||
                      writable && Int(image.ReadPage(physical), 4) >> 20 is 5 or 9))
                 {
@@ -128,7 +136,8 @@ internal sealed partial class Sdf
                     }
                     ValidatePage(page, id, physical, null);
                     physicalPages.Add(id, physical);
-                    int owner = Int(page, 4) >> 20 == 4 ? Int(page, 16) & Mask : -1;
+                    int kind = Int(page, 4) >> 20;
+                    int owner = kind == 4 ? Int(page, 16) & Mask : -kind;
                     pages.AddView(id, image, cipher, physical, owner);
                 }
                 else Load(id, physical);

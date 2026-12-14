@@ -69,17 +69,19 @@ internal sealed partial class Sdf
 
         // New long-value pages are immutable once their descriptor is built.
         // Keep only their addresses, including during an uncommitted batch.
-        internal void StoreLargeValue(int id, PageImage image, PageCipher? cipher, int physical)
+        internal void StoreLargeValue(int id, PageImage image, PageCipher? cipher, int physical, int kind)
         {
-            buffers[id] = new(view ??= new View(image, cipher), physical, -1);
+            buffers[id] = new(view ??= new View(image, cipher), physical, -kind);
             borrowed?.Remove(id);
         }
 
-        // The loader only creates views for heap, data and map pages.
-        // A negative owner identifies either kind of large-value page.
-        internal bool IsLargeValue(int id) =>
-            buffers.TryGetValue(id, out var buffer) &&
-            (buffer.IsView ? buffer.Owner < 0 : Int(buffer.Memory.Span, 4) >> 20 is 5 or 9);
+        // Heap owners are positive logical IDs. For large values the view
+        // records the negated page kind validated on load or assigned on write.
+        internal int LargeValueKind(int id)
+        {
+            if (!buffers.TryGetValue(id, out var buffer)) return 0;
+            return buffer.IsView ? -buffer.Owner : Int(buffer.Memory.Span, 4) >> 20;
+        }
 
         internal ReadOnlySpan<byte> Read(int id) =>
             buffers.TryGetValue(id, out var buffer) ? buffer.Memory.Span : default;
@@ -124,6 +126,14 @@ internal sealed partial class Sdf
         internal IEnumerable<byte[]> Leaves(int owner)
         {
             foreach (var page in ReadLeaves(owner)) yield return this[Int(page.Span, 4) & Mask];
+        }
+
+        internal bool RebindView(int id, SnapshotPages source, PageImage image, PageCipher? cipher, int physical)
+        {
+            if (source.Writable || writable || !source.buffers.TryGetValue(id, out var page) || !page.IsView)
+                return false;
+            AddView(id, image, cipher, physical, page.Owner);
+            return true;
         }
 
         internal bool Reuse(int id, SnapshotPages source)

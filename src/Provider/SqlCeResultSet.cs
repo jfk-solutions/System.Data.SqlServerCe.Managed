@@ -459,9 +459,10 @@ public partial class SqlCeResultSet : SqlCeDataReader
                     !Collections.StructuralComparisons.StructuralEqualityComparer.Equals(edit!.Stored(i), values[ordinal]))
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);
             }
+            var before = heap.LongValues == null ? null : (object[])values.Clone();
             CopyFields(edit!, values);
             db.Stamp(heap, values, false);
-            heap.Rows[index] = heap.Encode(values, heap.Rows[index]);
+            heap.Rows[index] = heap.Encode(values, heap.Rows[index], before);
         }
         object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
         // A table cursor keeps its original index position until navigation.

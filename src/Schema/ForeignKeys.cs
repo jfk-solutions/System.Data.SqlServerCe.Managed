@@ -162,6 +162,7 @@ internal sealed partial class Sdf
                     continue;
                 }
                 var values = child.Decode(child.Rows[i]);
+                var before = child.LongValues == null ? null : (object[])values.Clone();
                 var parentValues = action == ReferenceAction.Cascade ? parent.Decode(parent.Rows[replacement]) : null;
                 for (int j = 0; j < source.Length; j++)
                 {
@@ -180,7 +181,7 @@ internal sealed partial class Sdf
                     values[source[j]] = value;
                 }
                 Stamp(child, values, false);
-                child.Rows[i] = child.Encode(values, child.Rows[i]);
+                child.Rows[i] = child.Encode(values, child.Rows[i], before);
                 updated = true;
             }
             if (removed.Count > 0) DeleteRows(child, removed);

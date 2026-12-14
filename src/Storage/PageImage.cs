@@ -142,6 +142,11 @@ internal sealed class PageImage
         Length = length;
     }
 
+    // Published images only share immutable arrays or immutable cache
+    // records. Callers must separately exclude per-page replacements.
+    internal bool SharesExtent(PageImage other, int physical) =>
+        ReferenceEquals(blocks[physical / 16], other.blocks[physical / 16]);
+
     internal byte[] Block(int physical) => blocks[physical / 16] switch
     {
         null => Zero,
