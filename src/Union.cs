@@ -17,48 +17,58 @@ internal sealed partial class Statement
         return false;
     }
 
-    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
-        bool insertSource = false)
+    bool StartsQuery()
     {
-        if (!HasUnion()) return SelectCore(db, behavior, forResultSet, depth, query, insertSource);
+        int i = position;
+        while (i < tokens.Count && tokens[i] == "(") i++;
+        return i < tokens.Count && Same(tokens[i], "SELECT");
+    }
 
-        // Keep projections lazy so each correlated execution sees its own outer row.
-        IEnumerable<object[]> branch = [];
-        DataTable Part() => SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, depth, query,
-            insertSource, rows => branch = rows);
-        using var first = Part();
-        var types = UnionColumns(first);
-        var rows = branch;
-        int count = 1;
-        do
+    sealed record Branch(DataTable Schema, Column[] Types, IEnumerable<object[]> Rows);
+
+    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
+        bool insertSource = false, string? derivedAlias = null)
+    {
+        if (depth > 64 || position >= tokens.Count) throw Syntax();
+        if (tokens[position] != "(" && !HasUnion())
+            return SelectCore(db, behavior, forResultSet, depth, query, insertSource, derivedAlias);
+
+        // Each pair of parentheses has its own duplicate elimination boundary.
+        // ORDER BY and paging are parsed once, after the complete expression.
+        int count = 0;
+        Branch Part(int level)
         {
-            Require("UNION");
-            bool all = Take("ALL");
-            Require("SELECT");
+            if (level > 64) throw Syntax();
+            if (Take("("))
+            {
+                var nested = Chain(level + 1);
+                if (!Take(")")) throw TokenError(position);
+                return nested;
+            }
             if (++count > 64) throw Syntax();
-            using var next = Part();
-            var other = UnionColumns(next);
-            if (types.Length != other.Length)
-            {
-                var error = new SqlCeError(25557, -2147217900,
-                    "Expressions combined by a UNION operator must have the same number of columns. " +
-                    $"[ Number of columns in first UNION expression = {types.Length}, Number of columns in other UNION expression = {other.Length} ]",
-                    ["", "", ""]);
-                error.NumericErrorParameters[0] = types.Length;
-                error.NumericErrorParameters[1] = other.Length;
-                throw new SqlCeException(error);
-            }
-            var merged = types.Zip(other, UnionColumn).ToArray();
-            rows = ConvertUnion(rows, types, merged).Concat(ConvertUnion(branch, other, merged));
-            types = merged;
-            if (!all)
-            {
-                bool latin = db.LatinSort;
-                rows = rows.Distinct(new ValueComparer(latin)).OrderBy(row => row,
-                    Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
-            }
-        } while (position < tokens.Count && Same(tokens[position], "UNION"));
+            IEnumerable<object[]> rows = [];
+            var schema = SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, level, query,
+                insertSource, derivedAlias, values => rows = values);
+            return new(schema, UnionColumns(schema), rows);
+        }
 
+        Branch Chain(int level)
+        {
+            var left = Part(level);
+            while (Take("UNION"))
+            {
+                bool all = Take("ALL");
+                var right = Part(level);
+                using var unused = right.Schema;
+                left = Combine(left, right, all, db.LatinSort);
+            }
+            return left;
+        }
+
+        var combined = Chain(depth);
+        using var first = combined.Schema;
+        var rows = combined.Rows;
+        var types = combined.Types;
         var result = new DataTable(first.TableName);
         for (int i = 0; i < types.Length; i++)
         {
@@ -70,7 +80,7 @@ internal sealed partial class Statement
         if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
         bool ordered = Take("ORDER");
         if (ordered) rows = OrderUnion(rows, first, types, db.LatinSort);
-        var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null, false);
+        var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null || derivedAlias != null, false);
         if (behavior.HasFlag(CommandBehavior.SchemaOnly)) return result;
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         rows = rows.Skip(offset).Take(limit);
@@ -81,6 +91,30 @@ internal sealed partial class Statement
         }
         foreach (var row in rows) result.Rows.Add(row);
         return result;
+    }
+
+    static Branch Combine(Branch left, Branch right, bool all, bool latin)
+    {
+        var types = left.Types;
+        var other = right.Types;
+        if (types.Length != other.Length)
+        {
+            var error = new SqlCeError(25557, -2147217900,
+                "Expressions combined by a UNION operator must have the same number of columns. " +
+                $"[ Number of columns in first UNION expression = {types.Length}, Number of columns in other UNION expression = {other.Length} ]",
+                ["", "", ""]);
+            error.NumericErrorParameters[0] = types.Length;
+            error.NumericErrorParameters[1] = other.Length;
+            throw new SqlCeException(error);
+        }
+        var merged = types.Zip(other, UnionColumn).ToArray();
+        var rows = ConvertUnion(left.Rows, types, merged).Concat(ConvertUnion(right.Rows, other, merged));
+        if (!all)
+        {
+            rows = rows.Distinct(new ValueComparer(latin)).OrderBy(row => row,
+                Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
+        }
+        return new(left.Schema, merged, rows);
     }
 
     static Column[] UnionColumns(DataTable table) => table.Columns.Cast<DataColumn>()

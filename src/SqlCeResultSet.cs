@@ -25,9 +25,13 @@ internal sealed class RowBinding(int[] ordinals, Column[] columns, int generatio
     internal readonly List<SourceRow> Rows = [];
     internal int[] Ordinals => ordinals;
     internal Func<object[], object>[]? Readers;
-    internal object[] Project(object[] row) => Readers == null
-        ? ordinals.Select(i => row[i]).ToArray()
-        : Readers.Select(read => read(row)).ToArray();
+    internal RowBinding? Input;
+    internal object[] Project(object[] row)
+    {
+        if (Readers == null) return ordinals.Select(i => row[i]).ToArray();
+        var values = Input?.Project(row) ?? row;
+        return Readers.Select(read => read(values)).ToArray();
+    }
     internal Column[] Columns => columns;
     internal RowSlots Slots(Sdf db, string name)
     {

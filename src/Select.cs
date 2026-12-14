@@ -7,7 +7,7 @@ internal sealed partial class Statement
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
-    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false);
+    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null);
 
     static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
         columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
@@ -62,8 +62,9 @@ internal sealed partial class Statement
 
     sealed class RefreshQueryException : Exception { }
 
-    Source ReadSource(Sdf db, bool deferFilter = false)
+    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false)
     {
+        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet);
         string table = Identifier();
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
@@ -207,9 +208,9 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth, bool deferFilter)
+    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter)
     {
-        var source = ReadSource(db, deferFilter);
+        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter);
         while (true)
         {
             bool comma = Take(",");
@@ -225,7 +226,7 @@ internal sealed partial class Statement
                 if (Take("INNER")) Require("JOIN");
                 else if (!Take("JOIN")) break;
             }
-            var right = ReadSource(db);
+            var right = ReadSource(db, depth, schemaOnly, forResultSet);
             Field[] fields = [.. source.Fields, .. right.Fields];
             Func<object[], bool> on = _ => true;
             if (!comma) { Require("ON"); on = Predicate(db, fields, depth); }
@@ -309,7 +310,6 @@ internal sealed partial class Statement
     {
         if (depth > 64) throw Syntax();
         Require("(");
-        Require("SELECT");
         var query = new Subquery(outer, existence: true);
         Select(db, CommandBehavior.Default, false, depth, query);
         Require(")");
@@ -441,7 +441,7 @@ internal sealed partial class Statement
         {
             Require("(");
             var query = new Subquery(fields);
-            if (Take("SELECT"))
+            if (StartsQuery())
             {
                 var result = Select(db, CommandBehavior.Default, false, depth + 1, query);
                 if (result.Columns.Count != 1) throw Syntax();
@@ -475,10 +475,11 @@ internal sealed partial class Statement
     }
 
     DataTable SelectCore(Sdf db, CommandBehavior behavior, bool forResultSet, int depth, Subquery? query,
-        bool insertSource, Action<IEnumerable<object[]>>? collect = null)
+        bool insertSource, string? derivedAlias, Action<IEnumerable<object[]>>? collect = null)
     {
         if (depth > 64) throw Syntax();
-        bool distinct = Take("DISTINCT");
+        Require("SELECT");
+        bool distinct = !Take("ALL") && Take("DISTINCT");
         bool top = Take("TOP");
         int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
         var projection = new List<Projection>();
@@ -488,7 +489,10 @@ internal sealed partial class Statement
         // CE discards ordinary select-list expressions in EXISTS. Aggregate
         // projections still establish a group, including on an empty input.
         if (query?.Existence == true && !aggregated) projection.Clear();
-        var source = Take("FROM") ? From(db, depth, !forResultSet && query == null && !insertSource) : new Source([], [new Row([], 0)], null);
+        bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
+        var source = Take("FROM")
+            ? From(db, depth, schemaOnly, forResultSet, !forResultSet && query == null && !insertSource)
+            : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
@@ -512,17 +516,39 @@ internal sealed partial class Statement
             rows = db.ScanIndex(source.Heap!, cursor, forResultSet).Select(entry => new Row(entry.Values, entry.Index, entry.Key, entry.Record));
         }
         else if (command.Range != null) throw IndexCursor.MissingIndex();
-        bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         var indices = new List<int>();
         var computed = new Dictionary<int, Func<object[], object>>();
         Func<object[], object> Reader(int index) => index < 0 ? computed[index] : row => row[index];
+        GroupPlan? plan = null;
         void Add(int index, Column c, string? alias)
         {
             string label = alias ?? c.Name;
+            if (derivedAlias != null)
+            {
+                if (label.Length == 0)
+                    throw new SqlCeException(new SqlCeError(25632, -2147467259,
+                        "Column names must be specified for constants, expressions or aggregate functions when they occur in a FROM sub query.",
+                        ["", "", ""]));
+                if (result.Columns.Contains(label))
+                {
+                    if (alias != null)
+                        throw new SqlCeException(new SqlCeError(25523, -2147217900,
+                            $"The column aliases must be unique. [ Name of duplicate alias = {label} ]", [label, "", ""]));
+                    throw new SqlCeException(new SqlCeError(25633, -2147217900,
+                        $"Column name was specified multiple times for a sub query. [ Name of column = {label}, Alias of sub query = {derivedAlias} ]",
+                        [label, derivedAlias, ""]));
+                }
+            }
             // INSERT maps columns by position and allows a repeated source column.
             if (insertSource && result.Columns.Contains(label)) label = "";
             var column = result.Columns.Add(label, c.Type);
-            column.ExtendedProperties["Column"] = c;
+            if (source.Derived != null && plan == null && index >= 0 && index < localCount)
+            {
+                var origin = source.Derived.Columns[index].ExtendedProperties;
+                column.ExtendedProperties["Column"] = origin["Column"];
+                if (origin["Expression"] is true) column.ExtendedProperties["Expression"] = true;
+            }
+            else column.ExtendedProperties["Column"] = c;
             if (collect != null && label.Length == 0) column.ExtendedProperties["Unnamed"] = true;
             indices.Add(index);
         }
@@ -532,7 +558,7 @@ internal sealed partial class Statement
             Require("BY");
             do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
-        var plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
+        plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
         foreach (var (item, alias, compute) in projection)
         {
             if (compute != null)
@@ -625,7 +651,7 @@ internal sealed partial class Statement
         }
         int offset = 0;
         if (collect == null)
-            (offset, limit) = ReadPaging(ordered, top, limit, query != null,
+            (offset, limit) = ReadPaging(ordered, top, limit, query != null || derivedAlias != null,
                 query?.Existence == true && distinct && projection.Count == 0);
         if (source.Heap != null)
         {
@@ -633,6 +659,7 @@ internal sealed partial class Statement
             if (behavior.HasFlag(CommandBehavior.KeyInfo) && !distinct)
                 db.DescribeKeys(source.Heap, result, indices);
         }
+        else if (source.Derived != null) result.TableName = source.Derived.TableName;
         if (schemaOnly) return result;
         // A table-direct command always projects the complete base row.
         if (!forResultSet && source.Heap is { } indexed &&
@@ -684,6 +711,35 @@ internal sealed partial class Statement
                 binding.Scan = predicate ?? (_ => true);
             result.ExtendedProperties["Binding"] = binding;
         }
+        // Preserve the inner row bookmark through outer filtering and sorting.
+        // The write ordinals address the base table, while computed columns
+        // read the projected values of their immediate input.
+        RowBinding? input = null;
+        if (forResultSet && source.Derived is { } derived && plan == null)
+        {
+            if (distinct) result.ExtendedProperties["CursorShape"] = CursorShape.Distinct;
+            else if (derived.ExtendedProperties["CursorShape"] is CursorShape shape)
+                result.ExtendedProperties["CursorShape"] = shape;
+            else if (derived.ExtendedProperties["Binding"] is RowBinding inner)
+            {
+                var ordinals = indices.Select(i => i < 0 ? -1 : inner.Ordinals[i]).ToArray();
+                if (ordinals.All(i => i < 0)) result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
+                else
+                {
+                    input = inner;
+                    binding = new(ordinals, inner.Columns, db.Bookmarks(result.TableName).Generation)
+                        { Revision = db.Revision };
+                    if (ordinals.Any(i => i < 0))
+                    {
+                        binding.Input = inner;
+                        binding.Readers = readers;
+                    }
+                    if (!ordered && limit == int.MaxValue && inner.Scan != null)
+                        binding.Scan = row => inner.Scan(row) && (predicate == null || predicate(inner.Project(row)));
+                    result.ExtendedProperties["Binding"] = binding;
+                }
+            }
+        }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.LatinSort)) : null;
         if (limit == 0) return result;
@@ -692,7 +748,8 @@ internal sealed partial class Statement
             var values = readers.Select(read => read(row.Values)).ToArray();
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }
-            binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), row.Record ?? source.Heap!.Rows[row.Index]));
+            binding?.Rows.Add(input != null ? input.Rows[row.Index] :
+                new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), row.Record ?? source.Heap!.Rows[row.Index]));
             var added = result.Rows.Add(values);
             if (row.IndexKey != null) ((IndexCursor)result.ExtendedProperties["Index"]!).Remember(added, row.IndexKey);
             if (result.Rows.Count == limit) break;

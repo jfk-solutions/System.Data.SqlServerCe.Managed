@@ -187,7 +187,22 @@ OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY
 
 Omit FETCH to return the remaining rows. TOP accepts a parenthesized parameter, such as `TOP (@size)`, and cannot be combined with OFFSET. Counts support integer constant arithmetic or a single parameter. Paging follows grouping and duplicate elimination. Sorting may still read and buffer the whole input.
 
-Use `UNION ALL` to append results and `UNION` to remove duplicate rows. Branches must return the same number of columns. A trailing ORDER BY applies to the combined result. Use a name from the first SELECT and specify an alias for computed columns. For example, `SELECT 2 AS n UNION ALL SELECT 1 ORDER BY n` returns 1 followed by 2. Parenthesized branches and some mixed-type conversions remain unsupported.
+Use `UNION ALL` to append results and `UNION` to remove duplicate rows. Branches must return the same number of columns. A trailing ORDER BY applies to the combined result. Use a name from the first SELECT and specify an alias for computed columns. For example, `SELECT 2 AS n UNION ALL SELECT 1 ORDER BY n` returns 1 followed by 2. Parentheses control where duplicates are removed. For example, `SELECT 3 UNION ALL (SELECT 1 UNION SELECT 3)` keeps both occurrences of 3. Some mixed-type conversions remain unsupported.
+
+A derived table in FROM needs an alias. Give constants, calculations and aggregates a column name in every branch. An inner ORDER BY requires TOP or OFFSET.
+
+```sql
+SELECT totals.Category, totals.Total
+FROM (
+    SELECT Category, SUM(Quantity) AS Total
+    FROM Stock
+    GROUP BY Category
+) AS totals
+WHERE totals.Total > 10
+ORDER BY totals.Total DESC
+```
+
+The provider buffers the derived table. Simple projections of one base table can preserve writable column mappings through aliases and sorting. Computed-only projections and combined UNION results are read-only.
 
 Queries support aliases, qualified projections, INNER JOIN, LEFT OUTER JOIN, comma joins, DISTINCT, TOP, UNION, UNION ALL, ORDER BY, single-column IN subqueries and correlated EXISTS / NOT EXISTS predicates. EXISTS supports grouped and paged subqueries. An implicit aggregate such as `SELECT COUNT(*)` produces a row even for empty input. To test for matching rows, use `EXISTS (SELECT 1 FROM ... WHERE ...)` or filter the aggregate with HAVING.
 

@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-UNION and UNION ALL support up to 64 SELECT branches in one chain. Shared tests cover mixed operators, multiple columns, case-insensitive duplicates, NULL, empty inputs, integer, bigint, text and decimal conversion, trailing ordering and paging, IN, correlated EXISTS, cursor restrictions and atomic INSERT SELECT. The managed provider uses the first projection for names and converts rows before duplicate removal. Parenthesized branches, all type combinations, expression ordering and collation-specific differences remain open. The display label generated for an unnamed expression is not an alias.
+Parentheses group UNION operations at the start of a statement, between branches and inside IN or EXISTS. The managed parser limits nesting to 64 levels. Trailing ordering and paging apply to the complete expression. Tests check the placement of duplicate removal and reject an ORDER BY inside a grouped branch.
+
+Derived tables support nested SELECT, JOIN, GROUP BY, TOP, paging and UNION. The shared tests check missing and duplicate column names, required aliases, base column metadata, an update through reordered columns and a parameterized delete followed by rollback. The managed provider materializes each derived table. Writable joins, more complex cursor shapes and metadata across multiple base tables remain open.
+
+UNION and UNION ALL support up to 64 SELECT branches in one chain. Shared tests cover mixed operators, multiple columns, case-insensitive duplicates, NULL, empty inputs, integer, bigint, text and decimal conversion, trailing ordering and paging, IN, correlated EXISTS, cursor restrictions and atomic INSERT SELECT. The managed provider uses the first projection for names and converts rows before duplicate removal. Additional type combinations, expression ordering and collation-specific differences remain open. The display label generated for an unnamed expression is not an alias.
 
 Command preparation checks for an open connection. CE 4 defers validation of empty text, mixed parameter styles and missing tables until execution. The managed provider caches tokens after successful tokenization, scoped to one command. Changing the command text or type discards the tokens. Each execution binds the current parameters, resolves the current schema and starts with a new ordinal and timestamp. This cache does not store a compiled query plan.
 

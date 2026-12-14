@@ -47,6 +47,66 @@ public static class UnionTests
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Entries VALUES(2, 1)";
                 q.ExecuteNonQuery();
+                Rows(q, "SELECT 3 UNION ALL (SELECT 1 UNION SELECT 3)", 3, 1, 3);
+                Rows(q, "((SELECT 2 AS x) UNION SELECT 3) ORDER BY x DESC", 3, 2);
+                Rows(q, "SELECT 2 UNION ((SELECT 4) UNION ALL (SELECT 2))", 2, 4);
+                Rows(q, "SELECT Id FROM Entries WHERE Id IN ((SELECT 1) UNION SELECT 4)", 1);
+                Rows(q, "SELECT Id FROM Entries WHERE EXISTS ((SELECT Id FROM Entries)) ORDER BY Id", 1, 2);
+                Rows(q, "SELECT ALL d.n FROM (SELECT 1 AS n UNION ALL SELECT 1 AS y) AS d", 1, 1);
+                Rows(q, "SELECT x.Id FROM (SELECT TOP(1) Id FROM Entries ORDER BY Id DESC) x", 2);
+                Rows(q, "SELECT Id FROM (SELECT Id FROM Entries ORDER BY Id OFFSET 1 ROWS) a", 2);
+                Rows(q, "SELECT d.k FROM Entries e JOIN (SELECT Id AS k FROM Entries) d ON e.Qty=d.k", 1);
+                Rows(q, "SELECT COUNT(*) FROM (SELECT Id FROM Entries WHERE Id<0) x", 0);
+                Rows(q, "SELECT SUM(t.total) FROM (SELECT Qty, COUNT(*) AS total FROM Entries GROUP BY Qty) t", 2);
+                Rows(q, "SELECT z.n FROM (SELECT x.n FROM (SELECT 4 AS n) x) z", 4);
+                q.CommandText = "SELECT d.k FROM (SELECT Id AS k FROM Entries) d";
+                using (var reader = q.ExecuteReader(CommandBehavior.SchemaOnly))
+                {
+                    var schema = reader.GetSchemaTable();
+                    Check(schema != null && Equals(schema.Rows[0]["BaseTableName"], "Entries") &&
+                        Equals(schema.Rows[0]["BaseColumnName"], "Id") &&
+                        Equals(schema.Rows[0]["IsExpression"], false), "Derived column origin.");
+                }
+                Reject(q, "SELECT 1 UNION (SELECT Id FROM Entries ORDER BY Id)", 25501);
+                Reject(q, "SELECT * FROM (SELECT Id FROM Entries)", 25501);
+                Reject(q, "SELECT * FROM (SELECT Id FROM Entries) x(k)", 25501);
+                Reject(q, "SELECT * FROM (SELECT 2) x", 25632);
+                Reject(q, "SELECT * FROM (SELECT 2 AS k UNION SELECT 3) x", 25632);
+                Reject(q, "SELECT * FROM (SELECT Id,Id FROM Entries) x", 25633);
+                Reject(q, "SELECT * FROM (SELECT 1 AS k,2 AS k) x", 25523);
+                Reject(q, "SELECT * FROM (SELECT Id FROM Entries ORDER BY Id) x", 25628);
+                q.CommandText = "SELECT d.v, d.k FROM (SELECT Id AS k, Qty AS v FROM Entries WHERE Id>0) d ORDER BY d.k DESC";
+                using (var rs = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable))
+                {
+                    Check(rs.ReadFirst() && rs.GetInt32(1) == 2, "Sorted derived cursor.");
+                    rs.SetInt32(0, 7);
+                    rs.Update();
+                }
+                Rows(q, "SELECT Id, Qty FROM Entries ORDER BY Id", 1, DBNull.Value, 2, 7);
+                using (var tx = db.BeginTransaction())
+                {
+                    using (var cmd = new SqlCeCommand("SELECT d.v FROM (SELECT Id AS k, Qty AS v FROM Entries) d WHERE d.k=@id", db, tx))
+                    {
+                        cmd.Parameters.AddWithValue("@id", 2);
+                        using (var rs = cmd.ExecuteResultSet(ResultSetOptions.Updatable))
+                        {
+                            Check(rs.Read() && rs.GetInt32(0) == 7, "Filtered derived cursor.");
+                            rs.Delete();
+                        }
+                        cmd.Parameters.Clear();
+                        Rows(cmd, "SELECT COUNT(*) FROM Entries", 1);
+                    }
+                    tx.Rollback();
+                }
+                Rows(q, "SELECT Id, Qty FROM Entries ORDER BY Id", 1, DBNull.Value, 2, 7);
+                q.CommandText = "SELECT d.n FROM (SELECT Id+1 AS n FROM Entries) d";
+                try { q.ExecuteResultSet(ResultSetOptions.Updatable).Dispose(); throw new Exception("Computed cursor."); }
+                catch (SqlCeException e) { Check(e.NativeError == 25612, "Derived expression error."); }
+                q.CommandText = "SELECT d.Id FROM (SELECT Id FROM Entries UNION ALL SELECT Qty FROM Entries) d";
+                try { q.ExecuteResultSet(ResultSetOptions.Updatable).Dispose(); throw new Exception("Derived union."); }
+                catch (SqlCeException e) { Check(e.NativeError == 25609, "Derived union error."); }
+                q.CommandText = "UPDATE Entries SET Qty=1 WHERE Id=2";
+                q.ExecuteNonQuery();
                 Rows(q, "SELECT 3 UNION SELECT 1 UNION ALL SELECT 1", 1, 3, 1);
                 Rows(q, "SELECT 3 UNION ALL SELECT 1 UNION SELECT 3", 1, 3);
                 Rows(q, "SELECT 'UNION' UNION ALL SELECT 'ok'", "UNION", "ok");

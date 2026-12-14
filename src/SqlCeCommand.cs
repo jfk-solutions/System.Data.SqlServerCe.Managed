@@ -468,7 +468,7 @@ internal sealed partial class Statement
             throw new InvalidOperationException("Prepare: CommandText property has not been initialized");
         string verb = Next().ToUpperInvariant();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if ((schemaOnly || forResultSet) && verb != "SELECT") throw new NotSupportedException();
+        if ((schemaOnly || forResultSet) && verb is not ("SELECT" or "(")) throw new NotSupportedException();
         List<string>? names = null;
 
         switch (verb)
@@ -544,7 +544,9 @@ internal sealed partial class Statement
                     new Column(label, CeType.Numeric, 19, 0, true, 38);
                 if (!schemaOnly) result.Rows.Add(connection.LastIdentity);
                 return (result, -1);
+            case "(":
             case "SELECT":
+                position = 0;
                 while (true)
                 {
                     try
@@ -556,7 +558,7 @@ internal sealed partial class Statement
                     }
                     catch (RefreshQueryException)
                     {
-                        position = 1;
+                        position = 0;
                         parameterIndex = 0;
                     }
                 }
@@ -572,8 +574,8 @@ internal sealed partial class Statement
         string tableName = Identifier();
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT", delete: verb == "DELETE");
-        if (verb == "INSERT" && Take("(")) { names = Names(); Require(")"); }
-        bool copy = verb == "INSERT" && Take("SELECT");
+        if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
+        bool copy = verb == "INSERT" && StartsQuery();
         // A multi-row insert must be discardable independently of earlier transaction writes.
         bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
