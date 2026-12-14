@@ -91,7 +91,7 @@ internal sealed partial class Sdf
             if (!target.Nullable && (row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
                 throw AlterError(25005, "The column cannot contain null values.", name, table);
             if (convert == null) continue;
-            var values = old.Decode(row);
+            var values = old.DecodeStorage(row);
             values[ordinal] = convert(values);
             altered.Rows.Add(altered.Encode(values));
         }

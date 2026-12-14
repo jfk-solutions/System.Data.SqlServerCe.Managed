@@ -14,7 +14,7 @@ internal sealed partial class Sdf
             var expected = indexes.Select(_ => new Dictionary<int, byte[]?>()).ToArray();
             for (int i = 0; i < heap.Rows.Count; i++)
             {
-                var values = heap.Decode(heap.Rows[i]);
+                var values = heap.DecodeStorage(heap.Rows[i]);
                 for (int j = 0; j < indexes.Length; j++)
                 {
                     var index = indexes[j];
@@ -145,11 +145,11 @@ internal sealed partial class Sdf
             foreach (var row in source.Rows)
             {
                 object[] values;
-                try { values = source.Decode(row); }
+                try { values = source.DecodeStorage(row); }
                 catch (InvalidDataException) when (PartialRecovery) { continue; }
                 catch (SqlTypes.SqlTypeException) when (PartialRecovery) { continue; }
                 var encoded = target.Encode(values);
-                var decoded = target.Decode(encoded);
+                var decoded = target.DecodeStorage(encoded);
                 if (!Collections.StructuralComparisons.StructuralEqualityComparer.Equals(values, decoded))
                     throw new InvalidDataException("A column value changed during conversion.");
                 target.Rows.Add(encoded);

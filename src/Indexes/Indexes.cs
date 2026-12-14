@@ -421,7 +421,7 @@ internal sealed partial class Sdf
         {
             var entries = new List<(int Pointer, byte[] Key)>(heap.Rows.Count);
             for (int i = 0; i < heap.Rows.Count; i++)
-                entries.Add((pointers[i], IndexBytes(index, heap.Columns, heap.Decode(heap.Rows[i]))));
+                entries.Add((pointers[i], IndexBytes(index, heap.Columns, heap.DecodeStorage(heap.Rows[i]))));
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
             if (!index.Unique)

@@ -94,6 +94,14 @@ public static class AlterColumnTests
             Execute(q, "INSERT INTO NarrowId(V) VALUES(1)");
             Execute(q, "INSERT INTO HugeId(V) VALUES(1)");
             Execute(q, "INSERT INTO TinyId(V) VALUES(1)");
+            Execute(q, "CREATE TABLE Digits (Id int PRIMARY KEY, V nvarchar(50))");
+            Execute(q, "INSERT INTO Digits VALUES(1,'12345678.123456789012345678901234567890')");
+            Execute(q, "INSERT INTO Digits VALUES(2,'-0.000000000000000000000000000001')");
+            Execute(q, "INSERT INTO Digits VALUES(3,'0')");
+            Execute(q, "CREATE TABLE WideVal(Id int PRIMARY KEY,A numeric(10,4),B money,C int)");
+            Execute(q, "INSERT INTO WideVal VALUES(1,-123.4550,123.4550,2)");
+            Execute(q, "INSERT INTO WideVal VALUES(2,123.4550,-123.4550,3)");
+            Execute(q, "INSERT INTO WideVal VALUES(3,NULL,NULL,4)");
             Execute(q, "CREATE TABLE Widths (A binary(6), B varbinary(8), I int, T nchar(8), " +
                 "V nvarchar(10), G uniqueidentifier, D numeric(6,1))");
             Execute(q, "INSERT INTO Widths VALUES(0x1234,0x120000,305419896,'ab','abc  '," +
@@ -127,6 +135,11 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Execute(q, "ALTER TABLE Digits ALTER COLUMN V numeric(38,30)");
+            Execute(q, "CREATE INDEX IX_Digits ON Digits(V)");
+            Execute(q, "ALTER TABLE WideVal ALTER COLUMN A numeric(38,30)");
+            Execute(q, "ALTER TABLE WideVal ALTER COLUMN C bigint");
+            Execute(q, "ALTER TABLE WideVal ALTER COLUMN B numeric(5,2)");
             Reject(q, "ALTER TABLE Widths ALTER COLUMN T binary(32)", 25947);
             Reject(q, "ALTER TABLE Widths ALTER COLUMN V varbinary(32)", 25947);
             Reject(q, "ALTER TABLE Widths ALTER COLUMN V nvarchar(2)", 25920);
@@ -222,6 +235,19 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Execute(q, "DROP INDEX Digits.IX_Digits");
+            Execute(q, "ALTER TABLE Digits ALTER COLUMN V nvarchar(50)");
+            Check(q, "SELECT V FROM Digits WHERE Id=1", "12345678.123456789012345678901234567890");
+            Check(q, "SELECT V FROM Digits WHERE Id=2", "-.000000000000000000000000000001");
+            Check(q, "SELECT V FROM Digits WHERE Id=3", ".000000000000000000000000000000");
+            Execute(q, "ALTER TABLE WideVal ALTER COLUMN A numeric(5,2)");
+            Reject(q, "ALTER TABLE WideVal ALTER COLUMN A numeric(4,2)", 25901, -2147217900);
+            Check(q, "SELECT A FROM WideVal WHERE Id=1", -123.46m);
+            Check(q, "SELECT A FROM WideVal WHERE Id=2", 123.46m);
+            Check(q, "SELECT A FROM WideVal WHERE Id=3", DBNull.Value);
+            Check(q, "SELECT B FROM WideVal WHERE Id=1", 123.45m);
+            Check(q, "SELECT B FROM WideVal WHERE Id=2", -123.45m);
+            Check(q, "SELECT C FROM WideVal WHERE Id=1", 2L);
             Next(q, "NarrowId", -2147483646);
             Exhausted(q, "NarrowId", -2147483646);
             Execute(q, "ALTER TABLE NarrowId ALTER COLUMN Id bigint");

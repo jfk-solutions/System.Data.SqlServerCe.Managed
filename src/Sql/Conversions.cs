@@ -124,6 +124,12 @@ internal sealed partial class Statement
     {
         var culture = CultureInfo.InvariantCulture;
         if (target.Type == typeof(byte[])) return CastBytes(value, source, target, altering);
+        if (value is SqlDecimal number)
+        {
+            if (target.Code == CeType.Numeric)
+                return SqlDecimal.ConvertToPrecScale(number, target.Precision, target.Scale);
+            value = target.Type == typeof(string) ? number.ToString() : (object)number.Value;
+        }
         if (value is byte[] bytes) value = FromBytes(bytes, target);
         if (target.Type == typeof(string))
         {
@@ -138,6 +144,12 @@ internal sealed partial class Statement
                 double or float => FormatFloat(Convert.ToDouble(value, culture), style),
                 _ => Convert.ToString(value, culture)!
             };
+            // CE omits the leading zero for scaled numerics below one.
+            if (source.Code == CeType.Numeric && source.Scale > 0)
+            {
+                if (output.StartsWith("0.", StringComparison.Ordinal)) output = output[1..];
+                else if (output.StartsWith("-0.", StringComparison.Ordinal)) output = "-" + output[2..];
+            }
             if (target.Long) return output;
             int length = target.Size / 2;
             if (altering && output.Length > length && output.AsSpan(length).ContainsAnyExcept(' '))
@@ -167,10 +179,13 @@ internal sealed partial class Statement
         }
         if (target.Code == CeType.Numeric)
         {
+            if (altering && value is string literal)
+                return SqlDecimal.ConvertToPrecScale(SqlDecimal.Parse(literal), target.Precision, target.Scale);
             decimal n = Convert.ToDecimal(value, culture);
             if (source.Code == CeType.Money && target.Scale < 4)
                 n = Math.Round(n, target.Scale, MidpointRounding.ToZero);
-            return SqlDecimal.ConvertToPrecScale(new SqlDecimal(n), target.Precision, target.Scale).Value;
+            var converted = SqlDecimal.ConvertToPrecScale(new SqlDecimal(n), target.Precision, target.Scale);
+            return altering ? converted : (object)converted.Value;
         }
         if (target.Code is CeType.Float or CeType.Real)
         {

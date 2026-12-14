@@ -30,6 +30,10 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         _ => throw new NotSupportedException($"Unsupported SQL CE type {Code}.")
     };
 
+    internal static SqlDecimal ReadNumeric(ReadOnlySpan<byte> data) =>
+        new(data[0], data[1], data[2] == 1, ReadInt32LittleEndian(data[3..]),
+            ReadInt32LittleEndian(data[7..]), ReadInt32LittleEndian(data[11..]), ReadInt32LittleEndian(data[15..]));
+
     internal object Decode(ReadOnlySpan<byte> data, bool compressed) => Code switch
     {
         CeType.TinyInt => data[0], CeType.SmallInt => ReadInt16LittleEndian(data),
@@ -39,8 +43,7 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
         CeType.NChar or CeType.NVarChar => (compressed ? Encoding.Latin1 : Encoding.Unicode).GetString(data),
         CeType.Money => ReadInt64LittleEndian(data) / 10000m,
         CeType.DateTime => new SqlDateTime(ReadInt32LittleEndian(data[4..]), ReadInt32LittleEndian(data)).Value,
-        CeType.Numeric => new SqlDecimal(data[0], data[1], data[2] == 1, ReadInt32LittleEndian(data[3..]),
-            ReadInt32LittleEndian(data[7..]), ReadInt32LittleEndian(data[11..]), ReadInt32LittleEndian(data[15..])).Value,
+        CeType.Numeric => ReadNumeric(data).Value,
         _ => throw new NotSupportedException()
     };
 
@@ -66,7 +69,8 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
                 WriteInt32LittleEndian(data[4..], date.DayTicks);
                 break;
             case CeType.Numeric:
-                var number = SqlDecimal.ConvertToPrecScale(new SqlDecimal((decimal)value), Precision, Scale);
+                var input = value is SqlDecimal sql ? sql : new SqlDecimal((decimal)value);
+                var number = SqlDecimal.ConvertToPrecScale(input, Precision, Scale);
                 data[0] = Precision;
                 data[1] = Scale;
                 data[2] = number.IsPositive ? (byte)1 : (byte)0;
@@ -235,11 +239,23 @@ internal sealed class Heap
         for (int i = 0; i < projection.Length; i++) values[i] = ReadColumn(row, projection[i]);
     }
 
-    internal object[] Decode(byte[] row)
+    internal object[] Decode(byte[] row) => Decode(row, false);
+
+    // Keep all four magnitude words during storage operations. Converting
+    // through System.Decimal would overflow for some valid CE numerics.
+    internal object[] DecodeStorage(byte[] row) => Decode(row, true);
+
+    object[] Decode(byte[] row, bool storage)
     {
         CheckLayout(row);
         var values = new object[Columns.Length];
-        for (int i = 0; i < values.Length; i++) values[i] = ReadColumn(row, i);
+        for (int i = 0; i < values.Length; i++)
+        {
+            var c = Columns[i];
+            values[i] = storage && c.Code == CeType.Numeric && (row[8 + i / 8] & (1 << (i % 8))) == 0
+                ? Column.ReadNumeric(row.AsSpan(fixedStart + c.Position, c.Size))
+                : ReadColumn(row, i);
+        }
         return values;
     }
 
