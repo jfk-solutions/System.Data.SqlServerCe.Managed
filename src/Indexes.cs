@@ -319,17 +319,31 @@ internal sealed partial class Sdf
         return part;
     }
 
-    static byte[] IndexBytes(TableIndex index, Column[] columns, object[] values)
+    // CE reserves the last four bytes even when a complete key is exactly
+    // 512 bytes. Partial bounds cannot predict the checksum of omitted parts.
+    internal static byte[] StoredKey(byte[] key, bool partial = false)
+    {
+        if (partial) return key.Length <= 508 ? key : key[..508];
+        if (key.Length < 512) return key;
+        uint checksum = ComputeChecksum(key);
+        Array.Resize(ref key, 512);
+        WriteUInt32LittleEndian(key.AsSpan(508), checksum);
+        return key;
+    }
+
+    static byte[] IndexBytes(TableIndex index, Column[] columns, object[] values, int[]? ordinals = null)
     {
         var key = new List<byte>();
-        foreach (var part in index.Parts)
+        for (int i = 0; i < index.Parts.Length; i++)
         {
-            var bytes = KeyPart(values[part.Ordinal], columns[part.Ordinal]);
+            var part = index.Parts[i];
+            int ordinal = ordinals?[i] ?? part.Ordinal;
+            var bytes = KeyPart(values[ordinal], columns[ordinal]);
             if (part.Descending)
                 for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
             key.AddRange(bytes);
         }
-        return key.ToArray();
+        return StoredKey(key.ToArray());
     }
 
     void RebuildIndexes(Heap heap, List<int> pointers)

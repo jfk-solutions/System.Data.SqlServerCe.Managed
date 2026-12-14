@@ -87,11 +87,11 @@ internal sealed partial class Sdf
             $"{message} [ Foreign key constraint name = {constraint} ]", [constraint, "", ""]));
     }
 
-    static string? ReferenceKey(Heap heap, int[] columns, byte[] row)
+    static string? ReferenceKey(Heap heap, TableIndex index, int[] columns, byte[] row)
     {
         var values = heap.Decode(row);
         if (columns.Any(i => values[i] == DBNull.Value)) return null;
-        return Convert.ToHexString(columns.SelectMany(i => KeyPart(values[i], heap.Columns[i])).ToArray());
+        return Convert.ToHexString(IndexBytes(index, heap.Columns, values, columns));
     }
 
     // Capture original keys before Save repacks pages or releases old LOBs.
@@ -113,8 +113,8 @@ internal sealed partial class Sdf
             for (int i = 0; i < before.Rows.Count; i++)
             {
                 if (before.Rows[i].AsSpan().SequenceEqual(updated.Rows[i])) continue;
-                string? old = ReferenceKey(before, columns, before.Rows[i]);
-                if (old != null && old != ReferenceKey(updated, columns, updated.Rows[i])) map.Add(old, i);
+                string? old = ReferenceKey(before, index, columns, before.Rows[i]);
+                if (old != null && old != ReferenceKey(updated, index, columns, updated.Rows[i])) map.Add(old, i);
             }
         }
         return changes;
@@ -141,13 +141,13 @@ internal sealed partial class Sdf
             if (parts + target.Length * 20 != fk.Length)
                 throw new InvalidDataException("Foreign key descriptor length mismatch.");
             var source = Enumerable.Range(0, target.Length).Select(i => Int(fk, parts + i * 20) & 4095).ToArray();
-            var valid = parent.Rows.Select(r => ReferenceKey(parent, target, r)).ToHashSet();
+            var valid = parent.Rows.Select(r => ReferenceKey(parent, index, target, r)).ToHashSet();
             var removed = new HashSet<int>();
             bool updated = false;
             var replacements = parentChanged ? changes?.GetValueOrDefault(index.Name) : null;
             for (int i = 0; i < child.Rows.Count; i++)
             {
-                var key = ReferenceKey(child, source, child.Rows[i]);
+                var key = ReferenceKey(child, index, source, child.Rows[i]);
                 if (key == null) continue;
                 int replacement = -1;
                 bool moved = replacements != null && replacements.TryGetValue(key, out replacement);

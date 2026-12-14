@@ -130,12 +130,19 @@ internal sealed partial class Sdf
         return page;
     }
 
-    static uint Checksum(byte[] page)
+    static uint Checksum(byte[] page) => ComputeChecksum(page.AsSpan(4));
+
+    static uint ComputeChecksum(ReadOnlySpan<byte> bytes)
     {
         ulong first = 0, second = 0;
-        for (int i = 4; i < Size; i += 2)
+        for (int i = 0; i + 1 < bytes.Length; i += 2)
         {
-            first += ReadUInt16LittleEndian(page.AsSpan(i));
+            first += ReadUInt16LittleEndian(bytes[i..]);
+            second += first;
+        }
+        if ((bytes.Length & 1) != 0)
+        {
+            first += bytes[^1];
             second += first;
         }
         return (uint)((first % 65535) * 65535 + second % 65535);

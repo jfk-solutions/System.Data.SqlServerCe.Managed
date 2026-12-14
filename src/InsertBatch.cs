@@ -33,7 +33,7 @@ internal sealed partial class Sdf
     sealed record Reference(string Name, int[] Columns, InsertBatch Parent, TableIndex Index);
 
     static string IndexKey(Heap heap, TableIndex ix, object[] values) =>
-        Convert.ToHexString(ix.Parts.SelectMany(p => KeyPart(values[p.Ordinal], heap.Columns[p.Ordinal])).ToArray());
+        Convert.ToHexString(IndexBytes(ix, heap.Columns, values));
 
     InsertBatch GetBatch(string name)
     {
@@ -80,7 +80,7 @@ internal sealed partial class Sdf
         foreach (var fk in batch.References)
         {
             if (fk.Columns.Any(i => values[i] is DBNull)) continue;
-            var key = Convert.ToHexString(fk.Columns.SelectMany(i => KeyPart(values[i], heap.Columns[i])).ToArray());
+            var key = Convert.ToHexString(IndexBytes(fk.Index, heap.Columns, values, fk.Columns));
             if (!fk.Parent.Keys[fk.Index.Name].Contains(key) &&
                 !(fk.Parent == batch && keys[fk.Index.Name] == key))
                 throw ReferenceError(fk.Name, false);

@@ -61,7 +61,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Decode table rows during enhanced verification.
 - [x] Compare all three repair policies on a corrupt record, isolate a damaged IMAGE and rebuild a damaged index to an encrypted destination. Check native verification and subsequent writes.
 - [x] Verify user index rows, key order and unique keys for supported layouts. Compare checksum-valid pointer and key damage with CE 4 and rebuild both with strict repair.
-- [ ] Extend logical verification to additional collations and truncated keys. Investigate relationship checks separately because CE 4 enhanced verification accepts a dangling foreign key in the current probe. Expand repair coverage for damaged maps, constraints and additional catalog layouts. Expand schema coverage for compact and upgrade.
+- [ ] Extend logical verification to additional collations and damaged key suffixes. Investigate relationship checks separately because CE 4 enhanced verification accepts a dangling foreign key in the current probe. Expand repair coverage for damaged maps, constraints and additional catalog layouts. Expand schema coverage for compact and upgrade.
 
 ## 3. Provider and query engine
 - [x] Expose ten schema collections, verify restrictions, transaction visibility and database identifiers.
@@ -103,7 +103,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare six seek modes and a prefix range with native results for a composite key. Exercise insertion, key updates and boundary handling.
 - [x] Traverse persisted index leaves for table-direct ranges and retain stored keys for seeks and refresh. Test later leaves, local key changes, unflushed inserts and native accented text.
 - [x] Traverse, verify, rebuild and collapse multi-level indexes. Compare range scans, seeks and inserts with CE 4.
-- [ ] Match native handling of index keys beyond 512 bytes, including values sharing a truncated prefix.
+- [x] Match CE 4 storage of encoded keys at and above 512 bytes. Test identical prefixes, checksum collisions and maximum-length catalog names.
 - [ ] Avoid materializing the full heap for indexed lookups and match cursor navigation after key changes.
 - [ ] Implement remaining transactions, result sets and updatable records.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.

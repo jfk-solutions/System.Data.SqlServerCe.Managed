@@ -241,7 +241,7 @@ internal sealed partial class Sdf
         {
             var row = catalog[i];
             byte[] key = [0x45, 0, row[15], .. CatalogSortKey(Name(row, 0)), .. CatalogSortKey(Name(row, 1))];
-            entries.Add((pointers[i], key));
+            entries.Add((pointers[i], StoredKey(key)));
         }
         return entries;
     }

@@ -79,14 +79,16 @@ internal sealed class IndexCursor
                     Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
             Append(key, i, value, prefix && i + 1 == values.Length);
         }
-        return key.ToArray();
+        if (prefix && key.Count >= 512)
+            throw new SqlCeException(new SqlCeError(25129, -2147467259, "The prefix exceeds the index key limit.", ["", "", ""]));
+        return Sdf.StoredKey(key.ToArray(), prefix || values.Length < parts.Length);
     }
 
     internal byte[] Key(object[] values)
     {
         var key = new List<byte>();
         for (int i = 0; i < parts.Length; i++) Append(key, i, values[parts[i].Ordinal], false);
-        return key.ToArray();
+        return Sdf.StoredKey(key.ToArray());
     }
 
     static int Compare(byte[] key, byte[] bound) =>
