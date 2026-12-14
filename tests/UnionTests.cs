@@ -72,6 +72,33 @@ public static class UnionTests
                 q.Parameters.AddWithValue("@mask", 5);
                 Rows(q, "SELECT @mask & 3, ~@mask", 1L, -6L);
                 q.Parameters.Clear();
+                Reject(q, "UPDATE Entries SET Qty=(SELECT MAX(Qty) FROM Entries)", 25501);
+                Reject(q, "SELECT (SELECT 1) FROM Entries", 25501);
+                Reject(q, "SELECT Id FROM Entries WHERE (Id=1)=(1=0)", 25501);
+                Rows(q, "SELECT Id FROM Entries WHERE (CASE WHEN Id=1 THEN 3 ELSE 4 END)=3", 1);
+                Reject(q, "SELECT Id FROM Entries WHERE Id IS DISTINCT FROM Qty", 25501);
+                Reject(q, "SELECT Id FROM Entries WHERE (Id=Qty) IS FALSE", 25501);
+                Reject(q, "SELECT Id FROM Entries WHERE Id <=> Qty", 25501);
+                Rows(q, "SELECT a.Id FROM Entries a WHERE EXISTS (SELECT MAX(b.Id) FROM Entries b " +
+                    "GROUP BY b.Id HAVING MAX(b.Id)=a.Id) ORDER BY a.Id", 1, 2);
+                Rows(q, "SELECT a.Id FROM Entries a WHERE EXISTS (SELECT 1 FROM Entries b " +
+                    "CROSS APPLY (SELECT TOP(1) c.Id FROM Entries c WHERE c.Id=a.Id ORDER BY c.Id) d " +
+                    "WHERE b.Id=d.Id AND b.Id=2)", 2);
+#if NET8_0_OR_GREATER
+                // The native x86 engine crashed while reading this nullable variant.
+                Rows(q, "SELECT a.Id FROM Entries a WHERE EXISTS (SELECT MAX(b.Id) FROM Entries b " +
+                    "GROUP BY b.Qty HAVING MAX(b.Id)=a.Id) ORDER BY a.Id", 1, 2);
+                Rows(q, "SELECT a.Id FROM Entries a WHERE EXISTS (SELECT 1 FROM Entries b " +
+                    "CROSS APPLY (SELECT TOP(1) c.Id FROM Entries c WHERE c.Id=a.Qty ORDER BY c.Id) d " +
+                    "WHERE b.Id=d.Id)", 2);
+#endif
+                Rows(q, "SELECT Id FROM Entries WHERE NULL IN (0,1)");
+                Rows(q, "SELECT Id FROM Entries WHERE 2 NOT IN (Qty,Id)");
+                Rows(q, "SELECT Id FROM Entries WHERE 1 IN (Qty,Id) ORDER BY Id", 1, 2);
+                q.Parameters.Add("@n", SqlDbType.Int).Value = 2;
+                Rows(q, "SELECT Id FROM Entries WHERE @n IN (Qty,Id)", 2);
+                q.Parameters.Clear();
+                Reject(q, "SELECT DECODE(Id,Id,0,1) FROM Entries", 25921);
                 Rows(q, "SELECT 3 UNION ALL (SELECT 1 UNION SELECT 3)", 3, 1, 3);
                 Rows(q, "((SELECT 2 AS x) UNION SELECT 3) ORDER BY x DESC", 3, 2);
                 Rows(q, "SELECT 2 UNION ((SELECT 4) UNION ALL (SELECT 2))", 2, 4);

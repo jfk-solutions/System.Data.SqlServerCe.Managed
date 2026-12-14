@@ -60,6 +60,7 @@ internal sealed partial class Statement
         Scalar expression;
         if (Take("("))
         {
+            if (position < tokens.Count && Same(tokens[position], "SELECT")) throw TokenError(position);
             expression = ReadScalar(depth + 1);
             Require(")");
         }
@@ -208,10 +209,9 @@ internal sealed partial class Statement
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" => (3, 3),
             "CHARINDEX" => (2, 3),
             "COALESCE" => (2, int.MaxValue),
-            "YEAR" or "MONTH" or "DAY" or "GETUTCDATE" or "SQUARE" or "CEIL" or "ATAN2" or "FIX" => throw new SqlCeException(new SqlCeError(25921, -2147217900,
+            _ => MathArity(name) ?? throw new SqlCeException(new SqlCeError(25921, -2147217900,
                 $"The function is not recognized by SQL Server Compact. [ Name of function = {spelling},Data type (if known) =  ]",
-                [spelling, "", ""])),
-            _ => MathArity(name) ?? throw Syntax()
+                [spelling, "", ""]))
         };
         int count = arguments.Count + (unit == null ? 0 : 1);
         if (count < min || count > max)

@@ -225,7 +225,9 @@ internal sealed partial class Statement
     sealed class GroupPlan(Field[] input, GroupKey[] keys, bool latin)
     {
         readonly List<Aggregate> aggregates = [];
-        internal readonly Field[] Keys = keys.Select(k => k.Field).ToArray();
+        // Outer fields are constant for an invocation of a correlated query.
+        // Keep them available to HAVING without changing the grouping key.
+        internal readonly Field[] Keys = [.. keys.Select(k => k.Field), .. input.Where(f => f.Scope > 0)];
         internal Field[] Input => input;
         internal GroupClause Clause;
 
@@ -244,6 +246,8 @@ internal sealed partial class Statement
             int ordinal = Resolve(input, reference, allowMissing: Clause == GroupClause.Order);
             int key = ordinal < 0 ? -1 : Array.FindIndex(keys, k => k.Ordinal == ordinal);
             if (key >= 0) return key;
+            if (ordinal >= 0 && input[ordinal].Scope > 0)
+                return Array.IndexOf(Keys, input[ordinal], keys.Length);
             if (Clause == GroupClause.Order)
                 throw new SqlCeException(new SqlCeError(25518, -2147217900,
                     "In aggregate and grouping expressions, the ORDER BY clause can contain only aggregate functions and grouping expressions.",
@@ -260,7 +264,7 @@ internal sealed partial class Statement
         internal BoundScalar Bind(string function, BoundScalar? bound)
         {
             var result = Aggregate.Type(function, bound?.Column);
-            int slot = keys.Length + aggregates.Count;
+            int slot = Keys.Length + aggregates.Count;
             aggregates.Add(new(function, result, bound));
             return new(result, row => row[slot]);
         }
@@ -286,8 +290,14 @@ internal sealed partial class Statement
 
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable)
         {
-            Row Project(object[] key, IEnumerable<Row> rows) =>
-                new([.. key, .. aggregates.Select(a => a.Evaluate(rows))], -1);
+            Row Project(object[] key, IEnumerable<Row> rows)
+            {
+                var values = new object[Keys.Length + aggregates.Count];
+                key.CopyTo(values, 0);
+                for (int i = keys.Length; i < Keys.Length; i++) values[i] = Keys[i].OuterValue!();
+                for (int i = 0; i < aggregates.Count; i++) values[Keys.Length + i] = aggregates[i].Evaluate(rows);
+                return new(values, -1);
+            }
             if (keys.Length == 0)
             {
                 // A scalar aggregate produces one row even for an empty input.

@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false);
+    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false, Func<object>? OuterValue = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null);
@@ -102,7 +102,7 @@ internal sealed partial class Statement
 
     Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
-        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope);
+        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.IsApply == true ? scope : null);
         string table = Identifier();
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
@@ -194,17 +194,21 @@ internal sealed partial class Statement
 
     // A closing parenthesis followed by a comparison ends a scalar operand,
     // whereas a grouped predicate ends before AND, OR or the next clause.
+    static bool IsComparison(string token) => token is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">=";
+
     bool ScalarParentheses()
     {
         if (position == tokens.Count || tokens[position] != "(") return false;
-        int nesting = 1;
+        int nesting = 1, cases = 0;
         for (int i = position + 1; i + 1 < tokens.Count; i++)
         {
             if (tokens[i] == "(") nesting++;
+            if (Same(tokens[i], "CASE")) cases++;
+            if (Same(tokens[i], "END")) cases--;
+            if (nesting == 1 && cases == 0 && (IsComparison(tokens[i]) || Same(tokens[i], "IS"))) return false;
             if (tokens[i] != ")" || --nesting != 0) continue;
             string next = tokens[i + 1].ToUpperInvariant();
-            return Priority(next) > 0 || next is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">="
-                or "IS" or "BETWEEN" or "IN" or "LIKE" or "NOT";
+            return Priority(next) > 0 || IsComparison(next) || next is "IS" or "BETWEEN" or "IN" or "LIKE" or "NOT";
         }
         return false;
     }
@@ -245,6 +249,8 @@ internal sealed partial class Statement
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate);
                     Require(")");
+                    if (position < tokens.Count && (IsComparison(tokens[position]) || Same(tokens[position], "IS")))
+                        throw TokenError(position);
                 }
                 else
                 {
@@ -365,11 +371,17 @@ internal sealed partial class Statement
         {
             var positions = Enumerable.Range(0, outer.Length)
                 .Where(i => !localFields.Any(local => Same(outer[i].Source, local.Source))).ToArray();
-            var fields = positions.Select(i => outer[i] with
+            // Only referenced ancestors are guaranteed to have a current row.
+            // A nested APPLY can reference its parent while the grandparent
+            // remains uncorrelated and is evaluated before its first row.
+            var used = new bool[positions.Length];
+            var fields = positions.Select((i, slot) => outer[i] with
             {
                 Scope = outer[i].Scope + 1,
+                OuterValue = () => used[slot] ? current[i] : DBNull.Value,
                 OnResolve = () =>
                 {
+                    used[slot] = true;
                     correlated = true;
                     outer[i].OnResolve?.Invoke();
                 }
@@ -380,7 +392,7 @@ internal sealed partial class Statement
                 var values = new object[row.Length + positions.Length];
                 row.CopyTo(values, 0);
                 for (int i = 0; i < positions.Length; i++)
-                    values[row.Length + i] = current[positions[i]];
+                    values[row.Length + i] = used[i] ? current[positions[i]] : DBNull.Value;
                 return values;
             }
             return ([.. localFields, .. fields], Expand);
@@ -391,7 +403,7 @@ internal sealed partial class Statement
             var binding = BindFields(source.Fields);
             // APPLY must evaluate nested joins against the current outer row.
             // Freeze ordinary subqueries before an UPDATE or DELETE changes them.
-            var rows = IsApply ? source.Rows : source.Rows.ToArray();
+            var rows = IsApply || correlated ? source.Rows : source.Rows.ToArray();
             return new(binding.Fields, rows.Select(row => new Row(binding.Expand(row.Values), row.Index)), null);
         }
 
@@ -526,10 +538,12 @@ internal sealed partial class Statement
         Func<object[], object> read;
         Column column;
         int ordinal = -1;
+        bool nullLiteral = false;
         if (IsScalar && (tokens[position] != "?" || HasArithmetic))
         {
             var bound = BindScalar(ReadScalar(), fields, plan);
             read = bound.Read;
+            nullLiteral = bound.NullLiteral;
             column = bound.Column with { LatinSort = db.LatinSort };
         }
         else
@@ -543,7 +557,7 @@ internal sealed partial class Statement
         if (Take("IS"))
         {
             bool invert = Take("NOT");
-            Require("NULL");
+            if (!Take("NULL")) throw TokenError(position);
             return row => (read(row) is DBNull) != invert;
         }
         bool negate = Take("NOT");
@@ -583,17 +597,31 @@ internal sealed partial class Statement
             }
             else
             {
-                var choices = new List<object>();
-                do choices.Add(Value(column)); while (Take(","));
-                query.Choices = choices;
+                var choices = new List<Func<object[], object>>();
+                do choices.Add(nullLiteral ? BindScalar(ReadScalar(1), fields, plan).Read : Operand(fields, column, plan));
+                while (Take(","));
+                Require(")");
+                return row =>
+                {
+                    object value = read(row);
+                    if (value is DBNull) return null;
+                    bool? result = negate;
+                    foreach (var choice in choices)
+                    {
+                        object item = choice(row);
+                        if (item is DBNull) result = null;
+                        else if (ComparePredicate(value, item, db.LatinSort, binaryKey) == 0) return !negate;
+                    }
+                    return result;
+                };
             }
             Require(")");
             return query.Membership(read, negate, db.LatinSort, binaryKey);
         }
         if (negate) throw Syntax();
         string op = Next();
-        if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
-            throw Syntax();
+        if (!IsComparison(op)) throw TokenError(position - 1);
+        if (position == tokens.Count || IsComparison(tokens[position])) throw TokenError(position);
         void Capture(object value)
         {
             if (value is DBNull) return;
@@ -643,7 +671,7 @@ internal sealed partial class Statement
         bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
             derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null);
         var source = Take("FROM")
-            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream, query?.IsApply == true ? query : null)
+            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream, query)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
