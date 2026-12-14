@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The current reflection test matches all 849 CE 4 entries. The reference records exported type names and base types, public declared methods, constructors and fields. The comparison cannot verify strong naming, attributes, parameter names or runtime behavior.
+
+SqlCeReplication supports local settings, both authentication constructors, subscriber connection string normalization, validation and disposal. Tests compare ordered errors from Synchronize, AddSubscription and both BeginSynchronize overloads with CE 4. EndSynchronize can retrieve an error inside the completion callback. Oversized passwords and subscriber strings are omitted from diagnostic text and error parameters to avoid exposing secrets.
+
+Subscription storage and server communication are unavailable. Validated AddSubscription and Synchronize calls, DropSubscription, ReinitializeSubscription, LoadProperties and SaveProperties throw NotSupportedException. The asynchronous path delivers failures through EndSynchronize. No subscription files are created or dropped. Progress, conflict counts and cancellation during actual data transfer remain unverified.
+
 Identity columns now retain exhaustion across failed inserts, rollback, reopen and compact. Changing an exhausted int column to bigint can resume generation. Invalid definitions and out-of-range inserts report provider errors.
 
 ALTER COLUMN permits dropping trailing spaces from character data and trailing zero bytes from binary data. Removing other content from these columns raises error 25920. Changing a character column directly to binary or varbinary raises 25947. Scalar CAST and CONVERT retain their own truncation rules.
@@ -148,7 +154,8 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 
 | Area | Tested subset | Remaining gaps |
 | --- | --- | --- |
-| API contract | 712 of 849 reference entries, no extra entries | Replication signatures and Remote Data Access transport. Attributes and binary loading require additional checks. |
+| API contract | 849 of 849 reference entries, no extra entries | Attributes and binary loading require additional checks. |
+| Replication and Remote Data Access | Local configuration, validation, disposal and asynchronous replication errors | Subscription storage, remote operations, progress and conflicts |
 | Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits, retention cleanup, public tracking upgrades, compaction and appended columns | Other legacy tracking modes and keys on internal columns |
 | Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |
 | Writes | SQL and cursor writes, INSERT SELECT, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |

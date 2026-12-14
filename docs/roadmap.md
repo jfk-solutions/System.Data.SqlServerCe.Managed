@@ -180,7 +180,10 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Cover other legacy tracking modes and keys that reference tracking fields.
 - [x] Compare local remote access settings, transport validation and error collections against CE 4.
 - [ ] Implement Remote Data Access transport and verify Pull, Push and SubmitSql against a compatible server.
-- [ ] Cover replication, synchronization and all remaining exported APIs.
+- [x] Match all 849 recorded CE 4 API entries and fail the test run on missing or extra declarations.
+- [x] Compare replication configuration, validation, asynchronous error delivery and disposal with CE 4. Run the same code in a precompiled client.
+- [ ] Read and persist native merge subscription metadata. Verify create, reinitialize and drop against the original provider.
+- [ ] Implement server synchronization and verify data transfer, conflicts, progress and cancellation against a compatible endpoint.
 
 ## 4. Release gates
 - [ ] Compile unchanged consumer projects and compare public contracts, binary identity requirements and exceptions.

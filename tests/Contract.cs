@@ -50,10 +50,12 @@ internal static class Contract
         var missing = expected.Except(actual).ToList();
         var extra = actual.Except(expected).ToList();
         Console.WriteLine($"CE 4 contract: {expected.Length} entries, {missing.Count} missing, {extra.Count} extra.");
-        if (detailed)
+        if (detailed || missing.Count != 0 || extra.Count != 0)
         {
             foreach (var line in missing) Console.WriteLine($"- {line}");
             foreach (var line in extra) Console.WriteLine($"+ {line}");
+            if (missing.Count != 0 || extra.Count != 0)
+                throw new Exception("Public API differs from the CE 4 reference contract.");
         }
     }
 }

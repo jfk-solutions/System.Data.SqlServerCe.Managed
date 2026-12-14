@@ -311,7 +311,9 @@ Publication replaces the file using a temporary image in the destination directo
 
 On Windows, in-place writes create the temporary image with the source file's discretionary access control list. New databases and separate destination files use the destination directory defaults. On Unix, new databases and separate copies request mode `0600`. In-place writes restore the nine ordinary Unix permission bits from the open database. The Unix behavior still needs platform verification. Replacement can change file identity, ownership, group, extended ACLs and other metadata. Use a private database directory. Crash recovery and concurrent changes between the last check and rename remain open.
 
-Remote Data Access currently supports local configuration and validation only. Pull, Push and SubmitSql cannot exchange data with a server. Other DDL, legacy encryption modes and replication remain open.
+The current source matches all 849 entries in the CE 4 reflection comparison. This covers type names, base types, declared public methods, constructors and fields. It does not establish full behavioral or binary compatibility.
+
+SqlCeReplication and SqlCeRemoteDataAccess support local configuration and request validation. Merge subscription storage, synchronization and Remote Data Access server communication are unavailable. Configured requests for these operations throw NotSupportedException. Other DDL and legacy encryption modes remain open.
 
 ### Deferred file writes
 
@@ -441,6 +443,6 @@ The [migration tests](docs/storage.md#legacy-upgrade) cover unencrypted CE 3.5 s
 
 ## Measure API coverage
 
-Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run also prints a summary.
+Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run fails on missing or extra entries.
 
 The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/System.Data.SqlServerCe.dll` in Windows PowerShell against the Microsoft 4.0.8876.1 package. It includes 58 exported types with base classes, declared public methods (including property and event accessors), constructors, fields and constant values. The report is informational. Matching entries do not establish matching behavior, interface lists, attributes, assembly identity, parameter names or default values.

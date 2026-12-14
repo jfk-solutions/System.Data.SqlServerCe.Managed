@@ -10,7 +10,8 @@ public class SqlCeException : DbException
     const string ErrorField = "__Errors__";
 
     internal SqlCeException(SqlCeError error) : this(new SqlCeErrorCollection([error])) { }
-    internal SqlCeException(SqlCeErrorCollection errors) : base(errors[0].Message, errors[0].HResult) =>
+    internal SqlCeException(SqlCeErrorCollection errors)
+        : base(errors.Count == 0 ? "" : errors[0].Message, errors.Count == 0 ? -1 : errors[0].HResult) =>
         Errors = errors;
 
     internal static SqlCeException CreateException(SqlCeErrorCollection errors) => errors[0].NativeError switch
@@ -49,11 +50,11 @@ public class SqlCeException : DbException
     }
 
     public SqlCeErrorCollection Errors { get; }
-    public int NativeError => Errors[0].NativeError;
-    public new int HResult => Errors[0].HResult;
+    public int NativeError => Errors.Count == 0 ? -1 : Errors[0].NativeError;
+    public new int HResult => Errors.Count == 0 ? -1 : Errors[0].HResult;
     public override string Message => Errors.Count == 1 ? Errors[0].Message :
         string.Join("; ", Errors.Cast<SqlCeError>().Select(e => e.Message));
-    public override string Source => Errors[0].Source;
+    public override string Source => Errors.Count == 0 ? "" : Errors[0].Source;
 
     internal static SqlCeException Duplicate(string table, string index, int hresult = -2147217873) => new(new SqlCeError(
         25016, hresult, "A duplicate value cannot be inserted into a unique index. " +

@@ -5,7 +5,7 @@ New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
     $original = (Resolve-Path $Provider).Path
-    & $compiler /nologo /target:exe /platform:anycpu /reference:System.Transactions.dll "/reference:$original" "/out:$root\Client.exe" "$PSScriptRoot\Client.cs"
+    & $compiler /nologo /target:exe /platform:anycpu /reference:System.Transactions.dll "/reference:$original" "/out:$root\Client.exe" "$PSScriptRoot\Client.cs" "$PSScriptRoot/../ReplicationTests.cs"
     if ($LASTEXITCODE) { throw "Framework compilation failed." }
     Copy-Item "$PSScriptRoot/../../src/bin/Release/net8.0/System.Data.SqlServerCe.dll" $root
     Copy-Item "$PSScriptRoot/../Fixtures/Legacy.sdf" $root

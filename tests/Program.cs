@@ -46,6 +46,8 @@ if (args is not ["--after-native", _])
 }
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
+ReplicationTests.Run();
+CheckUnavailableReplication();
 SharedFileTests.Run();
 TransactionCursorTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
@@ -1140,4 +1142,41 @@ try
 finally
 {
     if (args.Length == 0) File.Delete(path);
+}
+
+static void CheckUnavailableReplication()
+{
+    static void Unavailable(Action operation)
+    {
+        try { operation(); throw new Exception("Unavailable replication operation reported success."); }
+        catch (NotSupportedException) { }
+    }
+
+    string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+    using var r = new SqlCeReplication("invalid", "", "", "publisher", "db", "publication", "subscriber",
+        "Data Source=" + path);
+    Unavailable(() => r.AddSubscription(AddOption.CreateDatabase));
+    Check(!File.Exists(path), "Subscription created a file.");
+    try
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"), path);
+        var original = File.ReadAllBytes(path);
+        Unavailable(() => r.DropSubscription(DropOption.DropDatabase));
+        Unavailable(() => r.ReinitializeSubscription(true));
+        Unavailable(r.SaveProperties);
+        Unavailable(() => r.LoadProperties());
+        Unavailable(r.Synchronize);
+        var pending = r.BeginSynchronize(null, null);
+        Check(pending.AsyncWaitHandle.WaitOne(10000), "Missing asynchronous result.");
+        Unavailable(() => r.EndSynchronize(pending));
+        Check(original.SequenceEqual(File.ReadAllBytes(path)), "Subscription changed the existing database.");
+        string secret = new string('s', 256);
+        try { r.InternetPassword = secret; throw new Exception("Oversized password accepted."); }
+        catch (SqlCeException e)
+        {
+            Check(e.NativeError == 28548 && !e.Message.Contains(secret) && e.Errors[0].ErrorParameters[0] == "",
+                "Sensitive value in replication error.");
+        }
+    }
+    finally { File.Delete(path); }
 }

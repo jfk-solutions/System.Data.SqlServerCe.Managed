@@ -109,6 +109,7 @@ public static class Client
     static int Main(string[] args)
     {
         if (Environment.Version.Major != 10) throw new Exception("Expected .NET 10.");
+        ReplicationTests.Run();
         string source = "Data Source=" + args[0];
         using (var old = new SqlCeConnection(source))
         {

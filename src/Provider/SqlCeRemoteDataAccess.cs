@@ -145,7 +145,7 @@ public sealed class SqlCeRemoteDataAccess : IDisposable
         ValidateRequest(false);
     }
 
-    static SqlCeError InvalidArgument(string? option = null) =>
+    internal static SqlCeError InvalidArgument(string? option = null) =>
         new(option == null ? 28582 : 28644, -2147024809, option == null ? "" : $" [ {option} ]",
             [option ?? "", "", ""]) { Source = "Microsoft SQL Server Compact" };
 

@@ -720,8 +720,9 @@ try {
 finally { [IO.File]::Delete($broken) }
 
 # Exercise the exact same transaction code as the precompiled .NET 10 client.
-Add-Type -Path "$PSScriptRoot/Framework/Client.cs" -ReferencedAssemblies @(
+Add-Type -Path "$PSScriptRoot/Framework/Client.cs","$PSScriptRoot/ReplicationTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll', 'System.Transactions.dll')
+[ReplicationTests]::Run()
 [Client]::CheckScopes("Data Source=$Database")
 [Client]::CheckLocalTransactions("Data Source=$Database")
 Write-Output 'Native transaction scopes and explicit enlistment passed.'
