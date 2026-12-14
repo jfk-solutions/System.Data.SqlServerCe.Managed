@@ -102,7 +102,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare variable-length updates, retained NULL directories, physical compaction and a two-page record against plain and encrypted native files.
 - [x] Allocate one more heap page on an eligible insert, compare inline directory growth with CE 4 and verify existing bitmap growth under an allocation budget.
 - [x] Compare single and paired inserts, repeated secondary keys and new first keys against CE 4.
-- [ ] Extend physical comparisons to index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
+- [x] Compare leaf compression, root promotion and rightmost child splits for ascending integer primary keys against native plain and encrypted files.
+- [ ] Extend physical comparisons to middle and cascading index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
 - [ ] Verify recovery from an interrupted header write before using incremental file publication.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.

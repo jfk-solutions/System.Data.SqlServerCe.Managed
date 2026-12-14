@@ -55,10 +55,11 @@ internal sealed partial class Sdf
             slots = used = 0;
         }
 
-        // Plan every index in private buffers. If any needs a split or a
-        // separator change, the full writer still sees the original table.
+        // Plan every index in private buffers. A statement that needs the
+        // full writer must still see the original table and allocation maps.
         var updates = new List<Action>();
         int distinct = 0;
+        bool split = false;
         foreach (var index in heap.Indexes)
         {
             var page = pages[index.Page];
@@ -91,6 +92,7 @@ internal sealed partial class Sdf
             var entries = rows.Length > 1 ? IndexEntries(leaf).ToList() : null;
             var planned = (byte[])leaf.Clone();
             int newKeys = 0;
+            Action? publishSplit = null;
             for (int i = 0; i < rows.Length; i++)
             {
                 var key = IndexBytes(index, heap.Columns, heap.Decode(rows[i]));
@@ -117,11 +119,25 @@ internal sealed partial class Sdf
                 int count = entryCount + i;
                 if (!TryInsertIndexSlot(planned, at, count, pointer, key))
                 {
-                    if (at != count || !CompressLeaf(planned, count) ||
-                        !TryInsertIndexSlot(planned, at, count, pointer, key)) return false;
+                    if (at != count || !CompressLeaf(planned, count)) return false;
+                    if (!TryInsertIndexSlot(planned, at, count, pointer, key))
+                    {
+                        if (rows.Length != 1 || extend != null || split || depth > 1 || !index.Unique)
+                            return false;
+                        publishSplit = PlanRightSplit(pages[index.Page], leaf, planned, count, pointer, key);
+                        if (publishSplit == null) return false;
+                        // The split replaces the parent's ordinary count increment.
+                        if (depth != 0) updates.RemoveAt(updates.Count - 1);
+                        split = true;
+                    }
                 }
                 entries?.Insert(at, (pointer, key));
                 if (!duplicate && !index.Unique) newKeys++;
+            }
+            if (publishSplit != null)
+            {
+                updates.Add(publishSplit);
+                continue;
             }
             distinct += newKeys;
             AdvancePage(planned, rows.Length);
@@ -163,31 +179,17 @@ internal sealed partial class Sdf
     Action? PlanNewTail(byte[] root, int owner, int last, out byte[] tail)
     {
         tail = [];
-        if (nextPhysical != 0 || released.Count != 0 || Int(root, 112) is < 0 or > 1) return null;
+        if (Int(root, 112) is < 0 or > 1) return null;
         var leaves = pages.Leaves(owner, readOnly: true).ToList();
         var bitmap = DirectoryBitmap(root, leaves);
         if (bitmap == null && leaves.Count >= 32) return null;
-        int id = 1027;
-        while (id <= Mask && offsets.ContainsKey(id)) id++;
-        if (id <= last || id > Mask || bitmap != null && id >= (Size - 32) * 8) return null;
-        int slot = (id - 1027) % 1527;
-        if (!pages.TryGetValue(2 + (id - 1027) / 1527, out var map) || Address(map, slot) != 0)
-            return null;
-        var occupied = offsets.Values.ToHashSet();
-        int physical = 1;
-        while (physical < Length / Size && occupied.Contains(physical * Size)) physical++;
-        if (physical >= Length / Size) return null;
-
-        var page = tail = new byte[Size];
-        WriteInt32LittleEndian(page.AsSpan(4), 4 << 20 | id);
-        WriteInt32LittleEndian(page.AsSpan(16), owner);
+        var allocate = ReservePointPage(4, owner, out tail);
+        if (allocate == null) return null;
+        int id = Int(tail, 4) & Mask;
+        if (id <= last || bitmap != null && id >= (Size - 32) * 8) return null;
         return () =>
         {
-            offsets.Add(id, physical * Size);
-            pages.Add(id, page);
-            SetAddress(map, slot, physical);
-            WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
-            Store(map);
+            allocate();
             if (bitmap == null) SetAddress(root, 3 + leaves.Count, id);
             else
             {

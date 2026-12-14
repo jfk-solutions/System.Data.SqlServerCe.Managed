@@ -37,12 +37,11 @@ internal sealed partial class Sdf
         offsets = new(previous.offsets);
         foreach (var (id, physical) in moved)
         {
-            // The only new page admitted by the point writer is a heap tail.
-            int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : 4;
             // Store and Place have already sealed these private patches with
             // checksums. Plain pages are immutable in both the file version
             // and the committed snapshot. Writers detach them before editing.
             var page = version.Pages[physical * Size];
+            int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : Int(page, 4) >> 20;
             if (Int(page, 4) != (kind << 20 | id))
                 throw new InvalidDataException("Relocated page tag mismatch.");
             if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
@@ -68,25 +67,33 @@ internal sealed partial class Sdf
         moved = null;
         if (pointOrder.Count == 0 || Length != committed.Length) return Version;
 
-        // A new heap tail may fill one previously empty map slot. Verify
+        // A new heap tail or index split may fill vacant map slots. Verify
         // the complete map so other allocation changes use the full writer.
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
         var occupied = new HashSet<int>(committed.offsets.Values);
-        int added = -1, mapOffset = -1;
+        int mapOffset = -1;
+        int[]? added = null;
         if (offsets.Count != committed.offsets.Count)
         {
-            if (offsets.Count != committed.offsets.Count + 1) return Version;
-            added = pointOrder.FirstOrDefault(id => !committed.offsets.ContainsKey(id));
-            if (added < 1029 || !offsets.TryGetValue(added, out int address) || occupied.Contains(address) ||
-                Int(pages[added], 4) >> 20 != 4) return Version;
-            int mapId = 2 + (added - 1027) / 1527, slot = (added - 1027) % 1527;
+            int delta = offsets.Count - committed.offsets.Count;
+            if (delta is < 1 or > 2) return Version;
+            added = pointOrder.Where(id => !committed.offsets.ContainsKey(id)).ToArray();
+            if (added.Length != delta || added[0] < 1029) return Version;
+            int mapId = 2 + (added[0] - 1027) / 1527;
             if (!committed.offsets.TryGetValue(mapId, out mapOffset) || offsets[mapId] != mapOffset) return Version;
             var expected = (byte[])committed.pages[mapId].Clone();
-            if (Address(expected, slot) != 0) return Version;
-            SetAddress(expected, slot, address / Size);
-            WriteInt32LittleEndian(expected.AsSpan(4088), Int(expected, 4088) + 1);
+            foreach (int id in added)
+            {
+                if (id < 1029 || 2 + (id - 1027) / 1527 != mapId ||
+                    !offsets.TryGetValue(id, out int address) || occupied.Contains(address) ||
+                    Int(pages[id], 4) >> 20 is not (4 or 6)) return Version;
+                int slot = (id - 1027) % 1527;
+                if (Address(expected, slot) != 0) return Version;
+                SetAddress(expected, slot, address / Size);
+            }
+            WriteInt32LittleEndian(expected.AsSpan(4088), Int(expected, 4088) + delta);
             WriteUInt32LittleEndian(expected, Checksum(expected));
             if (!expected.AsSpan().SequenceEqual(pages[mapId])) return Version;
         }
@@ -98,7 +105,7 @@ internal sealed partial class Sdf
             if (offset == mapOffset || bytes.SequenceEqual(committed.Encoded(offset))) continue;
             int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
-                id != added && (!committed.offsets.TryGetValue(id, out int old) || old != offset) ||
+                added?.Contains(id) != true && (!committed.offsets.TryGetValue(id, out int old) || old != offset) ||
                 !offsets.TryGetValue(id, out int current) || current != offset) return Version;
         }
         if (dirty.Count != 0) return Version;
@@ -109,7 +116,7 @@ internal sealed partial class Sdf
         if (length > capacity || length > Array.MaxLength) return Version;
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
-        bool reuse = added < 0 && !sparse && consume && Length == length && Image != committed.Image;
+        bool reuse = added == null && !sparse && consume && Length == length && Image != committed.Image;
         var patches = sparse && length == Length ? new Dictionary<int, byte[]>() : null;
         byte[] image = patches != null ? [] : reuse ? Image : new byte[(int)length];
         if (patches == null && !reuse) committed.Image.CopyTo(image, 0);

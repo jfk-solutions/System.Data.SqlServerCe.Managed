@@ -11,7 +11,7 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne, RootSplit, RightSplit, AutoRootSplit, AutoRightSplit }
 
     public static void Prepare(string path, bool encrypted)
     {
@@ -34,9 +34,27 @@ public static class PageParityTests
         return count == 8 ? path : path + "." + count;
     }
 
+    public static bool IsAuto(Operation operation)
+    {
+        return operation == Operation.AutoInsert || operation == Operation.AutoRootSplit || operation == Operation.AutoRightSplit;
+    }
+
+    public static int AddedPages(Operation operation)
+    {
+        switch (operation)
+        {
+            case Operation.AutoRootSplit:
+            case Operation.RootSplit: return 2;
+            case Operation.AutoRightSplit:
+            case Operation.RightSplit:
+            case Operation.Extend: return 1;
+            default: return 0;
+        }
+    }
+
     public static bool IsAppend(Operation operation)
     {
-        return operation == Operation.Append || operation == Operation.Extend ||
+        return AddedPages(operation) != 0 || operation == Operation.Append ||
             operation == Operation.Compress || operation == Operation.Recompress || operation == Operation.CompressOne;
     }
 
@@ -44,6 +62,10 @@ public static class PageParityTests
     {
         switch (operation)
         {
+            case Operation.AutoRootSplit:
+            case Operation.RootSplit: return 501;
+            case Operation.AutoRightSplit:
+            case Operation.RightSplit: return 1001;
             case Operation.Compress: return 369;
             case Operation.Recompress: return 466;
             case Operation.CompressOne: return 500;
@@ -67,8 +89,11 @@ public static class PageParityTests
             db.Open();
             command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(80))";
             command.ExecuteNonQuery();
-            command.CommandText = "CREATE INDEX IXCode ON Entries(Code)";
-            command.ExecuteNonQuery();
+            if (count != InitialRows(Operation.RightSplit) && count != InitialRows(Operation.RootSplit))
+            {
+                command.CommandText = "CREATE INDEX IXCode ON Entries(Code)";
+                command.ExecuteNonQuery();
+            }
             for (int i = 1; i <= count; i++)
             {
                 command.CommandText = "INSERT INTO Entries VALUES (" + i + "," + (i == 3 ? 2 : i) + ",'ABC')";
@@ -82,9 +107,10 @@ public static class PageParityTests
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
             db.Open();
-            if (operation == Operation.AutoInsert)
+            if (IsAuto(operation))
             {
-                using (var insert = new SqlCeCommand("INSERT INTO Entries VALUES (9,9,'ok')", db))
+                int id = InitialRows(operation) + 1;
+                using (var insert = new SqlCeCommand("INSERT INTO Entries VALUES (" + id + "," + id + ",'ok')", db))
                     if (insert.ExecuteNonQuery() != 1) throw new Exception("Missing autocommit insert.");
                 return;
             }

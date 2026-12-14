@@ -94,9 +94,10 @@ internal static class PageComparison
             PageParityTests.Write(copy, encrypted, mode, operation);
             var actual = File.ReadAllBytes(copy);
             var expected = File.ReadAllBytes(path + suffix);
-            if (operation == Operation.Extend)
+            int added = PageParityTests.AddedPages(operation);
+            if (added != 0)
             {
-                if (ReadPages(actual).Count != ReadPages(before).Count + 1) throw new Exception("Missing new heap page.");
+                if (ReadPages(actual).Count != ReadPages(before).Count + added) throw new Exception("Missing new page.");
             }
             else CheckChanges(before, actual, operation == Operation.Delete || InsertsRow(operation)
                 ? 4 : operation == Operation.Split ? 3 : 1);
@@ -112,7 +113,7 @@ internal static class PageComparison
             }
             CheckPublished(copy, encrypted, operation);
             CheckPreviousGeneration(before, actual, copy + ".previous.sdf", encrypted, PageParityTests.InitialRows(operation));
-            string commit = operation == Operation.AutoInsert ? "autocommit" : mode.ToString();
+            string commit = PageParityTests.IsAuto(operation) ? "autocommit" : mode.ToString();
             Console.WriteLine($"Matched physical pages, {commit}, {operation}, encrypted={encrypted}.");
         }
     }
