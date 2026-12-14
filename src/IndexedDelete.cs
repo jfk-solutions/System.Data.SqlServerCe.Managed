@@ -35,7 +35,7 @@ internal sealed partial class Sdf
 
         var changes = new List<Action>();
         foreach (var ix in heap.Indexes)
-            if (!PlanIndexDelete(ix, pointer, IndexBytes(ix, heap.Columns, values), changes)) return false;
+            if (!PlanIndexDelete(root, ix, pointer, IndexBytes(ix, heap.Columns, values), changes)) return false;
 
         // CE keeps the payload in free space and marks the slot unused.
         // Only trailing unused slots disappear from the slot count.
@@ -43,16 +43,18 @@ internal sealed partial class Sdf
         while (count > 0 && Int(page, Size - 4 * count) == 1 << 24) count--;
         WriteInt32LittleEndian(page.AsSpan(16), owner | released << 20);
         WriteInt32LittleEndian(page.AsSpan(20), used << 12 | count);
-        WriteInt32LittleEndian(root.AsSpan(388), rows - 1);
+        ChangeRowCount(heap, rows - 1);
+        AdvancePage(page);
+        AdvancePage(root);
         Store(page);
-        Store(root);
         foreach (var change in changes) change();
+        Store(root);
         string name = heap.Name!;
         slots = slots.SetItem(name, Bookmarks(name).Without(rows, [ordinal]));
         return true;
     }
 
-    bool PlanIndexDelete(TableIndex ix, int pointer, byte[] key, List<Action> changes)
+    bool PlanIndexDelete(byte[] root, TableIndex ix, int pointer, byte[] key, List<Action> changes)
     {
         var page = pages[ix.Page];
         int depth = 0;
@@ -76,6 +78,7 @@ internal sealed partial class Sdf
             changes.Add(() =>
             {
                 WriteInt32LittleEndian(branch.AsSpan(countOffset), subtree - 1);
+                AdvancePage(branch);
                 Store(branch);
             });
             if (child < 1029 || !pages.TryGetValue(child, out page) || Int(page, 4) >> 20 != 6 ||
@@ -93,11 +96,27 @@ internal sealed partial class Sdf
         int prefix = at + 1 == count ? 0 : IndexSlot(leaf, at + 1, count, false).Prefix;
         bool shift = prefix == 0 || at > 0 &&
             entries[at - 1].Key.AsSpan().CommonPrefixLength(key) >= prefix;
+        if (!ix.Unique)
+        {
+            if (at + 1 == count && Int(leaf, 20) >>> 12 != 0) return false;
+            if ((at == 0 || !entries[at - 1].Key.AsSpan().SequenceEqual(key)) &&
+                (at + 1 == count || !entries[at + 1].Key.AsSpan().SequenceEqual(key)))
+            {
+                int offset = DistinctOffset(ix);
+                if (Int(root, offset) <= 0) return false;
+                changes.Add(() =>
+                {
+                    WriteInt32LittleEndian(root.AsSpan(offset), Int(root, offset) - 1);
+                    AdvancePage(root);
+                });
+            }
+        }
         entries.RemoveAt(at);
         changes.Add(() =>
         {
             if (shift) RemoveIndexSlot(leaf, at, count);
             else PackIndex(leaf, entries, Int(leaf, 24) >>> 12, Int(leaf, 20) >>> 12);
+            AdvancePage(leaf);
             Store(leaf);
         });
         return true;

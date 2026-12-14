@@ -44,7 +44,7 @@ internal sealed partial class Sdf
         this(version.Image, options, previous: previous, writable: writable) => slots = version.Slots;
 
     internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options) =>
-        new(new FileVersion((byte[])Image.Clone(), slots), options, this, writable: true);
+        new(new FileVersion((byte[])Image.Clone(), slots), options, this, writable: true) { statisticsSaved = new(statisticsSaved) };
 
     internal RowSlots Bookmarks(string name) => slots.GetValueOrDefault(name, RowSlots.Initial);
 

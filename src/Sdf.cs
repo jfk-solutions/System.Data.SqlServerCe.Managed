@@ -368,6 +368,7 @@ internal sealed partial class Sdf
         Store(map);
         Array.Clear(Image, offset, Size);
         pages.Remove(id);
+        statisticsSaved.Remove(id);
         released.Enqueue(offset / Size);
         allocationHint = Math.Min(allocationHint, id - 1027);
     }
@@ -489,9 +490,9 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
         if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
-        WriteInt32LittleEndian(root.AsSpan(0x184), heap.Rows.Count);
-        Store(root);
+        ChangeRowCount(heap, heap.Rows.Count);
         RebuildIndexes(heap, pointers);
+        Store(root);
         if (heap.Name != null)
             CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase), changes);
         return pointers;

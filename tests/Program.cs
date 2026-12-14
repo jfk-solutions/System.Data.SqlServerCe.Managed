@@ -60,6 +60,8 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    PageComparison.Check(nativePath + ".pages.sdf", false);
+    PageComparison.Check(nativePath + ".pages-encrypted.sdf", true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes.sdf", false, false, true);
     IndexedUpdateTests.CheckRows(nativePath + ".deletes-encrypted.sdf", true, false, true);
     IndexedUpdateTests.Check(nativePath + ".updates.sdf", false, true);

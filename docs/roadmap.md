@@ -88,7 +88,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare hexadecimal literals, reverse binary conversions, substring, concatenation, defaults, writes and trailing-zero comparisons with CE 4.
 - [x] Reuse verified decoded pages in private write snapshots and compare complete publication images in larger blocks.
 - [x] Delete single rows through unique indexes, preserve neighboring slots and verify reinsertion with CE 4.
-- [ ] Compare table root counters and page headers across matched CE 4 and managed write sequences.
+- [x] Compare complete active table and index pages after two indexed deletes from identical plain and encrypted CE 4 files.
+- [ ] Extend exact page comparisons to updates, inserts, index splits, schema changes, file headers and allocation maps.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.

@@ -85,7 +85,13 @@ internal sealed partial class Sdf
         row.CopyTo(tail, 24 + used);
         WriteInt32LittleEndian(tail.AsSpan(slot), 2 << 24 | row.Length << 12 | used);
         WriteInt32LittleEndian(tail.AsSpan(20), (used + row.Length) << 12 | (slots + 1));
-        WriteInt32LittleEndian(root.AsSpan(388), checked(Int(root, 388) + 1));
+        ChangeRowCount(heap, checked(Int(root, 388) + 1));
+        foreach (var index in heap.Indexes)
+        {
+            if (index.Unique) continue;
+            int offset = DistinctOffset(index);
+            WriteInt32LittleEndian(root.AsSpan(offset), checked(Int(root, offset) + 1));
+        }
         Store(tail);
         Store(root);
         foreach (var apply in updates) apply();

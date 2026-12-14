@@ -3,7 +3,7 @@ using static System.Buffers.Binary.BinaryPrimitives;
 namespace System.Data.SqlServerCe;
 
 internal sealed record IndexPart(int Ordinal, bool Descending);
-internal sealed record TableIndex(string Table, string Name, int Page, bool Unique, bool Primary, IndexPart[] Parts);
+internal sealed record TableIndex(string Table, string Name, int Page, bool Unique, bool Primary, IndexPart[] Parts, int Ordinal);
 
 internal sealed partial class Sdf
 {
@@ -15,6 +15,7 @@ internal sealed partial class Sdf
         int objectId = Int(pages[0], 24);
         string name = Name(catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), table)), 1);
         AddKey(name, heap.Columns.ToList(), definition, heap.Indexes.Length, ref objectId);
+        SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[^1], heap.Columns)];
         RebuildIndexes(heap, pointers);
@@ -40,6 +41,12 @@ internal sealed partial class Sdf
             (Int(r, 61) == 2 ? Same(Name(r, 7), table) && Same(Name(r, 6), name)
                              : Int(r, 61) is 0 or 1 && Same(Name(r, 0), table) && Same(Name(r, 5), name))))
             throw new InvalidOperationException("The index is required by a constraint.");
+        SavePreviousCounts(heap.Root!);
+        int start = DistinctOffset(index);
+        int end = 392 + heap.Indexes.Length * 4;
+        if (start >= end) throw new InvalidDataException("Invalid index statistics.");
+        heap.Root!.AsSpan(start + 4, end - start - 4).CopyTo(heap.Root.AsSpan(start));
+        WriteInt32LittleEndian(heap.Root.AsSpan(end - 4), 0);
         ReleaseIndex(index);
         catalog.Remove(row);
         int ordinal = 0;
@@ -268,7 +275,7 @@ internal sealed partial class Sdf
         if (!pages.TryGetValue(page, out var leaf) || Int(leaf, 4) >> 20 != 6 ||
             Short(row, 59) > 1 || !damaged.Contains(page) && ((Int(leaf, 16) & 4095) != 0 || Int(leaf, 20) != 0))
             throw new NotSupportedException("Writing this index requires a different tree or null policy.");
-        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, ReadParts(row, columns));
+        return new(Name(row, 0), Name(row, 1), page, (row[13] & 128) != 0, Short(row, 59) == 1, ReadParts(row, columns), Short(row, 25));
     }
 
     internal static byte[] KeyPart(object value, Column column)
@@ -370,6 +377,13 @@ internal sealed partial class Sdf
                 entries.Add((pointers[i], IndexBytes(index, heap.Columns, heap.Decode(heap.Rows[i]))));
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
+            if (!index.Unique)
+            {
+                int distinct = 0;
+                for (int i = 0; i < entries.Count; i++)
+                    if (i == 0 || !entries[i].Key.AsSpan().SequenceEqual(entries[i - 1].Key)) distinct++;
+                WriteInt32LittleEndian(heap.Root!.AsSpan(DistinctOffset(index)), distinct);
+            }
             Store(leaf);
         }
     }
