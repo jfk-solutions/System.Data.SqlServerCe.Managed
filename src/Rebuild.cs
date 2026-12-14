@@ -31,8 +31,8 @@ internal sealed partial class Sdf
     void VerifyIndex(TableIndex index, Dictionary<int, byte[]?> expected)
     {
         var root = pages[index.Page];
-        var leaves = IndexLeaves(root);
-        var separators = leaves.Count > 1 ? IndexEntries(root, branch: true).ToArray() : [];
+        var separators = new List<byte[]>();
+        var leaves = IndexLeaves(root, separators);
         byte[]? previous = null;
         for (int i = 0; i < leaves.Count; i++)
         {
@@ -42,7 +42,7 @@ internal sealed partial class Sdf
                 if (!expected.Remove(entry.Pointer, out var key) ||
                     key != null && !key.AsSpan().SequenceEqual(entry.Key))
                     throw new InvalidDataException("Index entry does not match its row.");
-                if (first && i > 0 && separators[i - 1].Key.AsSpan().SequenceCompareTo(entry.Key) > 0)
+                if (first && i > 0 && separators[i - 1].AsSpan().SequenceCompareTo(entry.Key) > 0)
                     throw new InvalidDataException("Invalid index separator.");
                 first = false;
                 int order = previous == null ? -1 : previous.AsSpan().SequenceCompareTo(entry.Key);

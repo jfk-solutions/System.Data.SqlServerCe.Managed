@@ -24,7 +24,8 @@ internal sealed partial class Sdf
     void ReleaseIndex(TableIndex index)
     {
         var root = pages[index.Page];
-        foreach (var page in IndexLeaves(root))
+        var branches = new List<byte[]>();
+        foreach (var page in IndexLeaves(root, branches: branches).Concat(branches))
             if (page != root) ReleasePage(Int(page, 4) & Mask);
         ReleasePage(index.Page);
     }
@@ -204,14 +205,15 @@ internal sealed partial class Sdf
         var root = pages[Int(descriptor, 55)];
         var offsets = new Dictionary<int, int>(heap.Pointers.Count);
         for (int i = 0; i < heap.Pointers.Count; i++) offsets.Add(heap.Pointers[i], i);
-        var leaves = IndexLeaves(root);
+        var separators = new List<byte[]>();
+        var leaves = IndexLeaves(root, separators);
         int start = 0;
         // A partial bound can match identical prefixes on adjacent leaves.
         // Skip a leaf only when the following separator is strictly below it.
         if (leaves.Count > 1)
-            foreach (var separator in IndexEntries(root, branch: true))
+            foreach (var separator in separators)
             {
-                if (cursor.RangePosition(separator.Key) >= 0) break;
+                if (cursor.RangePosition(separator) >= 0) break;
                 start++;
             }
         for (int i = start; i < leaves.Count; i++)
@@ -343,29 +345,46 @@ internal sealed partial class Sdf
         }
     }
 
-    List<byte[]> IndexLeaves(byte[] root)
+    // Each branch contributes one separator between adjacent child subtrees.
+    // In-order traversal therefore gives exactly one boundary per pair of leaves.
+    List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null)
     {
-        int first = Int(root, 16) >>> 12;
-        if (first == 0) return [root];
-        var ids = new List<int> { first };
-        int count = Int(root, 24) & 4095;
-        if (count > 300) throw new InvalidDataException("Invalid branch count.");
-        for (int i = 0; i < count; i++)
+        var leaves = new List<byte[]>();
+        var seen = new HashSet<int> { Int(root, 4) & Mask };
+        int leafDepth = -1;
+        void Child(int id, int depth)
         {
-            int offset = 32 + (Short(root, Size - 2 - 2 * i) >> 4);
-            if (offset > Size - 12) throw new InvalidDataException("Invalid branch offset.");
-            ids.Add(Int(root, offset + 8));
+            if (depth > 32 || id < 1029 || !seen.Add(id) || !pages.TryGetValue(id, out var page) ||
+                Int(page, 4) >> 20 != 6 || (Int(page, 16) & 4095) != 0)
+                throw new InvalidDataException("Invalid or repeated index child.");
+            Visit(page, depth);
         }
-        var result = new List<byte[]>();
-        for (int i = 0; i < ids.Count; i++)
+        void Visit(byte[] page, int depth)
         {
-            if (!pages.TryGetValue(ids[i], out var leaf) || Int(leaf, 4) >> 20 != 6 ||
-                Int(leaf, 16) != 0 || Int(leaf, 24) >>> 12 != (i == 0 ? 0 : ids[i - 1]) ||
-                Int(leaf, 20) >>> 12 != (i == ids.Count - 1 ? 0 : ids[i + 1]))
-                throw new NotSupportedException("Unsupported index depth or inconsistent leaf links.");
-            result.Add(leaf);
+            int first = Int(page, 16) >>> 12;
+            if (first == 0)
+            {
+                if (leafDepth >= 0 && depth != leafDepth) throw new InvalidDataException("Unbalanced index.");
+                leafDepth = depth;
+                leaves.Add(page);
+                return;
+            }
+            if (page != root) branches?.Add(page);
+            Child(first, depth + 1);
+            int i = 0;
+            foreach (var entry in IndexEntries(page, branch: true))
+            {
+                int offset = 32 + (Short(page, Size - 2 - 2 * i++) >> 4);
+                separators?.Add(entry.Key);
+                Child(Int(page, offset + 8), depth + 1);
+            }
         }
-        return result;
+        Visit(root, 0);
+        int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
+        for (int i = 0; i < leaves.Count; i++)
+            if (Int(leaves[i], 24) >>> 12 != Id(i - 1) || Int(leaves[i], 20) >>> 12 != Id(i + 1))
+                throw new InvalidDataException("Inconsistent index leaf links.");
+        return leaves;
     }
 
     // Each leaf restarts prefix compression. A branch entry has two extra
@@ -437,50 +456,81 @@ internal sealed partial class Sdf
             available -= required;
         }
 
-        var leaves = IndexLeaves(index);
-        if (leaves[0] == index)
-        {
-            if (groups.Count == 1)
-            {
-                PackIndex(index, entries, 0, 0);
-                return;
-            }
-            leaves.Clear();
-        }
-        // Keep the existing root ID so no catalog reference changes on split.
-        while (leaves.Count < groups.Count) leaves.Add(AllocatePage(6, 0));
+        var branches = new List<byte[]>();
+        var leaves = IndexLeaves(index, branches: branches);
+        if (leaves[0] == index) leaves.Clear();
+        int owner = Int(index, 16) & 4095;
         int children = groups.Count > 1 ? groups.Count : 0;
+        while (leaves.Count < children) leaves.Add(AllocatePage(6, 0));
         while (leaves.Count > children)
         {
-            int last = leaves.Count - 1;
-            ReleasePage(Int(leaves[last], 4) & Mask);
-            leaves.RemoveAt(last);
+            ReleasePage(Int(leaves[^1], 4) & Mask);
+            leaves.RemoveAt(leaves.Count - 1);
         }
-        int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
-        int owner = Int(index, 16) & 4095;
-        if (groups.Count == 1)
+        int used = 0;
+        if (children == 0)
         {
             WriteInt32LittleEndian(index.AsSpan(16), owner);
             PackIndex(index, entries, 0, 0);
-            return;
         }
-        var separators = new List<(int Pointer, byte[] Key)>();
-        for (int i = 0; i < groups.Count; i++)
+        else
         {
-            PackIndex(leaves[i], groups[i], Id(i - 1), Id(i + 1));
-            Store(leaves[i]);
-            if (i == 0) continue;
-            var first = groups[i][0];
-            var key = new byte[first.Key.Length + 8];
-            WriteInt32LittleEndian(key, groups[i].Count);
-            WriteInt32LittleEndian(key.AsSpan(4), Id(i));
-            first.Key.CopyTo(key, 8);
-            separators.Add((first.Pointer, key));
+            int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
+            var level = new List<IndexNode>();
+            for (int i = 0; i < leaves.Count; i++)
+            {
+                PackIndex(leaves[i], groups[i], Id(i - 1), Id(i + 1));
+                Store(leaves[i]);
+                level.Add(new(Id(i), groups[i].Count, groups[i][0]));
+            }
+            // Promote the first key of each subtree. Only the final level
+            // occupies the root referenced by the catalog.
+            while (level.Count > 1)
+            {
+                var parents = new List<IndexNode>();
+                for (int start = 0; start < level.Count;)
+                {
+                    int end = start + 1, remaining = Size - 34;
+                    while (end < level.Count)
+                    {
+                        byte[] key = level[end].First.Key;
+                        int prefix = end == start + 1 ? 0 : SharedPrefix(level[end - 1].First.Key, key);
+                        int size = 14 + key.Length - prefix + PrefixSize(prefix);
+                        if (size > remaining) break;
+                        remaining -= size;
+                        end++;
+                    }
+                    if (end == start + 1) throw new NotSupportedException("Index separator exceeds page capacity.");
+                    if (end == level.Count - 1 && end - start > 2) end--;
+                    bool top = start == 0 && end == level.Count;
+                    byte[] page = top ? index : used < branches.Count ? branches[used++] : AllocatePage(6, 0);
+                    var first = level[start];
+                    int count = first.Count;
+                    var separators = new List<(int Pointer, byte[] Key)>();
+                    for (int i = start + 1; i < end; i++)
+                    {
+                        var child = level[i];
+                        count += child.Count;
+                        var key = new byte[child.First.Key.Length + 8];
+                        WriteInt32LittleEndian(key, child.Count);
+                        WriteInt32LittleEndian(key.AsSpan(4), child.Id);
+                        child.First.Key.CopyTo(key, 8);
+                        separators.Add((child.First.Pointer, key));
+                    }
+                    WriteInt32LittleEndian(page.AsSpan(16), (top ? owner : 0) | first.Id << 12);
+                    PackIndex(page, separators, 0, 0, branch: true);
+                    WriteInt32LittleEndian(page.AsSpan(28), first.Count);
+                    if (!top) Store(page);
+                    parents.Add(new(Int(page, 4) & Mask, count, first.First));
+                    start = end;
+                }
+                level = parents;
+            }
         }
-        WriteInt32LittleEndian(index.AsSpan(16), owner | Id(0) << 12);
-        PackIndex(index, separators, 0, 0, branch: true);
-        WriteInt32LittleEndian(index.AsSpan(28), groups[0].Count);
+        for (int i = used; i < branches.Count; i++) ReleasePage(Int(branches[i], 4) & Mask);
     }
+
+    readonly record struct IndexNode(int Id, int Count, (int Pointer, byte[] Key) First);
 
     static int SharedPrefix(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> key)
     {

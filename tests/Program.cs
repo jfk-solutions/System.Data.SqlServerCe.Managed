@@ -42,6 +42,8 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    DeepIndexTests.Collapse(nativePath + ".deep.sdf");
+    DeepIndexTests.Change(nativePath + ".deep-native.sdf");
     CatalogPrefixTests.Verify(nativePath + ".prefix.sdf");
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
@@ -186,6 +188,18 @@ try
     if (args.Length == 0) ReferenceActionTests.Exercise(references, 2);
 }
 finally { if (args.Length == 0) File.Delete(references); }
+
+string deepPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".deep.sdf";
+try
+{
+    DeepIndexTests.Create(deepPath);
+    if (args.Length == 0)
+    {
+        DeepIndexTests.Change(deepPath);
+        DeepIndexTests.Collapse(deepPath);
+    }
+}
+finally { if (args.Length == 0) File.Delete(deepPath); }
 
 string prefixPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".prefix.sdf";
 try { CatalogPrefixTests.Create(prefixPath); }

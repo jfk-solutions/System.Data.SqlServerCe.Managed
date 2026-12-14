@@ -48,7 +48,7 @@ The schema test creates Products and Order Details in a new file, exercises tran
 
 ## Index maintenance
 
-Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(10), B smallint). A native table-direct scan checks ordered keys and row pointers after managed insert, delete and update. The schema test also checks that the original engine rejects duplicates in managed primary and unique indexes with native error 25016. Repacking tracks the head slot of each row and rebuilds the supported indexes on the statement snapshot before publication. The writer splits a full root into linked leaves and a branch, and can collapse the branch on deletion. Deeper trees are pending.
+Indexed.sdf contains T(Id int NOT NULL CONSTRAINT PK_T PRIMARY KEY, N nvarchar(10), B smallint). A native table-direct scan checks ordered keys and row pointers after managed insert, delete and update. The schema test also checks that the original engine rejects duplicates in managed primary and unique indexes with native error 25016. Repacking tracks the head slot of each row and rebuilds the supported indexes on the statement snapshot before publication. The writer packs linked leaves first, then builds successive branch levels until their separators fit in the original root. A branch stores its first child in the high 20 bits at offset 16. Each remaining child has an entry containing a row pointer, a count field, a page ID and a separator key. An in-order traversal yields one separator between adjacent leaves even across branch boundaries. Traversal rejects repeated children, unequal leaf depths and inconsistent leaf links. Rebuilds reuse existing branch pages and release unused pages when the tree shrinks.
 
 ## Password-protected files
 

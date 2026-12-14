@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Catalog and user indexes now use prefix compression on both leaf and branch pages. A Windows round trip covers a 241-column table with long identifiers, transactional CREATE and DROP, and indexed seeks over 20 groups of four identical text keys. The index depth limit remains one branch level above leaves.
+Catalog and user indexes now use prefix compression on both leaf and branch pages. A Windows round trip covers a 241-column table with long identifiers, transactional CREATE and DROP, and indexed seeks over 20 groups of four identical text keys.
+
+Multi-level index tests use 230 distinct 463-byte keys. Each provider creates a database, reads the other provider’s ordered rows, seeks keys across branch boundaries, scans a bounded range and inserts another row. The managed writer collapses the tree after deleting 228 rows. Native truncation of long index keys at 512 bytes remains open.
 
 Windows process tests terminate a writer before commit, during a blocked rename and after an acknowledged immediate commit. The tests verify the encrypted database and check the exact rows after reopening. A changed temporary image now raises DBConcurrencyException before replacement. These tests do not simulate power loss or guarantee atomicity against competing path changes.
 
@@ -52,7 +54,7 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 | --- | --- | --- |
 | API contract | 712 of 849 reference entries, no extra entries | Replication signatures and Remote Data Access transport. Attributes and binary loading require additional checks. |
 | Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits, retention cleanup, public tracking upgrades, compaction and appended columns | Other legacy tracking modes and keys on internal columns |
-| Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations, deeper indexes and damaged catalogs |
+| Storage | CE 4 plain and AES-128/SHA-256, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations, truncated index keys and damaged catalogs |
 | Writes | SQL and cursor writes, INSERT SELECT, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |
 | Queries | Parameters, filters, selected joins and subqueries, scalar expressions, paging and grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |
 | Transactions | Local rollback and commit, read isolation, overlapping local transactions and local System.Transactions scopes | Concurrent writers, distributed promotion, native lock and flush timing |

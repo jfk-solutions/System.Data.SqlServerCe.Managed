@@ -6,6 +6,11 @@ param(
 $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
+Add-Type -Path "$PSScriptRoot/DeepIndexTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[DeepIndexTests]::Change("$Database.deep.sdf")
+[DeepIndexTests]::Create("$Database.deep-native.sdf")
+Write-Output 'Native multi-level index traversal, range, seek and insert passed.'
 Add-Type -Path "$PSScriptRoot/CatalogPrefixTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [CatalogPrefixTests]::Verify("$Database.prefix.sdf")
