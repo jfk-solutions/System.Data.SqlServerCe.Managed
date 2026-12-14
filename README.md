@@ -297,6 +297,8 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For related writes, use an explicit transaction to publish the changes together.
 
+Consecutive autocommit inserts can avoid rebuilding the entire table if the row fits on the last page and each index key sorts after its predecessor. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
+
 ## Maintain a CE 4 database
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It checks supported user indexes for missing or duplicate row pointers, key order, uniqueness and agreement with row values. For text outside the supported sort weights, verification checks the index structure and pointers without reconstructing the affected keys. This is not a full catalog or foreign key consistency check.

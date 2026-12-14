@@ -22,7 +22,7 @@ public static class DeepIndexTests
                 q.CommandText = "INSERT INTO Deep VALUES (@i,@s)";
                 q.Parameters.Add("@i", SqlDbType.Int);
                 q.Parameters.Add("@s", SqlDbType.NVarChar, 240);
-                for (int i = 0; i < 230; i++)
+                for (int i = 0; i < 222; i++)
                 {
                     q.Parameters[0].Value = i;
                     q.Parameters[1].Value = Key(i);
@@ -34,6 +34,16 @@ public static class DeepIndexTests
             q.Parameters.Clear();
             q.CommandText = "CREATE INDEX IX ON Deep(Label)";
             q.ExecuteNonQuery();
+            // Exercise the rightmost leaf and counts at multiple branch levels.
+            q.CommandText = "INSERT INTO Deep VALUES (@i,@s)";
+            q.Parameters.Add("@i", SqlDbType.Int);
+            q.Parameters.Add("@s", SqlDbType.NVarChar, 240);
+            for (int i = 222; i < 230; i++)
+            {
+                q.Parameters[0].Value = i;
+                q.Parameters[1].Value = Key(i);
+                q.ExecuteNonQuery();
+            }
         }
         Check(path, 230);
     }

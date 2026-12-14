@@ -344,7 +344,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         using var write = connection.BeginWrite(transaction, table.TableName, batchOwner, insert: true);
         var db = connection.ForInsert(transaction, batchOwner);
         bool batch = transaction != null || batchOwner != null;
-        var heap = Target(db, batch);
+        var heap = Target(db, batch, insert: true);
         var values = new object[heap.Columns.Length];
         CopyFields(record, values);
         for (int i = 0; i < values.Length; i++) values[i] ??= Statement.DefaultValue(heap.Columns[i]);
@@ -362,13 +362,13 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (target < 0 && select)
             throw new SqlCeException(new SqlCeError(25001, -2147467259,
                 "Either the cursor is not on a row or there are no rows left.", ["", "", ""]));
-        connection.Insert(db, heap, bytes, stored);
+        int ordinal = connection.Insert(db, heap, bytes, stored);
         reservation?.Accept();
         allocations?.Accept();
         if (target < 0) return;
         var row = table.NewRow();
         row.ItemArray = projected;
-        binding.Rows.Insert(target, new(db.Bookmarks(table.TableName).Id(heap.Rows.Count - 1), bytes));
+        binding.Rows.Insert(target, new(db.Bookmarks(table.TableName).Id(ordinal), bytes));
         table.Rows.InsertAt(row, target);
         if (select) Move(target);
         else if (position >= target)
@@ -379,10 +379,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
         }
     }
 
-    Heap Target(Sdf db, bool batch = false)
+    Heap Target(Sdf db, bool batch = false, bool insert = false)
     {
         binding.Slots(db, table.TableName);
-        var heap = batch ? db.InsertTable(table.TableName) : db.Table(table.TableName, true);
+        var heap = batch ? db.InsertTable(table.TableName) :
+            insert ? connection.AutoInsertTable(db, table.TableName) : db.Table(table.TableName, true);
         if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
         return heap;
     }

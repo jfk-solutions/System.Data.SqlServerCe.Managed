@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The append test starts with 2,000 rows, an identity primary key and a descending unique index. It compares twelve individual inserts against the same operations on a copy reopened before each insert to force a full repack. On Windows the files are compared after every insert. All platforms compare both files after close. The test repeats with encryption, measures managed allocations, exercises an out-of-order key and checks duplicate rejection, identity consumption and a concurrent connection's intervening delete. Elapsed time is diagnostic only. The native interop suite verifies and extends a multi-level index after individual inserts.
+
 A top-level SELECT can seek a single-column unique integer or GUID index when its first positive predicate compares that column to a non-null constant or parameter. The query rechecks the full predicate on selected records. A disjunction outside that equality prevents the optimization. Result sets, joins, subqueries, INSERT SELECT and tables with staged inserts retain the scan path. The SQL allocation regression test rebinds a parameter over a table with 768,000 bytes of text and checks that average allocations stay below 384,000 bytes per lookup.
 
 CAST and CONVERT share target type parsing with table definitions. Both participate in nested expressions, grouping, filters and writes. The shared suite compares integer, real, float, numeric, money, bit, datetime, GUID, Unicode and binary conversions with CE 4. It checks sizes, precision, scale, NULL propagation, rounding, integer truncation, parameter inference, byte order, fixed-width padding and conversion errors. Gregorian date tests include styles 103, 104, 109, 112, 121 and 126.

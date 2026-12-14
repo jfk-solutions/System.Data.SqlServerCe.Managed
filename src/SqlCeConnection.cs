@@ -288,19 +288,23 @@ public sealed partial class SqlCeConnection : DbConnection
         return WritableCopy(current);
     }
 
-    internal void Insert(Sdf db, Heap heap, byte[] row, object[] values)
+    internal Heap AutoInsertTable(Sdf db, string name) =>
+        db.Table(name, true, indexOnly: string.Equals(database!.PackedTable, name, StringComparison.OrdinalIgnoreCase));
+
+    internal int Insert(Sdf db, Heap heap, byte[] row, object[] values)
     {
         CheckSize(db.Image.Length);
         if (transaction != null || db == deferred)
         {
             db.StageInsert(heap, row, values);
             db.AcceptTrackedInsert(heap);
-            return;
+            return heap.Rows.Count - 1;
         }
-        heap.Rows.Add(row);
         db.AcceptTrackedInsert(heap);
-        db.Save(heap);
+        int ordinal = db.SaveInsert(heap, row);
         Apply(db);
+        database!.RememberInsert(heap);
+        return ordinal;
     }
 
     void CheckSize(long length)

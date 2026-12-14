@@ -1,0 +1,113 @@
+using System.Data.SqlServerCe;
+using System.Diagnostics;
+
+internal static class AppendRowTests
+{
+    static byte[] ReadImage(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        byte[] image = new byte[stream.Length];
+        stream.ReadExactly(image);
+        return image;
+    }
+
+    internal static void Run()
+    {
+        foreach (bool encrypted in new[] { false, true })
+        {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+            string reference = path + ".copy.sdf";
+            string Connection(string file) => "Data Source=" + file + (encrypted ? ";Password=Append123" : "");
+            try
+            {
+                using (var engine = new SqlCeEngine(Connection(path))) engine.CreateDatabase();
+                using (var seed = new SqlCeConnection(Connection(path)))
+                using (var q = seed.CreateCommand())
+                {
+                    seed.Open();
+                    q.CommandText = "CREATE TABLE Entries (Id int IDENTITY PRIMARY KEY, Code int NOT NULL, Label nvarchar(80))";
+                    q.ExecuteNonQuery();
+                    q.CommandText = "CREATE UNIQUE INDEX IX ON Entries(Code DESC)";
+                    q.ExecuteNonQuery();
+                    using var tx = seed.BeginTransaction();
+                    q.Transaction = tx;
+                    q.CommandText = "INSERT INTO Entries (Code, Label) VALUES (@code, @text)";
+                    var code = q.Parameters.AddWithValue("@code", 0);
+                    q.Parameters.AddWithValue("@text", new string('x', 64));
+                    for (int i = 1; i <= 2000; i++)
+                    {
+                        code.Value = -i;
+                        q.ExecuteNonQuery();
+                    }
+                    tx.Commit();
+                }
+                File.Copy(path, reference);
+                using var db = new SqlCeConnection(Connection(path));
+                db.Open();
+                using var query = new SqlCeCommand("SELECT Id,Code,Label FROM Entries WHERE Id<0", db);
+                using var cursor = query.ExecuteResultSet(ResultSetOptions.Updatable);
+                long fast = 0, full = 0, fastTicks = 0, fullTicks = 0;
+                for (int i = 1; i <= 12; i++)
+                {
+                    // Reopening the second file discards all layout hints.
+                    using var other = new SqlCeConnection(Connection(reference));
+                    other.Open();
+                    using var baselineQuery = new SqlCeCommand(query.CommandText, other);
+                    using var baseline = baselineQuery.ExecuteResultSet(ResultSetOptions.Updatable);
+                    int id = i == 10 ? 1 : -2000 - i;
+                    string label = new('x', 64);
+                    var control = baseline.CreateRecord();
+                    control.SetInt32(1, id);
+                    control.SetString(2, label);
+                    var record = cursor.CreateRecord();
+                    record.SetInt32(1, id);
+                    record.SetString(2, label);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    long start = Stopwatch.GetTimestamp();
+                    cursor.Insert(record);
+                    long elapsed = Stopwatch.GetTimestamp() - start;
+                    long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (i > 1) { fast += allocated; fastTicks += elapsed; }
+                    before = GC.GetAllocatedBytesForCurrentThread();
+                    start = Stopwatch.GetTimestamp();
+                    baseline.Insert(control);
+                    elapsed = Stopwatch.GetTimestamp() - start;
+                    allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (i > 1) { full += allocated; fullTicks += elapsed; }
+                    if (OperatingSystem.IsWindows() && !ReadImage(path).AsSpan().SequenceEqual(ReadImage(reference)))
+                        throw new Exception($"Append differs from repack at row {i}.");
+                }
+                Console.WriteLine($"Append encrypted={encrypted}: {fast} vs {full} allocated bytes, " +
+                    $"{fastTicks * 1000.0 / Stopwatch.Frequency:F1} vs {fullTicks * 1000.0 / Stopwatch.Frequency:F1} ms.");
+                if (fast >= full) throw new Exception("No reduction in append allocations.");
+                cursor.Close();
+                db.Close();
+                if (!ReadImage(path).AsSpan().SequenceEqual(ReadImage(reference)))
+                    throw new Exception("Committed images differ.");
+                db.Open();
+                using var insert = new SqlCeCommand("INSERT INTO Entries(Code) VALUES (@code)", db);
+                var value = insert.Parameters.AddWithValue("@code", -3000);
+                insert.ExecuteNonQuery();
+                value.Value = -3001;
+                insert.ExecuteNonQuery();
+                using var duplicate = new SqlCeCommand("INSERT INTO Entries(Code) VALUES (-2005)", db);
+                try { duplicate.ExecuteNonQuery(); throw new Exception("Duplicate accepted."); }
+                catch (SqlCeException e) when (e.NativeError == 25016) { }
+                using var peer = new SqlCeConnection(Connection(path));
+                peer.Open();
+                using var count = new SqlCeCommand("SELECT COUNT(*) FROM Entries", peer);
+                if ((int)count.ExecuteScalar()! != 2014) throw new Exception("Unexpected row count.");
+                value.Value = -3002;
+                insert.ExecuteNonQuery();
+                using var change = new SqlCeCommand("DELETE FROM Entries WHERE Code=-3000", peer);
+                if (change.ExecuteNonQuery() != 1) throw new Exception("Peer missed an insert.");
+                value.Value = -3003;
+                insert.ExecuteNonQuery();
+                if ((int)count.ExecuteScalar()! != 2015) throw new Exception("Missed intervening write.");
+                count.CommandText = "SELECT Id FROM Entries WHERE Code=-3003";
+                if ((int)count.ExecuteScalar()! != 2017) throw new Exception("Incorrect identity after duplicate.");
+            }
+            finally { File.Delete(path); File.Delete(reference); }
+        }
+    }
+}

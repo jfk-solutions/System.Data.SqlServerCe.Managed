@@ -23,6 +23,7 @@ if (args is not ["--after-native", _])
 {
     PublicationTests.Run();
     IndexAllocationTests.Run();
+    AppendRowTests.Run();
 }
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();

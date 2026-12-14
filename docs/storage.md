@@ -10,6 +10,10 @@ INSERT INTO Items VALUES(5,N'Grüße',NULL,NULL)
 
 The active root map lives at the physical address in header offset 44. Each map packs three 20-bit addresses in eight bytes. Old physical copies remain in the file after commits. Scanning every physical page would expose stale data. The reader resolves logical page IDs through both maps and checks each active page's tag and checksum.
 
+Consecutive autocommit SQL and result-set inserts can reuse a packed table layout. The first insert repacks the heap and indexes. Only that committed in-memory snapshot remembers which table was packed. Another publication, a refresh or a reopen discards the hint. Tables with long columns or foreign key relationships and databases with change tracking use the full write path.
+
+If the final nonempty data page has space, the writer checks every index before modifying the private image. A strictly greater encoded key must fit on each rightmost leaf. The writer then places the new slot after the previous slots, increments the row count, repacks the affected index leaves and increments the rightmost child count in each ancestor. All earlier row pointers and separator keys remain valid. Page growth, an out-of-order key or a possible duplicate falls back to the full repack and constraint checks. The provider still verifies and publishes a complete file image for each successful autocommit insert.
+
 For the observed heap layout, the low 12 bits at offset 20 hold the slot count. Four-byte slots grow backwards from the page end. Records begin at offset 24 and contain a chain pointer, column count, null bitmap, fixed values and a variable-length directory. Each directory entry stores a payload-relative start and a compression flag. Uncompressed text uses little-endian UTF-16.
 
 The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. The provider rebuilds supported indexes and serializes writers in the same process. Crash recovery remains unverified. All tests must work on copies.
