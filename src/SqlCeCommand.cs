@@ -105,7 +105,7 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -128,7 +128,15 @@ internal sealed partial class Statement
         {
             var match = Token.Match(text, i);
             if (!match.Success) throw Syntax();
-            tokens.Add(match.Groups[1].Value);
+            string token = match.Groups[1].Value;
+            // Keep signed literals intact except after an operand in arithmetic expressions.
+            if (token.Length > 1 && token[0] is '+' or '-' && tokens.Count != 0 &&
+                (char.IsDigit(tokens[^1][^1]) || tokens[^1][0] is '@' or '?' or ')'))
+            {
+                tokens.Add(token[..1]);
+                token = token[1..];
+            }
+            tokens.Add(token);
             i += match.Length;
         }
         if (tokens.Contains("?") && tokens.Any(t => t.StartsWith('@')))

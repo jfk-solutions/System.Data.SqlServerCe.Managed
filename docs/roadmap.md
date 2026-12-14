@@ -79,6 +79,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
 - [x] Compare multi-column GROUP BY, HAVING, TOP, aggregate aliases and grouped IN queries with CE 4. Check SUM and AVG promotion, scale, NULLs and integer overflow.
+- [x] Compare TOP parameters and OFFSET/FETCH with ordered groups, DISTINCT, IN subqueries, writable result sets and invalid row counts.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.

@@ -43,7 +43,7 @@ internal sealed partial class Statement
         if (position == tokens.Count) return null;
         string token = tokens[position];
         if (token.ToUpperInvariant() is "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
-            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "HAVING" or "UNION") return null;
+            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "OFFSET" or "FETCH") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
@@ -405,13 +405,8 @@ internal sealed partial class Statement
     {
         if (depth > 64) throw Syntax();
         bool distinct = Take("DISTINCT");
-        int limit = int.MaxValue;
-        if (Take("TOP"))
-        {
-            bool parens = Take("(");
-            limit = Number(int.MaxValue);
-            if (parens) Require(")");
-        }
+        bool top = Take("TOP");
+        int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
         var projection = new List<Projection>();
         do projection.Add(ReadProjection(true)); while (Take(","));
         Require("FROM");
@@ -486,6 +481,9 @@ internal sealed partial class Statement
             IOrderedEnumerable<Row>? sorted = null;
             do
             {
+                if (position < tokens.Count && char.IsDigit(tokens[position][0]))
+                    throw new SqlCeException(new SqlCeError(25547, -2147217900,
+                        "ORDER BY <column number> not supported.", ["", "", ""]));
                 if (IsAggregate) throw new SqlCeException(new SqlCeError(25520, -2147217900,
                     "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
                 var item = ReadReference();
@@ -500,6 +498,23 @@ internal sealed partial class Statement
             } while (Take(","));
             rows = sorted;
         }
+        int offset = 0;
+        bool paging = Take("OFFSET");
+        if (paging)
+        {
+            if (!ordered) throw PageError(25649, "OFFSET clause is invalid unless ORDER BY clause is specified.");
+            if (top) throw PageError(25651, "TOP and OFFSET clause cannot be used together in the same query.");
+            offset = RowCount(CountClause.Offset);
+            if (!Take("ROW")) Require("ROWS");
+        }
+        if (Take("FETCH"))
+        {
+            if (!paging) throw PageError(25650, "FETCH clause is invalid unless OFFSET clause is specified.");
+            if (!Take("FIRST")) Require("NEXT");
+            limit = RowCount(CountClause.Fetch);
+            if (!Take("ROW")) Require("ROWS");
+            Require("ONLY");
+        }
         if (source.Heap != null)
         {
             result.TableName = source.Heap.Name;
@@ -512,7 +527,7 @@ internal sealed partial class Statement
             if (indices.Count != 1) throw Syntax();
             var projected = rows.Select(row => new[] { row.Values[indices[0]] });
             if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
-            query.Choices = projected.Take(limit).Select(values => values[0]);
+            query.Choices = projected.Skip(offset).Take(limit).Select(values => values[0]);
             return result;
         }
         RowBinding? binding = null;
@@ -535,6 +550,7 @@ internal sealed partial class Statement
         {
             var values = indices.Select(i => row.Values[i]).ToArray();
             if (seen != null && !seen.Add(values)) continue;
+            if (offset > 0) { offset--; continue; }
             binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), source.Heap!.Rows[row.Index]));
             var added = result.Rows.Add(values);
             if (row.IndexKey != null) ((IndexCursor)result.ExtendedProperties["Index"]!).Remember(added, row.IndexKey);
