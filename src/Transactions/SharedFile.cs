@@ -147,7 +147,20 @@ public sealed partial class SqlCeConnection
                         shared.FlushSeconds = synchronous ? 0 : settings.FlushInterval;
                     }
                     CheckSize(shared.Version.Base.Length);
-                    var snapshot = new Sdf(shared.Version, settings);
+                    Sdf snapshot;
+                    try { snapshot = new Sdf(shared.Version, settings); }
+                    catch (SqlCeException error) when (error.NativeError == 25017 && shared.Users == 0 &&
+                        mode == "Exclusive" && AppContext.TryGetSwitch(
+                            "System.Data.SqlServerCe.Managed.RecoverShadowCommits", out bool recover) && recover)
+                    {
+                        var image = Sdf.TryRecoverShadow(shared.Version.Base, settings);
+                        if (image == null) throw;
+                        var recovered = new FileVersion(image);
+                        snapshot = new Sdf(recovered, settings);
+                        // Preserve the damaged source until the complete replacement
+                        // has been flushed, checked and matched against our input.
+                        PersistLocked(shared, recovered, target, mode, settings.FileAccessRetryTimeout);
+                    }
                     if (shared.Users == 0) shared.Version.Base.FinishRead();
                     if (!ReadOnly && !shared.Stream!.CanWrite)
                     {

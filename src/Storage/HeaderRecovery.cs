@@ -19,7 +19,7 @@ internal sealed partial class Sdf
         }
     }
 
-    // Only explicit salvage may select a generation after a torn header.
+    // Explicit salvage can handle more damage than exclusive recovery.
     // Require two consecutive, independently readable maps. Never repair
     // the source buffer in place or infer lost encryption parameters.
     internal static Sdf OpenForRepair(PageImage bytes, SqlCeConnectionStringBuilder options, RepairOption policy)
@@ -38,6 +38,23 @@ internal sealed partial class Sdf
                 ReadUInt32LittleEndian(first) == Checksum(first)))
             return new Sdf(bytes, options, repair: policy);
 
+        return RecoverGenerations(bytes, options, erased, requirePrefix: false);
+    }
+
+    internal static PageImage? TryRecoverShadow(PageImage bytes, SqlCeConnectionStringBuilder options)
+    {
+        bytes.FinishRead();
+        var header = bytes.ReadPage(0);
+        if (Int(header, 4) != 0 || Int(header, 16) != 4_000_000 || Int(header, 48) != 4 ||
+            ValidChecksum(header))
+            return null;
+        try { return RecoverGenerations(bytes, options, erased: false, requirePrefix: true).image; }
+        catch (InvalidDataException) { return null; }
+    }
+
+    static Sdf RecoverGenerations(PageImage bytes, SqlCeConnectionStringBuilder options, bool erased, bool requirePrefix)
+    {
+        var first = bytes.ReadPage(0);
         int newest = 0, prior = 0;
         long revision = -1, previous = -1;
         for (int physical = 1; physical < bytes.Length / Size; physical++)
@@ -72,6 +89,23 @@ internal sealed partial class Sdf
             WriteInt64LittleEndian(header[8..], version);
             WriteInt32LittleEndian(header[44..], (Int(header, 44) & ~Mask) | root);
             return Checksum(header);
+        }
+
+        if (requirePrefix)
+        {
+            // The writer switches checksum, revision and address in that order.
+            // Accept only a complete new checksum followed by a single split
+            // between the new and previous headers. Never guess lost metadata.
+            uint oldChecksum = SetSelector(prior, previous);
+            var oldHeader = candidate.ReadPage(0)[..48].ToArray();
+            uint newChecksum = SetSelector(newest, revision);
+            var newHeader = candidate.ReadPage(0)[..48];
+            if (newChecksum == oldChecksum || ReadUInt32LittleEndian(first) != newChecksum)
+                throw new InvalidDataException("Missing unique shadow checksum.");
+            int split = 4;
+            while (split < 48 && first[split] == newHeader[split]) split++;
+            if (split == 48 || !first[split..48].SequenceEqual(oldHeader.AsSpan(split)))
+                throw new InvalidDataException("Not a shadow header prefix.");
         }
 
         // If a torn field no longer names either generation, require the

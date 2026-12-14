@@ -88,7 +88,7 @@ dotnet run --project tests -c Release</code></pre></div>
 </details>
 <details><summary>Faster commits on isolated copies · experimental</summary>
 <p>In a separate one-million-row run before adding readback checks, an update took <strong>3.71 ms</strong> and a delete took <strong>2.39 ms</strong> with exclusive shadow commits. At the same size, the default times were 48.51 ms and 47.18 ms respectively. Both tests include the immediate commit.</p>
-<p>The optional path now flushes and checks the new pages before switching roots, then flushes and checks the header. It requires exclusive access. A power loss can tear the header and require repair or restoration from backup.</p>
+<p>The optional path now flushes and checks the new pages before switching roots, then flushes and checks the header. It requires exclusive access. Opt-in recovery can restore a partially written header when both generations validate and the new checksum survives. A recovered change may have gone unacknowledged. Keep a backup.</p>
 <div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#exclusive-shadow-commits">Setup and recovery risks ↗</a><a href="shadow-x86.csv?v=c35b515" download>Exclusive measurements ↓ CSV</a></div>
 </details>
 <details><summary>What the memory figures include</summary>

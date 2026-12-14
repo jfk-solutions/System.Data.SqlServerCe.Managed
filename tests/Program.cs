@@ -135,6 +135,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    ShadowCommitTests.CheckNative(nativePath);
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
     ApiMetadata.Compare(nativePath + ".api.txt");
     BuilderTests.Compare(nativePath + ".builder.txt");

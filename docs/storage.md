@@ -111,6 +111,22 @@ The switch is process-wide and off by default. Keep other writers, replacements 
 
 A write or readback failure faults the session. Close it and check the file before reuse. **A power loss can still tear the header.** Caches can mask missing writes and a successful readback cannot establish sector atomicity. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) inject a damaged page and a short header write in all three encryption settings. They also compare successful output with staged publication across repeated changes, rollback and deferred writes. Native CE verifies, reads and writes the results.
 
+### Opt-in recovery on exclusive open
+
+If a shadow commit stopped during its 512-byte header write, first preserve the file. Open an isolated copy in a dedicated recovery process with this switch enabled.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.RecoverShadowCommits", true);
+using var db = new SqlCeConnection("Data Source=working-copy.sdf;Mode=Exclusive");
+db.Open();
+```
+
+**Opening the file can replace it and expose an unacknowledged transaction.** Check the affected rows before retrying the operation. The switch is process-wide, independent of the write switch and off by default. It applies to any exclusive open with error 25017. A CE file does not identify which provider wrote it.
+
+Recovery requires a complete new checksum and a header matching a prefix of the newer generation followed by the remaining bytes of the previous generation. The two root revisions must be consecutive. The checksum must distinguish them. The provider validates both generations, including their catalog, row counts and indexes, before staging the complete file with only the header selector restored. This requires space for another copy of the database. A valid header always wins, even when a newer inactive root exists.
+
+A missing checksum, ambiguous roots or failed validation leave the source untouched. Keep the original and consider explicit salvage to a separate file. The checksum detects many accidental changes but cannot prove the origin of the write. Arbitrary sector damage and storage devices that lose flushed data remain outside the tested cases.
+
 ### Process termination during publication
 
 The [shadow worker](../tests/ShadowCommitTests.cs) pauses inside the file write and the parent kills the process before the transaction returns. Each test uses a new copy, reads every row after reopening and checks the resulting database with enhanced verification. Run `dotnet run -c Release --project tests -- --shadow` to repeat all four cases for plaintext and both encryption modes.
@@ -119,7 +135,7 @@ The [shadow worker](../tests/ShadowCommitTests.cs) pauses inside the file write 
 | --- | --- |
 | First 256 bytes of an inactive page | Previous generation |
 | All relocated pages, before the header switch | Previous generation |
-| First four bytes of the new header | Verification failed. Explicit salvage into a separate file recovered the update. |
+| First four bytes of the new header | Default verification failed. Both explicit salvage and opt-in exclusive recovery recovered the update. |
 | All 512 bytes of the header switch | Updated generation, even though the caller did not receive confirmation |
 
 A caller that loses the connection during commit must check the data before retrying. These tests force specific bytes through the file system and terminate the writer process. They leave the OS and storage controller running.
@@ -137,7 +153,7 @@ We captured Microsoft SQL CE 4 files immediately after `Commit(CommitMode.Immedi
 | 48 or 512 | Updated row | Error 25017 |
 | 1,024 | Unchanged beyond byte 48 | Updated row |
 
-Enhanced verification failed for the mixed headers that raised 25017. Neither provider automatically repaired them on open. The before-close tests also restored just the old checksum or revision and corrupted the address, revision or both. In each failing case, explicit `RecoverAllPossibleRows` recovered all eight rows including the update and left the source unchanged with a separate destination. For the four torn prefixes after close, strict repair reported 25142 and both salvage policies recovered the updated data. A damaged root or secondary map checksum raises 25156 on open.
+Enhanced verification failed for the mixed headers that raised 25017. Neither provider automatically repaired them with default settings. The before-close tests also restored just the old checksum or revision and corrupted the address, revision or both. In each failing case, explicit `RecoverAllPossibleRows` recovered all eight rows including the update and left the source unchanged with a separate destination. For the four torn prefixes after close, strict repair reported 25142 and both salvage policies recovered the updated data. A damaged root or secondary map checksum raises 25156 on open.
 
 For a torn selector the managed salvage path requires intact format and encryption metadata and two unambiguous consecutive root generations. If the address or revision matches neither generation, the stored checksum must identify exactly one reconstructed header. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These tests simulate damaged bytes, not an actual power cut.
 

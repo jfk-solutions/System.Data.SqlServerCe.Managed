@@ -98,6 +98,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Preserve a protected Windows DACL across DDL, immediate commit, compact and shrink. Reject a concurrent DACL change during a blocked publication and verify cleanup.
 - [ ] Verify owner-only Unix creation and separate copies plus mode preservation on Linux and macOS. Cover extended ACLs and ownership changes.
 - [x] On Windows, terminate a writer before, during and after publication. Reject modified temporary images and verify the original survives.
+- [x] Recover a verified shadow header prefix on opt-in exclusive open and compare the restored bytes with a complete commit.
 - [ ] Test power loss, crash recovery, disk full, additional file permissions and cross-process access on all platforms.
 - [x] Compact populated tables with mutual composite foreign keys and a three-table reference cycle. Verify constraints, update propagation and rollback in files exchanged with Microsoft SQL CE 4.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.

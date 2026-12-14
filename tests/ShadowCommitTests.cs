@@ -5,6 +5,7 @@ internal static class ShadowCommitTests
 {
     const string Switch = "System.Data.SqlServerCe.Managed.InPlaceShadowCommits";
 
+    const string Recovery = "System.Data.SqlServerCe.Managed.RecoverShadowCommits";
     const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
     static readonly string[] Modes = ["", ";Password=Shadow123", ";Password=Shadow123;Encryption Mode=Engine Default"];
 
@@ -66,7 +67,7 @@ internal static class ShadowCommitTests
         throw new Exception("Unexpected staged fallback.");
     }
 
-    static void Interrupt(string seed, string mode, string phase)
+    static void Interrupt(string seed, string mode, string phase, bool export)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string result = path + ".repaired.sdf";
@@ -87,8 +88,33 @@ internal static class ShadowCommitTests
             {
                 if (engine.Verify()) throw new Exception("Torn selector verified.");
                 engine.Repair(Options(result), RepairOption.RecoverAllPossibleRows);
+                using var repaired = new SqlCeEngine(Options(result));
+                if (!repaired.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid salvage image.");
+                using (var salvage = new SqlCeConnection(Options(result)))
+                {
+                    salvage.Open();
+                    using var read = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", salvage);
+                    if (read.ExecuteScalar() is not 99) throw new Exception("Wrong salvage generation.");
+                }
+                CheckRecovery(path, mode);
+                if (export) File.Copy(path, seed + ".recovered.sdf");
             }
-            string cs = Options(phase == "torn" ? result : path);
+            if (phase == "published")
+            {
+                var complete = File.ReadAllBytes(path);
+                var old = File.ReadAllBytes(seed);
+                foreach (int split in new[] { 4, 8, 9, 16, 44 })
+                {
+                    var partial = (byte[])complete.Clone();
+                    old.AsSpan(split, 512 - split).CopyTo(partial.AsSpan(split));
+                    if (partial.AsSpan().SequenceEqual(complete)) continue;
+                    File.WriteAllBytes(path, partial);
+                    CheckRecovery(path, mode);
+                    if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(complete))
+                        throw new Exception("Recovery did not restore the exact published bytes.");
+                }
+            }
+            string cs = Options(path);
             using var check = new SqlCeEngine(cs);
             if (!check.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid interrupted image.");
             using var db = new SqlCeConnection(cs);
@@ -102,6 +128,54 @@ internal static class ShadowCommitTests
             if (reader.Read()) throw new Exception("Unexpected row after interruption.");
         }
         finally { File.Delete(path); File.Delete(result); }
+    }
+
+    static void CheckRecovery(string path, string mode)
+    {
+        string cs = "Data Source=" + path + mode;
+        string exclusive = cs + ";Mode=Exclusive";
+        var damaged = File.ReadAllBytes(path);
+        void Refuse(string connection, byte[] expected)
+        {
+            using var db = new SqlCeConnection(connection);
+            try { db.Open(); throw new Exception("Unexpected recovery."); }
+            catch (SqlCeException e) when (e.NativeError == 25017 || e.NativeError == 25028) { }
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+                throw new Exception("Failed recovery changed the source.");
+        }
+
+        AppContext.TryGetSwitch(Recovery, out bool original);
+        try
+        {
+            AppContext.SetSwitch(Recovery, false);
+            Refuse(exclusive, damaged);
+            AppContext.SetSwitch(Recovery, true);
+            Refuse(cs, damaged);
+            if (mode.Length != 0) Refuse(exclusive.Replace("Shadow123", "Wrong"), damaged);
+            var offsets = new List<int> { 0, 9, 40, 45, 600 };
+            for (int page = 4096; page < damaged.Length; page += 4096)
+                if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(damaged.AsSpan(page + 4)) == 0x100001)
+                    offsets.Add(page);
+            if (offsets.Count < 7) throw new Exception("Missing recovery roots.");
+            foreach (int offset in offsets)
+            {
+                var invalid = (byte[])damaged.Clone();
+                invalid[offset] ^= 128;
+                File.WriteAllBytes(path, invalid);
+                Refuse(exclusive, invalid);
+            }
+            var duplicate = new byte[damaged.Length + 4096];
+            damaged.CopyTo(duplicate, 0);
+            damaged.AsSpan(offsets[^1], 4096).CopyTo(duplicate.AsSpan(damaged.Length));
+            File.WriteAllBytes(path, duplicate);
+            Refuse(exclusive, duplicate);
+            File.WriteAllBytes(path, damaged);
+            using var recovered = new SqlCeConnection(exclusive);
+            recovered.Open();
+            using var query = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", recovered);
+            if (query.ExecuteScalar() is not 99) throw new Exception("Wrong shadow generation.");
+        }
+        finally { AppContext.SetSwitch(Recovery, original); }
     }
 
     // Inject a write that reports success with incorrect contents. The
@@ -165,6 +239,26 @@ internal static class ShadowCommitTests
         finally { File.Delete(path); }
     }
 
+    internal static void CheckNative(string prefix)
+    {
+        foreach (var mode in Modes)
+        {
+            var path = ShadowPath(prefix, mode) + ".recovered.sdf";
+            using var db = new SqlCeConnection("Data Source=" + path + mode);
+            db.Open();
+            using var q = new SqlCeCommand("SELECT Id, V FROM Items ORDER BY Id", db);
+            using var reader = q.ExecuteReader();
+            for (int id = 1; id <= 257; id++)
+                if (!reader.Read() || reader.GetInt32(0) != id || reader.GetInt32(1) != (id == 7 ? 99 : 0))
+                    throw new Exception($"Incorrect row {id} after native write to recovered file.");
+            if (reader.Read()) throw new Exception("Unexpected row after native write to recovered file.");
+        }
+        Console.WriteLine("Reopened all three recovered files after native inserts.");
+    }
+
+    static string ShadowPath(string prefix, string mode) =>
+        prefix + ".shadow" + (mode == "" ? 0 : mode.Contains("Default") ? 4 : 3) + ".sdf";
+
     internal static void Run(string? output)
     {
         string prefix = output ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -173,7 +267,7 @@ internal static class ShadowCommitTests
         {
             foreach (var mode in Modes)
             {
-                string path = prefix + ".shadow" + (mode == "" ? 0 : mode.Contains("Default") ? 4 : 3) + ".sdf";
+                string path = ShadowPath(prefix, mode);
                 string control = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
                 if (File.Exists(path)) throw new IOException("Shadow test requires a fresh file.");
                 try
@@ -200,7 +294,7 @@ internal static class ShadowCommitTests
                         file.Write(new byte[65536]);
                     AppContext.SetSwitch(Switch, true);
                     foreach (var phase in new[] { "page", "before", "torn", "published" })
-                        Interrupt(path, mode, phase);
+                        Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);
                     CheckReadback(path, mode, true);
                     File.Copy(path, control);
