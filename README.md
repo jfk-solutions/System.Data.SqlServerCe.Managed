@@ -459,6 +459,19 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.
 
+In the [14 December 2026 full run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49296157130), the managed provider passed **10,476 of the 10,919 cases that passed on Microsoft SQL CE** (95.9%). The suite also includes provider-independent tests. This percentage measures test outcomes. SQL feature coverage is documented separately.
+
+| Microsoft SQL CE 4 | Managed | Cases |
+| --- | --- | ---: |
+| Passed | Passed | 10,476 |
+| Passed | Failed | 443 |
+| Skipped | Failed | 24 |
+| Skipped | Skipped | 105 |
+| Failed | Failed | 6 |
+
+The [fixture breakdown](docs/linq2db-6aee398.csv) shows the largest gaps in bulk copy, joins and set operations. Both TRX reports contain 11,054 results for 11,053 discovered cases. The count check failed and the extra result remains unexplained. The table includes every reported outcome. In the separate 335-case regression run, both providers passed 329 cases and skipped six.
+
+
 For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, an x64 .NET 10 host and the Microsoft 4.0.8876.1 provider with its native dependencies.
 
 ```powershell
