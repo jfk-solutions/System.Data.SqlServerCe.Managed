@@ -9,7 +9,7 @@ internal sealed partial class Sdf
     // Count row heads without copying payloads or indexing every slot.
     readonly record struct PageStart(int Ordinal, bool Dense);
 
-    Dictionary<int, PageStart> PageOrdinals(int owner)
+    Dictionary<int, PageStart> PageOrdinals(int owner, int? through = null)
     {
         var starts = new Dictionary<int, PageStart>();
         int ordinal = 0;
@@ -20,7 +20,9 @@ internal sealed partial class Sdf
             int count = SlotCount(page);
             for (int i = 0; i < count; i++)
                 if (page[Size - 1 - 4 * i] == 2) ordinal++;
-            starts.Add(Int(page, 4) & Mask, new(first, ordinal - first == count));
+            int id = Int(page, 4) & Mask;
+            starts.Add(id, new(first, ordinal - first == count));
+            if (id == through) break;
         }
         return starts;
     }
@@ -44,10 +46,10 @@ internal sealed partial class Sdf
         return count;
     }
 
-    ReadOnlySpan<byte> RecordPart(int owner, int pointer, bool head)
+    ReadOnlySpan<byte> RecordPart(int owner, int pointer, bool head, bool point = false)
     {
         int id = pointer >>> 12, index = pointer & 4095;
-        var page = pages.Read(id);
+        var page = pages.Read(id, point);
         if (page.IsEmpty || Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner)
             throw new InvalidDataException("Invalid record page or owner.");
         int count = SlotCount(page);
@@ -59,9 +61,9 @@ internal sealed partial class Sdf
         return page.Slice(start, length);
     }
 
-    byte[] IndexedRecord(int owner, int pointer)
+    byte[] IndexedRecord(int owner, int pointer, bool point = false)
     {
-        var head = RecordPart(owner, pointer, true);
+        var head = RecordPart(owner, pointer, true, point);
         int next = ReadInt32LittleEndian(head);
         if (next == 0) return head.ToArray();
         using var row = new MemoryStream();

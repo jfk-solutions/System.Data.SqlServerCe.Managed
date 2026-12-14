@@ -255,7 +255,7 @@ internal sealed partial class Sdf
                 if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
                 range = new(options, range.End, range.Start);
             }
-            return new IndexCursor(Name(row, 1), parts, heap.Columns, range);
+            return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point };
         }
         return null;
     }
@@ -282,17 +282,21 @@ internal sealed partial class Sdf
         }
 
         var root = IndexRoot(heap, cursor);
-        var starts = bookmarks ? PageOrdinals(owner) : null;
+        // A single DELETE needs the ordinal only up to the matching page.
+        // A failed lookup needs no heap walk at all.
+        var starts = bookmarks && !cursor.SingleLookup ? PageOrdinals(owner) : null;
         var seen = new HashSet<int>();
         foreach (var leaf in IndexLeaves(root, range: cursor))
-        foreach (var entry in IndexEntries(leaf))
+        foreach (var entry in (cursor.SingleLookup ? PointEntries(leaf, cursor) : IndexEntries(leaf)))
         {
             int position = cursor.RangePosition(entry.Key);
             if (position < 0) continue;
             if (position > 0) yield break;
             if (!seen.Add(entry.Pointer)) throw new InvalidDataException("Duplicate index pointer.");
-            var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer));
+            var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, cursor.SingleLookup));
             var values = heap.Decode(record);
+            if (bookmarks && cursor.SingleLookup)
+                starts = PageOrdinals(owner, entry.Pointer >>> 12);
             int index = starts == null ? -1 : RecordOrdinal(starts, entry.Pointer);
             yield return (index, values, entry.Key, record, entry.Pointer);
         }
@@ -479,6 +483,16 @@ internal sealed partial class Sdf
                 Child(first, depth + 1);
                 return;
             }
+            if (range?.SingleLookup == true)
+            {
+                var (lower, upper) = PointBounds(page, range, branch: true);
+                skippedLeft |= lower > 0;
+                skippedRight |= upper < (Int(page, 24) & 4095);
+                // An equal separator can bound either child.
+                for (int slot = lower; slot <= upper; slot++)
+                    Child(slot == 0 ? first : BranchChild(page, slot - 1), depth + 1);
+                return;
+            }
             if (page != root) branches?.Add(page);
             int i = 0, child = first;
             foreach (var entry in IndexEntries(page, branch: true))
@@ -508,6 +522,38 @@ internal sealed partial class Sdf
 
     // Each leaf restarts prefix compression. A branch entry has two extra
     // words (subtree count and child page ID) before its key suffix.
+    // Prefix-compressed keys depend on their predecessors. Reuse one
+    // scratch key while seeking and copy only matching keys for the caller.
+    static List<(int Pointer, byte[] Key)> PointEntries(byte[] page, IndexCursor cursor)
+    {
+        var hits = new List<(int, byte[])>();
+        PointBounds(page, cursor, false, hits);
+        return hits;
+    }
+
+    static (int Lower, int Upper) PointBounds(byte[] page, IndexCursor cursor, bool branch,
+        List<(int, byte[])>? hits = null)
+    {
+        int count = Int(page, 24) & 4095;
+        if (count > 677) throw new InvalidDataException("Invalid index count.");
+        int lower = 0;
+        Span<byte> key = stackalloc byte[Size];
+        int length = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var (pointer, start, end, prefix) = IndexSlot(page, i, count, branch);
+            if (prefix > length || prefix + end - start > Size)
+                throw new InvalidDataException("Invalid index prefix.");
+            page.AsSpan(start, end - start).CopyTo(key[prefix..]);
+            length = prefix + end - start;
+            int side = cursor.RangePosition(key[..length]);
+            if (side > 0) return (lower, i);
+            if (side < 0) lower = i + 1;
+            else hits?.Add((pointer, key[..length].ToArray()));
+        }
+        return (lower, count);
+    }
+
     static IEnumerable<(int Pointer, byte[] Key)> IndexEntries(byte[] page, bool branch = false)
     {
         byte[] previous = [];

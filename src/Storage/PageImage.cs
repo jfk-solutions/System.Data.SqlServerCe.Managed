@@ -155,6 +155,11 @@ internal sealed class PageImage
         FileStream input => Load(physical / 16, input),
         _ => throw new InvalidOperationException()
     };
+    internal ReadOnlyMemory<byte> PointPage(int physical) =>
+        blocks[physical / 16] is ExtentCache.Record record
+            ? Cache!.PointPage(record, Within(physical), Size)
+            : Block(physical).AsMemory(Within(physical), Size);
+
     internal static int Within(int physical) => physical % 16 * Size;
     internal ReadOnlySpan<byte> ReadPage(int physical) => Block(physical).AsSpan(Within(physical), Size);
 

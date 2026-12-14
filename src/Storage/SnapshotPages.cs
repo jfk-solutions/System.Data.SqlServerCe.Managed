@@ -12,9 +12,9 @@ internal sealed partial class Sdf
         // Remember the owner so scanning a table skips unrelated extents.
         sealed class View(PageImage image, PageCipher? cipher)
         {
-            internal ReadOnlyMemory<byte> Read(int physical)
+            internal ReadOnlyMemory<byte> Read(int physical, bool point = false)
             {
-                var encoded = image.Block(physical).AsMemory(PageImage.Within(physical), Size);
+                ReadOnlyMemory<byte> encoded = point ? image.PointPage(physical) : image.Block(physical).AsMemory(PageImage.Within(physical), Size);
                 if (cipher == null) return encoded;
                 var decoded = encoded.ToArray();
                 cipher.Page(encoded.Span, decoded, false);
@@ -83,8 +83,11 @@ internal sealed partial class Sdf
             return buffer.IsView ? -buffer.Owner : Int(buffer.Memory.Span, 4) >> 20;
         }
 
-        internal ReadOnlySpan<byte> Read(int id) =>
-            buffers.TryGetValue(id, out var buffer) ? buffer.Memory.Span : default;
+        internal ReadOnlySpan<byte> Read(int id, bool point = false)
+        {
+            if (!buffers.TryGetValue(id, out var buffer)) return default;
+            return point && buffer.Source is View view ? view.Read(buffer.Physical, true).Span : buffer.Memory.Span;
+        }
 
         internal void Remove(int id)
         {

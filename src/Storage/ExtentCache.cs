@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.IO.MemoryMappedFiles;
 
 namespace System.Data.SqlServerCe;
 
@@ -13,12 +14,45 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         internal readonly byte[] Hash = hash;
     }
 
+    // With no explicit temp directory, keep a bounded prefix in private
+    // anonymous paging space. No other handle or file name exposes these
+    // bytes. Larger generations still spill to the checked file below.
+    const int Chunk = 4 * 1024 * 1024;
+    const int MaxChunks = 16;
+    static readonly long ProcessLimit = Math.Min(2 * MaxChunks,
+        GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (16L * Chunk));
+    static int allocated;
+    readonly List<MemoryMappedViewStream> chunks = [];
+    bool fileOnly;
+    long length;
     FileStream? storage;
+
+    bool TryGrow()
+    {
+        if (fileOnly || capacity < Chunk / PageImage.Extent || !string.IsNullOrEmpty(directory) || chunks.Count >= MaxChunks) return false;
+        if (Interlocked.Increment(ref allocated) > ProcessLimit)
+        {
+            Interlocked.Decrement(ref allocated);
+            return false;
+        }
+        try
+        {
+            using var mapping = MemoryMappedFile.CreateNew(null, Chunk);
+            chunks.Add(mapping.CreateViewStream());
+            return true;
+        }
+        catch (Exception e) when (e is IOException or OutOfMemoryException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Interlocked.Decrement(ref allocated);
+            return false;
+        }
+    }
+
     readonly Queue<(long Offset, WeakReference<Record> Owner)> slots = new();
     readonly Dictionary<Record, LinkedListNode<(Record Key, byte[] Data)>> resident = new();
     readonly LinkedList<(Record Key, byte[] Data)> recent = new();
     internal int Capacity => capacity;
-    internal bool Active => storage != null;
+    internal bool Active => length != 0;
 
     static FileStream Create(string? directory)
     {
@@ -48,10 +82,9 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
     {
         lock (recent)
         {
-            var file = storage ??= Create(directory);
             // A live snapshot (including any reader) holds a strong reference
             // to its records. Bound the work to find a reusable slot per write.
-            long offset = file.Length;
+            long offset = length;
             int attempts = Math.Min(8, slots.Count);
             while (attempts-- > 0)
             {
@@ -63,12 +96,43 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
                 }
                 slots.Enqueue(slot);
             }
-            var record = new Record(offset, SHA256.HashData(encoded));
-            file.Position = offset;
-            file.Write(encoded);
+            if (offset >= (long)chunks.Count * Chunk && !TryGrow()) fileOnly = true;
+            long fileStart = (long)chunks.Count * Chunk;
+            Record record;
+            if (offset < fileStart)
+            {
+                var view = chunks[(int)(offset / Chunk)];
+                view.Position = offset % Chunk;
+                view.Write(encoded.AsSpan());
+                record = new Record(offset, []);
+            }
+            else
+            {
+                var file = storage ??= Create(directory);
+                record = new Record(offset, SHA256.HashData(encoded));
+                file.Position = offset - fileStart;
+                file.Write(encoded);
+            }
+            if (offset == length) length += PageImage.Extent;
             slots.Enqueue((offset, new(record)));
             if (retain) Remember(record, encoded);
             return record;
+        }
+    }
+
+    // A point lookup on a cold mapping only needs one 4 KiB page. Avoid
+    // evicting an entire hot extent to read that single record.
+    internal ReadOnlyMemory<byte> PointPage(Record record, int start, int count)
+    {
+        if (record.Hash.Length != 0) return Get(record).AsMemory(start, count);
+        lock (recent)
+        {
+            if (resident.TryGetValue(record, out var node)) return node.Value.Data.AsMemory(start, count);
+            var view = chunks[(int)(record.Offset / Chunk)];
+            view.Position = record.Offset % Chunk + start;
+            var bytes = GC.AllocateUninitializedArray<byte>(count);
+            view.ReadExactly(bytes.AsSpan());
+            return bytes;
         }
     }
 
@@ -76,7 +140,6 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
     {
         lock (recent)
         {
-            var file = storage!;
             if (resident.TryGetValue(record, out var node))
             {
                 if (recent.First != node)
@@ -89,17 +152,24 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
             // Never recycle an evicted array. A concurrent reader may still
             // hold a span over it after it leaves the cache.
             var bytes = GC.AllocateUninitializedArray<byte>(PageImage.Extent);
-            ReadRecord(file, record, bytes);
-            if (!Valid(record, bytes)) throw new InvalidDataException("Temporary SDF extent changed.");
+            ReadRecord(record, bytes);
+            if (record.Hash.Length != 0 && !Valid(record, bytes)) throw new InvalidDataException("Temporary SDF extent changed.");
             Remember(record, bytes);
             return bytes;
         }
     }
 
-    static void ReadRecord(FileStream file, Record record, byte[] bytes)
+    void ReadRecord(Record record, byte[] bytes)
     {
-        file.Position = record.Offset;
-        file.ReadExactly(bytes);
+        if (record.Hash.Length == 0)
+        {
+            var view = chunks[(int)(record.Offset / Chunk)];
+            view.Position = record.Offset % Chunk;
+            view.ReadExactly(bytes.AsSpan());
+            return;
+        }
+        storage!.Position = record.Offset - (long)chunks.Count * Chunk;
+        storage.ReadExactly(bytes);
     }
 
     static bool Valid(Record record, byte[] bytes)
@@ -137,7 +207,12 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
                         continue;
                     }
                     data[i] = scratch[i] ??= GC.AllocateUninitializedArray<byte>(PageImage.Extent);
-                    ReadRecord(cache.storage!, record, data[i]);
+                    cache.ReadRecord(record, data[i]);
+                    if (record.Hash.Length == 0)
+                    {
+                        pending[i] = null;
+                        continue;
+                    }
                     pending[i] = record;
                     misses++;
                 }
@@ -169,5 +244,11 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         resident.Add(record, recent.AddFirst((record, bytes)));
     }
 
-    public void Dispose() => storage?.Dispose();
+    public void Dispose()
+    {
+        foreach (var view in chunks) view.Dispose();
+        Interlocked.Add(ref allocated, -chunks.Count);
+        chunks.Clear();
+        storage?.Dispose();
+    }
 }

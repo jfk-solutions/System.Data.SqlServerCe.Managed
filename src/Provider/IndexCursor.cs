@@ -23,6 +23,7 @@ internal readonly record struct IndexKeys(int Count, KeyAt At);
 
 internal sealed class IndexCursor
 {
+    internal bool SingleLookup { get; init; }
     internal string Name { get; }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]> keys = new();
     internal void Remember(DataRow row, byte[] key) => keys.AddOrUpdate(row, key);

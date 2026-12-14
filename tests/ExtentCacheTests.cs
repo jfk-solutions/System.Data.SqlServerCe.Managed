@@ -120,6 +120,68 @@ internal static class ExtentCacheTests
                 directory.Delete();
             }
         }
+        MixedBacking();
         Console.WriteLine("Bounded plain and encrypted snapshot caches passed.");
+    }
+
+    // Cover a snapshot larger than the anonymous paging limit. Distinct
+    // inactive bytes on both sides must survive a point commit and reopen.
+    static void MixedBacking()
+    {
+        const int extent = 65536;
+        const int blocks = 1032;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            string cs = $"Data Source={path};Max Buffer Size=4096";
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "CREATE TABLE T (Id int PRIMARY KEY, Payload varbinary(3200))";
+            cmd.ExecuteNonQuery();
+            using (var tx = db.BeginTransaction())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT T VALUES (@id,@p)";
+                var id = cmd.Parameters.AddWithValue("@id", 0);
+                cmd.Parameters.AddWithValue("@p", new byte[3200]);
+                for (int i = 0; i < 1600; i++)
+                {
+                    id.Value = i;
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            db.Close();
+            var buffer = new byte[extent];
+            long start = new FileInfo(path).Length;
+            using (var file = new FileStream(path, FileMode.Append))
+                for (int i = 0; i < blocks; i++)
+                {
+                    BitConverter.TryWriteBytes(buffer, i + 1);
+                    file.Write(buffer);
+                }
+            db.Open();
+            using (var read = new SqlCeCommand("SELECT Payload FROM T WHERE Id=2", db))
+                Check(((byte[])read.ExecuteScalar()!).Length == 3200, "Point read from a cold extent failed.");
+            using (var delete = new SqlCeCommand("DELETE FROM T WHERE Id=1599", db))
+                Check(delete.ExecuteNonQuery() == 1, "Last indexed delete failed.");
+            db.Close();
+            db.Open();
+            using (var read = new SqlCeCommand("SELECT COUNT(*) FROM T", db))
+                Check(read.ExecuteScalar() is 1599, "Wrong count on mixed cache reopen.");
+            db.Close();
+            using var input = File.OpenRead(path);
+            input.Position = start;
+            for (int i = 0; i < blocks; i++)
+            {
+                input.ReadExactly(buffer);
+                Check(BitConverter.ToInt32(buffer) == i + 1 && !buffer.AsSpan(4).ContainsAnyExcept((byte)0),
+                    "Inactive extent changed during publication.");
+            }
+        }
+        finally { File.Delete(path); }
     }
 }
