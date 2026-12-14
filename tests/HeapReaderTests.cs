@@ -118,6 +118,18 @@ static class HeapReaderTests
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
                 Check(bytes < length, $"Deferred commit allocated {bytes} bytes for a {length}-byte file.");
             }
+            // Include the prior deferred write in an immediate checkpoint.
+            // A second checkpoint must also compare a sparse original correctly.
+            foreach (int id in new[] { 95, 750 })
+            {
+                using var tx = db.BeginTransaction();
+                using var change = new SqlCeCommand($"UPDATE Entries SET Payload='persisted' WHERE Id={id}", db, tx);
+                Check(change.ExecuteNonQuery() == 1, "Immediate single-row transaction.");
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                tx.Commit(CommitMode.Immediate);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(bytes < length, $"Immediate commit allocated {bytes} bytes for a {length}-byte file.");
+            }
             using (var change = new SqlCeCommand("DELETE FROM Entries WHERE Id=500", db))
                 Check(change.ExecuteNonQuery() == 1, "Delete while reading.");
             var keys = new HashSet<int>();
@@ -138,6 +150,11 @@ static class HeapReaderTests
             top.Close();
             Check(db.State == ConnectionState.Closed, "CloseConnection after scan.");
             db.Open();
+            foreach (int id in new[] { 95, 750 })
+            {
+                q.CommandText = $"SELECT Payload FROM Entries WHERE Id={id}";
+                Check((string?)q.ExecuteScalar() == "persisted", "Lost immediate write after reopen.");
+            }
             q.CommandText = "SELECT Payload FROM Entries WHERE Id=5";
             Check((string?)q.ExecuteScalar() == "saved", "Lost committed update after delete and reopen.");
             if (OperatingSystem.IsWindows())

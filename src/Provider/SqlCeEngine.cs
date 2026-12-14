@@ -54,7 +54,7 @@ public sealed class SqlCeEngine : IDisposable
             throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
         var image = Sdf.Empty(locale, options);
         string target = Path.GetFullPath(options.DataSource);
-        using var output = new DatabaseImageFile(target, image);
+        using var output = new DatabaseImageFile(target, new FileVersion(image));
         output.Publish();
     }
 
@@ -114,11 +114,11 @@ public sealed class SqlCeEngine : IDisposable
             throw new InvalidOperationException("Maximum database size exceeded.");
         var validated = new Sdf(image, destination);
         if (repair != null) validated.VerifyRows();
-        using var output = new DatabaseImageFile(target, image, replace ? input : null);
+        using var output = new DatabaseImageFile(target, new FileVersion(image), replace ? input : null);
         if (replace)
         {
             input.Dispose();
-            SqlCeConnection.ReplaceFile(output, bytes, source.FileAccessRetryTimeout);
+            SqlCeConnection.ReplaceFile(output, new FileVersion(bytes), source.FileAccessRetryTimeout);
         }
         else output.Publish();
     }

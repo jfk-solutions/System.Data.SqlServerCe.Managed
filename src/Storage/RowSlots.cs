@@ -90,6 +90,25 @@ internal sealed class FileVersion(byte[] original, ImmutableDictionary<string, R
         }
     }
 
+    // Stage and verify the full image without cloning it for a handful of
+    // replacements. Bound the number of I/O requests for denser versions.
+    internal IEnumerable<ReadOnlyMemory<byte>> Segments()
+    {
+        if (Pages.Count is 0 or > 64 || Volatile.Read(ref materialized) != null)
+        {
+            yield return Image;
+            yield break;
+        }
+        int start = 0;
+        foreach (var (offset, page) in Pages.OrderBy(pair => pair.Key))
+        {
+            if (offset > start) yield return Base.AsMemory(start, offset - start);
+            yield return page;
+            start = offset + page.Length;
+        }
+        if (start < Base.Length) yield return Base.AsMemory(start);
+    }
+
     internal FileVersion Replace(ImmutableDictionary<string, RowSlots> bookmarks, Dictionary<int, byte[]> pages) =>
         Volatile.Read(ref materialized) is { } bytes
             ? new(bytes, bookmarks, pages.ToImmutableDictionary())

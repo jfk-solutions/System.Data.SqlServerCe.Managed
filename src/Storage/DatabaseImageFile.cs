@@ -12,12 +12,12 @@ internal sealed class DatabaseImageFile : IDisposable
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
     readonly string target, temp;
-    readonly byte[] expected;
+    readonly FileVersion expected;
     readonly string? access;
     readonly UnixFileMode mode;
     bool pending;
 
-    internal DatabaseImageFile(string target, byte[] image, FileStream? original = null)
+    internal DatabaseImageFile(string target, FileVersion image, FileStream? original = null)
     {
         this.target = target;
         expected = image;
@@ -48,7 +48,7 @@ internal sealed class DatabaseImageFile : IDisposable
         {
             using (output)
             {
-                output.Write(image);
+                foreach (var segment in image.Segments()) output.Write(segment.Span);
                 if (!OperatingSystem.IsWindows() && original != null)
                     File.SetUnixFileMode(output.SafeFileHandle, mode);
                 output.Flush(true);
@@ -65,7 +65,7 @@ internal sealed class DatabaseImageFile : IDisposable
         ? current.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == access
         : (File.GetUnixFileMode(current.SafeFileHandle) & AccessBits) == mode;
 
-    internal void Publish(byte[]? original = null)
+    internal void Publish(FileVersion? original = null)
     {
         // The temporary path may have been modified while waiting to publish.
         // On Windows keep the verified file open without write sharing through

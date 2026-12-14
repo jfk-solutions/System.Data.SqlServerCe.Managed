@@ -11,12 +11,12 @@ public sealed partial class SqlCeConnection
         readonly int timeout, interval;
         readonly Timer timer;
         readonly WeakReference<SqlCeConnection> owner;
-        internal readonly byte[] Original;
+        internal readonly FileVersion Original;
 
         internal DeferredFlush(SharedFile shared, SqlCeConnection writer)
         {
             this.shared = shared;
-            Original = shared.Image;
+            Original = shared.Version;
             target = writer.target;
             mode = writer.settings.FileMode;
             timeout = writer.settings.FileAccessRetryTimeout;
@@ -65,9 +65,9 @@ public sealed partial class SqlCeConnection
 
     static Exception? PersistLocked(SharedFile shared, FileVersion next, string target, string mode, int timeout)
     {
-        var original = shared.PendingFlush?.Original ?? shared.Image;
+        var original = shared.PendingFlush?.Original ?? shared.Version;
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
-        using var replacement = new DatabaseImageFile(target, next.Image, shared.Stream!);
+        using var replacement = new DatabaseImageFile(target, next, shared.Stream!);
         // Windows requires closing the target handle before replacing the file.
         shared.Stream!.Dispose();
         try
@@ -76,7 +76,7 @@ public sealed partial class SqlCeConnection
             shared.PendingFlush?.Cancel();
             shared.PendingFlush = null;
             shared.Version = next;
-            original = next.Image;
+            original = next;
             return retry;
         }
         finally

@@ -356,20 +356,24 @@ public sealed partial class SqlCeConnection : DbConnection
         file?.Release(endTransaction: true);
     }
 
-    internal static bool MatchesImage(FileStream stream, byte[] image)
+    internal static bool MatchesImage(FileStream stream, FileVersion image)
     {
-        if (stream.Length != image.Length) return false;
+        if (stream.Length != image.Base.Length) return false;
         // A commit checks the staged, original and reopened files. Read
         // multiple pages per request and return no database bytes to the pool.
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(image.Length, 128 * 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(image.Base.Length, 128 * 1024));
         try
         {
-            for (int offset = 0; offset < image.Length;)
+            foreach (var segment in image.Segments())
             {
-                var block = buffer.AsSpan(0, Math.Min(buffer.Length, image.Length - offset));
-                stream.ReadExactly(block);
-                if (!block.SequenceEqual(image.AsSpan(offset, block.Length))) return false;
-                offset += block.Length;
+                var remaining = segment.Span;
+                while (!remaining.IsEmpty)
+                {
+                    var block = buffer.AsSpan(0, Math.Min(buffer.Length, remaining.Length));
+                    stream.ReadExactly(block);
+                    if (!block.SequenceEqual(remaining[..block.Length])) return false;
+                    remaining = remaining[block.Length..];
+                }
             }
             return true;
         }
@@ -378,7 +382,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     // Both commits and engine rewrites release their source handle before the
     // rename. Recheck the original bytes on every attempt, including retries.
-    internal static Exception? ReplaceFile(DatabaseImageFile replacement, byte[] expected, int timeoutSeconds)
+    internal static Exception? ReplaceFile(DatabaseImageFile replacement, FileVersion expected, int timeoutSeconds)
     {
         Exception? retry = null;
         // The default connection timeout is zero. File publication still needs a

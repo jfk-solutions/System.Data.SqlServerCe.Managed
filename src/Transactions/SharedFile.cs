@@ -30,7 +30,6 @@ public sealed partial class SqlCeConnection
         internal readonly TableLocks Locks = new();
         internal FileStream? Stream;
         internal volatile FileVersion Version = new(Array.Empty<byte>());
-        internal byte[] Image => Version.Image;
         internal int Users, Writers, SessionNumber;
         internal long LastBsn;
         internal string? WriterMode;
@@ -150,7 +149,7 @@ public sealed partial class SqlCeConnection
                         try
                         {
                             shared.Stream = OpenFile(target);
-                            if (!MatchesImage(shared.Stream, shared.Image))
+                            if (!MatchesImage(shared.Stream, shared.Version))
                                 throw new DBConcurrencyException("Database changed while opening a writer.");
                         }
                         catch

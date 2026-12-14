@@ -17,6 +17,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
 - [x] Stream simple committed table scans without copying the heap. Check allocations, snapshot visibility, projected columns and unchanged native file bytes after reads.
 - [x] Share validated unencrypted heap pages with the file image on open. Test allocations, corruption detection and isolation from later writes.
+- [x] Keep cursor identities across merged deletion ranges without allocating an ID per surviving row. Test stale cursors against identical replacement rows.
+- [x] Stream sparse replacements during full file publication. Bound immediate commit allocations and verify a deferred write followed by two immediate commits and reopen.
 - [x] Reuse encoded page changes for eligible single-statement transactions. Test deferred commit allocations and retry an immediate commit after a failed file replacement.
 - [ ] Reduce the remaining cost of opening large files and flushing individual updates and deletes. Preserve file conflict checks, permissions and durable replacement.
 - [ ] Compare against both SQLite providers on the same workloads and improve on their results while preserving the SDF format.
