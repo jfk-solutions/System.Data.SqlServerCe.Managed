@@ -84,6 +84,25 @@ dotnet run -c Release --project benchmarks/Providers -- Managed 1000000 ./benchm
 
 One warm-up and nine measured iterations each start from a fresh copy of the same indexed database. Each iteration measures opening, updating one row and deleting another on the same connection. The CSV reports elapsed milliseconds and bytes allocated on the calling thread. Both writes include the transaction through immediate commit and disposal. Delete includes refreshing the connection after the update. Copying, closing and verifying both changes and the row count after reopen are outside the timed regions.
 
+### One point write through final close
+
+The [point-close results](point-close-x86.csv) use the same prepared 1,000,000-row SDF for every series. The timer includes command creation, one write, command disposal, transaction commit and disposal when explicit, and the last connection close. Each operation gets a separate flushed copy. Opening and verification are outside the timer. The client checks the affected row and total count after reopening.
+
+| Provider and series | Update auto | Delete auto | Update immediate | Delete immediate |
+| --- | ---: | ---: | ---: | ---: |
+| Managed exclusive, before (A) | 56.96 | 60.88 | 6.01 | 6.71 |
+| Managed exclusive, after (B) | 5.93 | 6.41 | 6.70 | 6.57 |
+| Microsoft CE 4 (M) | 11.27 | 12.06 | 6.54 | 6.78 |
+
+Times are median milliseconds on Windows ARM64. Both managed builds used .NET 10.0.15 x86 with `--shadow`. A used the provider at `9902eae`. B also allows one deferred generation to use the page writer. Microsoft CE 4.0.8876.1 ran under .NET Framework x86 with its normal file mode. The series order was M A B B A, with one warm-up and nine timed iterations per series. The workload order rotates. These results apply to the exclusive option and this machine. Immediate updates were slightly slower in B. The default managed mode still stages a full replacement.
+
+To reproduce, create a seed with `--create-commit-seed` as above. On a working copy, use CE 4 to select Payload at Id 7, update it to its original value 'Item000007', count all rows and select the value again. Close the connection. First use of an unprepared seed can dominate CE 4 timings. Pass the resulting path as `$prepared` to each client.
+
+```powershell
+& $managed Managed 1000000 $env:TEMP --point-close-from $prepared --shadow
+& $native CE4 1000000 $env:TEMP --point-close-from $prepared
+```
+
 ### Opening and committing on a fresh copy
 
 The [one-million-row comparison](commits-1000000-x86.csv) used `c35b515` on Windows ARM64 with all four clients running as x86 processes. Each provider creates its own seed. After a warm-up, each of nine iterations starts with a file copy. The OS cache remains active. Values are median milliseconds.

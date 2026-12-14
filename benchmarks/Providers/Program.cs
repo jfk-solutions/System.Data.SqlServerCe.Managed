@@ -236,6 +236,13 @@ public static partial class Program
             Run(args[2], seedOnly: true);
             return;
         }
+        if (args.Length == 5 && args[3] == "--point-close-from")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (!Ce || rows < 9) throw new ArgumentException("Expected a CE seed with at least nine rows.");
+            MeasurePointClose(args[2], args[4]);
+            return;
+        }
         if (args.Length == 5 && args[3] == "--commits-from")
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);

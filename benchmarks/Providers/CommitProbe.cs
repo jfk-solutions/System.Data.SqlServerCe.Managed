@@ -45,6 +45,51 @@ public static partial class Program
         }
     }
 
+    // Isolate point writes from the cost of flushing a fresh database copy.
+    // Include final close so deferred and immediate commits both reach disk.
+    static void MeasurePointClose(string directory, string input)
+    {
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, Guid.NewGuid() + ".sdf");
+        Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+        allocations = true;
+        for (run = 0; run <= 9; run++)
+        for (int step = 0; step < 4; step++)
+        {
+            int variant = (run + step) % 4;
+            bool delete = variant >= 2, immediate = variant % 2 == 1;
+            string name = (delete ? "Delete" : "Update") + (immediate ? "Immediate" : "Auto") + "Close";
+            string sql = delete ? "DELETE FROM Entries WHERE Id = 7" : "UPDATE Entries SET Payload = 'changed' WHERE Id = 7";
+            File.Copy(input, path);
+            try
+            {
+                using (var copy = File.OpenWrite(path)) copy.Flush(true);
+                using (var db = Connect(path))
+                {
+                    db.Open();
+                    Measure(name, () =>
+                    {
+                        using (var tx = immediate ? db.BeginTransaction() : null)
+                        {
+                            using (var q = Query(db, sql, tx)) Check(q.ExecuteNonQuery() == 1);
+                            if (tx != null) Commit(tx);
+                        }
+                        db.Close();
+                    });
+                }
+                using (var db = Connect(path))
+                {
+                    db.Open();
+                    using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = 7"))
+                        Check((string)q.ExecuteScalar() == (delete ? null : "changed"));
+                    using (var q = Query(db, "SELECT COUNT(*) FROM Entries"))
+                        Check(Convert.ToInt32(q.ExecuteScalar()) == rows - (delete ? 1 : 0));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+    }
+
     static void MeasureCommit(DbConnection db, string name, string sql)
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
