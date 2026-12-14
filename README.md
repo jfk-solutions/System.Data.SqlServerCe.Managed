@@ -345,6 +345,8 @@ The managed provider raises InfoMessage once after a successful file replacement
 
 GetSchema() lists ten CE metadata collections. For example, `db.GetSchema("Columns", new string?[] { null, null, "Products" })` returns the columns of Products. Restrictions use exact case-insensitive matches. A null restriction leaves a field unrestricted. Provider metadata describes the CE 4 contract, including SQL types and syntax that remain on the roadmap.
 
+Use `reader.GetSchemaTable()` to inspect the columns returned by a query. Request `CommandBehavior.KeyInfo` for key and uniqueness flags. A result set requests these automatically. SQL CE can mark individual parts of composite keys even if the query omits other key columns. Include the entire key when generating updates. The [schema tests](tests/SchemaMetadataTests.cs) also cover projected aliases and unique columns with `MissingSchemaAction.AddWithKey`.
+
 ## Update a DataTable
 
 For single-table queries with a primary key, SqlCeCommandBuilder can generate commands for SqlCeDataAdapter.Update. The [adapter tests](tests/AdapterTests.cs) cover original NULL values, typed row events and detection of a conflicting update.

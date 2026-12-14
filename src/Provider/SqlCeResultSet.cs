@@ -184,6 +184,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         Bind(command, data, options);
         edit = null;
         table = data;
+        schemaTable = null;
         ResetReader();
     }
 

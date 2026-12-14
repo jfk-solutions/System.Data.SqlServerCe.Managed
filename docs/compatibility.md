@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The [reader schema comparison](../tests/SchemaMetadataTests.cs) checks 240 field descriptions across 15 queries with the default reader, KeyInfo, SchemaOnly with KeyInfo and a scrollable result set. It compares all 19 schema columns, the row state and the original IsKey value. Repeated calls to GetSchemaTable return the same invariant-culture table with read-only columns for the current result. The managed provider clears the cached schema on rebinding. In one CE 4 probe, changing the projection and reusing a result set returned the previous schema.
+
+The projection retains base column and table names across aliases, joins, grouping, derived tables and the first branch of a UNION. If the returned fields come from multiple base tables, they are read-only and KeyInfo reports false for key and uniqueness flags. A single-table projection without a reported key promotes its first unique field. Only that schema row changes from its original non-key state. Projected parts of composite unique indexes are marked as key fields even when the projection is incomplete.
+
 `CommandBehavior.SchemaOnly` accepts supported INSERT, UPDATE, DELETE and table or index DDL without applying the operation. For these commands CE 4 returns zero fields, a null schema table and -1 affected rows. DML still resolves table and column references. DDL can describe a statement whose target does not exist. Schema-only predicates can use missing parameter values without changing the parameter collection. The shared tests cover these cases and combinations of known and unknown behavior bits. Managed extensions such as view, trigger and savepoint commands still reject schema-only execution.
 
 [Reader state tests](../tests/ReaderStateTests.cs) compare forward SQL, scrollable and table-direct cursors with CE 4. A forward SQL reader throws `InvalidOperationException` on `HasRows`, even for empty results. Scrollable and table-direct cursors rewind when asked for `HasRows`. `NextResult()` returns false without discarding the current or remaining rows. A `SingleRow` reader retains the first record after subsequent calls to `Read()` return false.

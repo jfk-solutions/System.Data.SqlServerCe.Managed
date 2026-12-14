@@ -230,11 +230,14 @@ public class SqlCeDataReader : DbDataReader
         return (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;
     }
 
+    private protected DataTable? schemaTable;
+
     public override DataTable GetSchemaTable()
     {
         if (IsClosed) throw new InvalidOperationException();
         if (FieldCount == 0) return null!;
-        var schema = new DataTable("SchemaTable");
+        if (schemaTable != null) return schemaTable;
+        var schema = new DataTable("SchemaTable") { Locale = System.Globalization.CultureInfo.InvariantCulture };
         schema.Columns.Add("ColumnName", typeof(string));
         schema.Columns.Add("ColumnOrdinal", typeof(int));
         schema.Columns.Add("ColumnSize", typeof(int));
@@ -250,6 +253,16 @@ public class SqlCeDataReader : DbDataReader
         foreach (var key in new[] { "IsAliased", "IsExpression", "IsIdentity", "IsAutoIncrement",
                      "IsRowVersion", "IsLong", "IsReadOnly" })
             schema.Columns.Add(key, typeof(bool));
+        bool hasKey = false;
+        int firstUnique = -1;
+        string? source = null;
+        bool multipleTables = false;
+        foreach (DataColumn column in table.Columns)
+        {
+            if (column.ExtendedProperties["Origin"] is not ColumnOrigin origin) continue;
+            source ??= origin.Table;
+            if (!source.Equals(origin.Table, StringComparison.OrdinalIgnoreCase)) multipleTables = true;
+        }
         for (int i = 0; i < FieldCount; i++)
         {
             var c = Metadata(i);
@@ -262,16 +275,26 @@ public class SqlCeDataReader : DbDataReader
             };
             object precision = c.Code switch { CeType.Numeric => c.Precision, CeType.Money => 19, _ => DBNull.Value };
             object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
-            bool expression = table.TableName.Length == 0 || table.Columns[i].ExtendedProperties["Expression"] is true;
             string label = GetName(i);
             var properties = table.Columns[i].ExtendedProperties;
+            hasKey |= properties["IsKey"] is true;
+            if (firstUnique < 0 && properties["IsUnique"] is true) firstUnique = i;
+            var origin = properties["Origin"] as ColumnOrigin;
+            var field = origin?.Column ?? c;
+            bool expression = properties["Expression"] is true || origin == null && table.TableName.Length == 0;
+            bool identity = field.Identity != null && !multipleTables;
             schema.Rows.Add(label, i, size, precision, scale, properties["IsUnique"] ?? DBNull.Value,
-                properties["IsKey"] ?? DBNull.Value, c.Name,
-                expression ? "" : table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, c.Identity != null,
-                c.Identity != null, c.Code == CeType.RowVersion, c.Long, expression || c.Code == CeType.RowVersion || c.Identity != null || c.SystemColumn);
+                properties["IsKey"] ?? DBNull.Value, field.Name, expression ? "" : origin?.Table ?? table.TableName,
+                c.Type, field.Nullable, new SqlCeType(c.Code), label != field.Name, expression, identity,
+                identity, c.Code == CeType.RowVersion, c.Long,
+                multipleTables || expression || c.Code == CeType.RowVersion || identity || field.SystemColumn);
         }
         schema.AcceptChanges();
-        return schema;
+        // CE promotes only the first projected unique field. Its original
+        // IsKey remains false in the schema row's original version.
+        if (!hasKey && firstUnique >= 0) schema.Rows[firstUnique]["IsKey"] = true;
+        foreach (DataColumn column in schema.Columns) column.ReadOnly = true;
+        return schemaTable = schema;
     }
 
     public override Type GetProviderSpecificFieldType(int ordinal) => Metadata(ordinal).Code switch

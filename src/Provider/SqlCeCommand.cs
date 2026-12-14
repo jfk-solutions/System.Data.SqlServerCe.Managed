@@ -196,7 +196,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         var connection = ExecutionConnection;
         lock (connection.TransactionGate)
         {
-            var result = new Statement(this).Run(forResultSet: true).Result ?? throw new InvalidOperationException();
+            var result = new Statement(this).Run(CommandBehavior.KeyInfo, forResultSet: true).Result ?? throw new InvalidOperationException();
             if (resultSet == null) resultSet = new SqlCeResultSet(this, result, options);
             else resultSet.Rebind(this, result, options);
             resultSet.Attach(connection, this);

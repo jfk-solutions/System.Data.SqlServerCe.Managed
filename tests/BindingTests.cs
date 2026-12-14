@@ -53,8 +53,12 @@ static class BindingTests
         Check(events.SequenceEqual(new[] { ListChangedType.Reset, ListChangedType.ItemAdded,
             ListChangedType.ItemDeleted, ListChangedType.ItemAdded, ListChangedType.ItemDeleted }),
             "Binding notifications.");
+        var originalSchema = cursor.GetSchemaTable();
         cmd.CommandText = "SELECT Id FROM Ranks";
         cmd.ExecuteResultSet(ResultSetOptions.Scrollable, cursor);
+        var reboundSchema = cursor.GetSchemaTable();
+        Check(originalSchema.Rows.Count == 3 && reboundSchema.Rows.Count == 1 &&
+            (string)reboundSchema.Rows[0]["ColumnName"] == "Id", "Rebound cursor retained old metadata.");
         try { list.RemoveAt(0); throw new Exception("Stale binding accepted."); }
         catch (InvalidOperationException) { }
         using var read = cursor.ResultSetView;

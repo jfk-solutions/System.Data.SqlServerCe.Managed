@@ -2,16 +2,21 @@ using System.Collections;
 
 namespace System.Data.SqlServerCe;
 
+// Keep catalog identity separate from aliases, widened UNION types and the
+// nullable side of an outer join. Never retain a heap or row in the schema.
+internal sealed record ColumnOrigin(string Table, Column Column, int Ordinal);
+
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false, Func<object>? OuterValue = null);
+    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false, Func<object>? OuterValue = null, ColumnOrigin? Origin = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null);
 
     static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
         columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
-            db != null && db.LeadingKey(table ?? source, columns, i))).ToArray();
+            db != null && db.LeadingKey(table ?? source, columns, i),
+            Origin: table == null ? null : new ColumnOrigin(table, c, i))).ToArray();
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
@@ -796,6 +801,8 @@ internal sealed partial class Statement
                 if (origin["Expression"] is true) column.ExtendedProperties["Expression"] = true;
             }
             else column.ExtendedProperties["Column"] = c;
+            if (index >= 0 && (plan?.Keys ?? source.Fields)[index].Origin is { } originInfo)
+                column.ExtendedProperties["Origin"] = originInfo;
             if (collect != null && label.Length == 0) column.ExtendedProperties["Unnamed"] = true;
             indices.Add(index);
         }
@@ -921,13 +928,9 @@ internal sealed partial class Statement
         if (collect == null)
             (offset, limit) = ReadPaging(ordered, top, limit, query != null || derivedAlias != null,
                 query?.Existence == true && distinct && projection.Count == 0);
-        if (source.Heap != null)
-        {
-            result.TableName = source.Heap.Name;
-            if (behavior.HasFlag(CommandBehavior.KeyInfo) && !distinct)
-                db.DescribeKeys(source.Heap, result, indices);
-        }
+        if (source.Heap != null) result.TableName = source.Heap.Name;
         else if (source.Derived != null) result.TableName = source.Derived.TableName;
+        if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result, source.Heap);
         if (schemaOnly) return result;
         // A table-direct command always projects the complete base row.
         if (!forResultSet && source.Heap is { } indexed &&

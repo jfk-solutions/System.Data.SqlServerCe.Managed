@@ -179,22 +179,38 @@ internal sealed partial class Sdf
         return false;
     }
 
-    internal void DescribeKeys(Heap heap, DataTable result, List<int> projection)
+    internal void DescribeKeys(DataTable result, Heap? heap = null)
     {
-        var primary = new HashSet<int>();
-        var unique = new HashSet<int>();
-        foreach (var row in catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!)))
+        string? table = null;
+        bool mixed = false;
+        foreach (DataColumn column in result.Columns)
         {
-            if ((row[13] & 128) == 0) continue;
-            var parts = ReadParts(row, heap.Columns);
-            if (parts.Length == 1) unique.Add(parts[0].Ordinal);
-            if (Short(row, 59) == 1) primary.UnionWith(parts.Select(p => p.Ordinal));
+            if (column.ExtendedProperties["Origin"] is not ColumnOrigin origin) continue;
+            table ??= origin.Table;
+            mixed |= !Same(table, origin.Table);
         }
-        for (int i = 0; i < projection.Count; i++)
+        var keys = new HashSet<int>();
+        var unique = new HashSet<int>();
+        if (table != null && !mixed)
         {
-            var properties = result.Columns[i].ExtendedProperties;
-            properties["IsKey"] = primary.Contains(projection[i]);
-            properties["IsUnique"] = unique.Contains(projection[i]);
+            heap ??= Table(table, false, indexOnly: true);
+            foreach (var row in catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), table)))
+            {
+                if ((row[13] & 128) == 0) continue;
+                var parts = ReadParts(row, heap.Columns);
+                if (parts.Length == 1) unique.Add(parts[0].Ordinal);
+                // CE marks every projected part of a composite unique index
+                // as a key, even if another primary key is also projected.
+                if (parts.Length > 1 || Short(row, 59) == 1)
+                    foreach (var part in parts) keys.Add(part.Ordinal);
+            }
+        }
+        foreach (DataColumn column in result.Columns)
+        {
+            var properties = column.ExtendedProperties;
+            int ordinal = (properties["Origin"] as ColumnOrigin)?.Ordinal ?? -1;
+            properties["IsKey"] = keys.Contains(ordinal);
+            properties["IsUnique"] = unique.Contains(ordinal);
         }
     }
 

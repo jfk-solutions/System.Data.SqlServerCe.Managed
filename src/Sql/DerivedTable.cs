@@ -46,7 +46,8 @@ internal sealed partial class Statement
         if (position != end - 1) throw TokenError(position);
         position = after;
         var fields = table.Columns.Cast<DataColumn>().Select(c =>
-            new Field(alias, ((Column)c.ExtendedProperties["Column"]!) with { Name = c.ColumnName })).ToArray();
+            new Field(alias, ((Column)c.ExtendedProperties["Column"]!) with { Name = c.ColumnName },
+                Origin: c.ExtendedProperties["Origin"] as ColumnOrigin)).ToArray();
         // Capture the inner projection before the enclosing SELECT binds its own.
         var rows = lateral == null ? table.Rows.Cast<DataRow>().Select(r => r.ItemArray!)
             : lateral.Choices.Cast<object[]>();

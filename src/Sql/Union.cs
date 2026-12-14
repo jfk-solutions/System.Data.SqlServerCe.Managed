@@ -91,9 +91,12 @@ internal sealed partial class Statement
             var column = result.Columns.Add(first.Columns[i].ColumnName, types[i].Type);
             column.Caption = first.Columns[i].Caption;
             column.ExtendedProperties["Column"] = types[i];
+            if (first.Columns[i].ExtendedProperties["Origin"] is ColumnOrigin origin)
+                column.ExtendedProperties["Origin"] = origin;
             if (first.Columns[i].ExtendedProperties["Expression"] is true)
                 column.ExtendedProperties["Expression"] = true;
         }
+        if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result);
         if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
         bool ordered = Take("ORDER");
         if (ordered) rows = OrderUnion(rows, first, types, db.LatinSort);

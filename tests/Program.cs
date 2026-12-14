@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--schema", var schemaFile])
+{
+    SchemaMetadataTests.Compare(schemaFile);
+    return;
+}
+
 if (args is ["--readers"])
 {
     ReaderStateTests.Run();
@@ -82,6 +88,7 @@ if (args is not ["--after-native", _])
         if (args.Length == 0) RowVersionTests.Change(versions);
     }
     finally { if (args.Length == 0) File.Delete(versions); }
+    SchemaMetadataTests.Run();
     HyphenOrderTests.Run();
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
@@ -129,6 +136,7 @@ if (args is ["--after-native", var nativePath])
 {
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
     ApiMetadata.Compare(nativePath + ".api.txt");
+    SchemaMetadataTests.Compare(nativePath + ".schema.txt");
     EncryptionModeTests.Verify(nativePath + ".engine.sdf");
     EncryptionModeTests.Change(nativePath + ".engine-native.sdf");
     EncryptionModeTests.Verify(nativePath + ".engine-native.sdf");
