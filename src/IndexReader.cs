@@ -20,6 +20,8 @@ internal sealed partial class Sdf
         readonly List<byte[]> leaves;
         readonly int[] ends;
         readonly int start, end, total;
+        readonly int origin;
+        readonly IndexKeys keys;
         int next, cached = -1;
         bool missingSeek;
         internal bool Deleted { get; private set; }
@@ -54,6 +56,8 @@ internal sealed partial class Sdf
                 end = RangeEdge(end, true);
             }
             next = start;
+            origin = cursor.ExcludesNulls ? 0 : start;
+            keys = new IndexKeys(cursor.ExcludesNulls ? total : end - start, i => Key(origin + i));
         }
 
         int RangeEdge(int count, bool upper)
@@ -82,27 +86,30 @@ internal sealed partial class Sdf
 
         // A compressed slot inherits a prefix from its predecessor. Walk
         // backwards until all bytes needed for this particular key are known.
-        byte[] Key(int ordinal)
+        byte[] scratch = [];
+        ReadOnlySpan<byte> Key(int ordinal)
         {
             var (page, slot, count) = Locate(ordinal);
-            byte[]? key = null;
+            int size = 0;
             int missing = 0;
             for (int i = slot; i >= 0; i--)
             {
                 var (_, offset, limit, prefix) = IndexSlot(page, i, count, false);
                 int length = prefix + limit - offset;
                 if (length > Size || length < missing) throw new InvalidDataException("Invalid index prefix.");
-                if (key == null)
+                if (i == slot)
                 {
-                    key = new byte[length];
+                    if (prefix == 0) return page.AsSpan(offset, length);
+                    if (scratch.Length < length) scratch = new byte[Math.Max(512, length)];
+                    size = length;
                     missing = length;
                 }
                 if (prefix < missing)
                 {
-                    page.AsSpan(offset, missing - prefix).CopyTo(key.AsSpan(prefix));
+                    page.AsSpan(offset, missing - prefix).CopyTo(scratch.AsSpan(prefix));
                     missing = prefix;
                 }
-                if (missing == 0) return key;
+                if (missing == 0) return scratch.AsSpan(0, size);
             }
             throw new InvalidDataException("Missing index prefix.");
         }
@@ -156,7 +163,7 @@ internal sealed partial class Sdf
             while (lo < hi)
             {
                 int mid = lo + (hi - lo) / 2;
-                int cmp = Key(mid).AsSpan().SequenceCompareTo(key);
+                int cmp = Key(mid).SequenceCompareTo(key);
                 if (cmp < 0 || cmp == 0 && Bookmark(mid) < id) lo = mid + 1;
                 else hi = mid;
             }
@@ -168,12 +175,9 @@ internal sealed partial class Sdf
 
         internal bool Seek(DbSeekOptions mode, object[] values)
         {
-            int origin = cursor.ExcludesNulls ? 0 : start;
-            int count = cursor.ExcludesNulls ? total : end - start;
-            var keys = new IndexKeys(count, i => Key(origin + i));
             int found = origin + cursor.Find(keys, mode, values);
             if (found < (cursor.CanSeekBeforeStart ? 0 : start) || found >= end) return false;
-            if (transaction != null) anchor = (Key(found), Bookmark(found), true);
+            if (transaction != null) anchor = (Key(found).ToArray(), Bookmark(found), true);
             Deleted = false;
             next = found;
             return true;
@@ -192,7 +196,7 @@ internal sealed partial class Sdf
             int pointer = Pointer(next);
             var bytes = db.IndexedRecord(heap.IndexOwner!.Value, pointer);
             var values = heap.Decode(heap.ExpandOlderRow(bytes));
-            if (transaction != null) anchor = (Key(next), Bookmark(next), false);
+            if (transaction != null) anchor = (Key(next).ToArray(), Bookmark(next), false);
             next = single ? end : next + 1;
             return values;
         }

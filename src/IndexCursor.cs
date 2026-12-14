@@ -16,7 +16,9 @@ public enum DbSeekOptions
 
 internal sealed record KeyRange(DbRangeOptions Options, object[]? Start, object[]? End);
 
-internal readonly record struct IndexKeys(int Count, Func<int, byte[]> At);
+// Consume the span before requesting the next key. Compressed keys share scratch space.
+internal delegate ReadOnlySpan<byte> KeyAt(int ordinal);
+internal readonly record struct IndexKeys(int Count, KeyAt At);
 
 internal sealed class IndexCursor
 {
@@ -72,7 +74,7 @@ internal sealed class IndexCursor
     }
 
     // Use the writer's byte ordering, including descending key components.
-    void Append(List<byte> key, int index, object value, bool prefix)
+    byte[] Component(int index, object value, bool prefix)
     {
         var part = parts[index];
         var column = columns[part.Ordinal];
@@ -81,13 +83,13 @@ internal sealed class IndexCursor
             : Sdf.KeyPart(value, column);
         if (part.Descending)
             for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
-        key.AddRange(bytes);
+        return bytes;
     }
 
     byte[] Bound(object[] values, bool prefix)
     {
         if (values.Length > parts.Length) throw new InvalidOperationException("Too many parameters specified.");
-        var key = new List<byte>();
+        var key = values.Length == 1 && !prefix ? null : new List<byte>();
         for (int i = 0; i < values.Length; i++)
         {
             var column = columns[parts[i].Ordinal];
@@ -95,28 +97,30 @@ internal sealed class IndexCursor
             if (value is not DBNull && !column.Type.IsInstanceOfType(value))
                 value = column.Code == CeType.UniqueIdentifier ? Guid.Parse((string)value) :
                     Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
-            Append(key, i, value, prefix && i + 1 == values.Length);
+            var bytes = Component(i, value, prefix && i + 1 == values.Length);
+            if (key == null) return Sdf.StoredKey(bytes, parts.Length > 1);
+            key.AddRange(bytes);
         }
-        if (prefix && key.Count >= 512)
+        if (prefix && key!.Count >= 512)
             throw new SqlCeException(new SqlCeError(25129, -2147467259, "The prefix exceeds the index key limit.", ["", "", ""]));
-        return Sdf.StoredKey(key.ToArray(), prefix || values.Length < parts.Length);
+        return Sdf.StoredKey(key!.ToArray(), prefix || values.Length < parts.Length);
     }
 
     internal byte[] Key(object[] values)
     {
         var key = new List<byte>();
-        for (int i = 0; i < parts.Length; i++) Append(key, i, values[parts[i].Ordinal], false);
+        for (int i = 0; i < parts.Length; i++) key.AddRange(Component(i, values[parts[i].Ordinal], false));
         return Sdf.StoredKey(key.ToArray());
     }
 
-    static int Compare(byte[] key, byte[] bound) =>
-        key.AsSpan(0, Math.Min(key.Length, bound.Length)).SequenceCompareTo(bound);
+    static int Compare(ReadOnlySpan<byte> key, byte[] bound) =>
+        key[..Math.Min(key.Length, bound.Length)].SequenceCompareTo(bound);
 
     internal bool HasBounds => start != null || end != null || excludePart >= 0;
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 
-    internal int RangePosition(byte[] key)
+    internal int RangePosition(ReadOnlySpan<byte> key)
     {
         if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0)
         {
@@ -142,18 +146,20 @@ internal sealed class IndexCursor
     {
         byte[] key = Key(values);
         if (RangePosition(key) != 0) return -1;
-        return Edge(Keys(table), key, true);
+        return Edge(Keys(table), key, true, out _);
     }
 
     internal IndexKeys Keys(DataTable table) => new(table.Rows.Count, i => Stored(table.Rows[i]));
 
-    static int Edge(IndexKeys keys, byte[] bound, bool upper)
+    static int Edge(IndexKeys keys, byte[] bound, bool upper, out bool equal)
     {
+        equal = false;
         int lo = 0, hi = keys.Count;
         while (lo < hi)
         {
             int mid = lo + (hi - lo) / 2;
             int cmp = Compare(keys.At(mid), bound);
+            equal |= cmp == 0;
             if (cmp < 0 || upper && cmp == 0) lo = mid + 1;
             else hi = mid;
         }
@@ -165,16 +171,16 @@ internal sealed class IndexCursor
         if (!Enum.IsDefined(mode)) throw Invalid(27787, "Invalid DbSeekOptions.");
         if (values == null || values.Length == 0) throw Invalid(27786, "No key values were specified.");
         byte[] bound = Bound(values, false);
-        int first = Edge(keys, bound, false), after = Edge(keys, bound, true);
-        bool equal = first < after;
+        bool upper = mode is DbSeekOptions.LastEqual or DbSeekOptions.After or DbSeekOptions.AfterEqual;
+        int edge = Edge(keys, bound, upper, out bool equal);
         return mode switch
         {
-            DbSeekOptions.FirstEqual => equal ? first : -1,
-            DbSeekOptions.LastEqual => equal ? after - 1 : -1,
-            DbSeekOptions.After => after,
-            DbSeekOptions.AfterEqual => equal ? after - 1 : first,
-            DbSeekOptions.Before => first - 1,
-            DbSeekOptions.BeforeEqual => equal ? first : first - 1,
+            DbSeekOptions.FirstEqual => equal ? edge : -1,
+            DbSeekOptions.LastEqual => equal ? edge - 1 : -1,
+            DbSeekOptions.After => edge,
+            DbSeekOptions.AfterEqual => equal ? edge - 1 : edge,
+            DbSeekOptions.Before => edge - 1,
+            DbSeekOptions.BeforeEqual => equal ? edge : edge - 1,
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
     }

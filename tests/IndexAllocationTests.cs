@@ -64,6 +64,16 @@ internal static class IndexAllocationTests
                 if (q.ExecuteScalar() != null) throw new Exception("Point lookup saw rolled back row.");
             }
             using var direct = new SqlCeCommand("Payloads", db) { CommandType = CommandType.TableDirect, IndexName = "IX" };
+            using (var reader = direct.ExecuteReader())
+            {
+                object[] missing = [129];
+                if (reader.Seek(DbSeekOptions.FirstEqual, missing)) throw new Exception("Found missing key.");
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 500; i++)
+                    if (reader.Seek(DbSeekOptions.FirstEqual, missing)) throw new Exception("Found missing key.");
+                long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / 500;
+                if (bytes >= 256) throw new Exception($"Index seek allocated {bytes} bytes per miss.");
+            }
             foreach (bool transactional in new[] { false, true })
             using (var tx = transactional ? db.BeginTransaction() : null)
             foreach (bool bounded in new[] { false, true })
