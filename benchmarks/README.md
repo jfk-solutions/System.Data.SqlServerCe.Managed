@@ -148,6 +148,32 @@ dotnet build benchmarks/Providers -c Release -r win-arm64
 
 Removing empty result tables, using spans for parameter names and short records, and packing binary keys directly reduced cumulative calling-thread allocations by 70.9%.
 
+## Integer batch comparison
+
+[Paired workloads](batch-keys-x86.csv) on Windows ARM64 under x86 emulation, .NET 10.0.15. Each build ran the same one-million-row client after a 5,000-row warm-up. These medians cover one transaction with sequential integer keys and close.
+
+| Revision | Time (ms) | Caller allocated (MiB) | Observed private peak (MiB) | Observed working set peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| `c861560` | 3,342.78 | 878.38 | 207.88 | 283.06 |
+| `a0da18d` | 2,601.53 | 768.59 | 170.90 | 244.11 |
+
+To reproduce, build each revision in Release for win-x86 and run the following at the repository root.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-x86
+$exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
+& $exe Managed 1000000 $env:TEMP --memory
+& $exe Managed 1000000 $env:TEMP --allocations
+```
+
+The CSV joins the elapsed time from the allocation run with the three memory columns from the separate memory run by workload and run number. Each mode ran three iterations. The optimized build ran first. Timing and sampled process peaks can vary with GC scheduling. Compare these results within this experiment. The four-provider charts retain their original common baseline.
+
+### Applying RavenDB performance ideas
+
+- [GC-friendly data structures](https://ayende.com/blog/204260-a/high-performance-data-structures-design-optimizing-for-the-gc). A batch with one unique non-null int or bigint index now tracks the initial contiguous run with two bounds. After the first gap, additional keys go into a set of integers. This reduces object references without changing SDF key encoding. Composite and nullable keys retain the general comparison path. The measured gain applies to sequential inserts. Random keys still require storage proportional to row count.
+- [Clearing a set](https://ayende.com/blog/202469-c/optimizing-the-cost-of-clearing-a-set). The index builder and batch now reuse projection arrays, overwriting every requested slot before reading it. There is no need to clear unused slots. A bitmap indexed by arbitrary signed 64-bit keys would need a separate mapping. The small pending dictionary tracks constraints per row, so a versioned bitmap there would add complexity for little expected benefit.
+- [Making costs visible](https://ayende.com/blog/202467-c/making-the-costs-visible-then-fixing-them). The end-to-end results show an insert gain. Single-row deletes remained around 56 ms. Measure publication, validation and flushing separately before changing the commit path. The default immediate commit still verifies and replaces the file.
+
 ## Four-provider feature checks
 
 Use the same Windows prerequisites and original DLL directory as the SQL comparison. Run the following in PowerShell 7.

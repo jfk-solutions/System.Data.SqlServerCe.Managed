@@ -76,6 +76,10 @@ dotnet run --project tests -c Release</code></pre></div>
 </div>
 <div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
 <p id="time-note">At one million rows, 100 primary key queries took 7.15 ms with SQL CE Managed and 7.08 ms with Microsoft SQL CE 4. The default immediate commit still writes and verifies the whole file.</p>
+<details><summary>Newer managed insert test · one million rows</summary>
+<p>In a separate comparison, tracking consecutive integer keys as a range and reusing index buffers reduced insert time from 3.34 to 2.60 seconds. Calling-thread allocations fell from 878 to 769 MiB. The charts above use the earlier four-provider run.</p>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#integer-batch-comparison">Results and method ↗</a></div>
+</details>
 <details><summary>Faster commits on isolated copies · experimental</summary>
 <p>In a separate one-million-row run, an update took <strong>3.01 ms</strong> and a delete took <strong>2.05 ms</strong> with exclusive shadow commits. At the same size, the default times were 54.11 ms and 53.63 ms respectively. Both tests include the immediate commit.</p>
 <p>The optional path writes free pages, flushes them, then switches the header and flushes again. It requires exclusive access. A power loss can tear the header and require repair or restoration from backup.</p>
