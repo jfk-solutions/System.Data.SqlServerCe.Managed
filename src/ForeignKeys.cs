@@ -17,7 +17,7 @@ internal sealed partial class Sdf
         if (key.Columns.Count != key.Targets.Count || key.Columns.Count is < 1 or > 16)
             throw new ArgumentException("Foreign key column count mismatch.");
         string name = key.Name ?? $"FK__{table}__{++objectId:X16}";
-        if (name.Length > 128 || catalog.Any(r => Short(r, 15) == 8 && Same(Name(r, 1), name)))
+        if (name.Length > 128 || catalog.Any(r => Short(r, 15) == 8 && Same(Name(r, 0), table) && Same(Name(r, 1), name)))
             throw new ArgumentException("Invalid or duplicate constraint name.");
 
         if (self && (key.Delete != ReferenceAction.NoAction || key.Update != ReferenceAction.NoAction))
@@ -34,7 +34,8 @@ internal sealed partial class Sdf
         var target = key.Targets.Select(parent.Index).ToArray();
         var index = parent.Indexes.FirstOrDefault(ix => ix.Unique &&
             ix.Parts.Select(p => p.Ordinal).SequenceEqual(target)) ??
-            throw new ArgumentException("The referenced columns require a unique key.");
+            throw new SqlCeException(new SqlCeError(28599, -2147467259,
+                $"The referenced table must have a primary or candidate key. [ FK Name = {name} ]", [name, "", ""]));
         var record = CatalogRecord(table, name);
         AppendCatalogText(ref record, 6, index.Name);
         AppendCatalogText(ref record, 7, index.Table);
@@ -55,7 +56,8 @@ internal sealed partial class Sdf
         {
             int id = columns.FindIndex(c => Same(c.Name, key.Columns[i]));
             if (id < 0 || columns[id].Code != parent.Columns[target[i]].Code)
-                throw new ArgumentException("Foreign key type mismatch.");
+                throw new SqlCeException(new SqlCeError(25084, -2147467259,
+                    "The data types of the columns in the relationship do not match.", ["", "", ""]));
             int offset = parts + 20 * i;
             WriteInt32LittleEndian(record.AsSpan(offset), id | (int)columns[id].Code << 14);
             WriteInt32LittleEndian(record.AsSpan(offset + 8), 0x30001);

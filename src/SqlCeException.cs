@@ -55,8 +55,8 @@ public class SqlCeException : DbException
         string.Join("; ", Errors.Cast<SqlCeError>().Select(e => e.Message));
     public override string Source => Errors[0].Source;
 
-    internal static SqlCeException Duplicate(string table, string index) => new(new SqlCeError(
-        25016, -2147217873, "A duplicate value cannot be inserted into a unique index. " +
+    internal static SqlCeException Duplicate(string table, string index, int hresult = -2147217873) => new(new SqlCeError(
+        25016, hresult, "A duplicate value cannot be inserted into a unique index. " +
         $"[ Table name = {table},Constraint name = {index} ]", [table, index, ""]));
 }
 

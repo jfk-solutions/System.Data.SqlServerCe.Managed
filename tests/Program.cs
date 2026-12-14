@@ -76,6 +76,9 @@ if (args is ["--after-native", var nativePath])
     DeepIndexTests.Collapse(nativePath + ".deep.sdf");
     DeepIndexTests.Change(nativePath + ".deep-native.sdf");
     CatalogPrefixTests.Verify(nativePath + ".prefix.sdf");
+    AlterConstraintTests.Verify(nativePath + ".keys.sdf");
+    AlterConstraintTests.Change(nativePath + ".keys-native.sdf");
+    AlterConstraintTests.Verify(nativePath + ".keys-native.sdf");
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
@@ -239,6 +242,18 @@ finally { if (args.Length == 0) File.Delete(deepPath); }
 string prefixPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".prefix.sdf";
 try { CatalogPrefixTests.Create(prefixPath); }
 finally { if (args.Length == 0) File.Delete(prefixPath); }
+
+string keyPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".keys.sdf";
+try
+{
+    AlterConstraintTests.Create(keyPath);
+    if (args.Length == 0)
+    {
+        AlterConstraintTests.Change(keyPath);
+        AlterConstraintTests.Verify(keyPath);
+    }
+}
+finally { if (args.Length == 0) File.Delete(keyPath); }
 
 string copied = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".copy.sdf";
 try { InsertSelectTests.Create(copied); }

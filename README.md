@@ -210,6 +210,17 @@ The [relationship query](tests/Relationships.sql) demonstrates discovery through
 
 CREATE TABLE currently supports simple column declarations with explicit nullability, printable ASCII identifiers, supported Latin identifiers for German and US English databases, and multi-page catalogs. The writer compresses common key prefixes on catalog and user index pages. For encoded keys of 512 bytes or more, CE stores 508 bytes and a checksum. Distinct long values can therefore compare equal in an index, including for uniqueness and foreign key checks. See [storage notes](docs/storage.md). Inline and table-level PRIMARY KEY and UNIQUE constraints support integer, GUID, binary, floating-point, money, datetime, numeric, bit and supported text keys in multi-level trees. Standalone indexes support the same key types and per-column ASC and DESC ordering. Use `CREATE INDEX IX_Order ON Items (Qty DESC, Id ASC)`, `CREATE UNIQUE INDEX UX_Id ON Items (Id)` or `DROP INDEX Items.IX_Order`. Compact preserves supported standalone indexes. Table-level foreign keys support NO ACTION, CASCADE, SET NULL and SET DEFAULT for both ON UPDATE and ON DELETE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Adding a required column to a populated table requires a non-null default. Self references support NO ACTION. CE rejects cascading self references and multiple cascade paths.
 
+Use ALTER TABLE to add a primary, unique or foreign key to an existing table. Every column in a new primary key must already be declared NOT NULL. The engine checks existing rows before applying the statement. Drop referencing foreign keys before removing a referenced key.
+
+```sql
+ALTER TABLE Parents ADD CONSTRAINT PK_Parents PRIMARY KEY (Id)
+ALTER TABLE Parents ADD CONSTRAINT UX_Pair UNIQUE (Grp, Seq)
+ALTER TABLE Children ADD CONSTRAINT FK_Ref FOREIGN KEY (RefId) REFERENCES Parents(Id)
+ALTER TABLE Children DROP CONSTRAINT FK_Ref
+```
+
+Execute each line as a separate command. Removing a primary key used for change tracking and dropping default constraints are unsupported.
+
 Schema changes participate in explicit transactions. Assign the transaction to every command. This example discards both the new column and its index.
 
 ```csharp

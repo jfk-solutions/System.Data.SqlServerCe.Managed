@@ -14,11 +14,17 @@ internal sealed partial class Sdf
         var heap = Table(table, true, pointers);
         int objectId = Int(pages[0], 24);
         string name = Name(catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), table)), 1);
+        if (definition.Constraint) ValidateNewKey(name, heap, definition);
+        int descriptor = catalog.Count;
         AddKey(name, heap.Columns.ToList(), definition, heap.Indexes.Length, ref objectId);
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
-        heap.Indexes = [ReadIndex(catalog[^1], heap.Columns)];
-        RebuildIndexes(heap, pointers);
+        heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
+        try { RebuildIndexes(heap, pointers); }
+        catch (SqlCeException error) when (definition.Constraint && error.NativeError == 25016)
+        {
+            throw SqlCeException.Duplicate(name, heap.Indexes[0].Name, -2147467259);
+        }
         SaveCatalog(objectId);
     }
 
@@ -41,6 +47,11 @@ internal sealed partial class Sdf
             (Int(r, 61) == 2 ? Same(Name(r, 7), table) && Same(Name(r, 6), name)
                              : Int(r, 61) is 0 or 1 && Same(Name(r, 0), table) && Same(Name(r, 5), name))))
             throw new InvalidOperationException("The index is required by a constraint.");
+        RemoveIndex(table, heap, index, row);
+    }
+
+    void RemoveIndex(string table, Heap heap, TableIndex index, byte[] row)
+    {
         SavePreviousCounts(heap.Root!);
         int start = DistinctOffset(index);
         int end = 392 + heap.Indexes.Length * 4;
@@ -61,8 +72,8 @@ internal sealed partial class Sdf
         var prefix = key.Primary ? "PK" : "UQ";
         string name = key.Name ?? $"{prefix}__{table}__{++objectId:X16}";
         if (name.Length is 0 or > 128 || catalog.Any(r =>
-            (Short(r, 15) == 2 && Same(Name(r, 0), table) || key.Constraint && Short(r, 15) == 8) &&
-            Same(Name(r, 1), name)))
+            (Short(r, 15) == 2 || key.Constraint && Short(r, 15) == 8) &&
+            Same(Name(r, 0), table) && Same(Name(r, 1), name)))
             throw new ArgumentException("Invalid or duplicate index or constraint name.");
         if (key.Columns.Count is < 1 or > 16 ||
             key.Columns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != key.Columns.Count)

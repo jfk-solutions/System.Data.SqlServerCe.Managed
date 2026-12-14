@@ -354,7 +354,7 @@ internal sealed partial class Statement
         if (column != null) return new(name, primary, [column]);
         Require("(");
         var columns = Names();
-        Require(")");
+        if (!Take(")")) throw TokenError(position);
         return new(name, primary, columns);
     }
 
@@ -396,6 +396,18 @@ internal sealed partial class Statement
     {
         Require("TABLE");
         string table = Identifier();
+        if (alter && Take("DROP"))
+        {
+            Require("CONSTRAINT");
+            string constraint = Identifier();
+            Take(";");
+            if (position != tokens.Count) throw Syntax();
+            using var drop = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
+            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            snapshot.DropConstraint(table, constraint);
+            connection.Apply(snapshot);
+            return;
+        }
         Require(alter ? "ADD" : "(");
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
@@ -449,8 +461,11 @@ internal sealed partial class Statement
         var db = connection.Snapshot(command.EffectiveTransaction, true);
         if (alter)
         {
-            if (keys.Count != 0 || references.Count != 0) throw Syntax();
-            db.AppendColumns(table, columns);
+            // All additions share the private statement snapshot. Publish
+            // only after the final key has validated the existing rows.
+            if (columns.Count != 0) db.AppendColumns(table, columns);
+            foreach (var key in keys) db.CreateIndex(table, key);
+            foreach (var reference in references) db.CreateForeignKey(table, reference);
         }
         else db.CreateTable(table, columns, keys, references);
         connection.Apply(db);
