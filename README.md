@@ -495,15 +495,18 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.
 
-In the [14 December 2026 full comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49326194763) at `beed354`, the managed provider passed **all 10,919 cases that passed on Microsoft SQL CE 4**. All 11,054 outcomes matched, including skips and shared failures. The comparison CSV was byte-for-byte identical to the [earlier run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49310598552) at `9be950c`, so the same [fixture breakdown](docs/linq2db-9be950c.csv) applies.
+In the [14 December 2026 full comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49379511704) at `6968dc5`, the managed provider passed **all 10,919 cases that passed on Microsoft SQL CE 4**. Of 11,054 outcomes, 11,052 matched exactly. The two differences were the direct and service versions of `FullJoinCondition_Regression`. The managed FULL OUTER JOIN satisfied the assertion. The upstream [ActiveIssue wrapper](https://github.com/linq2db/linq2db/blob/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Base/Attributes/ActiveIssueAttribute.cs) reports unexpected successes as failures.
 
-| Microsoft SQL CE 4 | Managed | Cases |
+| Microsoft SQL CE 4 | Managed TRX | Cases |
 | --- | --- | ---: |
 | Passed | Passed | 10,919 |
-| Skipped | Skipped | 129 |
+| Skipped | Skipped | 127 |
+| Skipped | Failed with ActiveIssue pass message | 2 |
 | Failed | Failed | 6 |
 
-Both reports include 11,053 discovered cases plus one explicit mapper benchmark marked skipped. The six shared failures belong to `SelectQueryOptimizationTests`. The suite includes provider-independent tests. Matching outcomes do not establish full SQL or SDF compatibility. The [earlier comparison](docs/linq2db-6aee398.csv) recorded 467 differences.
+The [strict comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49349368731) fails on both differences. The second run enabled `-AllowActiveIssuePasses`. This optional setting accepts only a single Microsoft skip paired with a single managed failure carrying the upstream unexpected-pass diagnostic. Both raw outcomes and `Match=False` remain in the CSV alongside `ActiveIssuePass=True`.
+
+Each run includes 11,053 discovered cases plus one explicit mapper benchmark marked skipped. The six shared failures belong to `SelectQueryOptimizationTests`. The suite includes provider-independent tests. Matching outcomes do not establish full SQL or SDF compatibility. The [earlier comparison](docs/linq2db-6aee398.csv) recorded 467 differences.
 
 For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, an x64 .NET 10 host and the Microsoft 4.0.8876.1 provider with its native dependencies.
 
@@ -513,7 +516,7 @@ For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, a
 
 After the full run, a separate `-Suite BulkCopy` comparison matched all 138 outcomes including database creation. Both providers passed 130 cases and skipped the same eight. The changes cover `ALTER TABLE ... ALTER COLUMN ... IDENTITY(seed, increment)` and the SQL CE parse error for `INSERT ... DEFAULT VALUES`. Rolling back the alteration restores the previous sequence, including any values consumed before the alteration.
 
-The `-Suite Joins` comparison covers database creation, joins, right joins, concatenation and unions. All 658 outcomes matched the Microsoft baseline after the query changes, with 653 passes and five skips. The broader `-Suite Queries` selection includes those cases plus select queries, filters, predicates and updates from query sources. At `9f5a17b`, 1,199 passed and nine were skipped, matching the saved Microsoft results across all 1,208 cases. This closes 206 differences from the full run in those fixtures. The counts include tests that expect a SQL CE error, such as a scalar subquery in an update assignment. These targeted runs share setup cases and do not replace the full run.
+The `-Suite Joins` comparison covers database creation, joins, right joins, concatenation and unions. Before adding FULL OUTER JOIN, all 658 outcomes matched the Microsoft baseline with 653 passes and five skips. The broader `-Suite Queries` selection includes those cases plus select queries, filters, predicates and updates from query sources. At `9f5a17b`, 1,199 passed and nine were skipped, matching the saved Microsoft results across all 1,208 cases. This closes 206 differences from the full run in those fixtures. The counts include tests that expect a SQL CE error, such as a scalar subquery in an update assignment. These targeted runs share setup cases and do not replace the full run.
 
 Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
