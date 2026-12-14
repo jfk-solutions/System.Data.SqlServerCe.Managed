@@ -65,12 +65,13 @@ dotnet run --project tests -c Release</code></pre></div>
 <span>Scan <b id="scan-rate"></b> rows/s</span>
 </div>
 <div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
-<p>At one million rows, SQL CE Managed took 5.00 s to insert the rows and 249 ms to scan them. Both SQLite providers inserted faster. A single managed update took 691 ms including commit, which writes the entire file.</p>
+<p>At one million rows, 100 primary key queries took 7.26 ms with SQL CE Managed and 7.94 ms with Microsoft SQL CE 4. Both SQLite providers finished in under 5 ms. Opening the managed database took 81 ms. A one-row update or delete still takes about 100 ms because an immediate commit writes and verifies the entire file.</p>
 <details><summary>Test setup and timing</summary>
-<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/beed354">beed354</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/f19cd27">f19cd27</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>Compared with the <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/beed354/docs/providers-x86.csv">previous measurements</a>, managed open time fell from 174 to 81 ms, lookup time from 34.82 to 7.26 ms, update time from 691 to 97 ms and delete time from 757 to 100 ms at one million rows. The default 4 MiB cache can now use up to 64 MiB of additional <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">private paging space</a> per database.</p>
 <p>Each provider warmed up on 5,000 rows before three timed runs on fresh files at each size. Insert time includes preparation, one transaction and closing the connection. Scans verify every key and value. Rates divide the selected row count by the median time. Each chart has its own scale. The processes use different runtimes and storage engines. These timings apply to this machine and workload.</p>
 </details>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/beed354/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=beed354" download>All 432 measurements ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/f19cd27/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=f19cd27" download>All 432 measurements ↓ CSV</a></div>
 <details class="legacy"><summary>More SQL CE tests · ARM64 managed vs. x86 Microsoft</summary>
 <p>Median time per workload on Windows ARM64. Shorter bars are faster. Each pair uses its own scale.</p>
 <div class="charts">
