@@ -105,6 +105,17 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     };
 
 
+    internal string ExpandedDataSource()
+    {
+        const string prefix = "|DataDirectory|";
+        string value = DataSource;
+        if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return value;
+        string? root = AppDomain.CurrentDomain.GetData("DataDirectory") as string;
+        if (string.IsNullOrEmpty(root)) root = AppContext.BaseDirectory;
+        string relative = value[prefix.Length..].TrimStart('\\', '/');
+        return Path.Combine(root, relative.Replace('\\', Path.DirectorySeparatorChar));
+    }
+
     internal void ValidateStorageOptions()
     {
         if (Password.Length > 40 || Password.Contains('\0')) throw new ArgumentException("Invalid password length or character.");

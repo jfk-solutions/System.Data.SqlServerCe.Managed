@@ -13,6 +13,7 @@ Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 FileAccessTests.Run();
+DataDirectoryTests.Run();
 SharedFileTests.Run();
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();

@@ -28,6 +28,7 @@ public sealed class SqlCeEngine : IDisposable
         options.ValidateStorageOptions();
         if (string.IsNullOrEmpty(options.DataSource))
             throw new InvalidOperationException("Data Source is required.");
+        options.DataSource = options.ExpandedDataSource();
         return options;
     }
 
@@ -94,6 +95,7 @@ public sealed class SqlCeEngine : IDisposable
         var source = Options();
         var destination = connectionString == null ? source : new SqlCeConnectionStringBuilder(connectionString);
         if (destination.DataSource.Length == 0) destination.DataSource = source.DataSource;
+        else if (destination != source) destination.DataSource = destination.ExpandedDataSource();
         destination.ValidateStorageOptions();
         CheckWritable(destination);
         string target = Path.GetFullPath(destination.DataSource);

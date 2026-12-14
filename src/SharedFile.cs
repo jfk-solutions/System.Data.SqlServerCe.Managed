@@ -86,7 +86,7 @@ public sealed partial class SqlCeConnection
 
     Session Attach()
     {
-        target = Path.GetFullPath(path);
+        target = Path.GetFullPath(settings.ExpandedDataSource());
         string mode = settings.FileMode;
         while (true)
         {

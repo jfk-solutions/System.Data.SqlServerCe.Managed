@@ -49,3 +49,7 @@ The test packs the project, inspects the archive and assembly metadata, copies t
 The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. A .NET 10 host has run the [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
 
 To roll back, close the test application, restore the original dependencies and deploy the original binaries with the untouched database backup. Preserve any changed test files separately for comparison. Replacing the assembly does not reverse database changes.
+
+## Data directory
+
+Set `AppDomain.CurrentDomain.SetData("DataDirectory", directory)` before opening a connection or running an engine operation. A leading `|DataDirectory|` in the data source resolves against this directory, falling back to the application base directory. The connection's public `DataSource` retains the token. Use relative paths after the token. The managed provider accepts either slash direction on all hosts. The token does not restrict access to that directory.

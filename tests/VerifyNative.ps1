@@ -6,6 +6,9 @@ param(
 $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
+Add-Type -Path "$PSScriptRoot/DataDirectoryTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[DataDirectoryTests]::Run()
 $connectionString = "Data Source=$( (Resolve-Path $Database).Path )"
 $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
 $connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString
