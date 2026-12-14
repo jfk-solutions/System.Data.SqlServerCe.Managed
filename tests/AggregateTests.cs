@@ -107,6 +107,36 @@ public static class AggregateTests
                 q.CommandText = "SELECT SUM(ALL I), COUNT(ALL I) FROM Totals";
                 using (var r = q.ExecuteReader())
                     Check(r.Read() && r.GetInt32(0) == -2 && r.GetInt32(1) == 4, "Explicit ALL aggregates.");
+                q.CommandText = "SELECT I%2 AS Bucket, COUNT(*) AS C FROM Totals x GROUP BY (x.I%2) ORDER BY I%2";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.IsDBNull(0) && r.GetInt32(1) == 1 &&
+                        r.Read() && r.GetInt32(0) == -1 && r.GetInt32(1) == 1 &&
+                        r.Read() && r.GetInt32(0) == 0 && r.GetInt32(1) == 2 &&
+                        r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == 1 && !r.Read(),
+                        "Qualified grouping expression with repeated and null values.");
+                q.CommandText = "SELECT UPPER(t.G) AS Label, I%2 AS Bucket, SUM(I) AS Total FROM Totals t " +
+                    "GROUP BY UPPER([G]), t.I%2 HAVING UPPER(G) = 'A' AND I%2 >= 0 ORDER BY Total DESC";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetString(0) == "A" && r.GetInt32(1) == 0 && r.GetInt32(2) == 4 &&
+                        r.Read() && r.GetString(0) == "A" && r.GetInt32(1) == 1 && r.GetInt32(2) == 1 && !r.Read(),
+                        "Multiple expression keys with HAVING.");
+                q.CommandText = "SELECT COUNT(*) FROM Totals GROUP BY LEN(G) HAVING 1=LEN(G)";
+                Check(object.Equals(q.ExecuteScalar(), 4), "Expression key on the right of HAVING.");
+                q.CommandText = "SELECT I+1 AS K, COUNT(*) FROM Totals GROUP BY I,I ORDER BY K DESC";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetInt32(0) == 3 && r.GetInt32(1) == 2, "Repeated column key.");
+                Error(q, "SELECT I FROM Totals GROUP BY I%2", 25515);
+                Error(q, "SELECT (I%2)+3 FROM Totals GROUP BY I%2", 25515);
+                Error(q, "SELECT I+1 FROM Totals GROUP BY 1+I", 25515);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY G HAVING I>1", 25517);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY G ORDER BY I", 25518);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY SUM(I)", 25519);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY 1+1", 25552);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY G ORDER BY LEN(MAX(G))", 25520);
+                q.Parameters.AddWithValue("@offset", 1);
+                Error(q, "SELECT I+@offset FROM Totals GROUP BY I+@offset", 25515);
+                Error(q, "SELECT COUNT(*) FROM Totals GROUP BY @offset", 25552);
+                q.Parameters.Clear();
                 Error(q, "SELECT SUM(MAX(I)) FROM Totals", 25516);
                 Error(q, "SELECT SUM(I) FROM Totals WHERE SUM(I)>0", 25525);
                 Error(q, "SELECT LEN(G), SUM(I) FROM Totals", 25515);

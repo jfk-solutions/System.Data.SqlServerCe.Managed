@@ -287,11 +287,11 @@ internal sealed partial class Statement
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
         if (HasArithmetic || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
-            return ReadScalar()(fields, plan).Read;
+            return BindScalar(ReadScalar(), fields, plan).Read;
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
-            int index = Resolve(fields, ReadReference());
+            int index = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
             return row => row[index];
         }
         object value = Value(column);
@@ -356,13 +356,13 @@ internal sealed partial class Statement
         Column column;
         if (IsScalar && (tokens[position] != "?" || HasArithmetic))
         {
-            var bound = ReadScalar()(fields, plan);
+            var bound = BindScalar(ReadScalar(), fields, plan);
             read = bound.Read;
             column = bound.Column with { LatinSort = db.LatinSort };
         }
         else
         {
-            int i = Resolve(fields, ReadReference());
+            int i = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
             column = fields[i].Column;
             read = row => row[i];
         }
@@ -468,18 +468,18 @@ internal sealed partial class Statement
             result.Columns.Add(alias ?? c.Name, c.Type).ExtendedProperties["Column"] = c;
             indices.Add(index);
         }
-        var keys = new List<int>();
+        var keys = new List<GroupKey>();
         if (Take("GROUP"))
         {
             Require("BY");
-            do keys.Add(Resolve(source.Fields, ReadReference())); while (Take(","));
+            do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
         var plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
         foreach (var (item, alias, compute) in projection)
         {
             if (compute != null)
             {
-                var bound = compute(plan?.Keys ?? source.Fields, plan);
+                var bound = BindScalar(compute, plan?.Keys ?? source.Fields, plan);
                 int slot = -1 - computed.Count;
                 computed.Add(slot, bound.Read);
                 Add(slot, bound.Column, alias);
@@ -509,9 +509,11 @@ internal sealed partial class Statement
             rows = plan.Evaluate(rows);
             if (Take("HAVING"))
             {
+                plan.Clause = GroupClause.Having;
                 var having = Expression(db, plan.Keys, depth, plan);
                 rows = rows.Where(row => having(row.Values) == true);
             }
+            plan.Clause = GroupClause.Order;
             source = new(plan.Keys, rows, null);
             if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
@@ -522,18 +524,24 @@ internal sealed partial class Statement
             IOrderedEnumerable<Row>? sorted = null;
             do
             {
-                if (position < tokens.Count && char.IsDigit(tokens[position][0]))
+                if (position < tokens.Count && char.IsDigit(tokens[position][0]) && !HasArithmetic)
                     throw new SqlCeException(new SqlCeError(25547, -2147217900,
                         "ORDER BY <column number> not supported.", ["", "", ""]));
-                if (IsAggregate) throw new SqlCeException(new SqlCeError(25520, -2147217900,
-                    "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
                 Func<object[], object> read;
-                if (IsScalar) read = ReadScalar()(source.Fields).Read;
+                if (IsScalar)
+                {
+                    int before = aggregateCount;
+                    var order = ReadScalar();
+                    if (aggregateCount != before)
+                        throw new SqlCeException(new SqlCeError(25520, -2147217900,
+                            "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
+                    read = BindScalar(order, source.Fields, plan).Read;
+                }
                 else
                 {
                     var item = ReadReference();
                     int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
-                    read = Reader(alias < 0 ? Resolve(source.Fields, item) : indices[alias]);
+                    read = Reader(alias < 0 ? plan?.Key(item) ?? Resolve(source.Fields, item) : indices[alias]);
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");

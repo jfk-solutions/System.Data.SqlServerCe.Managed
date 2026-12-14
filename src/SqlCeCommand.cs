@@ -496,7 +496,7 @@ internal sealed partial class Statement
                 else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                          tokens[position][0] is '@' or '?')
                     changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
-                else changes.Add(i, AssignmentValue(ReadScalar(1)([]).Read([]), heap.Columns[i]));
+                else changes.Add(i, AssignmentValue(BindScalar(ReadScalar(1), []).Read([]), heap.Columns[i]));
             }
             Require(")");
         }
@@ -515,7 +515,7 @@ internal sealed partial class Statement
                 if (Take("DEFAULT")) assignments.Add(i, _ => DefaultValue(column));
                 else
                 {
-                    var expression = ReadScalar(1)(fields);
+                    var expression = BindScalar(ReadScalar(1), fields);
                     assignments.Add(i, row => AssignmentValue(expression.Read(row), column));
                 }
             } while (Take(","));

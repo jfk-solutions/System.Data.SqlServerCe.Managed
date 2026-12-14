@@ -6,7 +6,29 @@ internal sealed partial class Statement
 {
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
-    delegate BoundScalar Scalar(Field[] fields, GroupPlan? plan = null);
+    sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
+        Literal? Constant = null, bool Parameter = false)
+    {
+        internal bool Matches(Scalar other, Field[] input)
+        {
+            if (Op != other.Op || Arguments.Length != other.Arguments.Length) return false;
+            if (Field is { } reference)
+                return other.Field is { } candidate && Resolve(input, reference) == Resolve(input, candidate);
+            // Separate occurrences of the same named parameter are distinct in CE grouping expressions.
+            if (Parameter || other.Parameter) return false;
+            if (Constant != other.Constant) return false;
+            for (int i = 0; i < Arguments.Length; i++)
+                if (!Arguments[i].Matches(other.Arguments[i], input)) return false;
+            return true;
+        }
+
+        internal bool HasColumn(Field[] input) => Field is { } reference
+            ? input[Resolve(input, reference)].Scope == 0 : Arguments.Any(a => a.HasColumn(input));
+
+        internal bool IsConstant => Field == null && Op is not ("GETDATE" or "NEWID")
+            && Arguments.All(a => a.IsConstant);
+    }
+
     sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
@@ -44,7 +66,7 @@ internal sealed partial class Statement
         {
             string sign = Next();
             var argument = ReadScalar(depth + 1, 2);
-            expression = (fields, plan) => Unary(sign, argument(fields, plan));
+            expression = new(sign, [argument]);
         }
         else expression = ScalarAtom(depth, unsigned);
         int operations = 0;
@@ -57,7 +79,7 @@ internal sealed partial class Statement
             if (!attached) position++;
             var left = expression;
             var right = ReadScalar(depth + 1, Priority(op), attached);
-            expression = (fields, plan) => Arithmetic(op, left(fields, plan), right(fields, plan));
+            expression = new(op, [left, right]);
         }
         return expression;
     }
@@ -81,19 +103,12 @@ internal sealed partial class Statement
                 double => (CeType.Float, 8), float => (CeType.Real, 4), DBNull => (CeType.VarBinary, 0),
                 _ => throw Syntax()
             };
-            return (_, _) => new(new("", type.Item1, type.Item2, 0, true), _ => value, true);
+            return new("value", [], Constant: new(new("", type.Item1, type.Item2, 0, true), value), Parameter: true);
         }
         if (ScalarLiteral(unsigned) is { } literal)
-            return (_, _) => new(literal.Type with { Nullable = true }, _ => literal.Value);
+            return new("value", [], Constant: literal);
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(")
-        {
-            var reference = ReadReference();
-            return (fields, plan) =>
-            {
-                int index = plan?.Key(reference) ?? Resolve(fields, reference);
-                return new(fields[index].Column, row => row[index]);
-            };
-        }
+            return new("field", [], Field: ReadReference());
 
         bool aggregate = IsAggregate;
         string name = Next().ToUpperInvariant();
@@ -108,8 +123,7 @@ internal sealed partial class Statement
             if (aggregateCount != current)
                 throw new SqlCeException(new SqlCeError(25516, -2147217900,
                     "Nested aggregate expressions are not allowed.", ["", "", ""]));
-            return (_, plan) => (plan ?? throw new SqlCeException(new SqlCeError(25525, -2147217900,
-                "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]))).Bind(name, argument);
+            return new(name, argument == null ? [] : [argument]);
         }
         var arguments = new List<Scalar>();
         if (!Take(")"))
@@ -136,7 +150,31 @@ internal sealed partial class Statement
             error.NumericErrorParameters[1] = max;
             throw new SqlCeException(error);
         }
-        return (fields, plan) => BindFunction(name, arguments.Select(a => a(fields, plan)).ToArray());
+        return new(name, arguments.ToArray());
+    }
+
+    BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
+    {
+        if (expression.Constant is { } literal)
+            return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter);
+        if (expression.Field is { } reference)
+        {
+            int index = plan?.Key(reference) ?? Resolve(fields, reference);
+            return new(fields[index].Column, row => row[index]);
+        }
+        if (root && plan?.Match(expression) is { } key) return key;
+        string op = expression.Op;
+        var args = expression.Arguments;
+        if (op is "COUNT" or "MIN" or "MAX" or "SUM" or "AVG")
+        {
+            if (plan == null) throw new SqlCeException(new SqlCeError(25525, -2147217900,
+                "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]));
+            return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input));
+        }
+        BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false);
+        if (Priority(op) != 0)
+            return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
+        return BindFunction(op, args.Select(Bind).ToArray());
     }
 
     BoundScalar BindFunction(string name, BoundScalar[] operands)

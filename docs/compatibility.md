@@ -6,9 +6,9 @@ The public contract matches 712 of 849 entries with 137 missing and no extras. T
 
 Paging tests compare named and positional parameters, constant arithmetic, DISTINCT, grouped results, subqueries, invalid counts and updates through a scrollable page.
 
-Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, general implicit type conversions, high-precision arithmetic beyond CLR decimal and expressions as GROUP BY keys.
+Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, general implicit type conversions and high-precision arithmetic beyond CLR decimal.
 
-Grouped queries can combine scalar functions and arithmetic with aggregates in the SELECT list and HAVING clause. The differential tests cover NULL inputs, empty groups, explicit ALL, grouped columns inside functions, and errors for nested aggregates and aggregates in WHERE.
+Grouped queries can combine scalar functions and arithmetic with aggregates in the SELECT list and HAVING clause. Computed grouping keys are matched by expression structure and resolved column identity. Tests cover multiple keys, equivalent qualified references, NULL keys, repeated columns and rejected partial matches. The differential tests cover NULL inputs, empty groups, explicit ALL, grouped columns inside functions, and errors for nested aggregates and aggregates in WHERE.
 
 A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify and Compact with both providers.
 

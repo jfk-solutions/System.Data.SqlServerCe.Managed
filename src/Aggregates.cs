@@ -173,28 +173,63 @@ internal sealed partial class Statement
         }
     }
 
-    sealed class GroupPlan(Field[] input, int[] keys, bool latin)
+    sealed record GroupKey(Scalar Expression, BoundScalar Value, Field Field, int Ordinal);
+    enum GroupClause { Select, Having, Order }
+
+    GroupKey ReadGroupKey(Field[] input)
+    {
+        int before = aggregateCount;
+        var expression = ReadScalar(1);
+        if (aggregateCount != before)
+            throw new SqlCeException(new SqlCeError(25519, -2147217900,
+                "Expressions in the GROUP BY list cannot contain aggregate functions.", ["", "", ""]));
+        if (expression.IsConstant)
+            throw new SqlCeException(new SqlCeError(25552, -2147217900,
+                "Elements in the GROUP BY clause must reference columns in the select list.", ["", "", ""]));
+        if (!expression.HasColumn(input))
+            throw new SqlCeException(new SqlCeError(25636, -2147217887,
+                "Each GROUP BY expression must contain at least one column that is not an outer reference.", ["", "", ""]));
+        var bound = BindScalar(expression, input);
+        int ordinal = expression.Field is { } field ? Resolve(input, field) : -1;
+        return new(expression, bound, ordinal < 0 ? new Field("", bound.Column) : input[ordinal], ordinal);
+    }
+
+    sealed class GroupPlan(Field[] input, GroupKey[] keys, bool latin)
     {
         readonly List<Aggregate> aggregates = [];
-        internal readonly Field[] Keys = keys.Select(i => input[i]).ToArray();
+        internal readonly Field[] Keys = keys.Select(k => k.Field).ToArray();
+        internal Field[] Input => input;
+        internal GroupClause Clause;
+
+        // CE accepts a complete grouping expression, or an expression over
+        // individually grouped columns. It does not substitute partial matches.
+        internal BoundScalar? Match(Scalar expression)
+        {
+            int index = Array.FindIndex(keys, k => k.Ordinal < 0 && k.Expression.Matches(expression, input));
+            return index < 0 ? null : new(Keys[index].Column, row => row[index]);
+        }
 
         internal int Key(Reference reference)
         {
             if (reference.Name == "*") throw Syntax();
-            int key = Array.IndexOf(keys, Resolve(input, reference));
-            if (key < 0)
-                throw new SqlCeException(new SqlCeError(25515, -2147217900,
-                    "In aggregate and grouping expressions, the SELECT clause can contain only aggregates " +
-                    $"and grouping expressions. [ Select clause = {reference.Source},{reference.Name} ]",
-                    [reference.Source ?? "", reference.Name, ""]));
-            return key;
+            int ordinal = Resolve(input, reference);
+            int key = Array.FindIndex(keys, k => k.Ordinal == ordinal);
+            if (key >= 0) return key;
+            if (Clause == GroupClause.Order)
+                throw new SqlCeException(new SqlCeError(25518, -2147217900,
+                    "In aggregate and grouping expressions, the ORDER BY clause can contain only aggregate functions and grouping expressions.",
+                    ["", "", ""]));
+            bool having = Clause == GroupClause.Having;
+            string message = having
+                ? "the HAVING clause can contain only aggregate functions and grouping expressions. [ Having clause"
+                : "the SELECT clause can contain only aggregates and grouping expressions. [ Select clause";
+            throw new SqlCeException(new SqlCeError(having ? 25517 : 25515, -2147217900,
+                $"In aggregate and grouping expressions, {message} = {reference.Source},{reference.Name} ]",
+                [reference.Source ?? "", reference.Name, ""]));
         }
 
-        internal BoundScalar Bind(string function, Scalar? argument)
+        internal BoundScalar Bind(string function, BoundScalar? bound)
         {
-            // Read the argument from each input row. The enclosing expression
-            // reads its result from the group row, after the grouping keys.
-            var bound = argument?.Invoke(input);
             var result = Aggregate.Type(function, bound?.Column);
             int slot = keys.Length + aggregates.Count;
             aggregates.Add(new(function, result, bound));
@@ -211,7 +246,7 @@ internal sealed partial class Statement
                 yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
                 yield break;
             }
-            foreach (var group in source.GroupBy(row => keys.Select(i => row.Values[i]).ToArray(), new ValueComparer(latin)))
+            foreach (var group in source.GroupBy(row => keys.Select(k => k.Value.Read(row.Values)).ToArray(), new ValueComparer(latin)))
                 yield return Project(group.Key, group);
         }
     }
