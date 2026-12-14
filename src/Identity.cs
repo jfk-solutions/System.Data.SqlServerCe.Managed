@@ -106,8 +106,8 @@ public sealed partial class SqlCeConnection
             if (db == owner.pending || db == owner.deferred) db.SaveCounter(heap);
             else
             {
-                var copy = owner.Snapshot(null, true);
-                if (copy.RestoreCounters(new() { [db.IdentityId(heap.Name!)] = next })) owner.Publish(copy);
+                var copy = owner.Snapshot(owner.transaction, true);
+                if (copy.RestoreCounters(new() { [db.IdentityId(heap.Name!)] = next })) owner.Apply(copy);
             }
         }
     }

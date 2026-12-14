@@ -124,6 +124,15 @@ Use named parameters such as `@id` or positional `?` markers in a single command
 
 GETDATE() supplies a statement-local timestamp for datetime inserts, updates and filters. Variable columns can declare a combined maximum above the row limit. The writer compresses Latin-1 NVARCHAR values and enforces the 8,060-byte budget on the stored row.
 
+Use INSERT with a SELECT source to copy a query result. INTO is optional for both SELECT and VALUES sources. The provider materializes the source in memory before it appends rows, so a table can also be its own source.
+
+```sql
+INSERT INTO Archive (ItemId, Name)
+SELECT Id, Name FROM Items WHERE Qty > @minimum
+```
+
+Source columns map to destination columns by position. Omitted columns receive defaults. A constraint failure discards the copied rows while preserving earlier statements in the transaction. Allocated identity values remain consumed. For large copies, allow memory for the result set and the writable database image.
+
 Scalar projections support literals, nested functions and queries without FROM. For example, this query normalizes labels for display and filters on their trimmed length.
 
 ```sql

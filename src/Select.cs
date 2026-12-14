@@ -441,7 +441,8 @@ internal sealed partial class Statement
         };
     }
 
-    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null)
+    DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
+        bool insertSource = false)
     {
         if (depth > 64) throw Syntax();
         bool distinct = Take("DISTINCT");
@@ -478,7 +479,10 @@ internal sealed partial class Statement
         Func<object[], object> Reader(int index) => index < 0 ? computed[index] : row => row[index];
         void Add(int index, Column c, string? alias)
         {
-            result.Columns.Add(alias ?? c.Name, c.Type).ExtendedProperties["Column"] = c;
+            string label = alias ?? c.Name;
+            // INSERT maps columns by position and allows a repeated source column.
+            if (insertSource && result.Columns.Contains(label)) label = "";
+            result.Columns.Add(label, c.Type).ExtendedProperties["Column"] = c;
             indices.Add(index);
         }
         var keys = new List<GroupKey>();

@@ -35,6 +35,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
     var localized = "Data Source=" + nativePath + ".localized.sdf";
@@ -177,6 +178,10 @@ try
     if (args.Length == 0) ReferenceActionTests.Exercise(references, 2);
 }
 finally { if (args.Length == 0) File.Delete(references); }
+
+string copied = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".copy.sdf";
+try { InsertSelectTests.Create(copied); }
+finally { if (args.Length == 0) File.Delete(copied); }
 
 string generated = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".generated.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), generated);

@@ -471,7 +471,7 @@ internal sealed partial class Statement
                         parameterIndex = 0;
                     }
                 }
-            case "INSERT": Require("INTO"); break;
+            case "INSERT": Take("INTO"); break;
             case "UPDATE": break;
             case "DELETE": Take("FROM"); break;
             default: throw Syntax();
@@ -479,9 +479,12 @@ internal sealed partial class Statement
         string tableName = Identifier();
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT", delete: verb == "DELETE");
-        bool batch = verb == "INSERT" && command.EffectiveTransaction != null;
+        if (verb == "INSERT" && Take("(")) { names = Names(); Require(")"); }
+        bool copy = verb == "INSERT" && Take("SELECT");
+        // A multi-row insert must be discardable independently of earlier transaction writes.
+        bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
-        var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
+        var heap = batch || copy ? db.InsertTable(tableName) : db.Table(tableName, true);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -497,17 +500,41 @@ internal sealed partial class Statement
         }
         if (verb == "INSERT")
         {
-            if (Take("(")) { names = Names(); Require(")"); }
+            if (copy)
+            {
+                var targets = new List<int>();
+                foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
+                {
+                    changes.Add(i, null);
+                    targets.Add(i);
+                }
+                return (new DataTable(), InsertFromQuery(connection, db, heap, targets, names != null));
+            }
             Require("VALUES");
             Require("(");
             foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
             {
-                if (changes.Count > 0) Require(",");
+                if (changes.Count > 0 && !Take(","))
+                {
+                    if (Take(")")) throw InsertCount(names != null, names?.Count ?? heap.Columns.Length, changes.Count);
+                    throw Syntax();
+                }
                 if (Take("DEFAULT")) changes.Add(i, null);
                 else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                          tokens[position][0] is '@' or '?')
                     changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
                 else changes.Add(i, AssignmentValue(BindScalar(ReadScalar(1), []).Read([]), heap.Columns[i]));
+            }
+            if (Take(","))
+            {
+                int count = changes.Count;
+                do
+                {
+                    if (!Take("DEFAULT")) ReadScalar(1);
+                    count++;
+                } while (Take(","));
+                Require(")");
+                throw InsertCount(names != null, changes.Count, count);
             }
             Require(")");
         }

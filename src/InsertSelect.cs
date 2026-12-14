@@ -1,0 +1,62 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    static SqlCeException InsertCount(bool named, int targets, int values)
+    {
+        string message = named
+            ? "The count of column names and source expressions do not match. " +
+                $"[ Column name count = {targets},Source expression count = {values} ]"
+            : "The number of columns in the query and the table must match. " +
+                $"[ Number of columns in query = {values}, Number of columns in table = {targets} ]";
+        var error = new SqlCeError(named ? 25502 : 25558, -2147217900, message, ["", "", ""]);
+        error.NumericErrorParameters[0] = named ? targets : values;
+        error.NumericErrorParameters[1] = named ? values : targets;
+        return new SqlCeException(error);
+    }
+
+    int InsertFromQuery(SqlCeConnection connection, Sdf db, Heap heap, List<int> targets, bool named)
+    {
+        // Freeze the source before appending, including when it reads the target table.
+        using var source = Select(db, CommandBehavior.Default, false, insertSource: true);
+        Take(";");
+        if (position != tokens.Count) throw Syntax();
+        if (source.Columns.Count != targets.Count)
+            throw InsertCount(named, targets.Count, source.Columns.Count);
+        if (source.Rows.Count == 0) return 0;
+
+        SqlCeConnection.Reservation? last = null;
+        try
+        {
+            foreach (DataRow input in source.Rows)
+            {
+                var values = new object[heap.Columns.Length];
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    int target = targets[i];
+                    values[target] = AssignmentValue(input[i], heap.Columns[target]);
+                }
+                for (int i = 0; i < values.Length; i++)
+                    values[i] ??= DefaultValue(heap.Columns[i]);
+
+                // On failure keep only the latest identity counter, never any staged rows.
+                var reservation = connection.GenerateIdentity(db, heap, values);
+                last?.Accept();
+                last?.Dispose();
+                last = reservation;
+                if (reservation != null)
+                    foreach (int target in targets)
+                        if (heap.Columns[target].Identity != null) throw Identity.ReadOnly(heap.Columns[target], false);
+                db.Stamp(heap, values, true);
+                var encoded = heap.Encode(values);
+                db.StageInsert(heap, encoded, heap.Decode(encoded));
+                db.AcceptTrackedInsert(heap);
+            }
+            db.FlushInserts();
+            connection.Apply(db);
+            last?.Accept();
+            return source.Rows.Count;
+        }
+        finally { last?.Dispose(); }
+    }
+}

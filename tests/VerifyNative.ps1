@@ -12,6 +12,11 @@ Add-Type -Path "$PSScriptRoot/DataDirectoryTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/RemoteAccessTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [RemoteAccessTests]::Run()
+Add-Type -Path "$PSScriptRoot/InsertSelectTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[InsertSelectTests]::Verify("$Database.copy.sdf")
+[InsertSelectTests]::Create("$Database.copy-native.sdf")
+Write-Output 'Native INSERT SELECT, atomic failure, identity counters and rollback passed.'
 $connectionString = "Data Source=$( (Resolve-Path $Database).Path )"
 $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $connectionString
 $connection = New-Object System.Data.SqlServerCe.SqlCeConnection $connectionString

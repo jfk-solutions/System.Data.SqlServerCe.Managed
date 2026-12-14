@@ -12,6 +12,8 @@ Grouped queries can combine scalar functions and arithmetic with aggregates in t
 
 EXISTS tests cover correlated filters without FROM, ignored scalar projections, TOP, ordered OFFSET, grouping, HAVING, an implicit group over empty input and writes filtered by nested queries. Name resolution tests compare CE error numbers, HRESULTs and parameter arrays for invalid SQL targets.
 
+INSERT SELECT tests create encrypted files with each provider and reopen them with the other. They compare self-copies, positional mapping, paging, identity allocation across failed statements, rollback, defaults and a 17,003-byte IMAGE after deleting its source row. The managed provider buffers the source query in memory.
+
 A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify and Compact with both providers.
 
 ## 0.1.0-preview.3
