@@ -109,6 +109,15 @@ static class HeapReaderTests
             }
             using (var lookup = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id=5", db))
                 Check(((string)lookup.ExecuteScalar()!).Length == 500, "Rollback modified the shared page.");
+            using (var tx = db.BeginTransaction())
+            {
+                using var change = new SqlCeCommand("UPDATE Entries SET Payload='saved' WHERE Id=5", db, tx);
+                Check(change.ExecuteNonQuery() == 1, "Single-row transaction.");
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                tx.Commit(CommitMode.Deferred);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(bytes < length, $"Deferred commit allocated {bytes} bytes for a {length}-byte file.");
+            }
             using (var change = new SqlCeCommand("DELETE FROM Entries WHERE Id=500", db))
                 Check(change.ExecuteNonQuery() == 1, "Delete while reading.");
             var keys = new HashSet<int>();
@@ -128,6 +137,34 @@ static class HeapReaderTests
             Check(top.Read() && top.Read() && top.Read() && !top.Read(), "TOP scan.");
             top.Close();
             Check(db.State == ConnectionState.Closed, "CloseConnection after scan.");
+            db.Open();
+            q.CommandText = "SELECT Payload FROM Entries WHERE Id=5";
+            Check((string?)q.ExecuteScalar() == "saved", "Lost committed update after delete and reopen.");
+            if (OperatingSystem.IsWindows())
+            {
+                byte[] ReadFile()
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    var bytes = new byte[stream.Length];
+                    stream.ReadExactly(bytes);
+                    return bytes;
+                }
+                var original = ReadFile();
+                using var tx = db.BeginTransaction();
+                using var change = new SqlCeCommand("UPDATE Entries SET Payload='retry' WHERE Id=5", db, tx);
+                Check(change.ExecuteNonQuery() == 1, "Retryable update.");
+                using (var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    try { tx.Commit(CommitMode.Immediate); throw new Exception("Replaced a locked database."); }
+                    catch (UnauthorizedAccessException) { }
+                    catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { }
+                }
+                Check(original.SequenceEqual(ReadFile()), "Failed commit changed the file.");
+                tx.Commit(CommitMode.Immediate);
+                db.Close();
+                db.Open();
+                Check((string?)q.ExecuteScalar() == "retry", "Retry lost the pending page.");
+            }
         }
         finally { File.Delete(path); }
     }

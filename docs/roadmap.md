@@ -16,7 +16,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Establish a [four-provider baseline](../benchmarks/README.md#four-provider-sql-comparison) from 5,000 to one million rows. Verify inserted values and persisted changes.
 - [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
 - [x] Stream simple committed table scans without copying the heap. Check allocations, snapshot visibility, projected columns and unchanged native file bytes after reads.
-- [ ] Reduce database open cost and the cost of committing a single update or delete.
+- [x] Share validated unencrypted heap pages with the file image on open. Test allocations, corruption detection and isolation from later writes.
+- [x] Reuse encoded page changes for eligible single-statement transactions. Test deferred commit allocations and retry an immediate commit after a failed file replacement.
+- [ ] Reduce the remaining cost of opening large files and flushing individual updates and deletes. Preserve file conflict checks, permissions and durable replacement.
 - [ ] Compare against both SQLite providers on the same workloads and improve on their results while preserving the SDF format.
 
 ## 1. Reference and storage

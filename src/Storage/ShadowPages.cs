@@ -97,7 +97,10 @@ internal sealed partial class Sdf
             WriteUInt32LittleEndian(expected, Checksum(expected));
             if (!expected.AsSpan().SequenceEqual(pages[mapId])) return Version;
         }
-        bool sparse = consume && origin != null && origin == committed.Version;
+        // Store allocates a fresh encoded buffer on every write. Relocation
+        // reads these buffers without modifying the pending transaction, so
+        // even an explicit commit can retry from the same original offsets.
+        bool sparse = origin != null && origin == committed.Version;
         IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, Length / Size).Select(i => i * Size);
         foreach (int offset in candidates)
         {
