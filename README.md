@@ -6,7 +6,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-087965)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-jogibear9988-b82d72?logo=githubsponsors)](https://github.com/sponsors/jogibear9988)
 
-[Project site](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/) · [Migration](docs/migration.md) · [Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md)
+[Project site](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/) · [Performance](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) · [Migration](docs/migration.md) · [Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md)
 
 A fully managed implementation of SQL Server Compact for .NET, targeting Windows, Linux and macOS. The goal is to replace the reference to System.Data.SqlServerCe while keeping existing namespaces, application code and SDF files.
 
