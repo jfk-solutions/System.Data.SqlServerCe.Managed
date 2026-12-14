@@ -199,3 +199,13 @@ The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggreg
 ### SQL savepoints
 
 Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
+
+### Managed query extensions
+
+The [four-provider probes](features.csv) test individual statements. SQL CE 4 applications can read the stored values, but SQL text using extensions must run in the managed engine.
+
+- SELECT supports FULL OUTER JOIN, INTERSECT, EXCEPT, LIMIT with optional OFFSET, and single-column scalar subqueries in projections. A scalar subquery returns NULL for no rows and rejects multiple rows. UPDATE assignments retain the CE restriction on scalar subqueries.
+- WITH materializes named SELECT results. WITH RECURSIVE supports a SELECT seed followed by UNION or UNION ALL and a recursive SELECT. The recursive step reads the previous generation. The limit is 1,000 steps. Memory use grows with the rows produced.
+- GROUP_CONCAT skips NULL values and accepts an optional separator. JSON_EXTRACT reads a single path with object members and zero-based array indexes. It returns text, including for numbers, and SQL NULL for a missing member or JSON null. Use an explicit cast for numeric operations.
+- VALUES accepts multiple tuples in one atomic statement. ON CONFLICT targets the columns of a unique index and supports DO NOTHING or DO UPDATE SET with excluded values. INSERT VALUES, UPDATE and DELETE can return a list of columns or * with RETURNING.
+- ALTER TABLE RENAME COLUMN preserves the column ordinal, key membership and default. Disable tracking before renaming a tracked column.

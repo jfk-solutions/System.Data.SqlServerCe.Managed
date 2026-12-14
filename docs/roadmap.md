@@ -111,6 +111,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
 - [x] Compare Cyrillic U+0400 through U+045F in managed and native index lookups for German and US English databases.
 - [x] Add SELECT window expressions and verify saved results with Microsoft SQL CE 4.
+- [x] Run the [managed SQL extension probes](compatibility.md#managed-query-extensions) including joins, set operations, common tables, grouped text, JSON paths, 64-bit counts and date differences, conflict handling and returned rows.
+- [x] Compare [isolation requests and peer writes](transactions.csv) across four providers. Test SQL savepoints with nested DDL and identity backfill.
 - [ ] Extend window frames, composition and memory limits for large partitions.
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
 - [x] Read selective SQL ranges from leading integer or GUID index columns. Test open and closed bounds, BETWEEN, composite descending keys, nullable values, parameters and pending writes.

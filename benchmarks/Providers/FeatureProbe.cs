@@ -81,6 +81,12 @@ public static partial class Program
         Feature("Stuff", delegate { Check((string)Scalar(db, "SELECT STUFF('abc',2,1,'X')") == "aXc"); });
         Feature("CharIndex", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT CHARINDEX('b','abc')")) == 2); });
         Feature("DateAdd", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT DATEDIFF(day,'2026-01-01',DATEADD(day,2,'2026-01-01'))")) == 2); });
+        Feature("BigInt", delegate { Check(Scalar(db, "SELECT CAST(4000000000 AS bigint)") is long &&
+            Convert.ToInt64(Scalar(db, "SELECT CAST(4000000000 AS bigint)")) == 4000000000L); });
+        Feature("DateDiffBig", delegate {
+            Check(Object.Equals(Scalar(db, "SELECT DATEDIFF_BIG(ms,'1900-01-01','2020-01-01')"), 3786825600000L));
+        });
+        Feature("CountBig", delegate { Check(Object.Equals(Scalar(db, "SELECT COUNT_BIG(*) FROM Scores"), 4L)); });
         Feature("GroupConcat", delegate { Check((string)Scalar(db, "SELECT GROUP_CONCAT(Points, ',') FROM Scores WHERE Points=10") == "10,10"); });
         Feature("Json", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT json_extract('{\"v\":7}','$.v')")) == 7); });
         Feature("Bitwise", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT 5 & 3")) == 1); });
