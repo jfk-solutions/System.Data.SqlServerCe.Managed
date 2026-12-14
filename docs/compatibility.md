@@ -10,6 +10,8 @@ Scalar tests cover literal SELECT statements, nested text functions, NULL propag
 
 Grouped queries can combine scalar functions and arithmetic with aggregates in the SELECT list and HAVING clause. Computed grouping keys are matched by expression structure and resolved column identity. Tests cover multiple keys, equivalent qualified references, NULL keys, repeated columns and rejected partial matches. The differential tests cover NULL inputs, empty groups, explicit ALL, grouped columns inside functions, and errors for nested aggregates and aggregates in WHERE.
 
+EXISTS tests cover correlated filters without FROM, ignored scalar projections, TOP, ordered OFFSET, grouping, HAVING, an implicit group over empty input and writes filtered by nested queries. Name resolution tests compare CE error numbers, HRESULTs and parameter arrays for invalid SQL targets.
+
 A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify and Compact with both providers.
 
 ## 0.1.0-preview.3

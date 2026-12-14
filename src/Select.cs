@@ -208,10 +208,11 @@ internal sealed partial class Statement
 
     // Each subquery owns its bindings. A reference to a grandparent also marks
     // the intervening scope as correlated, so its results cannot be cached.
-    sealed class Subquery(Field[] outer)
+    sealed class Subquery(Field[] outer, bool existence = false)
     {
         bool correlated;
         object[] current = [];
+        internal readonly bool Existence = existence;
         internal IEnumerable<object> Choices = [];
 
         internal Source Bind(Source source)
@@ -244,12 +245,17 @@ internal sealed partial class Statement
             return new([.. source.Fields, .. fields], Rows(), null);
         }
 
-        internal Test Existence(IEnumerable<Row> candidates, Func<object[], bool> predicate)
+        internal Test Exists()
         {
+            if (!correlated)
+            {
+                bool any = Choices.Any();
+                return _ => any;
+            }
             return row =>
             {
                 current = row;
-                return candidates.Any(candidate => predicate(candidate.Values));
+                return Choices.Any();
             };
         }
 
@@ -276,22 +282,10 @@ internal sealed partial class Statement
         if (depth > 64) throw Syntax();
         Require("(");
         Require("SELECT");
-        Take("DISTINCT");
-        var projection = new List<Reference>();
-        do
-        {
-            if (!Take("1")) projection.Add(ReadReference());
-        } while (Take(","));
-        Require("FROM");
-        var query = new Subquery(outer);
-        var source = query.Bind(From(db, depth));
-        var fields = source.Fields;
-        foreach (var item in projection)
-            if (item.Name != "*") Resolve(fields, item);
-            else if (item.Source != null && !fields.Any(f => Same(f.Source, item.Source))) throw Syntax();
-        Func<object[], bool> predicate = Take("WHERE") ? Predicate(db, fields, depth) : _ => true;
+        var query = new Subquery(outer, existence: true);
+        Select(db, CommandBehavior.Default, false, depth, query);
         Require(")");
-        return query.Existence(source.Rows, predicate);
+        return query.Exists();
     }
 
     Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan)
@@ -325,11 +319,10 @@ internal sealed partial class Statement
         if (pattern is DBNull || value is DBNull) return null;
         string text = Convert.ToString(value, Globalization.CultureInfo.InvariantCulture)!;
         string mask = (string)pattern;
-        if (marker.HasValue)
-            for (int i = 0; i < mask.Length; i++)
-                if (mask[i] == marker && ++i == mask.Length)
-                    throw new SqlCeException(new SqlCeError(25945, -2147467259,
-                        "The escape sequence used in the LIKE predicate is not valid.", ["", "", ""]));
+        // A trailing escape raises an error only when the literal prefix
+        // matched up to that position. Inside a percent search it fails to match.
+        static SqlCeException InvalidEscape() => new(new SqlCeError(25945, -2147467259,
+            "The escape sequence used in the LIKE predicate is not valid.", ["", "", ""]));
 
         // Retry only from the most recent percent wildcard. Brackets are literal in CE.
         int next = 0, pos = 0, retry = -1, start = 0;
@@ -338,7 +331,11 @@ internal sealed partial class Statement
             if (next < mask.Length)
             {
                 char c = mask[next++];
-                if (c == marker) c = mask[next++];
+                if (c == marker)
+                {
+                    if (next == mask.Length) return retry < 0 ? throw InvalidEscape() : false;
+                    c = mask[next++];
+                }
                 else if (c == '%') { retry = next; start = pos; continue; }
                 else if (c == '_') { pos++; continue; }
                 if (char.ToUpperInvariant(c) == char.ToUpperInvariant(text[pos])) { pos++; continue; }
@@ -347,6 +344,7 @@ internal sealed partial class Statement
             pos = ++start;
             next = retry;
         }
+        if (retry < 0 && next == mask.Length - 1 && mask[next] == marker) throw InvalidEscape();
         while (next < mask.Length && mask[next] == '%' && marker != '%') next++;
         return next == mask.Length;
     }
@@ -453,6 +451,9 @@ internal sealed partial class Statement
         int beforeProjection = aggregateCount;
         do projection.Add(ReadProjection()); while (Take(","));
         bool aggregated = aggregateCount != beforeProjection;
+        // CE discards ordinary select-list expressions in EXISTS. Aggregate
+        // projections still establish a group, including on an empty input.
+        if (query?.Existence == true && !aggregated) projection.Clear();
         var source = Take("FROM") ? From(db, depth) : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
@@ -529,6 +530,9 @@ internal sealed partial class Statement
             source = new(plan.Keys, rows, null);
             if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
+        else if (Take("HAVING"))
+            throw new SqlCeException(new SqlCeError(25524, -2147217900,
+                "A HAVING clause must have a GROUP BY clause (implicit or explicit).", ["", "", ""]));
         bool ordered = Take("ORDER");
         if (ordered)
         {
@@ -566,6 +570,10 @@ internal sealed partial class Statement
         }
         int offset = 0;
         bool paging = Take("OFFSET");
+        if (query != null && ordered && !top && !paging)
+            throw PageError(25628, "The ORDER BY clause is invalid in subqueries unless TOP or OFFSET is also specified.");
+        if (query?.Existence == true && ordered && distinct && projection.Count == 0)
+            throw PageError(25571, "ORDER BY items must appear in the select list if SELECT DISTINCT is specified.");
         if (paging)
         {
             if (!ordered) throw PageError(25649, "OFFSET clause is invalid unless ORDER BY clause is specified.");
@@ -589,6 +597,11 @@ internal sealed partial class Statement
         }
         if (schemaOnly) return result;
         var readers = indices.Select(Reader).ToArray();
+        if (query?.Existence == true)
+        {
+            query.Choices = rows.Skip(offset).Take(limit).Select(row => (object)row.Values);
+            return result;
+        }
         if (query != null)
         {
             if (indices.Count != 1) throw Syntax();

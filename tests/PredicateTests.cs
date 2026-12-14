@@ -17,7 +17,7 @@ public static class PredicateTests
     {
         try { Check(command, filter, ""); }
         catch (SqlCeException e) { if (e.NativeError == code) return; throw; }
-        throw new Exception("Invalid escape accepted.");
+        throw new Exception("Expected error " + code + " for " + filter);
     }
 
     static void NameError(SqlCeCommand command, string sql, int code, string first, string second = "",
@@ -135,6 +135,20 @@ public static class PredicateTests
                     "(SELECT c.Id FROM Matches c WHERE c.Id=Matches.Id AND c.Id BETWEEN 4 AND 6))", "4,5,6,");
                 Check(q, "V NOT IN (SELECT b.V FROM Matches b WHERE b.Id=7 AND Matches.Id<5)", "5,6,7,8,");
                 Check(q, "Id IN (SELECT MAX(b.Id) FROM Matches b WHERE b.V=Matches.V)", "2,3,4,5,6,8,");
+                Check(q, "EXISTS (SELECT 1 WHERE Matches.Id=5)", "5,");
+                Check(q, "EXISTS (SELECT 1/0 AS Ignored FROM Pairs p WHERE p.Seq=Matches.Id)", "1,3,");
+                Check(q, "EXISTS (SELECT TOP (0) NULL FROM Pairs)", "");
+                Check(q, "NOT EXISTS (SELECT TOP (1) NULL FROM Pairs p WHERE p.Seq=Matches.Id)", "2,4,5,6,7,8,");
+                Check(q, "EXISTS (SELECT 1 FROM Pairs p WHERE p.Seq<=Matches.Id ORDER BY p.Seq OFFSET 1 ROWS)",
+                    "3,4,5,6,7,8,");
+                Check(q, "EXISTS (SELECT COUNT(*) FROM Pairs p WHERE p.Seq=Matches.Id)", "1,2,3,4,5,6,7,8,");
+                Check(q, "EXISTS (SELECT COUNT(*) FROM Pairs p WHERE p.Seq=Matches.Id HAVING COUNT(*)=0)", "2,4,5,6,7,8,");
+                Check(q, "EXISTS (SELECT 1 FROM Pairs p WHERE p.Seq<=Matches.Id GROUP BY p.Id HAVING COUNT(*)>1)",
+                    "3,4,5,6,7,8,");
+                Error(q, "EXISTS (SELECT DISTINCT Seq FROM Pairs ORDER BY Seq OFFSET 1 ROWS)", 25571);
+                Error(q, "EXISTS (SELECT 1 FROM Pairs ORDER BY Seq)", 25628);
+                Error(q, "Id IN (SELECT Id FROM Pairs ORDER BY Seq)", 25628);
+                Error(q, "EXISTS (SELECT 1 FROM Pairs HAVING COUNT(*)=0)", 25524);
                 q.Parameters.AddWithValue("@mask", "a!_c");
                 Check(q, "V LIKE @mask ESCAPE '!'", "3,");
                 q.Parameters.Clear();
@@ -146,6 +160,18 @@ public static class PredicateTests
                 Check(q, "V IS NULL OR V=''", "7,");
                 Error(q, "V LIKE 'abc!' ESCAPE '!'", 25945);
                 Error(q, "V LIKE '%' ESCAPE '!!'", 25539);
+                q.CommandText = "UPDATE Matches SET P='two' WHERE EXISTS " +
+                    "(SELECT 1 FROM Pairs p WHERE p.Seq<=Matches.Id GROUP BY p.Id HAVING COUNT(*)=2)";
+                if (q.ExecuteNonQuery() != 5) throw new Exception("Grouped EXISTS update.");
+                Check(q, "P='two'", "3,4,5,7,8,");
+                q.CommandText = "DELETE FROM Matches WHERE NOT EXISTS " +
+                    "(SELECT 1 FROM Pairs p WHERE p.Seq<=Matches.Id ORDER BY p.Seq OFFSET 1 ROWS)";
+                if (q.ExecuteNonQuery() != 2) throw new Exception("Paged NOT EXISTS delete.");
+                Check(q, "Id>0", "3,4,5,7,8,");
+                Check(q, "V LIKE 'abc!' ESCAPE '!'", "");
+                Check(q, "V LIKE '%c!' ESCAPE '!'", "");
+                Error(q, "V LIKE 'a_c!' ESCAPE '!'", 25945);
+                Error(q, "'' LIKE '!' ESCAPE '!'", 25945);
                 tx.Rollback();
             }
         }

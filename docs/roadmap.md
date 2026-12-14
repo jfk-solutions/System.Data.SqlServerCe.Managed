@@ -85,6 +85,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare scalar inputs to aggregates, arithmetic on aggregate results, explicit ALL, grouped expressions in SELECT and HAVING, empty input and nested aggregate errors.
 - [x] Compare computed GROUP BY keys, qualification, clause-specific errors and matching expressions across SELECT, HAVING and ORDER BY.
 - [x] Compare SQL errors and parameter arrays for missing tables, unknown and ambiguous columns, and duplicate INSERT and UPDATE targets. Check that failed commands preserve rows.
+- [x] Compare correlated EXISTS and NOT EXISTS with TOP, OFFSET, implicit and explicit groups, HAVING, filtered writes and trailing LIKE escapes after row removal.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.
