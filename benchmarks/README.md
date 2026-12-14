@@ -59,3 +59,16 @@ The same C# source runs in separate x86 processes. The original SQL CE 4 provide
 - Open measures reopening after commit. Scan reads both columns, checks every string and verifies every key occurs exactly once. Range checks 1,000 rows starting at the midpoint. Lookup reuses a prepared command for 100 deterministic primary keys. MAX and COUNT each run once. Each read includes result verification.
 - Update changes key 7 and delete removes key 8 in separate committed transactions. A final untimed reopen verifies both changes and the remaining row count.
 - Database layout, transaction implementations, runtime, emulation, caching and storage all affect timings. Results describe this workload and do not predict performance on other machines.
+
+## Four-provider feature checks
+
+Use the same Windows prerequisites and original DLL directory as the SQL comparison. Run the following in PowerShell 7.
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll -Features |
+    Set-Content -Encoding utf8 features.csv
+```
+
+[FeatureProbe.cs](Providers/FeatureProbe.cs) exercises the SQL statements behind the [comparison table](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#features). Each provider uses a new local database. A passed probe covers the specific example, including a result check where applicable. A rejected statement records the exception type. Other syntax or third-party extensions may offer similar behavior. The adapter probe constructs the provider’s named DataAdapter. The SQLite backup probes open a second file through each provider’s backup API and read a known value from the copy. SQLite foreign keys are enabled explicitly.
+
+For each provider the script starts a separate writer in its temporary directory. The writer commits row 1, inserts row 2 in a new transaction and checks that both are visible inside it. The parent terminates only this child after receiving its readiness marker. A new process must see exactly row 1. SQL CE uses immediate commit. SQLite uses the DELETE journal and FULL synchronization. This checks abrupt process exit with one small transaction. It does not simulate loss of power, disk failure, deferred writes or every possible interruption during commit.

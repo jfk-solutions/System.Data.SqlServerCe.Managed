@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)][string]$Provider,
+    [switch]$Features,
     [ValidateRange(5000,1000000)][int[]]$Sizes = @(5000,50000,100000,1000000)
 )
 $ErrorActionPreference = 'Stop'
@@ -12,13 +13,40 @@ $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
 try {
     New-Item -ItemType Directory -Path $native | Out-Null
     Copy-Item (Join-Path (Split-Path $original) '*') $native -Recurse
-    & $compiler /nologo /define:NATIVE /optimize+ /platform:x86 "/out:$native/Providers.exe" "/reference:$original" "$project\Program.cs" | Out-Host
+    & $compiler /nologo /define:NATIVE /optimize+ /platform:x86 "/out:$native/Providers.exe" "/reference:$original" "$project\Program.cs" "$project\FeatureProbe.cs" | Out-Host
     if ($LASTEXITCODE) { throw 'CE 4 benchmark compilation failed.' }
     dotnet build $project -c Release -r win-x86 | Out-Host
     if ($LASTEXITCODE) { throw 'Modern benchmark compilation failed.' }
 
     $results = foreach ($name in 'CE4','Microsoft.Data.Sqlite','System.Data.SQLite','Managed') {
         $exe = if ($name -eq 'CE4') { "$native/Providers.exe" } else { "$project/bin/Release/net10.0/win-x86/Providers.exe" }
+        if ($Features) {
+            & $exe $name --features $root
+            if ($LASTEXITCODE) { throw "Feature check failed for $name" }
+            $extension = if ($name -in 'Managed','CE4') { '.sdf' } else { '.db' }
+            $path = Join-Path $root ([guid]::NewGuid().ToString() + $extension)
+            $start = [Diagnostics.ProcessStartInfo]::new($exe)
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            foreach ($arg in $name,'--writer',$path) { $start.ArgumentList.Add($arg) }
+            $writer = [Diagnostics.Process]::Start($start)
+            try {
+                $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                while (!(Test-Path -LiteralPath "$path.ready")) {
+                    if ($writer.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw "Writer did not reach the open transaction for $name" }
+                    Start-Sleep -Milliseconds 25
+                }
+                $writer.Kill()
+                $writer.WaitForExit()
+            }
+            finally {
+                if (!$writer.HasExited) { $writer.Kill(); $writer.WaitForExit() }
+                $writer.Dispose()
+            }
+            & $exe $name --reopen $path
+            if ($LASTEXITCODE) { throw "Recovery check failed for $name" }
+            continue
+        }
         foreach ($size in $Sizes) {
             Write-Host "Running $name with $size rows"
             $samples = & $exe $name $size $root
@@ -26,7 +54,7 @@ try {
             $samples
         }
     }
-    'Provider,Rows,Run,Workload,Milliseconds'
+    if ($Features) { 'Provider,Feature,Outcome' } else { 'Provider,Rows,Run,Workload,Milliseconds' }
     $results
 }
 finally {

@@ -173,6 +173,9 @@ public static partial class Program
     public static void Main(string[] args)
     {
         provider = args[0];
+        if (args[1] == "--features") { ProbeFeatures(args[2]); return; }
+        if (args[1] == "--writer") { CrashWriter(args[2]); return; }
+        if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
 #if !NATIVE
         if (args.Length == 4 && args[3] == "--commits")
