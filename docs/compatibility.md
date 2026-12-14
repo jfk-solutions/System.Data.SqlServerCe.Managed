@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Deferred writes now use the requested interval without rounding up to the next three-second boundary. A worker test terminates the writer after observing a timer-driven replacement and verifies the encrypted file and all committed rows on reopen. See [publication tests](../tests/PublicationTests.cs).
+
 Before the last connection closes, six immediate update and delete images match Microsoft SQL CE 4 byte for byte across all three encryption settings. [Interrupted header tests](storage.md#interrupted-headers) cover both commit and close. The experimental exclusive writer reads back the new pages before switching roots and checks the header after publication.
 
 Both SQL CE 4 encryption modes are supported for file creation, reopening and updates. Platform Default uses AES-128/SHA-256 and Engine Default uses AES-256/SHA-512. Shrink preserves the mode. **Compact(null) rewrites a password-protected file using Platform Default.** Supply the password and Engine Default in the destination connection string to keep mode 4. The builder exposes the CE 4 property names, categories, visibility, password masking and encryption mode choices.

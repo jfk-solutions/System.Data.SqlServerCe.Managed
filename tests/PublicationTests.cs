@@ -8,9 +8,9 @@ internal static class PublicationTests
 
     // This entry point runs only in the disposable worker process. The parent
     // terminates it without executing finally blocks or closing the connection.
-    internal static void Worker(string path)
+    internal static void Worker(string path, int interval)
     {
-        using var db = new SqlCeConnection(Connection(path) + ";Flush Interval=60");
+        using var db = new SqlCeConnection(Connection(path) + ";Flush Interval=" + interval);
         db.Open();
         using var tx = db.BeginTransaction();
         using var command = new SqlCeCommand("UPDATE Journal SET Amount=Amount+10", db, tx);
@@ -31,7 +31,7 @@ internal static class PublicationTests
         Console.ReadLine();
     }
 
-    static Process Start(string path)
+    static Process Start(string path, int interval = 60)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath!)
         {
@@ -42,6 +42,7 @@ internal static class PublicationTests
             info.ArgumentList.Add(typeof(PublicationTests).Assembly.Location);
         info.ArgumentList.Add("--publication-worker");
         info.ArgumentList.Add(path);
+        info.ArgumentList.Add(interval.ToString());
         return Process.Start(info) ?? throw new Exception("Cannot start publication worker.");
     }
 
@@ -106,10 +107,12 @@ internal static class PublicationTests
             throw new Exception("A rejected staged image was left behind.");
     }
 
-    static void Interrupt(string path, bool commit, bool block, bool deferred = false)
+    static void Interrupt(string path, bool commit, bool block, bool deferred = false, bool waitForFlush = false)
     {
         byte[] before = File.ReadAllBytes(path);
-        using var worker = Start(path);
+        if (waitForFlush) File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        var originalTime = File.GetLastWriteTimeUtc(path);
+        using var worker = Start(path, waitForFlush ? 1 : 60);
         try
         {
             Expect(worker, "pending");
@@ -119,9 +122,22 @@ internal static class PublicationTests
             using var reader = block ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
             if (commit)
             {
+                var clock = Stopwatch.StartNew();
                 worker.StandardInput.WriteLine(deferred ? "defer" : "commit");
                 if (block) WaitForImage(worker, path).Dispose();
                 else Expect(worker, "committed");
+                if (waitForFlush)
+                {
+                    // Observe the replacement without closing the writer, then
+                    // kill it so Dispose cannot hide a missing timer publication.
+                    while (File.GetLastWriteTimeUtc(path) == originalTime)
+                    {
+                        if (clock.Elapsed > TimeSpan.FromSeconds(15))
+                            throw new Exception("Deferred image never reached disk.");
+                        Thread.Sleep(10);
+                    }
+                    Console.WriteLine($"Deferred publication (1 s interval) observed after {clock.ElapsedMilliseconds} ms.");
+                }
             }
             if (worker.HasExited) throw new Exception("Worker exited prematurely.");
             worker.Kill();
@@ -136,7 +152,7 @@ internal static class PublicationTests
             }
         }
 
-        bool published = commit && !block && !deferred;
+        bool published = commit && !block && (!deferred || waitForFlush);
         if (!published && !before.SequenceEqual(File.ReadAllBytes(path)))
             throw new Exception("Interrupted statement changed the original file.");
         using var engine = new SqlCeEngine(Connection(path));
@@ -149,6 +165,33 @@ internal static class PublicationTests
             if (!rows.Read() || rows.GetInt32(0) != i || rows.GetInt32(1) != (published ? i + 10 : i))
                 throw new Exception("Partial publication after process termination.");
         if (rows.Read()) throw new Exception("Unexpected row after process termination.");
+    }
+
+    // Check scheduling separately from wall-clock measurements so a slow
+    // filesystem or a paused CI worker cannot turn a correct delay into a failure.
+    static void CheckSchedule(string path)
+    {
+        static object Field(object owner, string name) =>
+            owner.GetType().GetField(name, System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.GetValue(owner)!;
+
+        foreach (int seconds in new[] { 4, 10, 1000 })
+        {
+            using var db = new SqlCeConnection(Connection(path) + ";Flush Interval=" + seconds);
+            using var peer = new SqlCeConnection(Connection(path) + ";Flush Interval=1");
+            db.Open();
+            peer.Open();
+            using var first = new SqlCeCommand("UPDATE Journal SET Amount=99 WHERE Id=1", peer);
+            using var second = new SqlCeCommand("UPDATE Journal SET Amount=1 WHERE Id=1", db);
+            var shared = Field(Field(db, "file"), "Shared");
+            first.ExecuteNonQuery();
+            var pending = Field(shared, "PendingFlush");
+            if ((int)Field(pending, "interval") != seconds * 1000)
+                throw new Exception("Deferred timer changed the first connection's requested interval.");
+            second.ExecuteNonQuery();
+            if (!ReferenceEquals(pending, Field(shared, "PendingFlush")))
+                throw new Exception("A later writer replaced the pending flush.");
+        }
     }
 
     internal static void Run()
@@ -169,6 +212,7 @@ internal static class PublicationTests
                 q.CommandText = "INSERT Journal VALUES (2,2)";
                 q.ExecuteNonQuery();
             }
+            CheckSchedule(path);
             // Distinct nonzero inactive extents force multiple batches through
             // the spill file. The middle and final bytes must both be checked.
             const int extent = 65536;
@@ -186,6 +230,14 @@ internal static class PublicationTests
                 ChangedImage(path, 24 * extent + 123);
                 ChangedImage(path, 71 * extent - 1);
                 Interrupt(path, commit: true, block: true);
+            }
+            string timed = Path.Combine(directory.FullName, "timed.sdf");
+            File.Copy(path, timed);
+            try { Interrupt(timed, commit: true, block: false, deferred: true, waitForFlush: true); }
+            finally
+            {
+                foreach (var image in directory.EnumerateFiles("timed.sdf.*.tmp")) image.Delete();
+                File.Delete(timed);
             }
             Interrupt(path, commit: true, block: false);
             if (!File.ReadAllBytes(path).AsSpan(3 * extent).SequenceEqual(tail))

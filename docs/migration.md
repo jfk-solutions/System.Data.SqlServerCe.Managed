@@ -10,7 +10,7 @@ Set Precision and Scale on a variable typed as SqlCeParameter. As in CE 4, those
 
 ## Write timing in preview 5
 
-The default Flush Interval of 10 seconds now applies when omitted. The writer schedules publication in three-second increments. A file copy made while a connection is open may contain an earlier commit. Close all sessions before copying and handle exceptions from close. For a write that must reach the file before returning, use a transaction and call `Commit(CommitMode.Immediate)`. Committing an empty transaction does not flush earlier work.
+The default Flush Interval of 10 seconds now applies when omitted. The timer now uses the configured seconds directly. Short intervals can increase the frequency of full-file replacements. A file copy made while a connection is open may contain an earlier commit. Close all sessions before copying and handle exceptions from close. For a write that must reach the file before returning, use a transaction and call `Commit(CommitMode.Immediate)`. Committing an empty transaction does not flush earlier work.
 
 To retain preview 4 synchronous publication for existing code, set this process-wide switch before the first connection opens.
 

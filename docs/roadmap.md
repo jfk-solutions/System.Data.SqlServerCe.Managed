@@ -158,6 +158,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Extend physical comparisons to splits with a following sibling and cascading index splits, schema changes, fragment page allocation and removal, and header activity counters.
 - [x] Compare six simulated header interruptions with CE 4 on plain and encrypted files. Check open, both verification modes and all repair policies.
 - [x] Compare immediate images before close and inject short header writes and damaged inactive pages across all encryption settings.
+- [ ] Compare deferred flush timing under sustained writes and hyphenated ORDER BY results against CE 4.0.8902.0 as well as 4.0.8876.1.
 - [ ] Verify automatic crash recovery across interrupted header and page writes before using incremental file publication. Explicit salvage alone cannot guarantee atomic commits.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.

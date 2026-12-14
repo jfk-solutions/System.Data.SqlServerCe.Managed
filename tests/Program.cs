@@ -6,9 +6,15 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
-if (args is ["--publication-worker", var workerPath])
+if (args is ["--publication"])
 {
-    PublicationTests.Worker(workerPath);
+    PublicationTests.Run();
+    return;
+}
+
+if (args is ["--publication-worker", var workerPath, var interval])
+{
+    PublicationTests.Worker(workerPath, int.Parse(interval));
     return;
 }
 
