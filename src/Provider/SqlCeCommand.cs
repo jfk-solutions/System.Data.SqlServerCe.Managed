@@ -573,7 +573,7 @@ internal sealed partial class Statement
             throw new InvalidOperationException("Prepare: CommandText property has not been initialized");
         string verb = Next().ToUpperInvariant();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if ((schemaOnly || forResultSet) && verb is not ("SELECT" or "(")) throw new NotSupportedException();
+        if ((schemaOnly || forResultSet) && verb is not ("SELECT" or "WITH" or "(")) throw new NotSupportedException();
         List<string>? names = null;
 
         switch (verb)
@@ -661,6 +661,7 @@ internal sealed partial class Statement
                     new Column(label, CeType.Numeric, 19, 0, true, 38);
                 if (!schemaOnly) result.Rows.Add(connection.LastIdentity);
                 return (result, -1);
+            case "WITH":
             case "(":
             case "SELECT":
                 position = 0;
@@ -668,7 +669,9 @@ internal sealed partial class Statement
                 {
                     try
                     {
-                        var query = Select(connection.Snapshot(command.EffectiveTransaction, false), behavior, forResultSet);
+                        var source = connection.Snapshot(command.EffectiveTransaction, false);
+                        if (Take("WITH")) ReadCommonTables(source, schemaOnly);
+                        var query = Select(source, behavior, forResultSet);
                         Take(";");
                         if (position != tokens.Count) throw Syntax();
                         return (query, -1);

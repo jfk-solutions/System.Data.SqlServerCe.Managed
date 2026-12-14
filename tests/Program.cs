@@ -34,7 +34,7 @@ if (args is ["--cache"]) return;
 HeapReaderTests.Run();
 IndexAggregateTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 DdlTransactionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
-UnionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
+UnionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"), extensions: true);
 CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();

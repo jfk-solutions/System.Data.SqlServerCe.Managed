@@ -48,7 +48,7 @@ internal sealed partial class Statement
             if (++count > 1024) throw Syntax();
             IEnumerable<object[]> rows = [];
             var schema = SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, level, query,
-                insertSource, count == 1 ? derivedAlias : null, values => rows = values);
+                insertSource, derivedAlias, values => rows = values);
             return new(schema, UnionColumns(schema), rows);
         }
 

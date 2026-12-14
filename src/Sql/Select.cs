@@ -104,6 +104,8 @@ internal sealed partial class Statement
     {
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
         string table = Identifier();
+        if (commonTables != null && commonTables.TryGetValue(table, out var common))
+            return new(Fields(Alias() ?? table, common.Columns), common.Rows.Select(r => new Row(r, -1)), null);
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
             string view = Identifier();
@@ -441,6 +443,21 @@ internal sealed partial class Statement
             return new(binding.Fields, rows.Select(row => new Row(binding.Expand(row.Values), row.Index)), null);
         }
 
+        internal Func<object[], object> ScalarValue()
+        {
+            object? cached = null;
+            return row =>
+            {
+                if (!correlated && cached != null) return cached;
+                current = row;
+                using var values = Choices.GetEnumerator();
+                object value = values.MoveNext() ? values.Current : DBNull.Value;
+                if (values.MoveNext()) throw new InvalidOperationException("Scalar subquery returned more than one row.");
+                if (!correlated) cached = value;
+                return value;
+            };
+        }
+
         internal Test Exists()
         {
             if (!correlated)
@@ -695,7 +712,10 @@ internal sealed partial class Statement
         int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
         var projection = new List<Projection>();
         int beforeProjection = aggregateCount;
-        do projection.Add(ReadProjection()); while (Take(","));
+        bool previousProjection = readingProjection;
+        readingProjection = true;
+        try { do projection.Add(ReadProjection()); while (Take(",")); }
+        finally { readingProjection = previousProjection; }
         bool aggregated = aggregateCount != beforeProjection;
         // CE discards ordinary select-list expressions in EXISTS. Aggregate
         // projections still establish a group, including on an empty input.

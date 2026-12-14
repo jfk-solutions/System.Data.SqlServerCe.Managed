@@ -64,11 +64,21 @@ static class WindowTests
             Check("SELECT V FROM Scores INTERSECT SELECT V FROM Scores ORDER BY V", DBNull.Value, 5, 10, 20);
             Check("SELECT V FROM Scores EXCEPT SELECT V FROM Scores WHERE Id>=4 ORDER BY V", 10, 20);
             Check("SELECT 1 UNION SELECT 2 INTERSECT SELECT 2", 1, 2);
-            Check("SELECT COUNT(*) FROM (SELECT Id FROM Scores EXCEPT SELECT 3) u", 4);
+            Check("SELECT COUNT(*) FROM (SELECT Id FROM Scores EXCEPT SELECT 3 AS Id) u", 4);
             Check("SELECT a.Id,b.Id FROM Scores a FULL OUTER JOIN Scores b ON a.Id=b.Id+4 ORDER BY a.Id,b.Id LIMIT 2",
                 DBNull.Value,2, DBNull.Value,3);
             Check("SELECT COUNT(*) FROM Scores a FULL JOIN Scores b ON a.V=b.V", 8);
             Check("SELECT COUNT(*) FROM (SELECT Id FROM Scores WHERE Id=9) a FULL JOIN Scores b ON a.Id=b.Id", 5);
+            Check("SELECT (SELECT MAX(V) FROM Scores) FROM Scores WHERE Id=2", 20);
+            Check("SELECT (SELECT b.V FROM Scores b WHERE b.Id=a.Id+1) FROM Scores a ORDER BY a.Id",
+                20,10,DBNull.Value,5,DBNull.Value);
+            Check("SELECT GROUP_CONCAT(V,'|') FROM Scores GROUP BY Team ORDER BY Team", "10|20|10", "5");
+            Check("SELECT GROUP_CONCAT(V) FROM Scores WHERE Id=4", DBNull.Value);
+            Check("WITH T AS (SELECT V FROM Scores), S(x) AS (SELECT MAX(V) FROM T) SELECT x FROM S", 20);
+            Check("WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<3) SELECT SUM(x) FROM seq", 6);
+            Check("WITH RECURSIVE seq(x) AS (SELECT 1 UNION SELECT x FROM seq) SELECT COUNT(*) FROM seq", 1);
+            Check("SELECT JSON_EXTRACT('{\"a\":[1,{\"x\":\"hello\"}]}','$.a[1].x'),JSON_EXTRACT('{}','$.absent')," +
+                "JSON_EXTRACT('[null]','$[0]'),JSON_EXTRACT('{\"v\":7}','$.v')", "hello",DBNull.Value,DBNull.Value,"7");
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +

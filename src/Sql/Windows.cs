@@ -10,6 +10,7 @@ internal sealed partial class Statement
     bool StartsWindow()
     {
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(") return false;
+        if (Same(tokens[position], "GROUP_CONCAT")) return false;
         if (!IsAggregate && tokens[position].ToUpperInvariant() is not
             ("ROW_NUMBER" or "RANK" or "DENSE_RANK" or "NTILE" or "LAG" or "LEAD" or "FIRST_VALUE" or "LAST_VALUE"))
             return false;

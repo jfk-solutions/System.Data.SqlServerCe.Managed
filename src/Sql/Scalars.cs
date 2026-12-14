@@ -7,7 +7,7 @@ internal sealed partial class Statement
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
     sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
-        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null, When[]? Conditions = null)
+        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null, When[]? Conditions = null, When? QueryRange = null)
     {
         internal bool Matches(Scalar other, Field[] input)
         {
@@ -15,7 +15,7 @@ internal sealed partial class Statement
             if (Field is { } reference)
                 return other.Field is { } candidate && Resolve(input, reference) == Resolve(input, candidate);
             // Separate occurrences of the same named parameter are distinct in CE grouping expressions.
-            if (Parameter || other.Parameter || Conditions != null) return false;
+            if (Parameter || other.Parameter || Conditions != null || QueryRange != null) return false;
             if (Constant != other.Constant) return false;
             for (int i = 0; i < Arguments.Length; i++)
                 if (!Arguments[i].Matches(other.Arguments[i], input)) return false;
@@ -25,7 +25,7 @@ internal sealed partial class Statement
         internal bool HasColumn(Field[] input) => Field is { } reference
             ? input[Resolve(input, reference)].Scope == 0 : Arguments.Any(a => a.HasColumn(input));
 
-        internal bool IsConstant => Conditions == null && Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
+        internal bool IsConstant => QueryRange == null && Conditions == null && Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
             && Arguments.All(a => a.IsConstant);
     }
 
@@ -60,8 +60,20 @@ internal sealed partial class Statement
         Scalar expression;
         if (Take("("))
         {
-            if (position < tokens.Count && Same(tokens[position], "SELECT")) throw TokenError(position);
-            expression = ReadScalar(depth + 1);
+            if (position < tokens.Count && Same(tokens[position], "SELECT"))
+            {
+                if (!readingProjection) throw TokenError(position);
+                int start = position, first = parameterIndex, nested = 0;
+                while (position < tokens.Count && (nested != 0 || tokens[position] != ")"))
+                {
+                    string token = Next();
+                    if (token == "(") nested++;
+                    if (token == ")") nested--;
+                    if (token == "?") parameterIndex++;
+                }
+                expression = new("SUBQUERY", [], QueryRange: new(start, position, first));
+            }
+            else expression = ReadScalar(depth + 1);
             Require(")");
         }
         else if (tokens[position] is "+" or "-" or "~")
@@ -179,12 +191,13 @@ internal sealed partial class Statement
             int current = ++aggregateCount;
             bool all = Take("ALL");
             Scalar? argument = Take("*") ? null : ReadScalar(depth + 1);
+            Scalar? separator = name == "GROUP_CONCAT" && Take(",") ? ReadScalar(depth + 1) : null;
             if (argument == null && (name is not ("COUNT" or "COUNT_BIG") || all)) throw Syntax();
             Require(")");
             if (aggregateCount != current)
                 throw new SqlCeException(new SqlCeError(25516, -2147217900,
                     "Nested aggregate expressions are not allowed.", ["", "", ""]));
-            return new(name, argument == null ? [] : [argument]);
+            return new(name, argument == null ? [] : separator == null ? [argument] : [argument, separator]);
         }
         var arguments = new List<Scalar>();
         bool dateFunction = name is "DATEPART" or "DATENAME" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG";
@@ -205,7 +218,7 @@ internal sealed partial class Statement
         {
             "GETDATE" or "NEWID" => (0, 0),
             "SPACE" or "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
-            "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
+            "JSON_EXTRACT" or "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG" => (3, 3),
             "STUFF" => (4, 4),
             "CHARINDEX" => (2, 3),
@@ -229,6 +242,27 @@ internal sealed partial class Statement
 
     BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
     {
+        if (expression.QueryRange is { } range)
+        {
+            if (caseDepth >= 64 || scalarDatabase == null) throw Syntax();
+            var saved = (position, parameterIndex, aggregateCount);
+            caseDepth++;
+            try
+            {
+                position = range.Start;
+                parameterIndex = range.Parameter;
+                var query = new Subquery(fields);
+                using var result = Select(scalarDatabase, CommandBehavior.Default, false, caseDepth, query);
+                if (position != range.End || result.Columns.Count != 1) throw Syntax();
+                return new(UnionColumns(result)[0] with { Name = "", Nullable = true, Identity = null, Default = null },
+                    query.ScalarValue());
+            }
+            finally
+            {
+                caseDepth--;
+                (position, parameterIndex, aggregateCount) = saved;
+            }
+        }
         if (expression.Constant is { } literal)
             return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter && expression.Target == null, literal.Value is DBNull && expression.Target == null);
         if (expression.Field is { } reference)
@@ -240,11 +274,12 @@ internal sealed partial class Statement
         if (expression.Conditions != null) return BindCase(expression, fields, plan);
         string op = expression.Op;
         var args = expression.Arguments;
-        if (op is "COUNT" or "COUNT_BIG" or "MIN" or "MAX" or "SUM" or "AVG")
+        if (op is "COUNT" or "COUNT_BIG" or "GROUP_CONCAT" or "MIN" or "MAX" or "SUM" or "AVG")
         {
             if (plan == null) throw new SqlCeException(new SqlCeError(25525, -2147217900,
                 "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]));
-            return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input));
+            return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input),
+                args.Length == 2 ? BindScalar(args[1], plan.Input) : null);
         }
         BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false);
         if (op == "~") return Complement(Bind(args[0]));
@@ -276,6 +311,8 @@ internal sealed partial class Statement
 
     BoundScalar BindFunction(string name, BoundScalar[] operands)
     {
+        if (name == "JSON_EXTRACT")
+            return new(new("", CeType.NText, 0, 0, true), row => ExtractJson(operands[0].Read(row), operands[1].Read(row)));
         if (name == "COALESCE")
         {
             var types = operands.Where(o => !o.NullLiteral).Select(o => o.Column).ToArray();

@@ -62,9 +62,10 @@ internal sealed partial class Statement
     }
 
     bool IsAggregate => position + 1 < tokens.Count && tokens[position + 1] == "(" &&
-        tokens[position].ToUpperInvariant() is "COUNT" or "COUNT_BIG" or "MIN" or "MAX" or "SUM" or "AVG";
+        tokens[position].ToUpperInvariant() is "COUNT" or "COUNT_BIG" or "GROUP_CONCAT" or "MIN" or "MAX" or "SUM" or "AVG";
 
     int aggregateCount;
+    bool readingProjection;
 
     Projection ReadProjection()
     {
@@ -82,12 +83,13 @@ internal sealed partial class Statement
         return new(item, item.Name == "*" ? null : Alias(), null);
     }
 
-    sealed record Aggregate(string Function, Column Result, BoundScalar? Argument)
+    sealed record Aggregate(string Function, Column Result, BoundScalar? Argument, BoundScalar? Separator)
     {
         Column? Input => Argument?.Column;
 
         internal static Column Type(string function, Column? input)
         {
+            if (function == "GROUP_CONCAT") return new("", CeType.NText, 0, 0, true);
             if (function == "COUNT_BIG") return new("", CeType.BigInt, 8, 0, true);
             if (function == "COUNT") return new("", CeType.Int, 4, 0, true);
             var c = input!;
@@ -118,6 +120,20 @@ internal sealed partial class Statement
 
         internal object Evaluate(IEnumerable<Row> rows)
         {
+            if (Function == "GROUP_CONCAT")
+            {
+                var text = new System.Text.StringBuilder();
+                bool any = false;
+                foreach (var row in rows)
+                {
+                    var value = Argument!.Read(row.Values);
+                    if (value is DBNull) continue;
+                    if (any) text.Append(Separator == null ? "," : Convert.ToString(Separator.Read(row.Values), CultureInfo.InvariantCulture));
+                    text.Append(Convert.ToString(value, CultureInfo.InvariantCulture));
+                    any = true;
+                }
+                return any ? text.ToString() : DBNull.Value;
+            }
             if (Argument == null) return Function == "COUNT_BIG" ? (object)rows.LongCount() : rows.Count();
             var values = rows.Select(r => Argument.Read(r.Values)).Where(v => v is not DBNull);
             if (Function == "COUNT_BIG") return values.LongCount();
@@ -268,11 +284,11 @@ internal sealed partial class Statement
                 [reference.Source ?? "", reference.Name, ""]));
         }
 
-        internal BoundScalar Bind(string function, BoundScalar? bound)
+        internal BoundScalar Bind(string function, BoundScalar? bound, BoundScalar? separator = null)
         {
             var result = Aggregate.Type(function, bound?.Column);
             int slot = Keys.Length + aggregates.Count;
-            aggregates.Add(new(function, result, bound));
+            aggregates.Add(new(function, result, bound, separator));
             return new(result, row => row[slot]);
         }
 

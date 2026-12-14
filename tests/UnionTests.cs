@@ -31,7 +31,7 @@ public static class UnionTests
         catch (SqlCeException e) { Check(e.NativeError == code, sql + " error " + e.NativeError); }
     }
 
-    public static void Run(string path)
+    public static void Run(string path, bool extensions = false)
     {
         string cs = "Data Source=" + path;
         try
@@ -73,7 +73,8 @@ public static class UnionTests
                 Rows(q, "SELECT @mask & 3, ~@mask", 1L, -6L);
                 q.Parameters.Clear();
                 Reject(q, "UPDATE Entries SET Qty=(SELECT MAX(Qty) FROM Entries)", 25501);
-                Reject(q, "SELECT (SELECT 1) FROM Entries", 25501);
+                if (extensions) Rows(q, "SELECT (SELECT 1) FROM Entries", 1, 1);
+                else Reject(q, "SELECT (SELECT 1) FROM Entries", 25501);
                 Reject(q, "SELECT Id FROM Entries WHERE (Id=1)=(1=0)", 25501);
                 Rows(q, "SELECT Id FROM Entries WHERE (CASE WHEN Id=1 THEN 3 ELSE 4 END)=3", 1);
                 Reject(q, "SELECT Id FROM Entries WHERE Id IS DISTINCT FROM Qty", 25501);
