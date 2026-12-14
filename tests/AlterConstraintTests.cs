@@ -42,6 +42,39 @@ public static class AlterConstraintTests
         Count(q, "INFORMATION_SCHEMA.INDEXES", "TABLE_NAME='Parents' AND INDEX_NAME='UX_Pair'", parents == 0 ? 0 : 2);
     }
 
+    static void CheckReferenceTypes(SqlCeConnection db)
+    {
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand("", db, tx))
+        {
+            string[] parents = { "nvarchar(10)", "nvarchar(5)", "nchar(10)", "binary(8)", "varbinary(4)",
+                "numeric(10,3)", "numeric(10,3)", "int", "nchar(5)" };
+            string[] invalid = { "nvarchar(5)", "nvarchar(10)", "nchar(5)", "binary(4)", "varbinary(8)",
+                "numeric(10,2)", "numeric(9,3)", "smallint", "nvarchar(5)" };
+            for (int i = 0; i < parents.Length; i++)
+            {
+                string parent = "TypeParent" + i, child = "TypeChild" + i;
+                string fk = "CONSTRAINT FK_Type" + i + " FOREIGN KEY(RefId) REFERENCES " + parent + "(Id)";
+                Execute(q, "CREATE TABLE " + parent + " (Id " + parents[i] + " PRIMARY KEY)");
+                string create = "CREATE TABLE " + child + " (RefId ";
+                Reject(q, create + invalid[i] + ", " + fk + ")", 25084, -2147467259);
+                Execute(q, create + invalid[i] + ")");
+                Reject(q, "ALTER TABLE " + child + " ADD " + fk, 25084, -2147467259);
+                Count(q, "INFORMATION_SCHEMA.TABLE_CONSTRAINTS", "TABLE_NAME='" + child + "'", 0);
+                Execute(q, "DROP TABLE " + child);
+                string valid = create + parents[i].Replace("numeric", "decimal");
+                if (i % 2 == 0) Execute(q, valid + ", " + fk + ")");
+                else
+                {
+                    Execute(q, valid + ")");
+                    Execute(q, "ALTER TABLE " + child + " ADD " + fk);
+                }
+                Count(q, "INFORMATION_SCHEMA.TABLE_CONSTRAINTS", "TABLE_NAME='" + child + "'", 1);
+            }
+            tx.Rollback();
+        }
+    }
+
     static void CheckCycle(SqlCeConnection db, SqlCeCommand q)
     {
         Count(q, "FirstNode", "Id=1 AND RefId=3", 1);
@@ -91,6 +124,7 @@ public static class AlterConstraintTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckReferenceTypes(db);
             Execute(q, "CREATE TABLE Parents (Id int NOT NULL, Grp int NOT NULL, Seq int)");
             Execute(q, "CREATE TABLE Children (RefId int)");
             Execute(q, "INSERT INTO Parents VALUES(1,7,10)");

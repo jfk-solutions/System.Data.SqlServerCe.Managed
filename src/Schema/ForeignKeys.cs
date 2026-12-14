@@ -55,7 +55,10 @@ internal sealed partial class Sdf
         for (int i = 0; i < target.Length; i++)
         {
             int id = columns.FindIndex(c => Same(c.Name, key.Columns[i]));
-            if (id < 0 || columns[id].Code != parent.Columns[target[i]].Code)
+            var referenced = parent.Columns[target[i]];
+            if (id < 0 || columns[id].Code != referenced.Code || columns[id].Size != referenced.Size ||
+                referenced.Code == CeType.Numeric &&
+                (columns[id].Precision != referenced.Precision || columns[id].Scale != referenced.Scale))
                 throw new SqlCeException(new SqlCeError(25084, -2147467259,
                     "The data types of the columns in the relationship do not match.", ["", "", ""]));
             int offset = parts + 20 * i;
