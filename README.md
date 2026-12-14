@@ -12,7 +12,7 @@ Build the experimental package from the repository root with a .NET 8 or later S
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.3`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
+Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.4`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
 
 ## Reference material
 

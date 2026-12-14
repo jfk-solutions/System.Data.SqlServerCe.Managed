@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([string]$AdditionalHost)
+param([string]$AdditionalHost, [string]$PackagePath)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath("$PSScriptRoot/..")
 $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
@@ -17,7 +17,12 @@ function Invoke-DotnetChecked {
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     New-Item -ItemType Directory -Path $feed, $client | Out-Null
-    Invoke-DotnetChecked pack "$root/src/System.Data.SqlServerCe.csproj" -c Release -o $feed -warnaserror
+    if ($PackagePath) {
+        Copy-Item -LiteralPath $PackagePath -Destination $feed
+    }
+    else {
+        Invoke-DotnetChecked pack "$root/src/System.Data.SqlServerCe.csproj" -c Release -o $feed -warnaserror
+    }
     $package = @(Get-ChildItem -LiteralPath $feed -Filter '*.nupkg')
     if ($package.Count -ne 1) { throw "Expected a single package." }
     $zip = [IO.Compression.ZipFile]::OpenRead($package[0].FullName)

@@ -36,6 +36,13 @@ try
         command.CommandText = "UPDATE Notes SET Title=@title WHERE Id=1";
         command.Parameters["@title"].Value = "Updated café";
         if (command.ExecuteNonQuery() != 1) throw new Exception("Update failed.");
+        command.Parameters.Clear();
+        command.CommandText = "CREATE TABLE Archive (Id int PRIMARY KEY, Caption nvarchar(80))";
+        command.ExecuteNonQuery();
+        command.CommandText = "INSERT Archive SELECT Id, UPPER(Title) FROM Notes";
+        if (command.ExecuteNonQuery() != 1) throw new Exception("Archive copy failed.");
+        command.CommandText = "INSERT Archive SELECT Id + 1, Caption FROM Archive";
+        if (command.ExecuteNonQuery() != 1) throw new Exception("Archive self-copy failed.");
         tx.Commit(CommitMode.Immediate);
     }
 
@@ -48,6 +55,12 @@ try
     reopened.Open();
     using var query = new SqlCeCommand("SELECT Title FROM Notes WHERE Id=1", reopened);
     if (query.ExecuteScalar() is not "Updated café") throw new Exception("Readback failed.");
+    query.CommandText = "SELECT SUM(Id * 2) FROM Archive GROUP BY LEN(Caption) " +
+        "HAVING COUNT(*) = 2 ORDER BY LEN(Caption) OFFSET 0 ROWS FETCH NEXT 1 ROW ONLY";
+    if (query.ExecuteScalar() is not 6) throw new Exception("Grouped archive readback failed.");
+    query.CommandText = "SELECT COUNT(*) FROM Archive a WHERE EXISTS " +
+        "(SELECT 1 FROM Notes n WHERE n.Id=a.Id AND UPPER(n.Title)=a.Caption)";
+    if (query.ExecuteScalar() is not 1) throw new Exception("Correlated archive readback failed.");
     using (var indexed = new SqlCeCommand("Notes", reopened)
         { CommandType = System.Data.CommandType.TableDirect, IndexName = "IX_Title" })
     using (var rows = indexed.ExecuteReader())
