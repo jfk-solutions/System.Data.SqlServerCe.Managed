@@ -11,7 +11,8 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne, RootSplit, RightSplit, AutoRootSplit, AutoRightSplit }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne, RootSplit, RightSplit, AutoRootSplit, AutoRightSplit,
+        BothRoots, BothChildren, RepeatRoot, RepeatChild, SecondaryAppend, SecondaryDelete }
 
     public static void Prepare(string path, bool encrypted)
     {
@@ -20,8 +21,19 @@ public static class PageParityTests
         {
             string target = path + "." + operation + ".sdf";
             string source = Source(path, operation);
-            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation));
+            if (!File.Exists(source)) Create(source, encrypted, InitialRows(operation), HasSecondary(operation));
             File.Copy(source, target);
+            if (operation == Operation.SecondaryDelete)
+            {
+                // Isolate index and heap changes from CE's first-use statistics creation.
+                using (var db = new SqlCeConnection(Connection(target, encrypted)))
+                using (var query = new SqlCeCommand("SELECT Id FROM Entries WHERE Id=900", db))
+                {
+                    db.Open();
+                    if (!object.Equals(query.ExecuteScalar(), 900)) throw new Exception("Missing delete candidate.");
+                }
+                File.Copy(target, path + ".stats");
+            }
             Write(target, encrypted, CommitMode.Immediate, operation);
         }
         File.Copy(path, path + ".deferred.sdf");
@@ -31,7 +43,13 @@ public static class PageParityTests
     public static string Source(string path, Operation operation)
     {
         int count = InitialRows(operation);
-        return count == 8 ? path : path + "." + count;
+        return count == 8 ? path : path + "." + count + (HasSecondary(operation) ? ".ix" : "");
+    }
+
+    static bool HasSecondary(Operation operation)
+    {
+        return operation != Operation.RootSplit && operation != Operation.RightSplit &&
+            operation != Operation.AutoRootSplit && operation != Operation.AutoRightSplit;
     }
 
     public static bool IsAuto(Operation operation)
@@ -43,6 +61,10 @@ public static class PageParityTests
     {
         switch (operation)
         {
+            case Operation.BothRoots:
+            case Operation.RepeatRoot: return 4;
+            case Operation.BothChildren:
+            case Operation.RepeatChild:
             case Operation.AutoRootSplit:
             case Operation.RootSplit: return 2;
             case Operation.AutoRightSplit:
@@ -55,7 +77,7 @@ public static class PageParityTests
     public static bool IsAppend(Operation operation)
     {
         return AddedPages(operation) != 0 || operation == Operation.Append ||
-            operation == Operation.Compress || operation == Operation.Recompress || operation == Operation.CompressOne;
+            operation == Operation.SecondaryAppend || operation == Operation.Compress || operation == Operation.Recompress || operation == Operation.CompressOne;
     }
 
     public static int InitialRows(Operation operation)
@@ -63,9 +85,15 @@ public static class PageParityTests
         switch (operation)
         {
             case Operation.AutoRootSplit:
+            case Operation.BothRoots:
+            case Operation.RepeatRoot:
             case Operation.RootSplit: return 501;
             case Operation.AutoRightSplit:
+            case Operation.BothChildren:
+            case Operation.RepeatChild:
+            case Operation.SecondaryDelete:
             case Operation.RightSplit: return 1001;
+            case Operation.SecondaryAppend: return 700;
             case Operation.Compress: return 369;
             case Operation.Recompress: return 466;
             case Operation.CompressOne: return 500;
@@ -79,7 +107,7 @@ public static class PageParityTests
         return operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
     }
 
-    static void Create(string path, bool encrypted, int count)
+    static void Create(string path, bool encrypted, int count, bool secondary = true)
     {
         string cs = Connection(path, encrypted);
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
@@ -89,7 +117,7 @@ public static class PageParityTests
             db.Open();
             command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Code int NOT NULL, Label nvarchar(80))";
             command.ExecuteNonQuery();
-            if (count != InitialRows(Operation.RightSplit) && count != InitialRows(Operation.RootSplit))
+            if (secondary)
             {
                 command.CommandText = "CREATE INDEX IXCode ON Entries(Code)";
                 command.ExecuteNonQuery();
@@ -120,7 +148,8 @@ public static class PageParityTests
                 if (IsAppend(operation))
                 {
                     int id = InitialRows(operation) + 1;
-                    command.CommandText = "INSERT INTO Entries VALUES (" + id + "," + id + ",'ok')";
+                    int code = operation == Operation.RepeatRoot || operation == Operation.RepeatChild ? id - 1 : id;
+                    command.CommandText = "INSERT INTO Entries VALUES (" + id + "," + code + ",'ok')";
                 }
                 else if (operation == Operation.DuplicateKey) command.CommandText = "INSERT INTO Entries VALUES (9,2,'ok')";
                 else if (operation == Operation.InsertFirst) command.CommandText = "INSERT INTO Entries VALUES (0,3,'ok')";
@@ -130,6 +159,7 @@ public static class PageParityTests
                     if (command.ExecuteNonQuery() != 1) throw new Exception("Missing first insert.");
                     command.CommandText = "INSERT INTO Entries VALUES (10,10,'ok')";
                 }
+                else if (operation == Operation.SecondaryDelete) command.CommandText = "DELETE FROM Entries WHERE Id=900";
                 else if (operation == Operation.Delete)
                 {
                     command.CommandText = "DELETE FROM Entries WHERE Id=3";

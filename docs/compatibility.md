@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A single insert can promote both the primary and secondary roots or split both rightmost leaves. The physical comparison covers new and repeated secondary keys, checks the first and last duplicate with Seek, and verifies a regular append to a two-level index. A point delete test starts from a native file with statistics already created by a predicate query. It checks the sorted free-space list, both index leaves, the primary branch and the unchanged secondary branch. On a cold file CE 4 also created catalog statistics for this predicate. The managed provider does not yet reproduce that side effect.
+
 The append writer compresses existing entries on a full index leaf before requesting another page. Physical comparisons start with 369, 466 and 500 native rows to exercise three compression passes. Files with a single integer primary key and 501 or 1,001 rows exercise root promotion and a rightmost child split. Both splits run under autocommit and immediate commit. The tests compare the new pages, both allocation maps, unused bytes and the previous generation with and without encryption. The existing header exclusions still apply. More complex splits can still rebuild the index with a different layout.
 
 A shared ReadCommitted transaction test creates and drops tables, adds a column with a default, drops an index, creates ordinary and unique indexes, inserts rows and updates an existing row. Both providers expose the changes inside the transaction. Explicit rollback and disposal of an unfinished transaction restore the original catalog and data, including the contents of the dropped table. Immediate commit preserves the changed state. Tests check all three outcomes both before and after reopening the file.

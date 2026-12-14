@@ -59,7 +59,8 @@ internal sealed partial class Sdf
         // full writer must still see the original table and allocation maps.
         var updates = new List<Action>();
         int distinct = 0;
-        bool split = false;
+        PointReservations? reservations = null;
+        int priorChanges = 0;
         foreach (var index in heap.Indexes)
         {
             var page = pages[index.Page];
@@ -76,6 +77,8 @@ internal sealed partial class Sdf
                 if (child < 1029 || !pages.TryGetValue(child, out page) ||
                     Int(page, 4) >> 20 != 6 || (Int(page, 16) & 4095) != 0)
                     throw new InvalidDataException("Invalid index child.");
+                // CE maintains exact subtree counts only on the primary index.
+                if (!index.Primary) continue;
                 updates.Add(() =>
                 {
                     WriteInt32LittleEndian(parent.AsSpan(offset + 4), checked(Int(parent, offset + 4) + added));
@@ -122,36 +125,39 @@ internal sealed partial class Sdf
                     if (at != count || !CompressLeaf(planned, count)) return false;
                     if (!TryInsertIndexSlot(planned, at, count, pointer, key))
                     {
-                        if (rows.Length != 1 || extend != null || split || depth > 1 || !index.Unique)
+                        if (rows.Length != 1 || extend != null || depth > 1)
                             return false;
-                        publishSplit = PlanRightSplit(pages[index.Page], leaf, planned, count, pointer, key);
+                        publishSplit = PlanRightSplit(reservations ??= new(this), priorChanges, index.Primary,
+                            pages[index.Page], leaf, planned, count, pointer, key);
                         if (publishSplit == null) return false;
                         // The split replaces the parent's ordinary count increment.
-                        if (depth != 0) updates.RemoveAt(updates.Count - 1);
-                        split = true;
+                        if (depth != 0 && index.Primary) updates.RemoveAt(updates.Count - 1);
                     }
                 }
                 entries?.Insert(at, (pointer, key));
                 if (!duplicate && !index.Unique) newKeys++;
             }
+            distinct += newKeys;
+            if (newKeys != 0)
+            {
+                int offset = DistinctOffset(index);
+                updates.Add(() => WriteInt32LittleEndian(root.AsSpan(offset), checked(Int(root, offset) + newKeys)));
+            }
             if (publishSplit != null)
             {
                 updates.Add(publishSplit);
+                priorChanges += depth == 0 ? 4 : 5;
                 continue;
             }
-            distinct += newKeys;
+            priorChanges += index.Primary ? depth + 1 : 1;
             AdvancePage(planned, rows.Length);
             updates.Add(() =>
             {
-                if (newKeys != 0)
-                {
-                    int offset = DistinctOffset(index);
-                    WriteInt32LittleEndian(root.AsSpan(offset), checked(Int(root, offset) + newKeys));
-                }
                 planned.CopyTo(leaf, 0);
                 RememberPoint(leaf);
                 Store(leaf);
             });
+            if (index.Primary && depth != 0) updates.Reverse(updates.Count - depth - 1, depth + 1);
         }
 
         foreach (var row in rows)
@@ -183,7 +189,7 @@ internal sealed partial class Sdf
         var leaves = pages.Leaves(owner, readOnly: true).ToList();
         var bitmap = DirectoryBitmap(root, leaves);
         if (bitmap == null && leaves.Count >= 32) return null;
-        var allocate = ReservePointPage(4, owner, out tail);
+        var allocate = ReservePointPage(new(this), 4, owner, out tail);
         if (allocate == null) return null;
         int id = Int(tail, 4) & Mask;
         if (id <= last || bitmap != null && id >= (Size - 32) * 8) return null;

@@ -78,7 +78,7 @@ internal sealed partial class Sdf
         if (offsets.Count != committed.offsets.Count)
         {
             int delta = offsets.Count - committed.offsets.Count;
-            if (delta is < 1 or > 2) return Version;
+            if (delta < 1 || delta > pointOrder.Count) return Version;
             added = pointOrder.Where(id => !committed.offsets.ContainsKey(id)).ToArray();
             if (added.Length != delta || added[0] < 1029) return Version;
             int mapId = 2 + (added[0] - 1027) / 1527;

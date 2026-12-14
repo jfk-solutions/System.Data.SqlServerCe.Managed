@@ -43,6 +43,7 @@ internal sealed partial class Sdf
         while (count > 0 && Int(page, Size - 4 * count) == 1 << 24) count--;
         WriteInt32LittleEndian(page.AsSpan(16), owner | released << 20);
         WriteInt32LittleEndian(page.AsSpan(20), used << 12 | count);
+        RememberFreeSpace(root, pointer >>> 12);
         ChangeRowCount(heap, rows - 1);
         AdvancePage(page);
         AdvancePage(root);
@@ -57,8 +58,24 @@ internal sealed partial class Sdf
         return true;
     }
 
+    // CE keeps candidate heap pages in ascending logical ID order.
+    // Repeated deletes on a listed page leave the directory unchanged.
+    static void RememberFreeSpace(byte[] root, int id)
+    {
+        int count = Int(root, 112);
+        if ((uint)count >= 32) return;
+        int at = 0;
+        while (at < count && Address(root, 39 + at) < id) at++;
+        if (at < count && Address(root, 39 + at) == id) return;
+        for (int i = count; i > at; i--) SetAddress(root, 39 + i, Address(root, 38 + i));
+        SetAddress(root, 39 + at, id);
+        WriteInt32LittleEndian(root.AsSpan(112), count + 1);
+        AdvancePage(root);
+    }
+
     bool PlanIndexDelete(byte[] root, TableIndex ix, int pointer, byte[] key, List<Action> changes)
     {
+        int firstBranch = changes.Count;
         var page = pages[ix.Page];
         int depth = 0;
         while (Int(page, 16) >>> 12 != 0)
@@ -76,6 +93,9 @@ internal sealed partial class Sdf
                 child = Int(branch, offset + 8);
                 countOffset = offset + 4;
             }
+            if (child < 1029 || !pages.TryGetValue(child, out page) || Int(page, 4) >> 20 != 6 ||
+                (Int(page, 16) & 4095) != 0) throw new InvalidDataException("Invalid index child.");
+            if (!ix.Primary) continue;
             int subtree = Int(branch, countOffset);
             if (subtree <= 1) return false;
             changes.Add(() =>
@@ -85,8 +105,6 @@ internal sealed partial class Sdf
                 AdvancePage(branch);
                 Store(branch);
             });
-            if (child < 1029 || !pages.TryGetValue(child, out page) || Int(page, 4) >> 20 != 6 ||
-                (Int(page, 16) & 4095) != 0) throw new InvalidDataException("Invalid index child.");
         }
 
         var leaf = page;
@@ -125,6 +143,8 @@ internal sealed partial class Sdf
             AdvancePage(leaf);
             Store(leaf);
         });
+        // The modified primary leaf precedes its ancestors on disk.
+        if (ix.Primary && depth != 0) changes.Reverse(firstBranch, depth + 1);
         return true;
     }
 

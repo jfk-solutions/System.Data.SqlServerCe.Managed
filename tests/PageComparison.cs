@@ -65,6 +65,23 @@ internal static class PageComparison
             int id = operation == Operation.InsertFirst ? 0 : operation == Operation.AppendPair ? 10 : PageParityTests.InitialRows(operation) + 1;
             command.CommandText = $"SELECT Label FROM Entries WHERE Id={id}";
             if (!Equals("ok", command.ExecuteScalar())) throw new Exception($"Missing row after {operation}.");
+            if (operation is Operation.RepeatRoot or Operation.RepeatChild)
+            {
+                command.CommandType = System.Data.CommandType.TableDirect;
+                command.CommandText = "Entries";
+                command.IndexName = "IXCode";
+                using var reader = command.ExecuteReader();
+                foreach (var mode in new[] { DbSeekOptions.FirstEqual, DbSeekOptions.LastEqual })
+                    if (!reader.Seek(mode, id - 1) || !reader.Read() ||
+                        reader.GetInt32(0) != (mode == DbSeekOptions.FirstEqual ? id - 1 : id))
+                        throw new Exception("Duplicate key lost during split.");
+            }
+            return;
+        }
+        if (operation == Operation.SecondaryDelete)
+        {
+            command.CommandText = "SELECT Id FROM Entries WHERE Code=900";
+            if (command.ExecuteScalar() != null) throw new Exception("Secondary index retained deleted row.");
             return;
         }
         object expected = operation switch
@@ -88,7 +105,7 @@ internal static class PageComparison
             .Append((Operation.Delete, CommitMode.Deferred));
         foreach (var (operation, mode) in cases)
         {
-            var before = File.ReadAllBytes(PageParityTests.Source(path, operation));
+            var before = File.ReadAllBytes(operation == Operation.SecondaryDelete ? path + ".stats" : PageParityTests.Source(path, operation));
             string suffix = mode == CommitMode.Deferred ? ".deferred.sdf" : $".{operation}.sdf";
             File.WriteAllBytes(copy, before);
             PageParityTests.Write(copy, encrypted, mode, operation);
@@ -99,6 +116,7 @@ internal static class PageComparison
             {
                 if (ReadPages(actual).Count != ReadPages(before).Count + added) throw new Exception("Missing new page.");
             }
+            else if (operation is Operation.SecondaryDelete or Operation.SecondaryAppend) CheckChanges(before, actual, 5);
             else CheckChanges(before, actual, operation == Operation.Delete || InsertsRow(operation)
                 ? 4 : operation == Operation.Split ? 3 : 1);
             // CE records runtime activity counters starting at offset 512.

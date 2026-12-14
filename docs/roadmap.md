@@ -103,6 +103,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Allocate one more heap page on an eligible insert, compare inline directory growth with CE 4 and verify existing bitmap growth under an allocation budget.
 - [x] Compare single and paired inserts, repeated secondary keys and new first keys against CE 4.
 - [x] Compare leaf compression, root promotion and rightmost child splits for ascending integer primary keys against native plain and encrypted files.
+- [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
+- [ ] Reproduce automatic catalog statistics creation on first predicate use where CE 4 creates statistics.
 - [ ] Extend physical comparisons to middle and cascading index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
 - [ ] Verify recovery from an interrupted header write before using incremental file publication.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.

@@ -63,7 +63,9 @@ internal static class PointDeleteTests
         }
 
         byte[] current = File.ReadAllBytes(path);
-        PageComparison.CheckChanges(original, current, 6);
+        // The secondary branch is unchanged. Only the primary branch,
+        // two index leaves, heap leaf and table root are modified.
+        PageComparison.CheckChanges(original, current, 5);
         IndexedUpdateTests.CheckRows(path, encrypted, false, false);
     }
 }
