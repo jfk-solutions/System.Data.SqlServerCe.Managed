@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Build a local preview and check compatibility.">
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="site.css?v=a590da1161">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -56,21 +56,58 @@ dotnet run --project tests -c Release</code></pre></div>
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>
 <h2>Managed vs. Microsoft SQL CE 4</h2>
-<p>On this Windows ARM64 machine, the managed provider scanned rows faster. Microsoft finished bulk writes faster. Grouping 2,000 inserts in one transaction cut managed write time from 176 to 35 ms.</p>
-<p>Median time in milliseconds for the whole workload. Shorter is faster. Each row has its own scale.</p>
-<table>
-<thead><tr><th scope="col">Workload</th><th scope="col">Managed</th><th scope="col">Microsoft CE 4</th></tr></thead>
-<tbody>
-<tr><th scope="row">Open one database</th><td>0.61<div style="width:2.02%"></div></td><td>30.00<div style="width:100.00%"></div></td></tr>
-<tr><th scope="row">Scan 5,000 rows</th><td>5.49<div style="width:43.98%"></div></td><td>12.49<div style="width:100.00%"></div></td></tr>
-<tr><th scope="row">50 SQL queries by ID</th><td>2.18<div style="width:17.56%"></div></td><td>12.41<div style="width:100.00%"></div></td></tr>
-<tr><th scope="row">500 index seeks</th><td>3.59<div style="width:100.00%"></div></td><td>2.17<div style="width:60.38%"></div></td></tr>
-<tr><th scope="row">10 updates in one transaction</th><td>6.17<div style="width:91.80%"></div></td><td>6.73<div style="width:100.00%"></div></td></tr>
-<tr><th scope="row">10 deletes in one transaction</th><td>8.14<div style="width:100.00%"></div></td><td>1.49<div style="width:18.30%"></div></td></tr>
-<tr><th scope="row">2,000 inserts + close, autocommit</th><td>176.14<div style="width:100.00%"></div></td><td>37.45<div style="width:21.26%"></div></td></tr>
-<tr><th scope="row">2,000 inserts + close, one transaction</th><td>35.23<div style="width:100.00%"></div></td><td>29.09<div style="width:82.59%"></div></td></tr>
-</tbody></table>
-<p class="conditions">One warm-up and three timed runs per provider using the same client and fresh copies of a 5,000-row SDF. Managed ran on .NET 10.0.15 ARM64. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework under x86 emulation. Runtime, emulation, caching and durability settings affect this comparison.</p>
+<p>Median time per workload on Windows ARM64. Shorter bars are faster. Each pair uses its own scale.</p>
+<div class="charts">
+<article>
+<h3>Reads</h3>
+<figure>
+<figcaption><h4><span>1 file</span>Open database</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:2.02%"></div><b>0.61 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>30.00 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>5,000 rows</span>Table scan</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:43.98%"></div><b>5.49 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>12.49 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>50 queries</span>SQL lookup by ID</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:17.56%"></div><b>2.18 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>12.41 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>500 seeks</span>Index seek</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>3.59 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:60.38%"></div><b>2.17 ms</b></div>
+</figure>
+</article>
+<article>
+<h3>Writes</h3>
+<figure>
+<figcaption><h4><span>10 rows</span>Update in transaction</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:91.80%"></div><b>6.17 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>6.73 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>10 rows</span>Delete in transaction</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>8.14 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:18.30%"></div><b>1.49 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>2,000 rows</span>Insert · autocommit</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>176.14 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:21.26%"></div><b>37.45 ms</b></div>
+</figure>
+<figure>
+<figcaption><h4><span>2,000 rows</span>Insert · one transaction</h4></figcaption>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>35.23 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:82.59%"></div><b>29.09 ms</b></div>
+</figure>
+</article>
+</div>
+<details><summary>Test setup and timing</summary>
+<p class="conditions">One warm-up and three timed runs per provider using the same client and fresh copies of a 5,000-row SDF. Managed ran on .NET 10.0.15 ARM64. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework under x86 emulation. Insert times include closing the connection. Transactions include immediate commit. Runtime, emulation, caching and durability settings affect this comparison.</p>
+</details>
 <div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/24670ab/benchmarks">Reproduce the benchmark ↗</a><a href="benchmark-24670ab.csv" download>All medians and ranges ↓ CSV</a></div>
 </section>
 <section id="docs"><small>03 &nbsp; / &nbsp; Documentation</small>
