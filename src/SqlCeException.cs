@@ -7,23 +7,45 @@ namespace System.Data.SqlServerCe;
 [Serializable]
 public class SqlCeException : DbException
 {
-    internal SqlCeException(SqlCeError error) : base(error.Message, error.HResult)
+    const string ErrorField = "__Errors__";
+
+    internal SqlCeException(SqlCeError error) : this(new SqlCeErrorCollection([error])) { }
+    internal SqlCeException(SqlCeErrorCollection errors) : base(errors[0].Message, errors[0].HResult) =>
+        Errors = errors;
+
+    internal static SqlCeException CreateException(SqlCeErrorCollection errors) => errors[0].NativeError switch
     {
-        Errors = new SqlCeErrorCollection([error]);
-    }
+        25090 => new SqlCeLockTimeoutException(errors),
+        25126 => new SqlCeTransactionInProgressException(errors),
+        25138 => new SqlCeInvalidDatabaseFormatException(errors),
+        _ => new SqlCeException(errors)
+    };
+
+    internal static SqlCeException FromError(SqlCeError error) => CreateException(new SqlCeErrorCollection([error]));
 
     [Obsolete("Formatter-based serialization is obsolete.")]
     protected SqlCeException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
-        Errors = (SqlCeErrorCollection?)info.GetValue(nameof(Errors), typeof(SqlCeErrorCollection))
-            ?? throw new SerializationException("Missing error collection.");
+        // Earlier managed previews stored the collection under the property name.
+        var fields = info.GetEnumerator();
+        SqlCeErrorCollection? previous = null;
+        while (fields.MoveNext())
+        {
+            if (fields.Name == ErrorField && fields.Value is SqlCeErrorCollection errors)
+            {
+                Errors = errors;
+                return;
+            }
+            if (fields.Name == nameof(Errors)) previous = fields.Value as SqlCeErrorCollection;
+        }
+        Errors = previous ?? throw new SerializationException("Missing error collection.");
     }
 
     [Obsolete("Formatter-based serialization is obsolete.")]
     public override void GetObjectData(SerializationInfo info, StreamingContext context)
     {
         base.GetObjectData(info, context);
-        info.AddValue(nameof(Errors), Errors);
+        info.AddValue(ErrorField, Errors);
     }
 
     public SqlCeErrorCollection Errors { get; }
@@ -40,10 +62,24 @@ public class SqlCeException : DbException
 [Serializable]
 public class SqlCeInvalidDatabaseFormatException : SqlCeException
 {
-    internal SqlCeInvalidDatabaseFormatException(SqlCeError error) : base(error) { }
+    internal SqlCeInvalidDatabaseFormatException(SqlCeErrorCollection errors) : base(errors) { }
 
     [Obsolete("Formatter-based serialization is obsolete.")]
     protected SqlCeInvalidDatabaseFormatException(SerializationInfo info, StreamingContext context)
+        : base(info, context) { }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    public override void GetObjectData(SerializationInfo info, StreamingContext context) =>
+        base.GetObjectData(info, context);
+}
+
+[Serializable]
+public class SqlCeTransactionInProgressException : SqlCeException
+{
+    internal SqlCeTransactionInProgressException(SqlCeErrorCollection errors) : base(errors) { }
+
+    [Obsolete("Formatter-based serialization is obsolete.")]
+    protected SqlCeTransactionInProgressException(SerializationInfo info, StreamingContext context)
         : base(info, context) { }
 
     [Obsolete("Formatter-based serialization is obsolete.")]

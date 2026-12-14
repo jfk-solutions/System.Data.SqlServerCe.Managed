@@ -6,7 +6,7 @@ namespace System.Data.SqlServerCe;
 [Serializable]
 public class SqlCeLockTimeoutException : SqlCeException
 {
-    internal SqlCeLockTimeoutException(SqlCeError error) : base(error) { }
+    internal SqlCeLockTimeoutException(SqlCeErrorCollection errors) : base(errors) { }
 
     [Obsolete("Formatter-based serialization is obsolete.")]
     protected SqlCeLockTimeoutException(SerializationInfo info, StreamingContext context)

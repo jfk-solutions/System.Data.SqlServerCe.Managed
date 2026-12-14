@@ -1,5 +1,11 @@
 # Compatibility matrix
 
+## Source changes since preview 2
+
+The current API comparison matches 664 of 849 entries with 185 missing and no extras. SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
+
+An unchanged Framework-compiled client exercises overlapping local transactions on one connection under .NET 10. The tests cover isolation from autocommit commands, out-of-order completion, rollback, schema visibility, command reuse and close. Simultaneous writers still serialize per file.
+
 ## 0.1.0-preview.2
 
 This preview adds CE 4 primary-key and GUID change tracking. The API comparison covers 662 of 849 reference entries, with 187 missing and no extra entries. Preview 1 covered 626 entries. The counts measure public signatures, not behavioral equivalence.

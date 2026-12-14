@@ -9,6 +9,7 @@ static void Check(bool success, string message)
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
+Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 FileAccessTests.Run();

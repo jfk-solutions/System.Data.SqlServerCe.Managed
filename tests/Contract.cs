@@ -19,6 +19,30 @@ internal static class Contract
         }
     }
 
+    // Exercise the CE error mapping without requiring a replication server.
+    // These are synthetic inputs, not a reproduction of a live 25126 failure.
+    internal static void CheckTransactionError()
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var ctor = typeof(SqlCeError).GetConstructors(instance).Single();
+        var error = (SqlCeError)ctor.Invoke([25126, -2147467259, "Pending transaction", new string[3]]);
+        var errors = (SqlCeErrorCollection)typeof(SqlCeErrorCollection).GetConstructors(instance).Single()
+            .Invoke([new[] { error }]);
+        var factory = typeof(SqlCeException).GetMethod("CreateException", BindingFlags.Static | BindingFlags.NonPublic)!;
+        if (factory.Invoke(null, [errors]) is not SqlCeTransactionInProgressException ex ||
+            ex.NativeError != 25126 || ex.Errors != errors || ex.Message != error.Message)
+            throw new Exception("Incorrect transaction exception mapping.");
+#pragma warning disable SYSLIB0050, SYSLIB0051
+        var info = new System.Runtime.Serialization.SerializationInfo(ex.GetType(),
+            new System.Runtime.Serialization.FormatterConverter());
+        var context = new System.Runtime.Serialization.StreamingContext();
+        ex.GetObjectData(info, context);
+        var restore = ex.GetType().GetConstructors(instance).Single(c => c.IsFamily);
+        var copy = (SqlCeTransactionInProgressException)restore.Invoke([info, context]);
+        if (copy.NativeError != 25126 || copy.Errors != errors) throw new Exception("Transaction error round trip.");
+#pragma warning restore SYSLIB0050, SYSLIB0051
+    }
+
     internal static void Compare(bool detailed)
     {
         var expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SqlCe4.contract"));

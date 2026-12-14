@@ -58,7 +58,7 @@ public sealed partial class SqlCeConnection
             error.NumericErrorParameters[0] = session.Number;
             error.NumericErrorParameters[1] = Environment.CurrentManagedThreadId;
             error.NumericErrorParameters[2] = Environment.ProcessId;
-            throw new SqlCeLockTimeoutException(error);
+            throw SqlCeException.FromError(error);
         }
 
         internal void Read(Session session, string table, IsolationLevel level, int timeout)

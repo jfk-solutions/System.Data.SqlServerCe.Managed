@@ -36,6 +36,19 @@ public static class Client
                 if (reader.Transaction != null || (int)outside.ExecuteScalar() != 1)
                     throw new Exception("Independent rollback.");
             }
+            using (var duplicate = new SqlCeCommand("INSERT INTO LocalWrites VALUES(1)", c))
+            {
+                try { duplicate.ExecuteNonQuery(); throw new Exception("Duplicate accepted."); }
+                catch (SqlCeTransactionInProgressException) { throw new Exception("Wrong error type."); }
+                catch (SqlCeException e)
+                {
+                    var info = new System.Runtime.Serialization.SerializationInfo(e.GetType(),
+                        new System.Runtime.Serialization.FormatterConverter());
+                    e.GetObjectData(info, new System.Runtime.Serialization.StreamingContext());
+                    var errors = (SqlCeErrorCollection)info.GetValue("__Errors__", typeof(SqlCeErrorCollection));
+                    if (errors[0].NativeError != 25016) throw new Exception("Serialized error code.");
+                }
+            }
             using (var a = c.BeginTransaction())
             using (var b = c.BeginTransaction())
             using (var change = new SqlCeCommand("CREATE TABLE LocalSchema (Id int)", c, a))

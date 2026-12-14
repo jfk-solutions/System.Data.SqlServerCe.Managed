@@ -59,7 +59,7 @@ internal sealed partial class Sdf
         var header = Load(0, 0, 0);
         bool legacy = Int(header, 16) == 3_505_053 && Int(header, 48) == 0x50003;
         if (legacy && !upgrade)
-            throw new SqlCeInvalidDatabaseFormatException(new SqlCeError(25138, -2147467259,
+            throw SqlCeException.FromError(new SqlCeError(25138, -2147467259,
                 "The database file has been created by an earlier version of SQL Server Compact. " +
                 "Please upgrade using SqlCeEngine.Upgrade() method.", ["", "", ""]));
         if (!legacy && (Int(header, 16) != 4_000_000 || Int(header, 48) != 4))
