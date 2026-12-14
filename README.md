@@ -106,7 +106,17 @@ HAVING COUNT(Quantity) >= 2
 ORDER BY Total DESC
 ```
 
-SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments currently support column references and scalar literals. General arithmetic expressions are still pending.
+SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments currently support column references and scalar literals.
+
+Scalar expressions support parentheses, unary signs, addition, subtraction, multiplication, division, integer remainder and text concatenation. Use expressions in projections, filters, ordering, INSERT values and UPDATE assignments. Each assignment reads the original row, so a single statement can swap columns. For example, the following statement moves one unit between counters.
+
+```sql
+UPDATE Inventory
+SET Available = Available - 1, Reserved = Reserved + 1
+WHERE Id = @id AND Available > 0
+```
+
+SQL CE can infer a floating-point type for a parameter used in arithmetic. Integer assignments truncate fractional results toward zero. The provider reports error 25901 on checked arithmetic overflow or division by zero. Decimal intermediates must fit a CLR decimal.
 
 WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries), LIKE, IS NULL and grouped NOT, AND and OR with SQL three-valued logic. LIKE accepts % and _ wildcards and a single ESCAPE character. Brackets are literal and trailing spaces count. Matching uses invariant case folding and does not yet reproduce every database collation.
 

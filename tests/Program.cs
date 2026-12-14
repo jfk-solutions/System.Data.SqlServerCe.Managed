@@ -192,6 +192,7 @@ try
     AggregateTests.Run(engine.LocalConnectionString);
     PagingTests.Run(engine.LocalConnectionString);
     ScalarTests.Run(engine.LocalConnectionString);
+    ArithmeticTests.Run(engine.LocalConnectionString);
     TrackingTests.CheckPlain(engine.LocalConnectionString);
     using var db = new SqlCeConnection(engine.LocalConnectionString);
     db.Open();

@@ -6,7 +6,7 @@ The public contract matches 712 of 849 entries with 137 missing and no extras. T
 
 Paging tests compare named and positional parameters, constant arithmetic, DISTINCT, grouped results, subqueries, invalid counts and updates through a scrollable page.
 
-Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, general implicit type conversions, scalar arithmetic outside paging and combinations of scalar and aggregate projections.
+Scalar tests cover literal SELECT statements, nested text functions, NULL propagation, same-type COALESCE, generated dates and GUIDs, and mixed writable cursors. Remaining gaps include locale-specific casing and search, binary inputs to text functions, general implicit type conversions, high-precision arithmetic beyond CLR decimal and combinations of scalar and aggregate projections.
 
 A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify and Compact with both providers.
 

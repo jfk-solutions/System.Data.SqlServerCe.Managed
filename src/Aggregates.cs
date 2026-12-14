@@ -8,11 +8,11 @@ internal sealed partial class Statement
     sealed record Literal(Column Type, object Value);
     readonly record struct Projection(Reference Ref, string? Alias, string? Function, Literal? Constant, Scalar? Compute = null);
 
-    Literal? AggregateLiteral()
+    Literal? AggregateLiteral(bool unsigned = false)
     {
         if (position == tokens.Count) throw Syntax();
         if (Take("NULL")) return new(new("", CeType.VarBinary, 0, 0, true), DBNull.Value);
-        string token = tokens[position];
+        string token = unsigned ? tokens[position][1..] : tokens[position];
         if (token.EndsWith('\''))
         {
             var text = new Column("", CeType.NVarChar, 0, 0, false);

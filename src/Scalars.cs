@@ -7,18 +7,67 @@ internal sealed partial class Statement
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
     delegate BoundScalar Scalar(Field[] fields);
-    sealed record BoundScalar(Column Column, Func<object[], object> Read);
+    sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         char.IsDigit(tokens[position][0]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
-        Same(tokens[position], "NULL") || position + 1 < tokens.Count && tokens[position + 1] == "(" && !IsAggregate);
+        tokens[position] == "(" || HasArithmetic || Same(tokens[position], "NULL") ||
+        position + 1 < tokens.Count && tokens[position + 1] == "(" && !IsAggregate);
 
-    Scalar ReadScalar(int depth = 0)
+    static int Priority(string token) => token switch
+    {
+        "*" or "/" or "%" => 2,
+        _ when token[0] is '+' or '-' => 1,
+        _ => 0
+    };
+
+    bool HasArithmetic
+    {
+        get
+        {
+            int after = position + 1;
+            if (after < tokens.Count && tokens[after] == ".") after += 2;
+            return after < tokens.Count && Priority(tokens[after]) > 0;
+        }
+    }
+
+    Scalar ReadScalar(int depth = 0, int precedence = 0, bool unsigned = false)
+    {
+        if (depth > 64 || position == tokens.Count) throw Syntax();
+        Scalar expression;
+        if (Take("("))
+        {
+            expression = ReadScalar(depth + 1);
+            Require(")");
+        }
+        else if (tokens[position] is "+" or "-")
+        {
+            string sign = Next();
+            var argument = ReadScalar(depth + 1, 2);
+            expression = fields => Unary(sign, argument(fields));
+        }
+        else expression = ScalarAtom(depth, unsigned);
+        int operations = 0;
+        while (position < tokens.Count && Priority(tokens[position]) > precedence)
+        {
+            if (++operations > 128) throw Syntax();
+            // The lexer retains a sign on numeric literals after identifiers.
+            string op = tokens[position][..1];
+            bool attached = tokens[position].Length > 1;
+            if (!attached) position++;
+            var left = expression;
+            var right = ReadScalar(depth + 1, Priority(op), attached);
+            expression = fields => Arithmetic(op, left(fields), right(fields));
+        }
+        return expression;
+    }
+
+    Scalar ScalarAtom(int depth, bool unsigned)
     {
         if (depth > 64 || position == tokens.Count) throw Syntax();
         if (tokens[position][0] is '@' or '?')
         {
-            if (depth == 0) throw new SqlCeException(new SqlCeError(25951, -2147217900,
+            if (depth == 0 && !HasArithmetic) throw new SqlCeException(new SqlCeError(25951, -2147217900,
                 "A parameter is not allowed in this location. Ensure that the '@' sign is in a valid location or that parameters are valid at all in this SQL statement.",
                 ["", "", ""]));
             object value = ParameterValue(Next());
@@ -32,9 +81,9 @@ internal sealed partial class Statement
                 double => (CeType.Float, 8), float => (CeType.Real, 4), DBNull => (CeType.VarBinary, 0),
                 _ => throw Syntax()
             };
-            return _ => new(new("", type.Item1, type.Item2, 0, true), _ => value);
+            return _ => new(new("", type.Item1, type.Item2, 0, true), _ => value, true);
         }
-        if (AggregateLiteral() is { } literal)
+        if (AggregateLiteral(unsigned) is { } literal)
             return _ => new(literal.Type with { Nullable = true }, _ => literal.Value);
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(")
         {

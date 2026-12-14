@@ -90,7 +90,15 @@ internal sealed partial class Statement
         if (a is string x && b is string y) return Sdf.CompareText(x, y, latin);
         if (a is Guid left && b is Guid right) return new SqlTypes.SqlGuid(left).CompareTo(new SqlTypes.SqlGuid(right));
         if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
+        if (a.GetType() != b.GetType() && IsNumber(a) && IsNumber(b))
+        {
+            if (a is float or double || b is float or double)
+                return Convert.ToDouble(a).CompareTo(Convert.ToDouble(b));
+            return Convert.ToDecimal(a).CompareTo(Convert.ToDecimal(b));
+        }
         return ((IComparable)a).CompareTo(b);
+
+        static bool IsNumber(object value) => value is byte or short or int or long or float or double or decimal;
     }
 
     // Only TRUE qualifies a row. Preserve UNKNOWN through NOT and grouped expressions.
@@ -100,6 +108,23 @@ internal sealed partial class Statement
     {
         var test = Expression(db, fields, depth);
         return row => test(row) == true;
+    }
+
+    // A closing parenthesis followed by a comparison ends a scalar operand,
+    // whereas a grouped predicate ends before AND, OR or the next clause.
+    bool ScalarParentheses()
+    {
+        if (position == tokens.Count || tokens[position] != "(") return false;
+        int nesting = 1;
+        for (int i = position + 1; i + 1 < tokens.Count; i++)
+        {
+            if (tokens[i] == "(") nesting++;
+            if (tokens[i] != ")" || --nesting != 0) continue;
+            string next = tokens[i + 1].ToUpperInvariant();
+            return Priority(next) > 0 || next is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">="
+                or "IS" or "BETWEEN" or "IN" or "LIKE" or "NOT";
+        }
+        return false;
     }
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null)
@@ -114,7 +139,7 @@ internal sealed partial class Statement
                 bool invert = false;
                 while (Take("NOT")) invert = !invert;
                 Test term;
-                if (Take("("))
+                if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan);
                     Require(")");
@@ -266,7 +291,7 @@ internal sealed partial class Statement
         }
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
-        if (position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
+        if (HasArithmetic || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
             return ReadScalar()(fields).Read;
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
@@ -324,7 +349,7 @@ internal sealed partial class Statement
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
         // original null state of each nullable concurrency column.
-        if (position < tokens.Count && tokens[position].StartsWith('@'))
+        if (position < tokens.Count && tokens[position].StartsWith('@') && !HasArithmetic)
         {
             var integer = new Column("", CeType.Int, 4, 0, false);
             var left = Value(integer);
@@ -334,7 +359,7 @@ internal sealed partial class Statement
         }
         Func<object[], object> read;
         Column column;
-        if (IsScalar && tokens[position] != "?")
+        if (IsScalar && (tokens[position] != "?" || HasArithmetic))
         {
             var bound = ReadScalar()(fields);
             read = bound.Read;

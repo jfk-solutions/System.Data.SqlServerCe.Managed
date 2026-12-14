@@ -202,6 +202,11 @@ internal sealed partial class Statement
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
         else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
         else throw Syntax();
+        return ConvertValue(value, column);
+    }
+
+    static object ConvertValue(object value, Column column)
+    {
         value = RecordValues.Unwrap(value) ?? DBNull.Value;
         if (value is DBNull || column.Type.IsInstanceOfType(value)) return value;
         if (column.Bit && value is "0" or "1") return (string)value == "1";
@@ -477,7 +482,7 @@ internal sealed partial class Statement
         bool batch = verb == "INSERT" && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
-        // A null marker requests evaluation per row. SQL NULL is DBNull.Value.
+        // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         if (verb == "INSERT")
         {
@@ -487,19 +492,32 @@ internal sealed partial class Statement
             foreach (int i in names?.Select(heap.Index) ?? Enumerable.Range(0, heap.Columns.Length))
             {
                 if (changes.Count > 0) Require(",");
-                changes.Add(i, Take("DEFAULT") ? null : Value(heap.Columns[i]));
+                if (Take("DEFAULT")) changes.Add(i, null);
+                else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
+                         tokens[position][0] is '@' or '?')
+                    changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
+                else changes.Add(i, AssignmentValue(ReadScalar(1)([]).Read([]), heap.Columns[i]));
             }
             Require(")");
         }
+        Dictionary<int, Func<object[], object>>? assignments = null;
         if (verb == "UPDATE")
         {
+            assignments = [];
+            var fields = Fields(tableName, heap.Columns);
             Require("SET");
             do
             {
                 int i = heap.Index(Identifier());
                 if (heap.Columns[i].Identity != null || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
-                changes.Add(i, Take("DEFAULT") ? null : Value(heap.Columns[i]));
+                var column = heap.Columns[i];
+                if (Take("DEFAULT")) assignments.Add(i, _ => DefaultValue(column));
+                else
+                {
+                    var expression = ReadScalar(1)(fields);
+                    assignments.Add(i, row => AssignmentValue(expression.Read(row), column));
+                }
             } while (Take(","));
         }
         Func<object[], bool> matches = _ => true;
@@ -536,8 +554,11 @@ internal sealed partial class Statement
                 if (verb == "DELETE") removed.Add(i);
                 else
                 {
-                    foreach (var (index, value) in changes)
-                        row[index] = value ?? DefaultValue(heap.Columns[index]);
+                    // Every right-hand side sees the same original values, including swaps.
+                    var original = row;
+                    if (assignments!.Count > 1) row = (object[])original.Clone();
+                    foreach (var (index, evaluate) in assignments)
+                        row[index] = evaluate(original);
                     db.Stamp(heap, row, false);
                     heap.Rows[i] = heap.Encode(row);
                 }
