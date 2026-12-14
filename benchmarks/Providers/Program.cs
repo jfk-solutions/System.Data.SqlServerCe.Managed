@@ -1,0 +1,184 @@
+using System;
+using System.Data;
+using System.Data.Common;
+using System.Data.SqlServerCe;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+
+// The same source also compiles with the .NET Framework compiler for CE 4.
+public static class Program
+{
+    static string provider;
+    static int rows, run;
+    static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
+    static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
+    static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
+
+    static DbConnection Connect(string path)
+    {
+        if (Ce) return new SqlCeConnection(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString);
+#if !NATIVE
+        if (provider == "Microsoft.Data.Sqlite")
+            return new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder {
+                DataSource = path, Pooling = false }.ConnectionString);
+        if (provider == "System.Data.SQLite")
+            return new System.Data.SQLite.SQLiteConnection(new System.Data.SQLite.SQLiteConnectionStringBuilder {
+                DataSource = path, Pooling = false }.ConnectionString);
+#endif
+        throw new ArgumentException(provider);
+    }
+
+    static DbCommand Query(DbConnection db, string sql, DbTransaction tx = null)
+    {
+        var q = db.CreateCommand();
+        q.CommandText = sql;
+        q.Transaction = tx;
+        return q;
+    }
+
+    static DbParameter Parameter(DbCommand q, string name, DbType type)
+    {
+        var p = q.CreateParameter();
+        p.ParameterName = name;
+        p.DbType = type;
+        if (type == DbType.String) p.Size = 16;
+        q.Parameters.Add(p);
+        return p;
+    }
+
+    static void Measure(string name, Action action)
+    {
+        var t = Stopwatch.StartNew();
+        action();
+        t.Stop();
+        if (run > 0) Console.WriteLine("{0},{1},{2},{3},{4}", provider, rows, run, name,
+            t.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture));
+    }
+
+    static void Commit(DbTransaction tx)
+    {
+        if (Ce) ((SqlCeTransaction)tx).Commit(CommitMode.Immediate);
+        else tx.Commit();
+    }
+
+    static void Insert(DbConnection db)
+    {
+        using (var tx = db.BeginTransaction())
+        {
+            using (var q = Query(db, "INSERT INTO Entries (Id, Payload) VALUES (@id, @value)", tx))
+            {
+                var id = Parameter(q, "@id", DbType.Int32);
+                var value = Parameter(q, "@value", DbType.String);
+                q.Prepare();
+                for (int i = 0; i < rows; ++i)
+                {
+                    id.Value = i;
+                    value.Value = Value(i);
+                    Check(q.ExecuteNonQuery() == 1);
+                }
+            }
+            Commit(tx);
+        }
+        db.Close();
+    }
+
+    static void Read(DbConnection db, int start, int count, bool range)
+    {
+        var seen = new System.Collections.BitArray(count);
+        int n = 0;
+        using (var q = Query(db, "SELECT Id, Payload FROM Entries" +
+            (range ? " WHERE Id >= " + start + " AND Id < " + (start + count) : "")))
+        using (var r = q.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                int id = r.GetInt32(0);
+                Check(id >= start && id < start + count && !seen[id - start] && r.GetString(1) == Value(id));
+                seen[id - start] = true;
+                n++;
+            }
+        }
+        Check(n == count);
+    }
+
+    static void Run(string path)
+    {
+        if (Ce)
+            using (var e = new SqlCeEngine(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString))
+                e.CreateDatabase();
+        using (var db = Connect(path))
+        {
+            db.Open();
+            if (!Ce)
+            {
+                using (var q = Query(db, "PRAGMA journal_mode=DELETE")) Check((string)q.ExecuteScalar() == "delete");
+                using (var q = Query(db, "PRAGMA synchronous=FULL")) q.ExecuteNonQuery();
+                using (var q = Query(db, "PRAGMA synchronous")) Check(Convert.ToInt32(q.ExecuteScalar()) == 2);
+                using (var q = Query(db, "SELECT sqlite_version()"))
+                    Console.Error.WriteLine("{0} SQLite {1}", provider, q.ExecuteScalar());
+            }
+            using (var q = Query(db, "CREATE TABLE Entries (Id " + (Ce ? "int" : "INTEGER") +
+                " NOT NULL PRIMARY KEY, Payload nvarchar(16) NOT NULL)")) q.ExecuteNonQuery();
+            Measure("Insert", delegate { Insert(db); });
+            Measure("Open", db.Open);
+            Measure("Scan", delegate { Read(db, 0, rows, false); });
+            Measure("Range", delegate { Read(db, rows / 2, 1000, true); });
+            Measure("Lookup", delegate {
+                using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = @id"))
+                {
+                    var p = Parameter(q, "@id", DbType.Int32);
+                    q.Prepare();
+                    for (int i = 0; i < 100; ++i)
+                    {
+                        int id = (i * 7919) % rows;
+                        p.Value = id;
+                        Check((string)q.ExecuteScalar() == Value(id));
+                    }
+                }
+            });
+            Measure("Max", delegate {
+                using (var q = Query(db, "SELECT MAX(Id) FROM Entries"))
+                    Check(Convert.ToInt32(q.ExecuteScalar()) == rows - 1);
+            });
+            Measure("Count", delegate {
+                using (var q = Query(db, "SELECT COUNT(*) FROM Entries"))
+                    Check(Convert.ToInt32(q.ExecuteScalar()) == rows);
+            });
+            Measure("Update", delegate {
+                using (var tx = db.BeginTransaction())
+                {
+                    using (var q = Query(db, "UPDATE Entries SET Payload = 'changed' WHERE Id = 7", tx))
+                        Check(q.ExecuteNonQuery() == 1);
+                    Commit(tx);
+                }
+            });
+            Measure("Delete", delegate {
+                using (var tx = db.BeginTransaction())
+                {
+                    using (var q = Query(db, "DELETE FROM Entries WHERE Id = 8", tx))
+                        Check(q.ExecuteNonQuery() == 1);
+                    Commit(tx);
+                }
+            });
+            db.Close();
+            db.Open();
+            using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = 7")) Check((string)q.ExecuteScalar() == "changed");
+            using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = 8")) Check(q.ExecuteScalar() == null);
+            using (var q = Query(db, "SELECT COUNT(*) FROM Entries")) Check(Convert.ToInt32(q.ExecuteScalar()) == rows - 1);
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        provider = args[0];
+        Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
+        for (run = 0; run <= 3; run++)
+        {
+            rows = run == 0 ? 5000 : int.Parse(args[1], CultureInfo.InvariantCulture);
+            string path = Path.Combine(args[2], Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
+            try { Run(path); }
+            finally { File.Delete(path); }
+        }
+    }
+}

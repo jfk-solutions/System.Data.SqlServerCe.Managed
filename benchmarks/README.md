@@ -30,3 +30,22 @@ This is a local diagnostic. Runtime, architecture, emulation, caching, storage a
 [SQLite's page cache](https://www.sqlite.org/arch.html) separates index operations from page access and transaction handling. For SDF, useful measurements include how many pages an insert changes, how many unchanged pages it revisits and how often the provider has to repack a table. Compare narrow inserts that fit in a page with wide inserts that require a new page. Check peer visibility and reopen the database in both cases.
 
 [SQLite WAL](https://www.sqlite.org/wal.html) can append changes sequentially and checkpoint them later. A native CE reader must be able to open the published SDF on its own. The managed provider therefore keeps deferred page changes in memory and publishes a complete SDF at flush. Include the last close in throughput measurements to capture that cost. Changing the on-disk write strategy requires independent interruption and recovery tests.
+
+## Four-provider SQL comparison
+
+On Windows with PowerShell 7, the .NET 10 SDK, the .NET 10 x86 runtime, .NET Framework 4.8 and the CE 4 x86 runtime, run the following from the repository root. Supply the original assembly in a private folder with its native dependencies.
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll |
+    Set-Content -Encoding utf8 measurements.csv
+```
+
+Pass `-Sizes 5000` for a smoke test. The default sizes are 5,000, 50,000, 100,000 and 1,000,000 rows. The benchmark project is isolated from the library and solution. Its two SQLite packages are benchmark dependencies only.
+
+The same C# source runs in separate x86 processes. The original SQL CE 4 provider uses .NET Framework. The managed provider and both SQLite providers use .NET 10. The full run uses 16 processes. Each warms up on 5,000 rows and then runs three measured iterations on new local files. The CSV includes all measured runs. Compare medians within each workload. OS caches are not cleared.
+
+- Each database has an integer primary key and a non-null nvarchar(16) value. Keys start at zero. Values are Item followed by six digits. SQLite uses its INTEGER PRIMARY KEY rowid alias. SQLite pooling is off. Writes use the DELETE journal with FULL synchronization for the insert. CE transactions use immediate commit.
+- Insert uses one reused, parameterized SQL command and a single transaction. Timing includes command preparation, generating values, checking affected counts, committing and closing. Database creation and DDL are outside the timer. This is a different workload from the CE result-set benchmark.
+- Open measures reopening after commit. Scan reads both columns, checks every string and verifies every key occurs exactly once. Range checks 1,000 rows starting at the midpoint. Lookup reuses a prepared command for 100 deterministic primary keys. MAX and COUNT each run once. Each read includes result verification.
+- Update changes key 7 and delete removes key 8 in separate committed transactions. A final untimed reopen verifies both changes and the remaining row count.
+- Database layout, transaction implementations, runtime, emulation, caching and storage all affect timings. Results describe this workload and do not predict performance on other machines.
