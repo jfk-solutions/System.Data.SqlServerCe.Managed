@@ -7,7 +7,7 @@ internal sealed partial class Sdf
 {
     const int Size = 4096;
     const int Mask = 0xfffff;
-    readonly Dictionary<int, byte[]> pages = new();
+    readonly SnapshotPages pages;
     readonly Dictionary<int, int> offsets = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
@@ -50,8 +50,9 @@ internal sealed partial class Sdf
     }
 
     internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false,
-        RepairOption? repair = null)
+        RepairOption? repair = null, Sdf? previous = null, bool writable = false)
     {
+        pages = new SnapshotPages(writable);
         this.repair = repair;
         Image = image;
         if (image.Length < Size || image.Length % Size != 0)
@@ -70,6 +71,10 @@ internal sealed partial class Sdf
                 $"[ Db name = {options.DataSource} ]", [options.DataSource, "", ""]));
         cipher = PageCipher.Open(header, options);
 
+        // The password has been verified independently for this snapshot.
+        // Never reuse decoded bytes across a change of encryption parameters.
+        if (previous != null && !header.AsSpan(76, 136).SequenceEqual(previous.Image.AsSpan(76, 136)))
+            previous = null;
         var root = Load(1, Int(header, 44) & Mask, 1);
         for (int i = 0; i < 1025; i++)
         {
@@ -79,7 +84,15 @@ internal sealed partial class Sdf
             for (int j = 0; j < 1527; j++)
             {
                 int physical = Address(map, j);
-                if (physical != 0) Load(1027 + i * 1527 + j, physical);
+                if (physical == 0) continue;
+                int id = 1027 + i * 1527 + j;
+                if (physical >= Image.Length / Size) throw new InvalidDataException("Page outside file.");
+                int offset = physical * Size;
+                if (previous != null && previous.offsets.TryGetValue(id, out int old) && old == offset &&
+                    Image.AsSpan(offset, Size).SequenceEqual(previous.Image.AsSpan(offset, Size)) &&
+                    pages.Reuse(id, previous.pages))
+                    offsets.Add(id, offset);
+                else Load(id, physical);
             }
         }
         if (repair != null)
@@ -152,7 +165,7 @@ internal sealed partial class Sdf
     static int Short(byte[] b, int i) => ReadUInt16LittleEndian(b.AsSpan(i));
 
     IEnumerable<byte[]> Leaves(int owner) =>
-        pages.Values.Where(p => Int(p, 4) >> 20 == 4 && (Int(p, 16) & Mask) == owner);
+        pages.Leaves(owner);
 
     List<byte[]> Records(int owner, List<int>? pointers = null)
     {
@@ -160,7 +173,7 @@ internal sealed partial class Sdf
         bool salvage = owner != 1027 && PartialRecovery;
         var heads = new List<byte[]>();
         var fragments = new Dictionary<int, byte[]>();
-        foreach (var page in Leaves(owner))
+        foreach (var page in pages.Leaves(owner, readOnly: true))
         {
             if (salvage && DiscardPage(Int(page, 4) & Mask)) continue;
             int count = Int(page, 20) & 4095;

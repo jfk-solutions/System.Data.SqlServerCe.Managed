@@ -10,6 +10,10 @@ INSERT INTO Items VALUES(5,N'Grüße',NULL,NULL)
 
 The active root map lives at the physical address in header offset 44. Each map packs three 20-bit addresses in eight bytes. Old physical copies remain in the file after commits. Scanning every physical page would expose stale data. The reader resolves logical page IDs through both maps and checks each active page's tag and checksum.
 
+A write snapshot clones the encoded image. It reads the header and allocation maps again and validates the password. It can reuse a previously verified decoded page when the encryption parameters, logical ID, physical offset and encoded bytes match. A writable snapshot copies a borrowed buffer on first mutable access. Record decoding and row counting can inspect heap pages directly. Later statements may inherit only the buffers that remain immutable. On publication the provider compares pages against the committed snapshot and decodes changed pages again.
+
+Commits still stage a complete image and check the staged, original and reopened files byte for byte. The comparison reads up to 128 KiB per block with a pooled buffer cleared on return. This reduces file read calls while preserving the original checks, including the last partial block.
+
 For a single-page DELETE using a unique lookup, the writer prepares changes to every index before editing the heap. It decrements subtree counts on the path to each leaf and removes the matching row pointer. When the following key still has a valid prefix, the writer shifts encoded entries and their offsets without recompressing them. Otherwise it repacks the leaf. Separator changes, empty leaves and spanning records use the full writer.
 
 The heap slot becomes 0x01000000. The high 12 bits at offset 16 accumulate freed bytes. The low 12 bits at offset 20 exclude trailing unused slots. Neighboring slots retain their positions. The table row count at offset 388 decreases by one. As in CE 4, discarded bytes may remain in free space.

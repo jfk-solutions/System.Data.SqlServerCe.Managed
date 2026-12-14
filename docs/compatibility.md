@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The plain and encrypted point-write tests check reads on the same connection after rollback. For ten indexed updates or deletes against the 2,000-row fixture, allocations must stay below twice the file size per statement. This includes the encoded copy and excludes commit. The Windows publication test modifies the last byte of a staged image with a partial final read block and checks rejection and cleanup.
+
 Indexed DELETE tests remove adjacent keys through the primary and descending secondary indexes of a 2,000-row table. Six pages change in this fixture. CE 4 verifies both plain and encrypted files, checks every remaining row, reinserts both keys and verifies the result. Managed tests reopen both files. A separate eight-row comparison of one deletion matched the heap and index leaf from byte 16 onward. Table root fields at offsets 380, 384 and 1388 differed. Whole-file byte equality remains unverified.
 
 Shared binary literal tests cover empty, odd-length and mixed-case hex input, metadata, concatenation, numeric arithmetic, LEN, DATALENGTH, SUBSTRING, defaults, inserts, updates and oversized writes. The conversion tests feed known bytes directly into CAST and CONVERT, including negative numbers, GUIDs, zero-terminated Unicode, numeric sign and scale, and invalid datetime ticks.

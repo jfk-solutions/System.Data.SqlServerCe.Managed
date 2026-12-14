@@ -65,6 +65,11 @@ internal static class PointWriteTests
             Console.WriteLine($"Updates encrypted={encrypted}: {point.Bytes} vs {scan.Bytes} allocated bytes, " +
                 $"{point.Milliseconds:F1} vs {scan.Milliseconds:F1} ms.");
             if (point.Bytes >= scan.Bytes) throw new Exception("Point update did not reduce allocations.");
+            q.CommandText = "SELECT Label FROM Entries WHERE Id=1001";
+            if (!Equals(q.ExecuteScalar(), "1001" + new string('x', 60)))
+                throw new Exception("Rollback changed the committed page.");
+            if (point.Bytes >= 10L * original.Length * 2)
+                throw new Exception("Point update copied a second complete page set per statement.");
             Update("UPDATE Entries SET Label='short' WHERE Id=1001");
             q.Parameters.AddWithValue("@code", 9000001002L);
             q.Parameters.AddWithValue("@label", new string('Q', 78));

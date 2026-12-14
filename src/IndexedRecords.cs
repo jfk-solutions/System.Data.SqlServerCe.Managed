@@ -13,7 +13,7 @@ internal sealed partial class Sdf
     {
         var starts = new Dictionary<int, PageStart>();
         int ordinal = 0;
-        foreach (var page in Leaves(owner))
+        foreach (var page in pages.Leaves(owner, readOnly: true))
         {
             int first = ordinal;
             int count = SlotCount(page);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
@@ -358,13 +359,21 @@ public sealed partial class SqlCeConnection : DbConnection
     internal static bool MatchesImage(FileStream stream, byte[] image)
     {
         if (stream.Length != image.Length) return false;
-        Span<byte> block = stackalloc byte[4096];
-        for (int offset = 0; offset < image.Length; offset += block.Length)
+        // A commit checks the staged, original and reopened files. Read
+        // multiple pages per request and return no database bytes to the pool.
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(image.Length, 128 * 1024));
+        try
         {
-            stream.ReadExactly(block);
-            if (!block.SequenceEqual(image.AsSpan(offset, block.Length))) return false;
+            for (int offset = 0; offset < image.Length;)
+            {
+                var block = buffer.AsSpan(0, Math.Min(buffer.Length, image.Length - offset));
+                stream.ReadExactly(block);
+                if (!block.SequenceEqual(image.AsSpan(offset, block.Length))) return false;
+                offset += block.Length;
+            }
+            return true;
         }
-        return true;
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     // Both commits and engine rewrites release their source handle before the
@@ -395,7 +404,7 @@ public sealed partial class SqlCeConnection : DbConnection
     void Publish(Sdf next)
     {
         CheckSize(next.Image.Length);
-        next = new Sdf(next.Version, settings);
+        next = new Sdf(next.Version, settings, database);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;

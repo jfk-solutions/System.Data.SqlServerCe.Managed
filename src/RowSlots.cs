@@ -40,11 +40,11 @@ internal sealed partial class Sdf
     ImmutableDictionary<string, RowSlots> slots =
         ImmutableDictionary.Create<string, RowSlots>(StringComparer.OrdinalIgnoreCase);
 
-    internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options) :
-        this(version.Image, options) => slots = version.Slots;
+    internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options, Sdf? previous = null, bool writable = false) :
+        this(version.Image, options, previous: previous, writable: writable) => slots = version.Slots;
 
     internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options) =>
-        new(new FileVersion((byte[])Image.Clone(), slots), options);
+        new(new FileVersion((byte[])Image.Clone(), slots), options, this, writable: true);
 
     internal RowSlots Bookmarks(string name) => slots.GetValueOrDefault(name, RowSlots.Initial);
 

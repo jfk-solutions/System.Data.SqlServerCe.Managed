@@ -77,9 +77,12 @@ internal static class PublicationTests
             {
                 worker.StandardInput.WriteLine("commit");
                 using var change = WaitForImage(worker, path);
-                int first = change.ReadByte();
-                change.Position = 0;
-                change.WriteByte((byte)(first ^ 1));
+                if (change.Length <= 128 * 1024 || change.Length % (128 * 1024) == 0)
+                    throw new Exception("Expected a partial final comparison block.");
+                change.Position = change.Length - 1;
+                int last = change.ReadByte();
+                change.Position--;
+                change.WriteByte((byte)(last ^ 1));
                 change.Flush(true);
             }
             Expect(worker, "rejected");
@@ -163,6 +166,10 @@ internal static class PublicationTests
                 q.CommandText = "INSERT Journal VALUES (2,2)";
                 q.ExecuteNonQuery();
             }
+            // Leave unused extents beyond the active pages to exercise the
+            // last, short comparison block as well as the first full block.
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
+                file.SetLength(3 * 65536);
             Interrupt(path, commit: false, block: false);
             if (OperatingSystem.IsWindows())
             {
