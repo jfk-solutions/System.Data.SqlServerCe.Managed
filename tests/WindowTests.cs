@@ -58,6 +58,17 @@ static class WindowTests
                     !dates.Read() || dates.GetInt64(0) != 86400000L || dates.GetInt32(1) != 86400000)
                     throw new Exception("Date difference metadata");
             q.Parameters.Clear();
+            Check("SELECT Id FROM Scores LIMIT 2 OFFSET 2", 3, 4);
+            Check("SELECT Id FROM Scores ORDER BY Id DESC LIMIT 1,2", 4, 3);
+            Check("SELECT Id FROM Scores LIMIT 0");
+            Check("SELECT V FROM Scores INTERSECT SELECT V FROM Scores ORDER BY V", DBNull.Value, 5, 10, 20);
+            Check("SELECT V FROM Scores EXCEPT SELECT V FROM Scores WHERE Id>=4 ORDER BY V", 10, 20);
+            Check("SELECT 1 UNION SELECT 2 INTERSECT SELECT 2", 1, 2);
+            Check("SELECT COUNT(*) FROM (SELECT Id FROM Scores EXCEPT SELECT 3) u", 4);
+            Check("SELECT a.Id,b.Id FROM Scores a FULL OUTER JOIN Scores b ON a.Id=b.Id+4 ORDER BY a.Id,b.Id LIMIT 2",
+                DBNull.Value,2, DBNull.Value,3);
+            Check("SELECT COUNT(*) FROM Scores a FULL JOIN Scores b ON a.V=b.V", 8);
+            Check("SELECT COUNT(*) FROM (SELECT Id FROM Scores WHERE Id=9) a FULL JOIN Scores b ON a.Id=b.Id", 5);
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +

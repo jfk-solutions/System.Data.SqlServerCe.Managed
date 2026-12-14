@@ -4,7 +4,7 @@ internal sealed partial class Statement
 {
     // A UNION inside a predicate belongs to that subquery. Quoted names
     // and literals are already single tokens, including their delimiters.
-    bool HasUnion()
+    bool HasSetOperator()
     {
         int nesting = 0;
         for (int i = position; i < tokens.Count; i++)
@@ -12,7 +12,7 @@ internal sealed partial class Statement
             string token = tokens[i];
             if (token == "(") nesting++;
             else if (token == ";" || token == ")" && --nesting < 0) break;
-            else if (nesting == 0 && Same(token, "UNION")) return true;
+            else if (nesting == 0 && token.ToUpperInvariant() is "UNION" or "INTERSECT" or "EXCEPT") return true;
         }
         return false;
     }
@@ -30,7 +30,7 @@ internal sealed partial class Statement
         bool insertSource = false, string? derivedAlias = null)
     {
         if (depth > 64 || position >= tokens.Count) throw Syntax();
-        if (tokens[position] != "(" && !HasUnion())
+        if (tokens[position] != "(" && !HasSetOperator())
             return SelectCore(db, behavior, forResultSet, depth, query, insertSource, derivedAlias);
 
         // Each pair of parentheses has its own duplicate elimination boundary.
@@ -48,19 +48,35 @@ internal sealed partial class Statement
             if (++count > 1024) throw Syntax();
             IEnumerable<object[]> rows = [];
             var schema = SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, level, query,
-                insertSource, derivedAlias, values => rows = values);
+                insertSource, count == 1 ? derivedAlias : null, values => rows = values);
             return new(schema, UnionColumns(schema), rows);
+        }
+
+        // INTERSECT binds more tightly than UNION and EXCEPT.
+        Branch Intersection(int level)
+        {
+            var left = Part(level);
+            while (Take("INTERSECT"))
+            {
+                Take("DISTINCT");
+                var right = Part(level);
+                using var unused = right.Schema;
+                left = Combine(left, right, "INTERSECT", db.LatinSort);
+            }
+            return left;
         }
 
         Branch Chain(int level)
         {
-            var left = Part(level);
-            while (Take("UNION"))
+            var left = Intersection(level);
+            while (position < tokens.Count && tokens[position].ToUpperInvariant() is "UNION" or "EXCEPT")
             {
-                bool all = Take("ALL");
-                var right = Part(level);
+                string operation = Next().ToUpperInvariant();
+                if (operation == "UNION" && Take("ALL")) operation = "ALL";
+                else Take("DISTINCT");
+                var right = Intersection(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, all, db.LatinSort);
+                left = Combine(left, right, operation, db.LatinSort);
             }
             return left;
         }
@@ -94,7 +110,7 @@ internal sealed partial class Statement
         return result;
     }
 
-    static Branch Combine(Branch left, Branch right, bool all, bool latin)
+    static Branch Combine(Branch left, Branch right, string operation, bool latin)
     {
         var types = left.Types;
         var other = right.Types;
@@ -111,12 +127,16 @@ internal sealed partial class Statement
         var merged = types.Zip(other, UnionColumn).ToArray();
         // Avoid nesting one converting iterator per SELECT in a bulk insert.
         var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged);
-        var rows = prefix.Concat(ConvertUnion(right.Rows, other, merged));
-        if (!all)
+        var suffix = ConvertUnion(right.Rows, other, merged);
+        var rows = operation switch
         {
-            rows = rows.Distinct(new ValueComparer(latin)).OrderBy(row => row,
-                Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
-        }
+            "INTERSECT" => prefix.Intersect(suffix, new ValueComparer(latin)),
+            "EXCEPT" => prefix.Except(suffix, new ValueComparer(latin)),
+            "UNION" => prefix.Concat(suffix).Distinct(new ValueComparer(latin)),
+            _ => prefix.Concat(suffix)
+        };
+        if (operation != "ALL")
+            rows = rows.OrderBy(row => row, Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
         return new(left.Schema, merged, rows);
     }
 

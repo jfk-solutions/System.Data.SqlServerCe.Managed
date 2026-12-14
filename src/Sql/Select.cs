@@ -56,7 +56,7 @@ internal sealed partial class Statement
         if (position == tokens.Count) return null;
         string token = tokens[position];
         if (token.ToUpperInvariant() is "WITH" or "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
-            or "LEFT" or "RIGHT" or "FULL" or "OUTER" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "OFFSET" or "FETCH") return null;
+            or "LEFT" or "RIGHT" or "FULL" or "OUTER" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "INTERSECT" or "EXCEPT" or "LIMIT" or "OFFSET" or "FETCH") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
@@ -133,18 +133,21 @@ internal sealed partial class Statement
         return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
     }
 
-    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad, bool reverse)
+    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad, bool reverse, int? fullWidth)
     {
         // Preserve the projection order even when the right side drives the join.
         if (reverse) (left, right) = (right, left);
         var inner = right.ToArray();
+        var seen = fullWidth.HasValue ? new bool[inner.Length] : null;
         foreach (var a in left)
         {
             bool matched = false;
-            foreach (var b in inner)
+            for (int i = 0; i < inner.Length; i++)
             {
+                var b = inner[i];
                 object[] values = reverse ? [.. b.Values, .. a.Values] : [.. a.Values, .. b.Values];
                 if (!on(values)) continue;
+                if (seen != null) seen[i] = true;
                 matched = true;
                 yield return new(values, -1);
             }
@@ -153,6 +156,12 @@ internal sealed partial class Statement
                 var missing = Enumerable.Repeat<object>(DBNull.Value, pad.Value);
                 yield return new(reverse ? [.. missing, .. a.Values] : [.. a.Values, .. missing], -1);
             }
+        }
+        if (seen != null)
+        {
+            var missing = Enumerable.Repeat<object>(DBNull.Value, fullWidth!.Value).ToArray();
+            for (int i = 0; i < inner.Length; i++)
+                if (!seen[i]) yield return new([.. missing, .. inner[i].Values], -1);
         }
     }
 
@@ -318,7 +327,8 @@ internal sealed partial class Statement
             bool comma = cross || nesting == 0 && Take(",");
             bool left = Take("LEFT");
             bool reverse = !left && Take("RIGHT");
-            if (left || reverse)
+            bool full = !left && !reverse && Take("FULL");
+            if (left || reverse || full)
             {
                 if (comma) throw Syntax();
                 Take("OUTER");
@@ -334,7 +344,7 @@ internal sealed partial class Statement
                 : From(db, depth, schemaOnly, forResultSet, false, false, scope, nesting + 1);
             static IEnumerable<Field> Side(Field[] fields, bool nullable) => nullable
                 ? fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : fields;
-            Field[] fields = [.. Side(source.Fields, reverse), .. Side(right.Fields, left)];
+            Field[] fields = [.. Side(source.Fields, reverse || full), .. Side(right.Fields, left || full)];
             Func<object[], bool> on = _ => true;
             if (!comma)
             {
@@ -347,8 +357,8 @@ internal sealed partial class Statement
                     on = values => predicate(binding.Expand(values));
                 }
             }
-            int? pad = left ? right.Fields.Length : reverse ? source.Fields.Length : null;
-            source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse), null);
+            int? pad = left || full ? right.Fields.Length : reverse ? source.Fields.Length : null;
+            source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse, full ? source.Fields.Length : null), null);
         }
         return source;
     }
@@ -909,7 +919,7 @@ internal sealed partial class Statement
                 behavior.HasFlag(CommandBehavior.SingleRow), command.EffectiveTransaction);
             return result;
         }
-        if (stream && !ordered && predicate == null && source.Heap is { IndexOwner: not null } scan)
+        if (stream && offset == 0 && !ordered && predicate == null && source.Heap is { IndexOwner: not null } scan)
         {
             if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
             result.ExtendedProperties["HeapReader"] = new Sdf.HeapReader(db, scan, indices.ToArray(), limit);
@@ -948,7 +958,7 @@ internal sealed partial class Statement
             binding = new(indices.ToArray(), source.Heap.Columns, db.Bookmarks(result.TableName).Generation);
             if (computed.Count != 0) binding.Readers = readers;
             binding.Revision = db.Revision;
-            if (!ordered && !distinct && limit == int.MaxValue)
+            if (!ordered && !distinct && offset == 0 && limit == int.MaxValue)
                 binding.Scan = predicate ?? (_ => true);
             result.ExtendedProperties["Binding"] = binding;
         }
@@ -975,7 +985,7 @@ internal sealed partial class Statement
                         binding.Input = inner;
                         binding.Readers = readers;
                     }
-                    if (!ordered && limit == int.MaxValue && inner.Scan != null)
+                    if (!ordered && offset == 0 && limit == int.MaxValue && inner.Scan != null)
                         binding.Scan = row => inner.Scan(row) && (predicate == null || predicate(inner.Project(row)));
                     result.ExtendedProperties["Binding"] = binding;
                 }

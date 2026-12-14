@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    enum CountClause { Top, Offset, Fetch }
+    enum CountClause { Top, Offset, Fetch, Limit }
 
     static SqlCeException PageError(int code, string message) =>
         new(new SqlCeError(code, -2147467259, message, ["", "", ""]));
@@ -12,6 +12,14 @@ internal sealed partial class Statement
     (int Offset, int Limit) ReadPaging(bool ordered, bool top, int limit, bool subquery, bool emptyDistinctExists)
     {
         int offset = 0;
+        if (Take("LIMIT"))
+        {
+            if (top) throw Syntax();
+            limit = RowCount(CountClause.Limit);
+            if (Take("OFFSET")) offset = RowCount(CountClause.Offset);
+            else if (Take(",")) (offset, limit) = (limit, RowCount(CountClause.Limit));
+            return (offset, limit);
+        }
         bool paging = Take("OFFSET");
         if (subquery && ordered && !top && !paging)
             throw PageError(25628, "The ORDER BY clause is invalid in subqueries unless TOP or OFFSET is also specified.");
@@ -106,6 +114,7 @@ internal sealed partial class Statement
         {
             throw PageError(25901, "Expression evaluation caused an overflow. [ Name of function (if known) =  ]");
         }
+        if (clause == CountClause.Limit && count < 0) return int.MaxValue;
         if (count < 0) throw PageError(offset ? 25652 : 25629,
             $"The number of rows in the {name} clause must be a positive integer.");
         if (count == 0 && clause == CountClause.Fetch)
