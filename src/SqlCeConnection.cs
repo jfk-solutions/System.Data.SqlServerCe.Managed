@@ -313,7 +313,7 @@ public sealed partial class SqlCeConnection : DbConnection
     internal void Apply(Sdf next)
     {
         CheckSize(next.Image.Length);
-        if (transaction == null) Publish(next.CommitImage(settings));
+        if (transaction == null) Publish(next.CommitImage(settings), consume: true);
         else pending = next;
     }
 
@@ -397,10 +397,10 @@ public sealed partial class SqlCeConnection : DbConnection
         }
     }
 
-    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred)
+    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false)
     {
         CheckSize(next.Image.Length);
-        var version = next.PublicationVersion(database!, mode, settings.MaxDatabaseSize * 1024L * 1024);
+        var version = next.PublicationVersion(database!, mode, settings.MaxDatabaseSize * 1024L * 1024, consume);
         next = new Sdf(version, settings, database);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");

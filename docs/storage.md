@@ -16,6 +16,8 @@ For eligible inserts, indexed updates and deletes the writer preserves the previ
 
 A native interruption experiment combined the new data pages for a fixed-length update with different prefixes of the new header and the remaining bytes from the original header. With zero bytes replaced, CE 4 opened the previous row. Prefixes of 4, 44, 48 and 512 bytes failed with native error 25017. With 1024 bytes replaced, the row had its updated value. This experiment used a synthetic file and simulated byte boundaries. It does not establish atomicity for any storage device.
 
+When the file size stays constant, autocommit can reuse the statement's private encoded image. The writer copies each modified page to a free address, then restores its original bytes at the old location from the committed snapshot. Explicit transactions keep their pending image for retries.
+
 Commits still stage a complete image and check the staged, original and reopened files byte for byte. The comparison reads up to 128 KiB per block with a pooled buffer cleared on return. This reduces file read calls while preserving the original checks, including the last partial block.
 
 For a single-page DELETE using a unique lookup, the writer prepares changes to every index before editing the heap. It decrements subtree counts on the path to each leaf and removes the matching row pointer. When the following key still has a valid prefix, the writer shifts encoded entries and their offsets without recompressing them. Otherwise it repacks the leaf. Separator changes, empty leaves and spanning records use the full writer.

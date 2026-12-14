@@ -11,7 +11,7 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert }
 
     public static void Prepare(string path, bool encrypted)
     {
@@ -57,6 +57,12 @@ public static class PageParityTests
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
             db.Open();
+            if (operation == Operation.AutoInsert)
+            {
+                using (var insert = new SqlCeCommand("INSERT INTO Entries VALUES (9,9,'ok')", db))
+                    if (insert.ExecuteNonQuery() != 1) throw new Exception("Missing autocommit insert.");
+                return;
+            }
             using (var tx = db.BeginTransaction())
             using (var command = new SqlCeCommand("", db, tx))
             {

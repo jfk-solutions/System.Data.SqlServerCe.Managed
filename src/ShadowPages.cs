@@ -15,7 +15,7 @@ internal sealed partial class Sdf
         pointOrder.Add(id);
     }
 
-    internal FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity)
+    internal FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity, bool consume)
     {
         if (pointOrder.Count == 0 || Image.Length != committed.Image.Length) return Version;
 
@@ -38,10 +38,11 @@ internal sealed partial class Sdf
         int required = occupied.Count + pointOrder.Count + maps.Length + 1;
         long length = Math.Max(Image.Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity || length > Array.MaxLength) return Version;
-        // Publication can fail and leave the transaction available for retry.
-        // Never patch either input image while building the next generation.
-        byte[] image = new byte[(int)length];
-        committed.Image.CopyTo(image, 0);
+        // Only a disposable autocommit statement can surrender its private
+        // encoded image. A failed explicit commit must remain retryable.
+        bool reuse = consume && Image.Length == length && Image != committed.Image;
+        byte[] image = reuse ? Image : new byte[(int)length];
+        if (!reuse) committed.Image.CopyTo(image, 0);
         int next = 1;
         int Reserve()
         {
@@ -61,7 +62,11 @@ internal sealed partial class Sdf
             int target = Reserve();
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
-            Image.AsSpan(offsets[id], Size).CopyTo(image.AsSpan(target * Size));
+            int source = offsets[id];
+            Image.AsSpan(source, Size).CopyTo(image.AsSpan(target * Size));
+            // Targets are disjoint from every old active address. Restore
+            // the old generation after moving each modified page out of it.
+            if (reuse) committed.Image.AsSpan(source, Size).CopyTo(image.AsSpan(source));
         }
         var root = (byte[])pages[1].Clone();
         foreach (var group in maps)
