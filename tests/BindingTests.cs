@@ -62,6 +62,20 @@ static class BindingTests
         Check(readOnly.IsReadOnly && readOnly.IsFixedSize && !readOnly.AllowNew, "Read-only binding.");
         try { readOnly.AddNew(); throw new Exception("Read-only insert accepted."); }
         catch (InvalidOperationException) { }
+        try { tx.Rollback(); throw new Exception("Rebound cursor did not block rollback."); }
+        catch (InvalidOperationException) { }
+        cursor.Close();
         tx.Rollback();
+
+        // Managed-only regression. The native runtime is unstable when a
+        // closed result set is reused in another transaction.
+        using var next = db.BeginTransaction();
+        cmd.Transaction = next;
+        Check(ReferenceEquals(cursor, cmd.ExecuteResultSet(ResultSetOptions.Scrollable, cursor)) &&
+            !cursor.IsClosed && cursor.Read(), "Reopen a closed cursor on a new transaction.");
+        try { next.Commit(); throw new Exception("Reopened cursor did not block commit."); }
+        catch (InvalidOperationException) { }
+        cursor.Close();
+        next.Commit();
     }
 }

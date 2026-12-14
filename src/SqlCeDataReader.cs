@@ -16,6 +16,16 @@ public class SqlCeDataReader : DbDataReader
 {
     private protected DataTableReader reader;
     readonly SqlCeConnection? close;
+    SqlCeConnection? session;
+
+    internal void Attach(SqlCeConnection owner)
+    {
+        if (session == owner) return;
+        session?.Cursors.Remove(this);
+        owner.Cursors.Add(this, owner);
+        session = owner;
+    }
+
     Sdf.IndexReader? stream;
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
@@ -136,9 +146,18 @@ public class SqlCeDataReader : DbDataReader
     {
         if (reader.IsClosed) return;
         BeforeMove();
+        CloseFromConnection();
+        close?.Close();
+    }
+
+    // The session flushes deferred writes itself when closing. Do not recurse
+    // through CommandBehavior.CloseConnection while tearing down its cursors.
+    internal void CloseFromConnection()
+    {
         stream = null;
         reader.Close();
-        close?.Close();
+        session?.Cursors.Remove(this);
+        session = null;
     }
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, false);
     Column Metadata(int ordinal) => (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;

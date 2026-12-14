@@ -84,8 +84,9 @@ public sealed class SqlCeCommand : DbCommand
         lock (connection.TransactionGate)
         {
             var result = new Statement(this).Run(forResultSet: true);
-            if (resultSet == null) return new SqlCeResultSet(this, result.Result, options);
-            resultSet.Rebind(this, result.Result, options);
+            if (resultSet == null) resultSet = new SqlCeResultSet(this, result.Result, options);
+            else resultSet.Rebind(this, result.Result, options);
+            resultSet.Attach(connection);
             return resultSet;
         }
     }
@@ -96,9 +97,15 @@ public sealed class SqlCeCommand : DbCommand
     {
         if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.KeyInfo | CommandBehavior.SchemaOnly | CommandBehavior.SequentialAccess)) != 0)
             throw new NotSupportedException();
-        var (result, affected) = new Statement(this).Run(behavior);
-        return new SqlCeDataReader(result, affected,
-            behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
+        var connection = ExecutionConnection;
+        lock (connection.TransactionGate)
+        {
+            var (result, affected) = new Statement(this).Run(behavior);
+            var reader = new SqlCeDataReader(result, affected,
+                behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
+            reader.Attach(connection);
+            return reader;
+        }
     }
 }
 

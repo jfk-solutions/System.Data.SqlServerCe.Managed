@@ -109,7 +109,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Stream committed indexed table-direct readers without ExcludeNulls. Check unbounded Seek allocations and SingleRow after repositioning.
 - [x] Stream ExcludeNulls index ranges and compare composite NULL filtering and seek behavior with CE 4.
 - [x] Stream transactional index readers and test SingleRow, pending inserts, deletion between seek and read, and rollback.
-- [ ] Compare transaction completion with open readers and result sets. Reduce memory use for unbounded result sets and avoid scanning table slot directories for each result set. Extend navigation coverage to duplicate keys and concurrent changes across connections.
+- [x] Compare explicit transaction completion with open readers and result sets, retry after closing them and verify connection-driven rollback.
+- [ ] Compare ambient transaction completion with open readers. Reduce memory use for unbounded result sets and avoid scanning table slot directories for each result set. Extend navigation coverage to duplicate keys and concurrent changes across connections.
 - [ ] Implement remaining transactions, result sets and updatable records.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [x] Read native tracking options, transaction sequence and context. Verify composite tombstone key encoding and decoding against CE 4.

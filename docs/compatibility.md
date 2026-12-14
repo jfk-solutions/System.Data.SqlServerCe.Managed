@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Transactional table-direct readers follow staged inserts and deletes during navigation. A shared test compares row order, SingleRow seeks, deletion after a successful seek, the HRESULT raised by the getter, subsequent navigation and rollback. Matching every native restriction on closing transactions with active cursors remains open.
+Transactional table-direct readers follow staged inserts and deletes during navigation. A shared test compares row order, SingleRow seeks, deletion after a successful seek, the HRESULT raised by the getter, subsequent navigation and rollback.
+
+A shared suite compares 36 combinations of explicit transaction completion and cursor lifetime. Both commit overloads, rollback and transaction disposal reject live cursors. This includes empty and exhausted readers, schema-only commands and result sets. Tests retry with a second reader, check the stored value after closing both and verify connection-driven rollback. Reusing a closed result set in a different transaction is covered only by a managed test because the native reference process crashed in this scenario. Ambient transaction completion with open readers remains unverified.
 
 ExcludeNulls tests compare composite keys in both directions, leading NULLs, partial Match and Prefix bounds, invalid bounds and first/last seeks. Indexed readers can use key markers to test NULL without decoding the record.
 

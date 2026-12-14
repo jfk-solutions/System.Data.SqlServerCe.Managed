@@ -17,6 +17,10 @@ public sealed partial class SqlCeConnection : DbConnection
     readonly System.Collections.Concurrent.ConcurrentDictionary<SqlCeConnection, byte> locals = new();
     SqlCeConnection? parent;
     Sdf? pending;
+    // A public connection and each explicit transaction have separate sessions.
+    // Keep only weak references so the session does not root abandoned readers.
+    internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<SqlCeDataReader, object> Cursors = new();
+
     internal Sdf TrackingSnapshot(SqlCeTransaction? tx) => Snapshot(tx ?? transaction, false);
     internal long CommittedCsn => database!.LastCsn;
 
@@ -136,6 +140,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (file == null) return;
         try
         {
+            foreach (var cursor in Cursors) cursor.Key.CloseFromConnection();
             if (!locals.IsEmpty)
             {
                 Exception? failure = null;
@@ -479,13 +484,24 @@ public sealed class SqlCeTransaction : DbTransaction
         lock (session!.TransactionGate)
         {
             EnsureActive();
+            if (session != publicConnection && session.Cursors.Any())
+            {
+                string action = commit ? "committed" : "aborted";
+                string operation = commit ? "committing" : "aborting";
+                throw new InvalidOperationException($"The transaction can not be {action} if there are any opened cursors " +
+                    $"in the scope of this transaction. Make sure all data readers / result sets are explicitly closed before {operation} the change. ");
+            }
             session.Finish(this, commit);
             owner = null;
         }
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing && owner != null) Rollback();
+        if (disposing && owner != null)
+        {
+            Rollback();
+            closed = true;
+        }
         base.Dispose(disposing);
     }
 }

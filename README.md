@@ -174,6 +174,10 @@ Independent Read Write connections in one process share a database identifier an
 
 BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest committed data. RepeatableRead protects queried tables against updates and deletes until transaction completion while permitting inserts. Serializable also prevents inserts into those tables. These locks cover the entire table even for a filtered query. This can block updates to rows outside the filter. ReadUncommitted, Snapshot and Chaos are rejected.
 
+### Closing an explicit transaction
+
+Close or dispose every reader and result set opened on the transaction before calling Commit, Rollback or Dispose. Reading the last row, calling NextResult or disposing the command leaves the cursor open. An InvalidOperationException in this case leaves the transaction active. Close the remaining cursors and retry the operation. Closing the connection itself closes its readers and rolls back active explicit transactions.
+
 ### TransactionScope
 
 Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection call EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
