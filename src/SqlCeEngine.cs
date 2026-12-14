@@ -53,20 +53,8 @@ public sealed class SqlCeEngine : IDisposable
             throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
         var image = Sdf.Empty(locale, options.Password);
         string target = Path.GetFullPath(options.DataSource);
-        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        using var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        try
-        {
-            stream.Write(image);
-            stream.Flush(true);
-            stream.Dispose();
-            File.Move(temp, target);
-        }
-        finally
-        {
-            stream.Dispose();
-            File.Delete(temp);
-        }
+        using var output = new DatabaseImageFile(target, image);
+        output.Publish(false);
     }
 
     public void Upgrade() => Upgrade("");
@@ -117,27 +105,13 @@ public sealed class SqlCeEngine : IDisposable
             throw new InvalidOperationException("Maximum database size exceeded.");
         var validated = new Sdf(image, destination);
         if (repair != null) validated.VerifyRows();
-        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File.GetUnixFileMode(input.Name);
-        using var output = new FileStream(temp, options);
-        try
+        using var output = new DatabaseImageFile(target, image, replace ? input : null);
+        if (replace)
         {
-            output.Write(image);
-            output.Flush(true);
-            output.Dispose();
-            if (replace)
-            {
-                input.Dispose();
-                SqlCeConnection.ReplaceFile(temp, target, bytes, source.FileAccessRetryTimeout);
-            }
-            else File.Move(temp, target);
+            input.Dispose();
+            SqlCeConnection.ReplaceFile(output, target, bytes, source.FileAccessRetryTimeout);
         }
-        finally
-        {
-            output.Dispose();
-            File.Delete(temp);
-        }
+        else output.Publish(false);
     }
 
     public bool Verify() => Verify(VerifyOption.Default);

@@ -1,5 +1,9 @@
 # Compatibility matrix
 
+## Unreleased
+
+In-place commits and engine rewrites now transfer Windows file access rules to the staged image. Local Windows tests verify a protected DACL across database writes and engine operations and a permission change during a blocked commit. Unix mode tests for new databases, copies and replacements await Linux and macOS execution. These changes are subsequent to preview 4.
+
 ## 0.1.0-preview.4
 
 The public contract matches 712 of 849 entries with 137 missing and no extras. The new Remote Data Access signatures cover local configuration, disposal and request validation. Configured Pull, Push and SubmitSql requests cannot communicate with a server and throw NotSupportedException. The comparison tests use no server. They check defaults, local connection string conversion, ordered validation errors, transport option limits and an invalid URL.

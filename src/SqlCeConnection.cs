@@ -349,7 +349,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     // Both commits and engine rewrites release their source handle before the
     // rename. Recheck the original bytes on every attempt, including retries.
-    internal static Exception? ReplaceFile(string temp, string target, byte[] expected, int timeoutSeconds)
+    internal static Exception? ReplaceFile(DatabaseImageFile replacement, string target, byte[] expected, int timeoutSeconds)
     {
         Exception? retry = null;
         // The default connection timeout is zero. File publication still needs a
@@ -360,9 +360,9 @@ public sealed partial class SqlCeConnection : DbConnection
             try
             {
                 using (var check = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    if (new FileInfo(target).LinkTarget != null || !MatchesImage(check, expected))
+                    if (new FileInfo(target).LinkTarget != null || !replacement.SameAccess(check) || !MatchesImage(check, expected))
                         throw new DBConcurrencyException("Database changed during replacement.");
-                File.Move(temp, target, true);
+                replacement.Publish(true);
                 return retry;
             }
             catch (Exception e) when (OperatingSystem.IsWindows() && Environment.TickCount64 < deadline &&
@@ -400,52 +400,32 @@ public sealed partial class SqlCeConnection : DbConnection
             throw new DBConcurrencyException("Database changed during write.");
 
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
-        string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File.GetUnixFileMode(target);
-        using (var replacement = new FileStream(temp, options))
-        {
-            try
-            {
-                replacement.Write(next.Image);
-                replacement.Flush(true);
-            }
-            catch
-            {
-                replacement.Dispose();
-                File.Delete(temp);
-                throw;
-            }
-        }
+        using var replacement = new DatabaseImageFile(target, next.Image, shared.Stream!);
 
         // Windows requires closing the target handle before replacing the file.
         shared.Stream!.Dispose();
         try
         {
-            var retry = ReplaceFile(temp, target, shared.Image, settings.FileAccessRetryTimeout);
+            var retry = ReplaceFile(replacement, target, shared.Image, settings.FileAccessRetryTimeout);
             database = next;
             shared.Version = next.Version;
             return retry;
         }
         finally
         {
-            try { File.Delete(temp); }
-            finally
+            FileStream? reopened = null;
+            try
             {
-                FileStream? reopened = null;
-                try
-                {
-                    reopened = OpenFile(target);
-                    if (!MatchesImage(reopened, database!.Image))
-                        throw new DBConcurrencyException("Database changed during replacement.");
-                    shared.Stream = reopened;
-                }
-                catch
-                {
-                    reopened?.Dispose();
-                    shared.Faulted = true;
-                    throw;
-                }
+                reopened = OpenFile(target);
+                if (!MatchesImage(reopened, database!.Image))
+                    throw new DBConcurrencyException("Database changed during replacement.");
+                shared.Stream = reopened;
+            }
+            catch
+            {
+                reopened?.Dispose();
+                shared.Faulted = true;
+                throw;
             }
         }
     }

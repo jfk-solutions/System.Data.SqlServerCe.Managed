@@ -52,6 +52,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Support overlapping local transactions on one connection. Compare autocommit visibility, pending schema isolation, command reuse, commit, rollback and close with a precompiled client.
 - [ ] Match native lock granularity, concurrent writes to independent rows, commit modes and cross-process access.
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation and unchanged database contents after retry exhaustion.
+- [x] Preserve a protected Windows DACL across DDL, immediate commit, compact and shrink. Reject a concurrent DACL change during a blocked publication and verify cleanup.
+- [ ] Verify owner-only Unix creation and separate copies plus mode preservation on Linux and macOS. Cover extended ACLs and ownership changes.
 - [ ] Test interrupted writes, crash recovery, disk full, file permissions and cross-process access.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.

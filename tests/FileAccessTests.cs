@@ -1,9 +1,13 @@
 using System.Data.SqlServerCe;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 static class FileAccessTests
 {
     internal static void Run()
     {
+        CheckPermissions();
         string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string copy = file + ".copy";
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"), file);
@@ -88,6 +92,7 @@ static class FileAccessTests
             if ((int)verify.ExecuteScalar()! != 71) throw new Exception("Copied commit missing.");
             check.Close();
             CheckConcurrentChange(copy, before);
+            CheckConcurrentChange(copy, before, changePermissions: true);
         }
         finally
         {
@@ -96,7 +101,89 @@ static class FileAccessTests
         }
     }
 
-    static void CheckConcurrentChange(string path, byte[] otherImage)
+    static void CheckPermissions()
+    {
+        string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string copy = file + ".copy";
+        string cs = "Data Source=" + file;
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            if (OperatingSystem.IsWindows()) Restrict(file);
+            else if (File.GetUnixFileMode(file) != ownerOnly)
+                throw new Exception("New database is not private.");
+            using (var connection = new SqlCeConnection(cs))
+            {
+                connection.Open();
+                using var q = new SqlCeCommand("CREATE TABLE AccessTest (Id int PRIMARY KEY)", connection);
+                q.ExecuteNonQuery();
+                CheckAccess(file);
+                using var tx = connection.BeginTransaction();
+                q.Transaction = tx;
+                q.CommandText = "INSERT AccessTest VALUES (1)";
+                q.ExecuteNonQuery();
+                tx.Commit(CommitMode.Immediate);
+                CheckAccess(file);
+            }
+            engine.Compact(null);
+            CheckAccess(file);
+            engine.Shrink();
+            CheckAccess(file);
+            if (!OperatingSystem.IsWindows())
+            {
+                const UnixFileMode shared = ownerOnly | UnixFileMode.GroupRead;
+                File.SetUnixFileMode(file, shared);
+                engine.Compact(null);
+                if (File.GetUnixFileMode(file) != shared) throw new Exception("In-place compact lost group read access.");
+                using var connection = new SqlCeConnection(cs);
+                connection.Open();
+                using var q = new SqlCeCommand("INSERT AccessTest VALUES (2)", connection);
+                q.ExecuteNonQuery();
+                if (File.GetUnixFileMode(file) != shared) throw new Exception("Commit lost group read access.");
+            }
+            engine.Compact("Data Source=" + copy);
+            if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(copy) != ownerOnly)
+                throw new Exception("A separate database copy is not private.");
+            if (!engine.Verify()) throw new Exception("Rewritten database failed verification.");
+        }
+        finally
+        {
+            File.Delete(copy);
+            File.Delete(file);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    static void Restrict(string path)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var acl = new FileSecurity();
+        acl.SetAccessRuleProtection(true, false);
+        acl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.FullControl, AccessControlType.Allow));
+        new FileInfo(path).SetAccessControl(acl);
+    }
+
+    static void CheckAccess(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            if (File.GetUnixFileMode(path) != (UnixFileMode.UserRead | UnixFileMode.UserWrite))
+                throw new Exception("Unix database permissions changed.");
+            return;
+        }
+        using var identity = WindowsIdentity.GetCurrent();
+        var acl = new FileInfo(path).GetAccessControl(AccessControlSections.Access);
+        var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier));
+        if (!acl.AreAccessRulesProtected || rules.Count != 1 || rules[0] is not FileSystemAccessRule rule ||
+            !rule.IdentityReference.Equals(identity.User) || rule.FileSystemRights != FileSystemRights.FullControl ||
+            rule.AccessControlType != AccessControlType.Allow)
+            throw new Exception("Protected database access rules were lost.");
+    }
+
+    [SupportedOSPlatform("windows")]
+    static void CheckConcurrentChange(string path, byte[] otherImage, bool changePermissions = false)
     {
         using var writer = new SqlCeConnection("Data Source=" + path + ";File Access Retry Timeout=3");
         writer.Open();
@@ -118,9 +205,13 @@ static class FileAccessTests
                 }
                 using (competitor)
                 {
-                    competitor.Write(otherImage);
-                    competitor.SetLength(otherImage.Length);
-                    competitor.Flush(true);
+                    if (changePermissions) Restrict(path);
+                    else
+                    {
+                        competitor.Write(otherImage);
+                        competitor.SetLength(otherImage.Length);
+                        competitor.Flush(true);
+                    }
                 }
                 break;
             }
@@ -128,6 +219,15 @@ static class FileAccessTests
         finally { reader.Dispose(); }
         try { attempt.GetAwaiter().GetResult(); throw new Exception("Overwrote concurrent update."); }
         catch (System.Data.DBConcurrencyException) { }
+        if (changePermissions)
+        {
+            using var count = new SqlCeCommand("SELECT COUNT(*) FROM Items", writer);
+            if (count.ExecuteScalar() is not 2) throw new Exception("Permission conflict invalidated the previous snapshot.");
+            CheckAccess(path);
+            if (Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp").Any())
+                throw new Exception("Permission conflict left a staged image.");
+        }
+        writer.Close();
         if (!otherImage.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Lost concurrent image.");
     }
 }
