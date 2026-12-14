@@ -235,18 +235,27 @@ internal sealed partial class Sdf
         return null;
     }
 
-    internal IndexCursor? UniqueLookup(Heap heap, int ordinal, object value)
+    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range)
     {
         if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int
             or CeType.BigInt or CeType.UniqueIdentifier)) return null;
+        bool point = range.Options == DbRangeOptions.Match;
         foreach (var row in catalog)
         {
-            if (Short(row, 15) != 2 || (row[13] & 128) == 0 || !Same(Name(row, 0), heap.Name!)) continue;
+            if (Short(row, 15) != 2 || point && (row[13] & 128) == 0 || !Same(Name(row, 0), heap.Name!)) continue;
             IndexPart[] parts;
             try { parts = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
-            if (parts.Length == 1 && parts[0].Ordinal == ordinal)
-                return new IndexCursor(Name(row, 1), parts, heap.Columns, new(DbRangeOptions.Match, [value], null));
+            if (parts[0].Ordinal != ordinal || point && parts.Length != 1) continue;
+            if (!point && Short(row, 59) > 1) continue;
+            if (!point && parts[0].Descending)
+            {
+                var options = DbRangeOptions.Default;
+                if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
+                if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
+                range = new(options, range.End, range.Start);
+            }
+            return new IndexCursor(Name(row, 1), parts, heap.Columns, range);
         }
         return null;
     }

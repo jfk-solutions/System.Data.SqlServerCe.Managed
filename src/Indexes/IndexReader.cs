@@ -9,6 +9,13 @@ internal sealed partial class Sdf
         return pages[Int(descriptor, 55)];
     }
 
+    internal IEnumerable<object[]>? SelectRange(Heap heap, IndexCursor cursor)
+    {
+        var reader = new IndexReader(this, heap, cursor, false, null);
+        // Prefer a sequential scan to sorting a large fraction of the table.
+        return reader.RangeCount > Math.Max(1024, RowCount(heap) / 4) ? null : reader.HeapOrder();
+    }
+
     // The committed image stays valid when subsequent writes publish a new image.
     // Keep page boundaries and resolve individual keys directly from their slots.
     internal sealed class IndexReader
@@ -169,6 +176,38 @@ internal sealed partial class Sdf
             }
             next = lo;
             if (lo < end && Bookmark(lo) == id) next++;
+        }
+
+        internal int RangeCount => Math.Max(0, end - start);
+
+        // A SQL range narrows the candidate set without changing the order
+        // of a heap scan (observable with TOP). Do not build all bookmarks.
+        internal IEnumerable<object[]> HeapOrder()
+        {
+            if (!HasRows) yield break;
+            var selected = new Dictionary<int, List<int>>();
+            for (int i = start; i < end; i++)
+            {
+                int pointer = Pointer(i);
+                int page = pointer >>> 12;
+                if (!selected.TryGetValue(page, out var slots)) selected.Add(page, slots = []);
+                slots.Add(pointer & 4095);
+            }
+            foreach (int page in db.pages.Keys)
+            {
+                if (!selected.Remove(page, out var slots)) continue;
+                slots.Sort();
+                int previous = -1;
+                foreach (int slot in slots)
+                {
+                    if (previous == slot) throw new InvalidDataException("Duplicate index pointer.");
+                    previous = slot;
+                    var record = db.IndexedRecord(heap.IndexOwner!.Value, page << 12 | slot);
+                    yield return heap.Decode(heap.ExpandOlderRow(record));
+                }
+                if (selected.Count == 0) yield break;
+            }
+            throw new InvalidDataException("Missing record page.");
         }
 
         internal bool HasRows => start < end;

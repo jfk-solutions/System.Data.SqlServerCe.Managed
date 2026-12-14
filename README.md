@@ -397,7 +397,7 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [individual measurements](docs/providers-x86.csv) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For related writes, use an explicit transaction to publish the changes together.
+The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 
 DELETE can use a unique key lookup to release a row and maintain its indexes without moving neighboring records. Removing a page or changing an index separator can require a full rewrite. Released slots may retain deleted bytes. Commit still publishes the complete file.
 

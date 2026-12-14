@@ -136,7 +136,7 @@ internal sealed partial class Statement
     // Only TRUE qualifies a row. Preserve UNKNOWN through NOT and grouped expressions.
     delegate bool? Test(object[] row);
 
-    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0, Action<int, object>? lookup = null)
+    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0, Action<int, KeyRange>? lookup = null)
     {
         var test = Expression(db, fields, depth, lookup: lookup);
         return row => test(row) == true;
@@ -159,36 +159,53 @@ internal sealed partial class Statement
         return false;
     }
 
-    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, object>? lookup = null)
+    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
         int key = -1;
-        object? bound = null;
-        void Capture(int ordinal, object value) { key = ordinal; bound = value; }
+        KeyRange? bound = null;
+        void Capture(int ordinal, KeyRange value)
+        {
+            if (bound == null)
+            {
+                key = ordinal;
+                bound = value;
+            }
+            else if (key == ordinal && value.Options != DbRangeOptions.Match &&
+                (bound.Start == null && value.End == null || bound.End == null && value.Start == null))
+                bound = new(bound.Options | value.Options, bound.Start ?? value.Start, bound.End ?? value.End);
+        }
         do
         {
             var terms = new List<Test>();
+            bool simpleFirst = false;
             do
             {
                 bool invert = false;
                 while (Take("NOT")) invert = !invert;
-                // Only the first positive conjunct is guaranteed to run on
-                // every row. An OR outside it invalidates the candidate.
-                Action<int, object>? candidate = lookup != null && !invert && terms.Count == 0 &&
-                    alternatives.Count == 0 ? Capture : null;
+                // Only combine adjacent leading comparisons. Moving a later
+                // bound across an expression could suppress evaluation errors.
+                bool adjacent = simpleFirst && terms.Count == 1 && bound != null && bound.Options != DbRangeOptions.Match &&
+                    (bound.Start == null || bound.End == null);
+                Action<int, KeyRange>? candidate = lookup != null && !invert && alternatives.Count == 0 &&
+                    (terms.Count == 0 || adjacent) ? Capture : null;
                 Test term;
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate);
                     Require(")");
                 }
-                else term = Condition(db, fields, depth, plan, candidate);
+                else
+                {
+                    if (terms.Count == 0) simpleFirst = true;
+                    term = Condition(db, fields, depth, plan, candidate);
+                }
                 terms.Add(invert ? row => !term(row) : term);
             } while (Take("AND"));
             alternatives.Add(terms);
         } while (Take("OR"));
-        if (alternatives.Count == 1 && key >= 0 && bound is not null and not DBNull)
+        if (alternatives.Count == 1 && bound != null)
             lookup!(key, bound);
         return row =>
         {
@@ -378,7 +395,7 @@ internal sealed partial class Statement
         return next == mask.Length;
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, object>? lookup)
+    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup)
     {
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
@@ -417,9 +434,12 @@ internal sealed partial class Statement
         bool negate = Take("NOT");
         if (Take("BETWEEN"))
         {
-            var lower = Operand(fields, column, plan);
+            object? start = null, end = null;
+            var lower = Operand(fields, column, plan, value => start = value);
             Require("AND");
-            var upper = Operand(fields, column, plan);
+            var upper = Operand(fields, column, plan, value => end = value);
+            if (!negate && ordinal >= 0 && start is not null and not DBNull && end is not null and not DBNull)
+                lookup?.Invoke(ordinal, new(DbRangeOptions.Default, [start], [end]));
             return row =>
             {
                 object value = read(row);
@@ -459,8 +479,21 @@ internal sealed partial class Statement
         string op = Next();
         if (op is not ("=" or "<>" or "!=" or "<" or ">" or "<=" or ">=") || position == tokens.Count)
             throw Syntax();
-        var operand = Operand(fields, column, plan, lookup != null && op == "=" && ordinal >= 0
-            ? value => lookup(ordinal, value) : null);
+        void Capture(object value)
+        {
+            if (value is DBNull) return;
+            KeyRange range = op switch
+            {
+                "=" => new(DbRangeOptions.Match, [value], null),
+                ">" => new(DbRangeOptions.ExclusiveStart, [value], null),
+                ">=" => new(DbRangeOptions.Default, [value], null),
+                "<" => new(DbRangeOptions.ExclusiveEnd, null, [value]),
+                _ => new(DbRangeOptions.Default, null, [value])
+            };
+            lookup!(ordinal, range);
+        }
+        var operand = Operand(fields, column, plan, lookup != null && op is not ("!=" or "<>") && ordinal >= 0
+            ? Capture : null);
         return row =>
         {
             object value = read(row), right = operand(row);
@@ -499,11 +532,14 @@ internal sealed partial class Statement
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
-            void Lookup(int ordinal, object value)
+            void Lookup(int ordinal, KeyRange range)
             {
-                if (source.Heap is { IndexOwner: not null } heap &&
-                    db.UniqueLookup(heap, ordinal, value) is { } cursor)
+                if (source.Heap is not { IndexOwner: not null } heap ||
+                    db.Lookup(heap, ordinal, range) is not { } cursor) return;
+                if (range.Options == DbRangeOptions.Match)
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
+                else if (db.SelectRange(heap, cursor) is { } matches)
+                    rows = matches.Select(values => new Row(values, -1));
             }
             predicate = Predicate(db, source.Fields, depth, !forResultSet && query == null && !insertSource ? Lookup : null);
             rows = rows.Where(row => predicate(row.Values));

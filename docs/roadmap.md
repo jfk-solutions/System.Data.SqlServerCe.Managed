@@ -9,6 +9,15 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 3. Support password-protected CE 4 files, size options, image values, multi-page catalogs and larger indexes.
 4. Compare schema migration, upgrade, joins and filtered updates with the reference engine.
 
+## Performance targets
+
+Preserve the SQL CE file format throughout optimization. Keep existing page layouts, checksums, encryption, transaction visibility and commit guarantees. Require native reopen and mutation checks for storage changes. Include page comparisons for each optimized write path. Record any remaining binary differences explicitly.
+
+- [x] Establish a [four-provider baseline](../benchmarks/README.md#four-provider-sql-comparison) from 5,000 to one million rows. Verify inserted values and persisted changes.
+- [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
+- [ ] Reduce full scan allocations, database open cost and the cost of committing a single update or delete.
+- [ ] Compare against both SQLite providers on the same workloads and improve on their results while preserving the SDF format.
+
 ## 1. Reference and storage
 - [x] Compile a .NET Framework client against CE 4 and run the unchanged executable on .NET 10 with the unsigned managed provider.
 - [ ] Verify additional binary references, assembly loading policies and public type layouts.
@@ -88,6 +97,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Write Latin-1 and UTF-16 catalog names for tables, indexes, defaults and references. Check cascades and compaction across providers.
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
 - [ ] Extend metadata to generated columns and advanced indexes and compare collation behavior.
+- [x] Read selective SQL ranges from leading integer or GUID index columns. Test open and closed bounds, BETWEEN, composite descending keys, nullable values, parameters and pending writes.
+- [ ] Compare additional query plans for text ranges, joins, disjunctions and ordered TOP queries.
 - [x] Answer unfiltered COUNT(*) and COUNT(non-nullable column) from table counts. Navigate index boundaries for simple MIN and MAX, including descending composite indexes. Verify rollbacks, pending inserts and nullable fallbacks.
 - [x] Read bigint MAX using ExecuteScalarAsync and check empty sets, nullable MIN and COUNT(column).
 - [x] Compare multi-column GROUP BY, HAVING, TOP, aggregate aliases and grouped IN queries with CE 4. Check SUM and AVG promotion, scale, NULLs and integer overflow.

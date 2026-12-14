@@ -45,6 +45,7 @@ public static class IndexAggregateTests
                     q.Transaction = tx;
                     Execute(q, "INSERT INTO Entries VALUES(-99,77,NULL)");
                     Check(q, Summary, 1, 1, -99L, -99L, 77, 77);
+                    Check(q, Summary + " WHERE Id BETWEEN -100 AND 0", 1, 1, -99L, -99L, 77, 77);
                     Check(q, "SELECT COUNT(N), MIN(N), MAX(N) FROM Entries", 0, DBNull.Value, DBNull.Value);
                     tx.Rollback();
                 }
@@ -81,6 +82,35 @@ public static class IndexAggregateTests
                 Check(q, "SELECT COUNT(N) FROM Entries", 1000);
                 Check(q, "SELECT MIN(N) FROM Entries", 1000);
                 Check(q, "SELECT MAX(N) FROM Entries", 1999);
+                q.Parameters.AddWithValue("@a", -20L);
+                q.Parameters.AddWithValue("@b", 20L);
+                const string range = Summary + " WHERE Id >= @a AND Id < @b";
+                Check(q, range, 40, 40, -20L, 19L, -9, 10);
+#if NET8_0_OR_GREATER
+                before = GC.GetAllocatedBytesForCurrentThread();
+                Check(q, range, 40, 40, -20L, 19L, -9, 10);
+                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (allocated > 128 * 1024) throw new Exception("Range materialized heap: " + allocated);
+#endif
+                q.Parameters["@a"].Value = 15L;
+                Check(q, range, 5, 5, 15L, 19L, -9, -7);
+                q.Parameters.Clear();
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id >= -1000 AND Id <= 999", 2000);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE (Id >= -2 AND Id < 2) AND V=0", 2);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id BETWEEN 50 AND 3", 0);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE N >= 1995 AND N < 1999", 4);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE N BETWEEN NULL AND 5", 0);
+                Check(q, Summary + " WHERE V > -3 AND V <= 1", 8, 8, -2L, 5L, -2, 1);
+                Check(q, Summary + " WHERE V < 3 AND V >= 1", 4, 4, -4L, -1L, 1, 2);
+                Check(q, Summary + " WHERE V BETWEEN 1 AND 2", 4, 4, -4L, -1L, 1, 2);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id > 15 AND Id < 15", 0);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE N < 1050", 50);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE N BETWEEN 1000 AND 1010", 11);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id < -990 OR Id > 996", 13);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE NOT (Id >= -995 AND Id <= 994)", 10);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id NOT BETWEEN -995 AND 994", 10);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id >= 990 AND (V = -499 OR V = -498)", 4);
+                Check(q, "SELECT COUNT(*) FROM Entries WHERE Id >= 998 AND V <= 0", 2);
                 Check(q, Summary + " WHERE Id >= 998", 2, 2, 998L, 999L, -499, -499);
                 Check(q, "SELECT COUNT(*), MAX(Id) FROM Entries WHERE Id = 0", 1, 0L);
                 Check(q, "SELECT MAX(-Id), COUNT(NULL) FROM Entries", 1000L, 0);
@@ -88,6 +118,8 @@ public static class IndexAggregateTests
                 using (var tx = db.BeginTransaction())
                 {
                     q.Transaction = tx;
+                    Execute(q, "UPDATE Entries SET V=12 WHERE Id >= 995 AND Id < 998");
+                    Check(q, "SELECT COUNT(*) FROM Entries WHERE Id >= 995 AND V = 12", 3);
                     Execute(q, "DELETE FROM Entries WHERE Id=999");
                     Execute(q, "UPDATE Entries SET V=700 WHERE Id=-1000");
                     Check(q, Summary, 1999, 1999, -1000L, 998L, -499, 700);

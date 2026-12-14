@@ -700,7 +700,7 @@ internal sealed partial class Statement
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
             matches = Predicate(db, Fields(tableName, heap.Columns, db), lookup: heap.IndexOwner == null ? null :
-                (ordinal, value) => lookup = db.UniqueLookup(heap, ordinal, value));
+                (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
         Take(";");
         if (position != tokens.Count) throw Syntax();
 
