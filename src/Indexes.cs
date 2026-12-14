@@ -280,24 +280,26 @@ internal sealed partial class Sdf
         return part;
     }
 
+    static byte[] IndexBytes(TableIndex index, Column[] columns, object[] values)
+    {
+        var key = new List<byte>();
+        foreach (var part in index.Parts)
+        {
+            var bytes = KeyPart(values[part.Ordinal], columns[part.Ordinal]);
+            if (part.Descending)
+                for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
+            key.AddRange(bytes);
+        }
+        return key.ToArray();
+    }
+
     void RebuildIndexes(Heap heap, List<int> pointers)
     {
         foreach (var index in heap.Indexes)
         {
-            var entries = new List<(int Pointer, byte[] Key)>();
+            var entries = new List<(int Pointer, byte[] Key)>(heap.Rows.Count);
             for (int i = 0; i < heap.Rows.Count; i++)
-            {
-                var values = heap.Decode(heap.Rows[i]);
-                var key = new List<byte>();
-                foreach (var part in index.Parts)
-                {
-                    var bytes = KeyPart(values[part.Ordinal], heap.Columns[part.Ordinal]);
-                    if (part.Descending)
-                        for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
-                    key.AddRange(bytes);
-                }
-                entries.Add((pointers[i], key.ToArray()));
-            }
+                entries.Add((pointers[i], IndexBytes(index, heap.Columns, heap.Decode(heap.Rows[i]))));
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
             Store(leaf);
@@ -329,35 +331,44 @@ internal sealed partial class Sdf
         return result;
     }
 
+    // Each leaf restarts prefix compression. A branch entry has two extra
+    // words (subtree count and child page ID) before its key suffix.
+    static IEnumerable<(int Pointer, byte[] Key)> IndexEntries(byte[] page, bool branch = false)
+    {
+        byte[] previous = [];
+        int count = Int(page, 24) & 4095;
+        if (count > 677) throw new InvalidDataException("Invalid index count.");
+        for (int i = 0; i < count; i++)
+        {
+            int slot = Short(page, Size - 2 * (i + 1));
+            int start = 32 + (slot >> 4);
+            int end = 32 + (Short(page, Size - 2 * (i + 2)) >> 4);
+            int keyStart = start + (branch ? 12 : 4);
+            if (end <= keyStart || end > Size - 2 * (count + 1))
+                throw new InvalidDataException("Invalid index slot.");
+            int prefix = (slot & 1) == 0 ? 0 : page[keyStart++];
+            if ((prefix & 128) != 0)
+            {
+                if (keyStart >= end) throw new InvalidDataException("Truncated index prefix.");
+                prefix = ((prefix & 127) << 8) | page[keyStart++];
+            }
+            if (prefix > previous.Length || prefix + end - keyStart > Size)
+                throw new InvalidDataException("Invalid index prefix.");
+            byte[] key = new byte[prefix + end - keyStart];
+            previous.AsSpan(0, prefix).CopyTo(key);
+            page.AsSpan(keyStart, end - keyStart).CopyTo(key.AsSpan(prefix));
+            yield return (Int(page, start), key);
+            previous = key;
+        }
+    }
+
     void ValidateCatalogIndex(byte[] index, List<(int Pointer, byte[] Key)> expected)
     {
         var byPointer = expected.ToDictionary(e => e.Pointer, e => e.Key);
         foreach (var leaf in IndexLeaves(index))
-        {
-            byte[] previous = [];
-            int count = Int(leaf, 24) & 4095;
-            if (count > 677) throw new InvalidDataException("Invalid index count.");
-            for (int i = 0; i < count; i++)
-            {
-                int slot = Short(leaf, Size - 2 * (i + 1));
-                int start = 32 + (slot >> 4);
-                int end = 32 + (Short(leaf, Size - 2 * (i + 2)) >> 4);
-                int keyStart = start + 4;
-                if (end <= keyStart || end > Size - 2 * (count + 1))
-                    throw new InvalidDataException("Invalid index slot.");
-                int prefix = (slot & 1) == 0 ? 0 : leaf[keyStart++];
-                if ((prefix & 128) != 0)
-                {
-                    if (keyStart >= end) throw new InvalidDataException("Truncated index prefix.");
-                    prefix = ((prefix & 127) << 8) | leaf[keyStart++];
-                }
-                if (prefix > previous.Length || !byPointer.Remove(Int(leaf, start), out var key) ||
-                    key.Length != prefix + end - keyStart || !key.AsSpan(0, prefix).SequenceEqual(previous.AsSpan(0, prefix)) ||
-                    !key.AsSpan(prefix).SequenceEqual(leaf.AsSpan(keyStart, end - keyStart)))
-                    throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
-                previous = key;
-            }
-        }
+        foreach (var entry in IndexEntries(leaf))
+            if (!byPointer.Remove(entry.Pointer, out var key) || !key.AsSpan().SequenceEqual(entry.Key))
+                throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
         if (byPointer.Count != 0) throw new InvalidDataException("Missing catalog index entries.");
     }
 

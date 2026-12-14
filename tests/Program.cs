@@ -753,6 +753,8 @@ string split = path + ".split.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Split.sdf"), split);
 try
 {
+    using var verifySplit = new SqlCeEngine("Data Source=" + split);
+    Check(verifySplit.Verify(VerifyOption.Enhanced), "Verify native prefix-compressed split index.");
     using var db = new SqlCeConnection("Data Source=" + split);
     db.Open();
     using var query = new SqlCeCommand("UPDATE Items SET Id = -50 WHERE Id = 500", db);
@@ -769,6 +771,8 @@ try
     query.CommandText = "SELECT COUNT(*) FROM Items";
     Check((int)query.ExecuteScalar()! == 1, "Collapsed index row count.");
     transaction.Rollback();
+    db.Close();
+    Check(verifySplit.Verify(VerifyOption.Enhanced), "Verify rewritten split index.");
 }
 finally { if (args.Length == 0) File.Delete(split); }
 

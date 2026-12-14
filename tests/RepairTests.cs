@@ -20,6 +20,33 @@ static class RepairTests
         throw new Exception("Test page not found.");
     }
 
+    static void CheckLogicalDamage(byte[] pristine, string source, string output, bool cleanup)
+    {
+        int page = FindPage(pristine, 6);
+        Check((ReadInt32LittleEndian(pristine.AsSpan(page + 24)) & 4095) == 2, "Expected two index entries.");
+        foreach (var (offset, suffix) in new[] { (32, ".pointer.sdf"), (40, ".key.sdf") })
+        {
+            // Damage a row pointer or its encoded integer key without changing
+            // the physical checksum result. Default verification should pass.
+            var image = pristine.ToArray();
+            image[page + offset] ^= 4;
+            ulong sum = 0, weighted = 0;
+            for (int i = 4; i < 4096; i += 2)
+            {
+                sum += ReadUInt16LittleEndian(image.AsSpan(page + i));
+                weighted += sum;
+            }
+            WriteUInt32LittleEndian(image.AsSpan(page), (uint)(sum % 65535 * 65535 + weighted % 65535));
+            File.WriteAllBytes(source, image);
+            using var engine = new SqlCeEngine("Data Source=" + source);
+            Check(engine.Verify() && !engine.Verify(VerifyOption.Enhanced), "Missed logical damage " + suffix);
+            Check(image.SequenceEqual(File.ReadAllBytes(source)), "Verify modified its input.");
+            if (!cleanup) File.Copy(source, output + suffix);
+            engine.Repair(null, RepairOption.RecoverAllOrFail);
+            Check(Count(engine.LocalConnectionString) == 2, "Failed to rebuild inconsistent index.");
+        }
+    }
+
     static int Count(string cs)
     {
         using var engine = new SqlCeEngine(cs);
@@ -52,6 +79,7 @@ static class RepairTests
                 cmd.ExecuteNonQuery();
             }
             byte[] pristine = File.ReadAllBytes(source);
+            CheckLogicalDamage(pristine, source, path, cleanup);
             int leaf = FindPage(pristine, 4);
             byte[] Damage(int offset)
             {

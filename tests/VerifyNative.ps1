@@ -684,3 +684,14 @@ Add-Type -Path "$PSScriptRoot/TypedIndexTests.cs" -ReferencedAssemblies @(
 [TypedIndexTests]::Check("Data Source=$Database.typed-managed.sdf")
 [TypedIndexTests]::Create("Data Source=$Database.typed-native.sdf")
 Write-Output 'Native typed index seeks and GUID order passed.'
+
+foreach ($suffix in '.pointer.sdf', '.key.sdf') {
+    $damaged = New-Object System.Data.SqlServerCe.SqlCeEngine "Data Source=$Database$suffix"
+    try {
+        if (!$damaged.Verify() -or $damaged.Verify([System.Data.SqlServerCe.VerifyOption]::Enhanced)) {
+            throw "Unexpected native verification result for $suffix"
+        }
+    }
+    finally { $damaged.Dispose() }
+}
+Write-Output 'Native default and enhanced verification distinguished logical index damage.'

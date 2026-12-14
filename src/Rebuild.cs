@@ -6,9 +6,52 @@ internal sealed partial class Sdf
     {
         foreach (var descriptor in catalog.Where(r => Short(r, 15) == 1))
         {
-            var heap = Table(Name(descriptor, 1), false);
-            foreach (var row in heap.Rows) heap.Decode(row);
+            string name = Name(descriptor, 1);
+            var pointers = new List<int>();
+            var heap = Table(name, false, pointers);
+            var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), name))
+                .Select(r => ReadIndex(r, heap.Columns)).ToArray();
+            var expected = indexes.Select(_ => new Dictionary<int, byte[]?>()).ToArray();
+            for (int i = 0; i < heap.Rows.Count; i++)
+            {
+                var values = heap.Decode(heap.Rows[i]);
+                for (int j = 0; j < indexes.Length; j++)
+                {
+                    var index = indexes[j];
+                    // Unknown sort weights still permit structural and pointer checks.
+                    bool known = !index.Parts.Any(p => values[p.Ordinal] is string text &&
+                        text.Any(ch => ch is < ' ' or > '~'));
+                    expected[j].Add(pointers[i], known ? IndexBytes(index, heap.Columns, values) : null);
+                }
+            }
+            for (int i = 0; i < indexes.Length; i++) VerifyIndex(indexes[i], expected[i]);
         }
+    }
+
+    void VerifyIndex(TableIndex index, Dictionary<int, byte[]?> expected)
+    {
+        var root = pages[index.Page];
+        var leaves = IndexLeaves(root);
+        var separators = leaves.Count > 1 ? IndexEntries(root, branch: true).ToArray() : [];
+        byte[]? previous = null;
+        for (int i = 0; i < leaves.Count; i++)
+        {
+            bool first = true;
+            foreach (var entry in IndexEntries(leaves[i]))
+            {
+                if (!expected.Remove(entry.Pointer, out var key) ||
+                    key != null && !key.AsSpan().SequenceEqual(entry.Key))
+                    throw new InvalidDataException("Index entry does not match its row.");
+                if (first && i > 0 && separators[i - 1].Key.AsSpan().SequenceCompareTo(entry.Key) > 0)
+                    throw new InvalidDataException("Invalid index separator.");
+                first = false;
+                int order = previous == null ? -1 : previous.AsSpan().SequenceCompareTo(entry.Key);
+                if (order > 0 || order == 0 && index.Unique)
+                    throw new InvalidDataException("Incorrect index order or duplicate unique key.");
+                previous = entry.Key;
+            }
+        }
+        if (expected.Count != 0) throw new InvalidDataException("Missing index entries.");
     }
 
     // Only the header and map pages contain physical addresses. Preserve logical
