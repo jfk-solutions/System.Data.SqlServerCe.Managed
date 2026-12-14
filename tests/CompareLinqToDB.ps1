@@ -39,6 +39,7 @@ function Invoke-ProviderRun([string]$Name, [string]$Library) {
 }
 
 $expected = @{}
+$issues = [Collections.Generic.List[string]]::new()
 if ($PSCmdlet.ParameterSetName -eq 'Run') {
     $count = @{ Full = 11053; Focused = 84; Regression = 335 }[$Suite]
     $revision = 'bb2b8a4635e74223a6b091d5fd283696617eb15a'
@@ -117,8 +118,9 @@ function Read-Outcomes([string]$Name, [string]$Path) {
         }
     }
     finally { $xml.Dispose() }
+    Write-Host "$Name summary=$summary total=$total results=$($results.Count) discovered=$($expected[$Name])"
     if (!$total -or $total -ne $results.Count -or $summary -notin 'Completed','Failed' -or
-        ($expected.ContainsKey($Name) -and $expected[$Name] -ne $total)) { throw "Incomplete $Name run" }
+        ($expected.ContainsKey($Name) -and $expected[$Name] -ne $total)) { $issues.Add("Incomplete $Name run") }
     $outcomes = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $setup = $false
     foreach ($row in $results) {
@@ -129,7 +131,7 @@ function Read-Outcomes([string]$Name, [string]$Path) {
         if (!$outcomes.ContainsKey($key)) { $outcomes[$key] = [Collections.Generic.List[string]]::new() }
         $outcomes[$key].Add($row[2])
     }
-    if (!$setup) { throw "$Name database setup missing or failed" }
+    if (!$setup) { $issues.Add("$Name database setup missing or failed") }
     Write-Host "$Name ran $total cases"
     return $outcomes
 }
@@ -146,6 +148,7 @@ $report = foreach ($key in $keys) {
 $report | Export-Csv "$root/comparison.csv" -NoTypeInformation
 $report | Group-Object Microsoft, Managed | Select-Object Count, Name | Format-Table
 $differences = @($report | Where-Object { !$_.Match })
+if ($issues.Count) { throw ($issues -join ', ') }
 if ($differences.Count) {
     $differences | Select-Object -First 12 | Format-Table -Wrap
     throw "$($differences.Count) differing test groups. See $root/comparison.csv"
