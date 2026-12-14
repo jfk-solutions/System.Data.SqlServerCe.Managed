@@ -8,7 +8,7 @@ Version 1 keeps the SQL CE 4 file format. An extension such as `ROW_NUMBER()` co
 | --- | --- | --- |
 | File version | Open and update CE 4 files, including both CE 4 password modes | CE 3.5 SP2 needs a [supported upgrade](#legacy-upgrade). Other header versions and cipher combinations are rejected. |
 | Row decoding | Ordinary records, spanning rows, inline and external values | Unknown record flags, column arrangements or catalog layouts can prevent reads. |
-| File size | Tested an active heap page at the end of a 4,091 MiB SDF with both providers | `Max Database Size` defaults to 256 MiB and accepts 16 through 4,091 MiB. Opening reads the full file. Dense data, decrypted pages and query results still need enough memory. |
+| File size | Tested an active heap page at the end of a 4,091 MiB SDF with both providers | `Max Database Size` defaults to 256 MiB and accepts 16 through 4,091 MiB. Opening reads the full file. Allow temporary disk space when the data exceeds the [cache budget](#snapshot-cache). |
 | Heap and large values | Inline directories and multiple bitmap groups, including empty leading slots | The writer supports up to 93 maps of 1,527 pages per individual IMAGE or NTEXT value (579,404,880 payload bytes). This is an encoding limit. Available memory may limit writes earlier. |
 | Index maintenance | Common multi-level indexes and supported column combinations | Unknown tree layouts, null policies, separator sizes and unrecognized index descriptors may prevent writes. |
 | Collation | Printable ASCII plus tested Latin and Cyrillic weights for LCIDs 1031 and 1033 | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
@@ -28,7 +28,22 @@ INSERT INTO Items VALUES(5,N'Grüße',NULL,NULL)
 
 The active root map lives at the physical address in header offset 44. Each map packs three 20-bit addresses in eight bytes. Old physical copies remain in the file after commits. Scanning every physical page would expose stale data. The reader resolves logical page IDs through both maps and checks each active page's tag and checksum.
 
-A new connection reads the file in 64 KiB extents and shares one buffer for all-zero extents. It validates the password and reads the header and allocation maps. Committed snapshots validate unencrypted heap and large value pages directly in these extents, avoiding separate 4 KiB copies. Encrypted pages still need decoded buffers. The provider retains the nonzero extents in memory. Open time and full publication still scale with file length.
+### Snapshot cache
+
+The first connection to a file sets the shared cache size and temporary directory until the last connection closes. `Max Buffer Size` accepts 256 through 262,140 KiB and defaults to 4,096 KiB. The managed cache uses whole 64 KiB extents and rounds the budget down. For example, this connection allows 32 MiB of cached encoded data.
+
+```csharp
+using var db = new SqlCeConnection("Data Source=sample.sdf;Max Buffer Size=32768");
+db.Open();
+```
+
+Opening validates the password, allocation maps and active page checksums. The map walk reads active extents first. Before returning, the provider captures the remaining bytes so a later publication can still detect changes to inactive pages. All-zero extents share a zero buffer. Small databases fit in memory.
+
+When the budget is exceeded, the provider stores immutable encoded extents in a private temporary file and keeps the most recently used extents in memory. An evicted extent is checked against its SHA-256 digest on reload. Heap and large value page views retain addresses, so an old reader can retrieve its original data even after another connection replaces the SDF. Encrypted pages stay encrypted in temporary storage. The cache file is exclusive and uses delete-on-close on Windows. On Unix the provider removes its directory entry before writing data.
+
+Use `Temp File Directory` to choose the location. Otherwise the system temporary directory is used. Plan for space for the nonzero extents, extra versions held by readers and a separate staged file when publishing. Old slots become reusable after their last reference is collected. The provider releases the cache on final close. A larger budget can avoid temporary I/O for repeated scans.
+
+The budget applies to cached encoded extents. Page directories, indexes, query results, decoded values, pending writes and buffers still in use take additional memory. Full rewrites and large transactions can still require substantial working space. The [cache tests](../tests/ExtentCacheTests.cs) use 256 KiB with plain files and both CE 4 encryption modes. They exercise rollback, immediate commit, several heap rewrites, an older reader, verification and shrink. The [large directory test](../tests/VerifyLargeDirectories.ps1) checks retained managed memory separately from cumulative allocations.
 
 ### Testing high page addresses
 
