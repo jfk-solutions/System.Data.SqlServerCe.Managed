@@ -85,6 +85,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare multi-column GROUP BY, HAVING, TOP, aggregate aliases and grouped IN queries with CE 4. Check SUM and AVG promotion, scale, NULLs and integer overflow.
 - [x] Compare TOP parameters and OFFSET/FETCH with ordered groups, DISTINCT, IN subqueries, writable result sets and invalid row counts.
 - [x] Compare scalar projections with and without FROM, text functions, nullable filters in UPDATE and DELETE, sorting and mixed writable cursors.
+- [x] Compare 22 mathematical functions with CE 4, including numeric result types, rounding, seeded RAND sequences and error codes.
 - [x] Compare exponent literals, decimal points, numeric assignments, predicate conversions and constant ORDER BY errors against CE 4.
 - [x] Compare arithmetic and concatenation in SELECT, INSERT, UPDATE and DELETE, including simultaneous assignments and statement rollback on overflow.
 - [x] Compare scalar inputs to aggregates, arithmetic on aggregate results, explicit ALL, grouped expressions in SELECT and HAVING, empty input and nested aggregate errors.

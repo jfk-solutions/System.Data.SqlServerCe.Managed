@@ -144,6 +144,14 @@ ORDER BY Caption
 
 Other supported functions include LOWER, SUBSTRING, CHARINDEX, REPLACE, REPLICATE, GETDATE and NEWID. SQL CE uses the single-argument ISNULL(value) to test for null. Use COALESCE for a fallback of the same type. A writable single-table cursor can update projected base columns and recompute derived values. Directly changing a derived value fails with error 25588.
 
+Math functions include ABS, SIGN, CEILING, FLOOR, ROUND, POWER, SQRT, EXP, LOG, LOG10, PI, DEGREES, RADIANS, SIN, COS, TAN, COT, ASIN, ACOS, ATAN, ATN2 and RAND. Use a negative length to round to the left of the decimal point. A nonzero third argument truncates toward zero.
+
+```sql
+SELECT ROUND(125, -1), ROUND(-1.25, 1, 1), POWER(2, -1), POWER(2.0, -1)
+```
+
+The results are 130, -1.20, 0 and 0.5. POWER uses the type of its first argument to determine the result type. Each RAND() expression returns the same value across the rows of a query. Use RAND(seed) to start a reproducible sequence.
+
 Use a typed DateTime parameter for date calculations. A numeric date literal represents days relative to January 1, 1900. Binding a number directly to a datetime parameter raises InvalidCastException. DATEADD clamps a day that falls beyond the target month to its last day. DATEDIFF counts calendar boundaries, with weeks starting on Sunday. DATENAME returns English month and weekday names.
 
 ```sql

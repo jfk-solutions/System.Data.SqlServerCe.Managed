@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The shared math suite checks 22 functions in projections, filters, aggregate arguments and updates. It compares CLR result types, numeric precision and scale, nullable inputs, bigint values beyond exact double precision, integer and decimal powers, rounding and truncation. It also checks conversion, domain, division by zero, overflow and binding errors. SQL CE 4 rejects SQUARE, CEIL and ATAN2. Use POWER, CEILING and ATN2.
+
+Seeded RAND tests compare reference sequences, including zero and negative seeds, with a tolerance of 1e-13. Unseeded RAND uses a managed initial seed and caches each occurrence for the statement. Sequence equality across separate statements, evaluation order in complex queries and bitwise agreement for transcendental functions are unverified. Fixed-point operations remain limited by CLR decimal. Extreme floating-point rounding lengths and conversions near money and bigint limits need further comparisons.
+
 Shared tests compare scientific notation in projections, arithmetic, date expressions, column defaults, inserts, updates and predicates. A missing exponent after E or its sign is treated as zero. Overflow reports error 25509 with the unsigned literal. The tests distinguish ORDER BY column numbers (25547) from constant expressions (25637) and check the position of the offending expression. Floating-point parsing uses the CLR and has not been compared across all subnormal values or rounding boundaries.
 
 Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Numeric literals use the 1900 epoch. Both engines convert -0.25 to 1899-12-31 17:59:59.997. Tests also compare integer and decimal range checks. Direct parameters use the inferred argument type, so passing a Double as a date raises InvalidCastException. Locale-specific parsing and high-scale numeric inputs still need work. For example, CE 4 converts 0.500000000 to 11:59:59.997 while the managed provider returns noon.

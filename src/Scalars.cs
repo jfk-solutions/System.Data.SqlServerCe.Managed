@@ -25,7 +25,7 @@ internal sealed partial class Statement
         internal bool HasColumn(Field[] input) => Field is { } reference
             ? input[Resolve(input, reference)].Scope == 0 : Arguments.Any(a => a.HasColumn(input));
 
-        internal bool IsConstant => Field == null && Op is not ("GETDATE" or "NEWID")
+        internal bool IsConstant => Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
             && Arguments.All(a => a.IsConstant);
     }
 
@@ -149,17 +149,17 @@ internal sealed partial class Statement
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" => (3, 3),
             "CHARINDEX" => (2, 3),
             "COALESCE" => (2, int.MaxValue),
-            "YEAR" or "MONTH" or "DAY" or "GETUTCDATE" => throw new SqlCeException(new SqlCeError(25921, -2147217900,
+            "YEAR" or "MONTH" or "DAY" or "GETUTCDATE" or "SQUARE" or "CEIL" or "ATAN2" or "FIX" => throw new SqlCeException(new SqlCeError(25921, -2147217900,
                 $"The function is not recognized by SQL Server Compact. [ Name of function = {spelling},Data type (if known) =  ]",
                 [spelling, "", ""])),
-            _ => throw Syntax()
+            _ => MathArity(name) ?? throw Syntax()
         };
         int count = arguments.Count + (unit == null ? 0 : 1);
         if (count < min || count > max)
         {
             var error = new SqlCeError(25946, -2147217900,
-                $"The number of arguments specified for the function is not correct. [ Minimum argument count = {min}, Maximum argument count = {max},Name of function(if known) = {name} ]",
-                [name, "", ""]);
+                $"The number of arguments specified for the function is not correct. [ Minimum argument count = {min}, Maximum argument count = {max},Name of function(if known) = {spelling} ]",
+                [spelling, "", ""]);
             error.NumericErrorParameters[0] = min;
             error.NumericErrorParameters[1] = max;
             throw new SqlCeException(error);
@@ -190,6 +190,7 @@ internal sealed partial class Statement
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
         var operands = args.Select(Bind).ToArray();
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
+        if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
         return BindFunction(op, operands);
     }
 

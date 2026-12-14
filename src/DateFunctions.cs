@@ -168,11 +168,7 @@ internal sealed partial class Statement
             if (c.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Numeric
                 or CeType.Real or CeType.Float or CeType.Money || !number && (c.Code is CeType.DateTime or CeType.NVarChar
                 or CeType.NChar || c.Code == CeType.VarBinary && c.Size == 0)) continue;
-            var error = new SqlCeError(25922, -2147217900,
-                $"The specified argument value for the function is not valid. [ Argument # = {i + 2},Name of function(if known) = {spelling} ]",
-                [spelling, "", ""]);
-            error.NumericErrorParameters[0] = i + 2;
-            throw new SqlCeException(error);
+            throw InvalidArgument(spelling, i + 2);
         }
         Column result = op switch
         {

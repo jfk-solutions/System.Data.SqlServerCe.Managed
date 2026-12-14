@@ -31,6 +31,69 @@ public static class ScalarTests
         }
     }
 
+    static void Mathematics(SqlCeCommand q)
+    {
+        Row(q, "SELECT ABS(-9),SIGN(-1.25),CEILING(1.25),FLOOR(-1.25),SQRT(9),POWER(2,-1),POWER(2.0,-2)",
+            9, -1m, 2m, -2m, 3d, 0, 0.3m);
+        Row(q, "SELECT ROUND(-1.25,1),ROUND(-1.25,1,1),ROUND(125,-1),ROUND(-15,-1),ROUND(1.25e0,1,2)," +
+            "ROUND(123.4,-50),ROUND(123.456,1.9),ROUND(999,-3)", -1.3m, -1.2m, 130, -20, 1.2d, 0m, 123.5m, 1000);
+        Row(q, "SELECT EXP(0),LOG(1),LOG10(100),DEGREES(1),RADIANS(180),SIN(0),COS(0),TAN(0),ABS('-2')",
+            1d, 0d, 2d, 57, 3, 0d, 1d, 0d, 2d);
+        q.CommandText = "SELECT PI(),ATN2(1,0),ACOS(0),ASIN(1),ATAN(1),COT(1),RADIANS(180E0),DEGREES(PI())," +
+            "RAND(1),RAND(),RAND(),RAND(0),RAND(-42),RAND(1),RAND()";
+        double[] expected = { Math.PI, Math.PI/2, Math.PI/2, Math.PI/2, Math.PI/4, 1/Math.Tan(1), Math.PI, 180,
+            0.71359199321292352, 0.47224141500963576, 0.94399611291226928, 0.94359739042414432,
+            0.71435594503451, 0.71359199321292352, 0.47224141500963576 };
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read(), "Missing math results");
+            for (int i = 0; i < expected.Length; i++)
+                Check(Math.Abs(r.GetDouble(i) - expected[i]) < 1e-13, "Unexpected math result at " + i + " " + r.GetValue(i));
+        }
+        q.Parameters.AddWithValue("@p", -2);
+        Row(q, "SELECT ABS(@p),POWER(@p,2),RAND(NULL)", 2d, 4d, DBNull.Value);
+        q.Parameters.Clear();
+        q.CommandText = "CREATE TABLE MathInputs (T tinyint,S smallint,B bigint,D numeric(10,3),M money,R real,X bit)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO MathInputs VALUES (3,-3,-9007199254740993,-3.123,-3.1234,-3.125,1)";
+        q.ExecuteNonQuery();
+        Row(q, "SELECT FLOOR(T),CEILING(S),ABS(S),ABS(B),SIGN(B),POWER(D,2),ROUND(M,2),ABS(R),ABS(X) FROM MathInputs",
+            (byte)3, (short)-3, 3, 9007199254740993L, -1L, 9.753m, -3.12m, 3.125d, 1d);
+        q.CommandText = "SELECT ABS(D),FLOOR(D),ROUND(D,2) FROM MathInputs";
+        using (var r = q.ExecuteReader())
+        {
+            var schema = r.GetSchemaTable();
+            for (int i = 0; i < 3; i++)
+                Check(Convert.ToInt32(schema.Rows[i]["NumericPrecision"]) == (i == 1 ? 8 : 38) &&
+                    Convert.ToInt32(schema.Rows[i]["NumericScale"]) == (i == 1 ? 0 : 3), "Math metadata " + i);
+        }
+        q.CommandText = "UPDATE MathInputs SET D=ABS(D) WHERE SIGN(S)=-1";
+        Check(q.ExecuteNonQuery() == 1, "Math update");
+        q.CommandText = "INSERT INTO MathInputs(T) VALUES (4)";
+        q.ExecuteNonQuery();
+        Row(q, "SELECT SUM(ABS(S)),MAX(D),MIN(SQRT(T)) FROM MathInputs WHERE T=3", 3, 3.123m, Math.Sqrt(3));
+        Row(q, "SELECT SIGN(S),ROUND(D,1),SQRT(R) FROM MathInputs WHERE T=4", DBNull.Value, DBNull.Value, DBNull.Value);
+        q.CommandText = "SELECT RAND(),RAND(T) FROM MathInputs";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read(), "Missing first random value");
+            double x = r.GetDouble(0), y = r.GetDouble(1);
+            Check(x >= 0 && x < 1 && r.Read() && x == r.GetDouble(0) && y != r.GetDouble(1), "RAND row scope");
+        }
+        foreach (var expr in new[] { "LOG(0)", "LOG10(-1)", "SQRT(-1)", "ASIN(2)", "ACOS(-2)" })
+            ScalarError(q, expr, 25948, -2147467259, "", 0);
+        foreach (var expr in new[] { "COT(0)", "ATN2(0,0)", "POWER(0,-1)" })
+            ScalarError(q, expr, 25935, -2147467259, "", 0);
+        foreach (var expr in new[] { "POWER(-2,0.5)", "POWER(2,31)", "EXP(1000)" })
+            ScalarError(q, expr, 25901, -2147467259, "", 0);
+        ScalarError(q, "abs(NULL)", 25922, -2147217900, "abs", 1);
+        ScalarError(q, "ROUND(1,'2')", 25922, -2147217900, "ROUND", 2);
+        ScalarError(q, "round(1)", 25946, -2147217900, "round", 2);
+        ScalarError(q, "PI(1)", 25946, -2147217900, "PI", 0);
+        ScalarError(q, "ABS('bad')", 26306, -2147467259, "", 0);
+        ScalarError(q, "SQUARE(1)", 25921, -2147217900, "SQUARE", 0);
+    }
+
     static void Numbers(SqlCeCommand q)
     {
         Row(q, "SELECT 1e2,1.25e-3,-2E+2,1.5E0+1,1E-400,.5e2,3.e2,1e,1e+,1e-,.25,-.5,2.",
@@ -141,6 +204,7 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                Mathematics(q);
                 Numbers(q);
                 Dates(q);
                 Row(q, "SELECT 1, LEN(N' abc  '), DATALENGTH('abc'), DATALENGTH(12), ISNULL(NULL), ISNULL(42)",
