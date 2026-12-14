@@ -236,7 +236,9 @@ ORDER BY totals.Total DESC
 
 The provider buffers the derived table. Simple projections of one base table can preserve writable column mappings through aliases and sorting. Computed-only projections and combined UNION results are read-only.
 
-Queries support aliases, qualified projections, INNER JOIN, LEFT OUTER JOIN, CROSS JOIN, comma joins, CROSS APPLY, OUTER APPLY, DISTINCT, TOP, UNION, UNION ALL, ORDER BY, single-column IN subqueries and correlated EXISTS / NOT EXISTS predicates. EXISTS supports grouped and paged subqueries. An implicit aggregate such as `SELECT COUNT(*)` produces a row even for empty input. To test for matching rows, use `EXISTS (SELECT 1 FROM ... WHERE ...)` or filter the aggregate with HAVING.
+Queries support aliases, qualified projections, INNER JOIN, LEFT OUTER JOIN, RIGHT OUTER JOIN, CROSS JOIN, comma joins, CROSS APPLY, OUTER APPLY, DISTINCT, TOP, UNION, UNION ALL, ORDER BY, single-column IN subqueries and correlated EXISTS / NOT EXISTS predicates. EXISTS supports grouped and paged subqueries. An implicit aggregate such as `SELECT COUNT(*)` produces a row even for empty input. To test for matching rows, use `EXISTS (SELECT 1 FROM ... WHERE ...)` or filter the aggregate with HAVING.
+
+A reader preserves repeated column names in projections such as `SELECT a.Id, b.Id`. Read by ordinal to access both fields. `GetOrdinal("Id")` returns the first match. Explicit aliases must be unique. The [shared query tests](tests/UnionTests.cs) cover nested joins, correlated APPLY, repeated names and integer bitwise operators (`&`, `|`, `^`, `~`).
 
 A searched `CASE WHEN` expression evaluates conditions in order and returns the first matching result. If no branch matches and there is no `ELSE`, the result is SQL NULL. A correlated `OUTER APPLY` keeps the left row when its subquery returns no rows. `CROSS APPLY` omits it. The [expression tests](tests/ScalarTests.cs) exercise both forms against SQL CE 4.
 
@@ -479,6 +481,8 @@ For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, a
 ```
 
 After the full run, a separate `-Suite BulkCopy` comparison matched all 138 outcomes including database creation. Both providers passed 130 cases and skipped the same eight. The changes cover `ALTER TABLE ... ALTER COLUMN ... IDENTITY(seed, increment)` and the SQL CE parse error for `INSERT ... DEFAULT VALUES`. Rolling back the alteration restores the previous sequence, including any values consumed before the alteration.
+
+The `-Suite Joins` comparison covers database creation, joins, right joins, concatenation and unions. All 658 outcomes matched the Microsoft baseline after the query changes, with 653 passes and five skips. These targeted runs share setup cases and do not replace the full run.
 
 Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
