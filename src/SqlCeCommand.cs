@@ -118,7 +118,7 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -213,6 +213,11 @@ internal sealed partial class Statement
         object value;
         if (token[0] is '@' or '?') value = ParameterValue(token);
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
+        else if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            var bytes = HexLiteral(token);
+            return column.Type == typeof(byte[]) ? bytes : BinaryValue(bytes, column);
+        }
         else if (IsNumericToken(token))
         {
             if (token.Contains('E', StringComparison.OrdinalIgnoreCase))
@@ -548,7 +553,7 @@ internal sealed partial class Statement
         Func<object[], bool> matches = _ => true;
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, Fields(tableName, heap.Columns), lookup: heap.IndexOwner == null ? null :
+            matches = Predicate(db, Fields(tableName, heap.Columns, db), lookup: heap.IndexOwner == null ? null :
                 (ordinal, value) => lookup = db.UniqueLookup(heap, ordinal, value));
         Take(";");
         if (position != tokens.Count) throw Syntax();

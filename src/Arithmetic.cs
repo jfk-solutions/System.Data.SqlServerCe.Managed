@@ -9,6 +9,14 @@ internal sealed partial class Statement
 
     static object AssignmentValue(object value, Column column)
     {
+        if (value is byte[] bytes)
+        {
+            if (column.Type != typeof(byte[])) return BinaryValue(bytes, column);
+            if (!column.Long && bytes.Length > column.Size)
+                throw new SqlCeException(new SqlCeError(25920, -2147467259,
+                    "The data was truncated while converting from one data type to another. [ Name of function(if known) =  ]",
+                    ["", "", ""]));
+        }
         // CE truncates integral assignments toward zero. Convert.ChangeType rounds.
         if (column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt)
         {
@@ -27,6 +35,10 @@ internal sealed partial class Statement
     static BoundScalar Unary(string op, BoundScalar input)
     {
         if (op == "+") return input;
+        if (input.Column.Type == typeof(byte[]) && !input.NullLiteral)
+            throw new SqlCeException(new SqlCeError(25929, -2147467259,
+                "A unary minus can be performed only on tinyint, smallint, int, bigint, money, and numeric data types.",
+                ["", "", ""]));
         var type = input.Column.Code == CeType.TinyInt
             ? new Column("", CeType.SmallInt, 2, 0, true)
             : input.Column;
@@ -35,8 +47,19 @@ internal sealed partial class Statement
 
     static Column ArithmeticType(string op, Column left, Column right)
     {
-        if (left is { Code: CeType.VarBinary, Size: 0 } || right is { Code: CeType.VarBinary, Size: 0 })
-            return new("", CeType.Int, 4, 0, true);
+        if (left.Type == typeof(byte[]) || right.Type == typeof(byte[]))
+        {
+            if (op == "+" && left.Type == right.Type && !left.Long && !right.Long)
+                return new("", CeType.VarBinary, checked(left.Size + right.Size), 0, true);
+            var (binary, other) = left.Type == typeof(byte[]) ? (left, right) : (right, left);
+            if (!binary.Long && other.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt
+                or CeType.Money or CeType.Numeric)
+                return new("", other.Code, other.Size, 0, true, other.Precision, other.Scale);
+            string invalid = binary.Code.ToString().ToLowerInvariant();
+            throw new SqlCeException(new SqlCeError(25918, -2147467259,
+                $"The data type is not valid for the arithmetic operation. [ Data type (if known) = {invalid} ]",
+                [invalid, "", ""]));
+        }
         if (op == "+" && left.Type == typeof(string) && right.Type == typeof(string))
             return new("", CeType.NVarChar, checked(left.Size + right.Size), 0, true);
 
@@ -81,7 +104,8 @@ internal sealed partial class Statement
     {
         // CE infers floating point parameters in arithmetic, even for an Int32 value.
         Column TypeOf(BoundScalar value) => value.Parameter ? new("", CeType.Float, 8, 0, true) : value.Column;
-        var result = ArithmeticType(op, TypeOf(left), TypeOf(right));
+        var result = left.NullLiteral || right.NullLiteral ? new Column("", CeType.Int, 4, 0, true)
+            : ArithmeticType(op, TypeOf(left), TypeOf(right));
         object Evaluate(object[] row)
         {
             object a = left.Read(row), b = right.Read(row);
@@ -89,6 +113,9 @@ internal sealed partial class Statement
             var culture = CultureInfo.InvariantCulture;
             try
             {
+                if (result.Code == CeType.VarBinary) return (byte[])[.. (byte[])a, .. (byte[])b];
+                if (a is byte[] xBytes) a = BinaryValue(xBytes, result);
+                if (b is byte[] yBytes) b = BinaryValue(yBytes, result);
                 if (result.Code == CeType.NVarChar) return (string)a + (string)b;
                 if (result.Code is CeType.Real or CeType.Float)
                 {

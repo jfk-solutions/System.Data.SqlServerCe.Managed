@@ -62,6 +62,60 @@ public static class ScalarTests
         }
     }
 
+    static void BinaryLiterals(SqlCeCommand q)
+    {
+        q.CommandText = "SELECT 0x,0xF,0Xabc,0xDEad,0xF+0x1,0x+0x01,SUBSTRING(0xAABBCC,2,2),SUBSTRING(0xAA,3,1)";
+        using (var r = q.ExecuteReader())
+        {
+            string[] expected = { "", "0F", "0A-BC", "DE-AD", "0F-01", "01", "BB-CC", "" };
+            var schema = r.GetSchemaTable();
+            Check(r.Read(), "Missing hex literals");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var value = (byte[])r.GetValue(i);
+                Check(BitConverter.ToString(value) == expected[i], "Hex literal " + i);
+                Check((int)schema.Rows[i]["ColumnSize"] == (i >= 6 ? 8000 : value.Length), "Hex size " + i);
+            }
+        }
+        Row(q, "SELECT LEN(0x010000),DATALENGTH(0x),ISNULL(0x),DATALENGTH(COALESCE(0x,0xDEAD))," +
+            "0xFF+1,1-0x02,0x12*2,0x10%3,0x01+NULL", 3, 0, false, 0, 256, -1, 36, 1, DBNull.Value);
+        Row(q, "SELECT CAST(0x0100 AS bit), CAST(0xFF AS bit),CAST(0xFFFE AS smallint),CAST(0xFFFE AS int)," +
+            "CAST(0xFFFFFFFF AS int),CAST(0xFFFFFFFF AS bigint),CAST(0x010203040506070809 AS int)," +
+            "CAST(0xFF AS money),CAST(0x AS int)", false, true, (short)-2, 65534, -1, 4294967295L, 101124105, 0.0255m, 0);
+        Row(q, "SELECT CAST(0x410042 AS nvarchar(10)),CAST(0x410000004200 AS nvarchar(10))," +
+            "CONVERT(uniqueidentifier,0x33221100554477668899AABBCCDDEEFF),CAST(0x0000B10B0043519A AS datetime)," +
+            "CAST(0xFFFFFFFF00000000 AS datetime)", "AB", "A", new Guid("00112233-4455-6677-8899-aabbccddeeff"),
+            new DateTime(2024,2,3,4,5,6,7), new DateTime(1899,12,31));
+        Row(q, "SELECT CAST(0x0802000140E201 AS numeric(8,2)),CONVERT(numeric(8,2),0x0802000240E201)," +
+            "CAST(0x0802000040E201 AS numeric(6,1))", 1234.56m, -1234.56m, -1234.6m);
+        ScalarError(q, "CAST(0xFFFFFFFF AS datetime)", 25924, -2147467259, "", 0);
+        ScalarError(q, "CAST(0x08020001 AS numeric(8,2))", 26306, -2147467259, "", 0);
+        ScalarError(q, "CAST(0x AS float)", 25947, -2147217900, "varbinary", 0);
+        ScalarError(q, "0x01-0x02", 25918, -2147467259, "varbinary", 0);
+        ScalarError(q, "-0x02", 25929, -2147467259, "", 0);
+        q.CommandText = "CREATE TABLE HexRows (Id int, V varbinary(8) DEFAULT 0xDEAD, B binary(4))";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO HexRows (Id,B) VALUES (0x01,0x1234)";
+        Check(q.ExecuteNonQuery() == 1, "Hex insert");
+        q.CommandText = "INSERT INTO HexRows VALUES (2,0xDEAD00,0x)";
+        Check(q.ExecuteNonQuery() == 1, "Second hex insert");
+        Row(q, "SELECT Id,DATALENGTH(V),DATALENGTH(B) FROM HexRows WHERE B=0x1234 AND Id=0x01", 1, 2, 4);
+        Row(q, "SELECT COUNT(*) FROM HexRows WHERE V=0xDEAD", 2);
+        Row(q, "SELECT COUNT(*) FROM HexRows WHERE V IN (0xDEAD)", 2);
+        q.CommandText = "CREATE INDEX IXHex ON HexRows(V)";
+        q.ExecuteNonQuery();
+        Row(q, "SELECT COUNT(*) FROM HexRows WHERE V=0xDEAD", 1);
+        Row(q, "SELECT COUNT(*) FROM HexRows WHERE V IN (0xDEAD)", 1);
+        Row(q, "SELECT COUNT(*) FROM HexRows WHERE V<>0xDEAD", 0);
+        q.CommandText = "UPDATE HexRows SET V=0xFF+V WHERE Id=1";
+        Check(q.ExecuteNonQuery() == 1, "Hex update");
+        Row(q, "SELECT CAST(V AS int) FROM HexRows WHERE V=0xFFDEAD", 16768685);
+        q.CommandText = "INSERT INTO HexRows VALUES (3,0x001122334455667788,0x)";
+        try { q.ExecuteNonQuery(); throw new Exception("Oversized hex insert accepted"); }
+        catch (SqlCeException e) { Check(e.NativeError == 25920, "Binary truncation error"); }
+        Row(q, "SELECT COUNT(*) FROM HexRows", 2);
+    }
+
     static void BinaryConversions(SqlCeCommand q)
     {
         BinaryLayout(q, "CAST(254 AS tinyint)", "FE", "right");
@@ -337,6 +391,7 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                BinaryLiterals(q);
                 BinaryConversions(q);
                 Conversions(q);
                 Mathematics(q);

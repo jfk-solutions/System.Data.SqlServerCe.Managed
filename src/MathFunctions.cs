@@ -111,7 +111,7 @@ internal sealed partial class Statement
             if (args[i].Parameter || c.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt
                 or CeType.Numeric or CeType.Money or CeType.Real or CeType.Float or CeType.Bit) continue;
             if ((op != "ROUND" || i == 0) && c.Code is CeType.NChar or CeType.NVarChar) continue;
-            if (op == "RAND" && c.Code == CeType.VarBinary && c.Size == 0) continue;
+            if (op == "RAND" && args[i].NullLiteral) continue;
             throw InvalidArgument(spelling, i + 1);
         }
 

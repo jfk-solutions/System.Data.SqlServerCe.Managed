@@ -83,7 +83,7 @@ internal sealed partial class Statement
             CeType.Real or CeType.Float when binary => false,
             _ => !source.Long && source.Code != CeType.UniqueIdentifier
         };
-        if (!allowed && !input.Parameter && source is not { Code: CeType.VarBinary, Size: 0 })
+        if (!allowed && !input.Parameter && !input.NullLiteral)
         {
             string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
             throw new SqlCeException(new SqlCeError(25947, -2147217900,

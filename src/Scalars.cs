@@ -29,7 +29,7 @@ internal sealed partial class Statement
             && Arguments.All(a => a.IsConstant);
     }
 
-    sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false);
+    sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false, bool NullLiteral = false);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
@@ -191,7 +191,7 @@ internal sealed partial class Statement
     BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
     {
         if (expression.Constant is { } literal)
-            return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter);
+            return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter, literal.Value is DBNull);
         if (expression.Field is { } reference)
         {
             int index = plan?.Key(reference) ?? Resolve(fields, reference);
@@ -220,7 +220,7 @@ internal sealed partial class Statement
     {
         if (name == "COALESCE")
         {
-            var types = operands.Select(o => o.Column).Where(c => c.Code != CeType.VarBinary || c.Size != 0).ToArray();
+            var types = operands.Where(o => !o.NullLiteral).Select(o => o.Column).ToArray();
             if (types.Length == 0) return new(new("", CeType.Int, 4, 0, true), _ => DBNull.Value);
             if (types.Any(c => c.Type != types[0].Type)) throw Syntax();
             var result = new Column("", types[0].Code, types.Max(c => c.Size), 0, true, types[0].Precision, types[0].Scale);
@@ -233,6 +233,8 @@ internal sealed partial class Statement
         }
         Column column = name switch
         {
+            "SUBSTRING" when operands[0].Column.Type == typeof(byte[]) && !operands[0].NullLiteral =>
+                new("", CeType.VarBinary, 8000, 0, true),
             "ISNULL" => new("", CeType.Bit, 2, 0, true),
             "LEN" or "DATALENGTH" or "CHARINDEX" => new("", CeType.Int, 4, 0, true),
             "NEWID" => new("", CeType.UniqueIdentifier, 16, 0, true),
@@ -250,7 +252,10 @@ internal sealed partial class Statement
             {
                 string s => s.Length * 2, byte[] bytes => bytes.Length, _ => operands[0].Column.Size
             };
-            string text = Convert.ToString(first, CultureInfo.InvariantCulture)!;
+            if (first is byte[] data && name == "LEN") return data.Length;
+            string text = first is byte[] binary
+                ? name == "SUBSTRING" ? "" : (string)FromBytes(binary, new("", CeType.NVarChar, 8000, 0, true))
+                : Convert.ToString(first, CultureInfo.InvariantCulture)!;
             switch (name)
             {
                 case "LEN": return text.TrimEnd(' ').Length;
@@ -276,8 +281,10 @@ internal sealed partial class Statement
                 if (length < 0) throw new SqlCeException(new SqlCeError(25922, -2147467259,
                     "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
                     ["", "", ""]));
-                int begin = (int)Math.Clamp(start, 0, text.Length);
-                return text[begin..(int)Math.Clamp(start + length, begin, text.Length)];
+                int size = first is byte[] source ? source.Length : text.Length;
+                int begin = (int)Math.Clamp(start, 0, size);
+                int end = (int)Math.Clamp(start + length, begin, size);
+                return first is byte[] bytes ? bytes[begin..end] : text[begin..end];
             }
             string other = Convert.ToString(second, CultureInfo.InvariantCulture)!;
             if (name == "CHARINDEX")

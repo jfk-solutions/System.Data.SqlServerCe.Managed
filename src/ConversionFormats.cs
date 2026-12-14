@@ -1,3 +1,4 @@
+using static System.Buffers.Binary.BinaryPrimitives;
 using System.Data.SqlTypes;
 using System.Globalization;
 using System.Text;
@@ -38,6 +39,19 @@ internal sealed partial class Statement
         return padded;
     }
 
+    static object BinaryValue(byte[] bytes, Column target)
+    {
+        if (target.Code is CeType.Real or CeType.Float or CeType.NText)
+        {
+            string to = target.Code.ToString().ToLowerInvariant();
+            throw new SqlCeException(new SqlCeError(25947, -2147217900,
+                $"The conversion is not supported. [ Type to convert from (if known) = varbinary, Type to convert to (if known) = {to} ]",
+                ["varbinary", to, ""]));
+        }
+        try { return CastValue(bytes, new("", CeType.VarBinary, bytes.Length, 0, false), target, 0); }
+        catch (Exception e) when (e is ArithmeticException or SqlTypeException) { throw ArithmeticError(); }
+    }
+
     static object FromBytes(byte[] data, Column target)
     {
         if (target.Type == typeof(string))
@@ -47,14 +61,14 @@ internal sealed partial class Statement
             int end = text.IndexOf('\0');
             return end < 0 ? text : text[..end];
         }
-        if (target.Code == CeType.Bit) return data.Any(b => b != 0);
+        if (target.Code == CeType.Bit) return data.Length != 0 && data[^1] != 0;
         byte[] buffer = new byte[target.Size];
         int count = Math.Min(data.Length, buffer.Length);
         if (target.Code == CeType.UniqueIdentifier)
             data.AsSpan(0, count).CopyTo(buffer);
         else if (target.Code == CeType.Numeric)
         {
-            if (data.Length < 4 || data[0] is 0 or > 38 || data[1] > data[0] || data[3] > 1)
+            if (data.Length < 5 || data[0] is 0 or > 38 || data[1] > data[0])
                 throw ConversionError();
             data.AsSpan(0, 2).CopyTo(buffer);
             data.AsSpan(3, count - 3).CopyTo(buffer.AsSpan(2));
@@ -63,6 +77,14 @@ internal sealed partial class Statement
         {
             data.AsSpan(data.Length - count).CopyTo(buffer.AsSpan(buffer.Length - count));
             Array.Reverse(buffer);
+        }
+        if (target.Code == CeType.DateTime)
+        {
+            int days = ReadInt32LittleEndian(buffer.AsSpan(4)), ticks = ReadInt32LittleEndian(buffer);
+            if (days < SqlDateTime.MinValue.DayTicks || days > SqlDateTime.MaxValue.DayTicks ||
+                ticks < 0 || ticks > SqlDateTime.MaxValue.TimeTicks)
+                throw new SqlCeException(new SqlCeError(25924, -2147467259,
+                    "An overflow might have occurred while converting binary to datetime.", ["", "", ""]));
         }
         return target.Decode(buffer, false);
     }

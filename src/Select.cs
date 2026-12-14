@@ -4,13 +4,14 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null);
+    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false);
 
-    static Field[] Fields(string source, Column[] columns) =>
-        columns.Select(c => new Field(source, c)).ToArray();
+    static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
+        columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
+            db != null && db.LeadingKey(table ?? source, columns, i))).ToArray();
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
@@ -83,7 +84,7 @@ internal sealed partial class Statement
             for (int i = 0; i < data.Rows.Count; i++)
                 yield return new Row(data.Decode(data.Rows[i]), i);
         }
-        return new(Fields(alias, heap.Columns), Scan(), heap);
+        return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
     }
 
     static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad)
@@ -102,6 +103,15 @@ internal sealed partial class Statement
             if (!matched && pad.HasValue)
                 yield return new([.. a.Values, .. Enumerable.Repeat<object>(DBNull.Value, pad.Value)], -1);
         }
+    }
+
+    // Scan predicates compare byte strings as though the shorter value
+    // were zero-padded. A varbinary index distinguishes trailing zeroes.
+    static int ComparePredicate(object a, object b, bool latin, bool binaryKey)
+    {
+        if (!binaryKey && a is byte[] x && b is byte[] y)
+            return x.AsSpan().TrimEnd((byte)0).SequenceCompareTo(y.AsSpan().TrimEnd((byte)0));
+        return Compare(a, b, latin);
     }
 
     static int Compare(object a, object b, bool latin)
@@ -277,7 +287,7 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(Func<object[], object> read, bool negate, bool latin)
+        internal Test Membership(Func<object[], object> read, bool negate, bool latin, bool binaryKey)
         {
             if (!correlated) Choices = Choices.ToArray();
             return row =>
@@ -288,7 +298,7 @@ internal sealed partial class Statement
                 foreach (object choice in Choices)
                 {
                     if (value is DBNull || choice is DBNull) result = null;
-                    else if (Compare(value, choice, latin) == 0) return !negate;
+                    else if (ComparePredicate(value, choice, latin, binaryKey) == 0) return !negate;
                 }
                 return result;
             };
@@ -397,6 +407,7 @@ internal sealed partial class Statement
             column = fields[i].Column;
             read = row => row[i];
         }
+        bool binaryKey = ordinal >= 0 && fields[ordinal].BinaryKey;
         if (Take("IS"))
         {
             bool invert = Take("NOT");
@@ -414,8 +425,8 @@ internal sealed partial class Statement
                 object value = read(row);
                 if (value is DBNull) return null;
                 object low = lower(row), high = upper(row);
-                bool? above = low is DBNull ? null : Compare(value, low, column.LatinSort) >= 0;
-                bool? below = high is DBNull ? null : Compare(value, high, column.LatinSort) <= 0;
+                bool? above = low is DBNull ? null : ComparePredicate(value, low, column.LatinSort, binaryKey) >= 0;
+                bool? below = high is DBNull ? null : ComparePredicate(value, high, column.LatinSort, binaryKey) <= 0;
                 return (above & below) ^ negate;
             };
         }
@@ -442,7 +453,7 @@ internal sealed partial class Statement
                 query.Choices = choices;
             }
             Require(")");
-            return query.Membership(read, negate, db.LatinSort);
+            return query.Membership(read, negate, db.LatinSort, binaryKey);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -454,7 +465,7 @@ internal sealed partial class Statement
         {
             object value = read(row), right = operand(row);
             if (value is DBNull || right is DBNull) return null;
-            int cmp = Compare(value, right, column.LatinSort);
+            int cmp = ComparePredicate(value, right, column.LatinSort, binaryKey && op is not ("!=" or "<>"));
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,

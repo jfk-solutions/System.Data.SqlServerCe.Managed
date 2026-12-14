@@ -11,6 +11,13 @@ internal sealed partial class Statement
     static bool IsNumericToken(string token) => char.IsDigit(token[0]) ||
         token.Length > 1 && token[0] is '+' or '-' or '.';
 
+    static byte[] HexLiteral(string token)
+    {
+        // CE pads an odd number of hex digits at the most significant end.
+        return (token.Length & 1) == 0 ? Convert.FromHexString(token.AsSpan(2))
+            : Convert.FromHexString("0" + token[2..]);
+    }
+
     static double FloatLiteral(string token)
     {
         // CE treats an empty exponent, including a trailing sign, as zero.
@@ -35,6 +42,11 @@ internal sealed partial class Statement
         }
         if (!IsNumericToken(token)) return null;
         Next();
+        if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            var bytes = HexLiteral(token);
+            return new(new("", CeType.VarBinary, bytes.Length, 0, false), bytes);
+        }
         if (token.Contains('E', StringComparison.OrdinalIgnoreCase))
             return new(new("", CeType.Float, 8, 0, false), FloatLiteral(token));
         if (!token.Contains('.') && int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture,

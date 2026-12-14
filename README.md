@@ -144,6 +144,14 @@ ORDER BY Caption
 
 Other supported functions include LOWER, SUBSTRING, CHARINDEX, REPLACE, REPLICATE, GETDATE and NEWID. SQL CE uses the single-argument ISNULL(value) to test for null. Use COALESCE for a fallback of the same type. A writable single-table cursor can update projected base columns and recompute derived values. Directly changing a derived value fails with error 25588.
 
+Hexadecimal literals use the `0x` prefix. The empty literal `0x` has length zero and is distinct from SQL NULL. An odd number of digits gets a leading zero, so `0xABC` represents bytes 0A BC. With two binary operands, `+` concatenates the bytes.
+
+```sql
+SELECT CAST(0x01020304 AS int) AS Id, SUBSTRING(0xAABBCC, 2, 2) AS Suffix
+```
+
+This returns 16909060 and bytes BB CC. If exact binary length matters, include a DATALENGTH check in the predicate. SQL CE can ignore trailing zero bytes during a scan.
+
 Use CAST or CONVERT to choose an expression's result type. CONVERT also accepts a style number. For example, style 112 produces an eight-digit date.
 
 ```sql

@@ -179,6 +179,17 @@ internal sealed partial class Sdf
         }
     }
 
+    internal bool LeadingKey(string table, Column[] columns, int ordinal)
+    {
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 2 || !Same(Name(row, 0), table)) continue;
+            try { if (ReadParts(row, columns)[0].Ordinal == ordinal) return true; }
+            catch (NotSupportedException) { continue; }
+        }
+        return false;
+    }
+
     internal IndexCursor? UniqueLookup(Heap heap, int ordinal, object value)
     {
         if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int

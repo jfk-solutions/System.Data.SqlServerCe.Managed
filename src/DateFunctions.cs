@@ -167,7 +167,7 @@ internal sealed partial class Statement
             }
             if (c.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Numeric
                 or CeType.Real or CeType.Float or CeType.Money || !number && (c.Code is CeType.DateTime or CeType.NVarChar
-                or CeType.NChar || c.Code == CeType.VarBinary && c.Size == 0)) continue;
+                or CeType.NChar || operands[i].NullLiteral)) continue;
             throw InvalidArgument(spelling, i + 2);
         }
         Column result = op switch
