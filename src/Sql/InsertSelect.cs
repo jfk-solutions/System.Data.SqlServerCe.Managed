@@ -62,7 +62,7 @@ internal sealed partial class Statement
                         if (heap.Columns[target].Identity != null) throw Identity.ReadOnly(heap.Columns[target], false);
                 db.Stamp(heap, values, true);
                 var encoded = heap.Encode(values);
-                db.StageInsert(heap, encoded, heap.Decode(encoded));
+                db.StageInsert(heap, encoded);
                 db.AcceptTrackedInsert(heap);
             }
             db.FlushInserts();

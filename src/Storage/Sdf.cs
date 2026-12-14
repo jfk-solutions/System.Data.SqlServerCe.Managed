@@ -115,8 +115,9 @@ internal sealed partial class Sdf
                     Encoded(physical).SequenceEqual(previous.Encoded(physical)) &&
                     pages.Reuse(id, previous.pages))
                     physicalPages.Add(id, physical);
-                else if (useViews && committed?.Pages.ContainsKey(physical) != true &&
-                    Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9)
+                else if (committed?.Pages.ContainsKey(physical) != true &&
+                    (useViews && Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9 ||
+                     writable && Int(image.ReadPage(physical), 4) >> 20 is 5 or 9))
                 {
                     scoped ReadOnlySpan<byte> page = image.ReadPage(physical);
                     if (cipher != null)
@@ -395,12 +396,13 @@ internal sealed partial class Sdf
         Image.Grow(((required + 15L) / 16) * 16 * Size);
     }
 
-    byte[] NewPage(int logical, int kind, int owner)
+    byte[] NewPage(int logical, int kind, int owner, byte[]? scratch = null)
     {
         ReservePages(1);
         int physical = released.TryDequeue(out int free) ? free : nextPhysical++;
         if (physical > Mask) throw new NotSupportedException("SDF page limit reached.");
-        var page = new byte[Size];
+        if (scratch != null) Array.Clear(scratch);
+        var page = scratch ?? new byte[Size];
         WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
         WriteInt32LittleEndian(page.AsSpan(16), owner);
         pages.Add(logical, page);
@@ -408,7 +410,7 @@ internal sealed partial class Sdf
         return page;
     }
 
-    byte[] AllocatePage(int kind, int owner)
+    byte[] AllocatePage(int kind, int owner, byte[]? scratch = null)
     {
         while (allocationHint < Mask - 1027)
         {
@@ -423,7 +425,7 @@ internal sealed partial class Sdf
                 Store(root);
             }
             if (Address(map, slot) != 0) continue;
-            var page = NewPage(logical, kind, owner);
+            var page = NewPage(logical, kind, owner, scratch);
             SetAddress(map, slot, physicalPages[logical]);
             WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
             Store(map);

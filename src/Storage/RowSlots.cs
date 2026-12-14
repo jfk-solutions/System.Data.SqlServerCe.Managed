@@ -152,13 +152,18 @@ internal sealed partial class Sdf
     internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options, Sdf? previous = null, bool writable = false) :
         this(version.Base, options, previous: previous, writable: writable, version: writable ? null : version) => slots = version.Slots;
 
-    internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options) =>
-        committed != null ? new Sdf(this) :
-        new(new FileVersion(Image.Fork(), slots), options, this, writable: true)
+    internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options)
+    {
+        if (committed != null) return new Sdf(this);
+        // Keep earlier statements from leaving untracked dirty blocks in
+        // every later fork of a large transaction.
+        Image.Seal();
+        return new Sdf(new FileVersion(Image.Fork(), slots), options, this, writable: true)
         {
             statisticsSaved = new(statisticsSaved),
             pointOrder = new(pointOrder)
         };
+    }
 
     internal RowSlots Bookmarks(string name) => slots.GetValueOrDefault(name, RowSlots.Initial);
 

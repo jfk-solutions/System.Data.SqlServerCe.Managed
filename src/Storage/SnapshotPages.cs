@@ -67,6 +67,14 @@ internal sealed partial class Sdf
         internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner) =>
             buffers.Add(id, new(view ??= new View(image, cipher), physical, owner));
 
+        // New long-value pages are immutable once their descriptor is built.
+        // Keep only their addresses, including during an uncommitted batch.
+        internal void StoreLargeValue(int id, PageImage image, PageCipher? cipher, int physical)
+        {
+            buffers[id] = new(view ??= new View(image, cipher), physical, -1);
+            borrowed?.Remove(id);
+        }
+
         // The loader only creates views for heap, data and map pages.
         // A negative owner identifies either kind of large-value page.
         internal bool IsLargeValue(int id) =>

@@ -248,6 +248,17 @@ internal sealed class Heap
     // through System.Decimal would overflow for some valid CE numerics.
     internal object[] DecodeStorage(byte[] row) => Decode(row, true);
 
+    // Keep source ordinals for composite indexes and foreign keys. A key
+    // check must use the encoded column values but need not fetch other LOBs.
+    internal object[] DecodeKeys(byte[] row, int[] ordinals)
+    {
+        if (ordinals.Length == 0) return [];
+        CheckLayout(row);
+        var values = new object[Columns.Length];
+        foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
+        return values;
+    }
+
     object[] Decode(byte[] row, bool storage)
     {
         CheckLayout(row);

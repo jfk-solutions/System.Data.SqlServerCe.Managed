@@ -12,6 +12,8 @@ internal sealed class PageImage
     // null for a zero extent, a byte array or a shared immutable cache record.
     object?[] blocks;
     bool[] owned;
+    Queue<int>? dirty;
+    internal bool WriteFailed { get; private set; }
     internal long Length { get; private set; }
 
     internal PageImage(long length)
@@ -94,27 +96,34 @@ internal sealed class PageImage
         return data;
     }
 
-    // Called on a private generation before publication, never on a reader's
-    // mutable working copy. A failed write can detach again on retry.
+    void Spill(int index)
+    {
+        var data = (byte[])blocks[index]!;
+        blocks[index] = data.AsSpan().ContainsAnyExcept((byte)0) ? Cache!.Add(data) : null;
+        owned[index] = false;
+    }
+
+    // Only private images can be sealed. A failed publication can retry
+    // because each detached block remains readable at its original address.
     internal void Seal(bool force = false)
     {
+        RequireWritable();
         if (Cache == null) return;
         if (!force && !Cache.Active &&
             (blocks.Length <= Cache.Capacity || blocks.Count(block => block != null) <= Cache.Capacity)) return;
+        dirty = null;
         for (int i = 0; i < blocks.Length; i++)
-        {
-            if (blocks[i] is not byte[] data) continue;
-            blocks[i] = data.AsSpan().ContainsAnyExcept((byte)0) ? Cache.Add(data) : null;
-            owned[i] = false;
-        }
+            if (blocks[i] is byte[]) Spill(i);
     }
 
     // A fork can outlive either generation. The first subsequent write on
     // either side must detach that extent, including after a failed commit.
     internal PageImage Fork()
     {
+        RequireWritable();
         var copy = new PageImage(Length) { Cache = Cache };
         Array.Copy(blocks, copy.blocks, copy.blocks.Length);
+        dirty = null;
         Array.Clear(owned);
         return copy;
     }
@@ -144,14 +153,38 @@ internal sealed class PageImage
     internal static int Within(int physical) => physical % 16 * Size;
     internal ReadOnlySpan<byte> ReadPage(int physical) => Block(physical).AsSpan(Within(physical), Size);
 
+    void RequireWritable()
+    {
+        if (WriteFailed) throw new InvalidOperationException("Temporary storage failed. Roll back the transaction.");
+    }
+
     internal Span<byte> WritePage(int physical)
     {
+        RequireWritable();
         int i = physical / 16;
         if ((uint)physical >= Length / Size) throw new InvalidDataException("Page outside file.");
         if (!owned[i])
         {
-            blocks[i] = (byte[])Block(physical).Clone();
-            owned[i] = true;
+            try
+            {
+                // A caller finishes writing before requesting its next span.
+                // Keep one bounded window of dirty extents per working image.
+                if (Cache != null)
+                {
+                    dirty ??= new();
+                    if (dirty.Count == Cache.Capacity) Spill(dirty.Dequeue());
+                    dirty.Enqueue(i);
+                }
+                blocks[i] = (byte[])Block(physical).Clone();
+                owned[i] = true;
+            }
+            catch
+            {
+                // A statement may already have changed allocation maps.
+                // Never publish that partial generation after an I/O failure.
+                WriteFailed = true;
+                throw;
+            }
         }
         return ((byte[])blocks[i]!).AsSpan(Within(physical), Size);
     }

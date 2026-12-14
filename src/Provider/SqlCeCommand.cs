@@ -779,7 +779,7 @@ internal sealed partial class Statement
                     if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
             db.Stamp(heap, row, true);
             var encoded = heap.Encode(row);
-            connection.Insert(db, heap, encoded, batch ? heap.Decode(encoded) : row);
+            connection.Insert(db, heap, encoded, null);
             reservation?.Accept();
             allocations?.Accept();
             return (new DataTable(), 1);

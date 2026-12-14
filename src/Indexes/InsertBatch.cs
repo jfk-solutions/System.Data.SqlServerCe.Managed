@@ -15,6 +15,14 @@ internal sealed partial class Sdf
         internal readonly List<Reference> References = [];
         internal bool Dirty;
         internal bool Bound;
+        int[]? keyColumns;
+
+        internal object[] ReadKeys(byte[] row)
+        {
+            keyColumns ??= Heap.Indexes.SelectMany(ix => ix.Parts.Select(p => p.Ordinal))
+                .Concat(References.SelectMany(fk => fk.Columns)).Distinct().ToArray();
+            return Heap.DecodeKeys(row, keyColumns);
+        }
 
         internal InsertBatch(Heap heap)
         {
@@ -23,9 +31,10 @@ internal sealed partial class Sdf
             foreach (var ix in heap.Indexes.Where(ix => ix.Unique))
                 Keys.Add(ix.Name, new(StringComparer.Ordinal));
             if (Keys.Count == 0) return;
+            var columns = heap.Indexes.Where(ix => ix.Unique).SelectMany(ix => ix.Parts.Select(p => p.Ordinal)).Distinct().ToArray();
             foreach (var row in heap.Rows)
             {
-                var values = heap.Decode(row);
+                var values = heap.DecodeKeys(row, columns);
                 foreach (var ix in heap.Indexes.Where(ix => ix.Unique))
                     Keys[ix.Name].Add(IndexKey(heap, ix, values));
             }
@@ -39,7 +48,7 @@ internal sealed partial class Sdf
 
     InsertBatch GetBatch(string name)
     {
-        if (failedFlush) throw new InvalidOperationException("The transaction must be rolled back.");
+        if (failedFlush || image.WriteFailed) throw new InvalidOperationException("The transaction must be rolled back.");
         if (!batches.TryGetValue(name, out var batch))
         {
             batch = new InsertBatch(Table(name, true));
@@ -68,9 +77,10 @@ internal sealed partial class Sdf
         return batch.Heap;
     }
 
-    internal void StageInsert(Heap heap, byte[] row, object[] values)
+    internal void StageInsert(Heap heap, byte[] row, object[]? values = null)
     {
         var batch = batches[heap.Name!];
+        values ??= batch.ReadKeys(row);
         var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var ix in heap.Indexes)
         {
@@ -97,7 +107,7 @@ internal sealed partial class Sdf
 
     internal void FlushInserts()
     {
-        if (failedFlush) throw new InvalidOperationException("The transaction must be rolled back.");
+        if (failedFlush || image.WriteFailed) throw new InvalidOperationException("The transaction must be rolled back.");
         if (batches.Count == 0) return;
         try
         {

@@ -10,6 +10,38 @@ Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 Add-Type -Path "$PSScriptRoot/RowVersionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+foreach ($secure in $false, $true) {
+    $suffix = if ($secure) { '.batch-secure.sdf;Password=BatchTest123' } else { '.batch.sdf' }
+    $batchCs = "Data Source=$Database$suffix"
+    $batchEngine = New-Object System.Data.SqlServerCe.SqlCeEngine $batchCs
+    try {
+        if (!$batchEngine.Verify([System.Data.SqlServerCe.VerifyOption]::Enhanced)) { throw 'Invalid batch file' }
+    } finally { $batchEngine.Dispose() }
+    $batchDb = New-Object System.Data.SqlServerCe.SqlCeConnection $batchCs
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $batchDb.Open()
+        $batchQuery = $batchDb.CreateCommand()
+        $batchQuery.CommandText = 'SELECT Id, Payload FROM Blobs ORDER BY Id'
+        $batchReader = $batchQuery.ExecuteReader()
+        $expected = New-Object byte[] 1048576
+        [Random]::new(358).NextBytes($expected)
+        for ($i = 0; $i -lt 24; $i++) {
+            if (!$batchReader.Read() -or $batchReader.GetInt32(0) -ne $i) { throw 'Missing batch key' }
+            $expected[0] = $i
+            $want = [Convert]::ToBase64String($digest.ComputeHash($expected))
+            if ($want -cne [Convert]::ToBase64String($digest.ComputeHash($batchReader.GetValue(1)))) {
+                throw "Batch payload mismatch at $i"
+            }
+        }
+        if ($batchReader.Read()) { throw 'Unexpected batch row' }
+        $batchReader.Close()
+    } finally {
+        $batchDb.Dispose()
+        $digest.Dispose()
+    }
+}
+Write-Output 'Native verification of plain and encrypted batch payloads passed.'
 $windowConnection = "Data Source=$Database.windows.sdf"
 $engine = New-Object System.Data.SqlServerCe.SqlCeEngine $windowConnection
 try {

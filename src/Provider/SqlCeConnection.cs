@@ -293,7 +293,7 @@ public sealed partial class SqlCeConnection : DbConnection
         return WritableCopy(current);
     }
 
-    internal int Insert(Sdf db, Heap heap, byte[] row, object[] values)
+    internal int Insert(Sdf db, Heap heap, byte[] row, object[]? values)
     {
         CheckSize(db.Length);
         if (transaction != null || db == deferred)

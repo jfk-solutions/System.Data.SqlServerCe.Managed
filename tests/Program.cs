@@ -18,6 +18,12 @@ if (args is ["--large-address", var largePath])
     return;
 }
 
+if (args is ["--large-write"])
+{
+    LargeWriteTests.Run();
+    return;
+}
+
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 
@@ -36,6 +42,7 @@ ParameterTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
+    LargeWriteTests.Run(args.Length == 0 ? null : args[0]);
     WindowTests.Run(args.Length == 0 ? null : args[0] + ".windows.sdf");
     string versions = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".rv.sdf";
     try

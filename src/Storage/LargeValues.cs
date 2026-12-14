@@ -57,6 +57,9 @@ internal sealed partial class Sdf
             public void Dispose()
             {
                 owner.scope = null;
+                // A failed spill already requires rollback of the entire image.
+                // Further writes here could hide the original storage error.
+                if (owner.db.image.WriteFailed) return;
                 foreach (int id in Pages)
                 {
                     owner.owned.Remove(id);
@@ -76,13 +79,19 @@ internal sealed partial class Sdf
             WriteUInt64LittleEndian(word, ReadUInt64LittleEndian(word) | ((ulong)id << (i % 3 * 20)));
         }
 
-        int Allocate(int type, out byte[] page)
+        int Allocate(int type, byte[] page)
         {
-            page = db.AllocatePage(type, 0);
+            db.AllocatePage(type, 0, page);
             int id = Int(page, 4) & Mask;
             scope?.Pages.Add(id);
             owned.Add(id);
             return id;
+        }
+
+        void Store(int id, byte[] page)
+        {
+            db.Store(page);
+            db.pages.StoreLargeValue(id, db.Image, db.cipher, db.physicalPages[id]);
         }
 
         internal byte[] Write(byte[] data)
@@ -100,22 +109,25 @@ internal sealed partial class Sdf
             }
 
             db.ReservePages(count + mapCount);
+            // Store replaces the temporary buffer with an address before the
+            // next allocation, so a single scratch page covers the whole value.
+            var page = new byte[Size];
             var ids = new int[count];
             for (int i = 0; i < count; i++)
             {
-                ids[i] = Allocate(5, out var page);
+                ids[i] = Allocate(5, page);
                 data.AsSpan(i * Block, Math.Min(Block, data.Length - i * Block)).CopyTo(page.AsSpan(16));
-                db.Store(page);
+                Store(ids[i], page);
                 if (mapCount == 0) SetSlot(descriptor, i, ids[i]);
             }
             for (int i = 0; i < mapCount; i++)
             {
-                int id = Allocate(9, out var map);
+                int id = Allocate(9, page);
                 int entries = Math.Min(MapSlots, count - i * MapSlots);
                 for (int j = 0; j < entries; j++)
-                    SetAddress(map, j, ids[i * MapSlots + j]);
-                WriteInt32LittleEndian(map.AsSpan(4088), entries);
-                db.Store(map);
+                    SetAddress(page, j, ids[i * MapSlots + j]);
+                WriteInt32LittleEndian(page.AsSpan(4088), entries);
+                Store(id, page);
                 SetSlot(descriptor, i, id);
             }
             return descriptor;

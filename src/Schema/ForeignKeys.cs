@@ -91,7 +91,7 @@ internal sealed partial class Sdf
 
     static string? ReferenceKey(Heap heap, TableIndex index, int[] columns, byte[] row)
     {
-        var values = heap.DecodeStorage(row);
+        var values = heap.DecodeKeys(row, columns);
         if (columns.Any(i => values[i] == DBNull.Value)) return null;
         return Convert.ToHexString(IndexBytes(index, heap.Columns, values, columns));
     }
