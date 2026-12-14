@@ -435,20 +435,23 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `c35b515`. Each provider ran three times after warm-up.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `50fb4cb`. Each provider ran three times after warm-up.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 2,482 ms | 25,196 ms | 1,360 ms | 1,414 ms |
-| Scan and verify all rows | 205.51 ms | 770.21 ms | 514.57 ms | 465.84 ms |
-| Open | 22.10 ms | 10.14 ms | 0.53 ms | 0.99 ms |
-| 100 primary key queries | 7.57 ms | 8.13 ms | 4.99 ms | 4.74 ms |
-| Update one row and commit | 48.51 ms | 2.08 ms | 2.21 ms | 2.41 ms |
-| Delete one row and commit | 47.18 ms | 1.75 ms | 1.73 ms | 1.36 ms |
+| Insert in one transaction and close | 2,246.62 ms | 25,253.70 ms | 1,341.00 ms | 1,447.33 ms |
+| Scan and verify all rows | 239.39 ms | 758.89 ms | 519.42 ms | 477.92 ms |
+| Open | 26.75 ms | 10.25 ms | 0.51 ms | 1.01 ms |
+| 100 primary key queries | 8.12 ms | 7.32 ms | 4.22 ms | 5.47 ms |
+| Range of 1,000 rows | 4.89 ms | 399.70 ms | 0.77 ms | 0.94 ms |
+| MAX(Id) | 0.87 ms | 0.69 ms | 0.14 ms | 0.49 ms |
+| COUNT(*) | 0.14 ms | 291.91 ms | 30.55 ms | 30.37 ms |
+| Update one row and commit | 52.65 ms | 1.84 ms | 2.69 ms | 2.81 ms |
+| Delete one row and commit | 49.16 ms | 2.36 ms | 2.10 ms | 1.83 ms |
 
 The [transaction comparison](benchmarks/README.md#transaction-memory-and-point-commits) at `9eb77f5` measured 36.29 MiB of live managed growth before a million-row commit and a 124.09 MiB private process peak. Single-row updates and deletes allocated fewer bytes on the calling thread. Immediate commit times varied across experiments.
 
-In the earlier memory run at `374925b` the managed provider allocated 878.37 MiB on the calling thread. Its process reached 210.42 MiB of observed private memory. A separate [native ARM64 comparison](benchmarks/README.md#managed-allocation-comparison) measured a 70.9% reduction in calling-thread allocations after optimizing the insert path.
+In the separate memory run at `50fb4cb`, inserting one million rows allocated 744.09 MiB on the calling thread. Observed private memory peaked at 124.51 MiB. A separate [native ARM64 comparison](benchmarks/README.md#managed-allocation-comparison) measured a 70.9% reduction in calling-thread allocations after optimizing the insert path.
 
 A [separate comparison on fresh copies](benchmarks/README.md#opening-and-committing-on-a-fresh-copy) runs the update before any queries. The table above measures both writes after scans and lookups.
 

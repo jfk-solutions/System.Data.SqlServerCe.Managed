@@ -249,14 +249,14 @@ Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql
     Set-Content -Encoding ascii memory-x86.csv
 ```
 
-[All 432 observations](../docs/memory-x86.csv) at `374925b` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+[All 432 observations](../docs/memory-x86.csv) at `50fb4cb` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
 
 | Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
 | --- | ---: | ---: | ---: | ---: |
-| SQL CE Managed | 878.37 | 210.42 | 284.63 | — |
-| Microsoft SQL CE 4 | 156.40 | 23.98 | 49.74 | — |
-| Microsoft.Data.Sqlite | 274.66 | 16.95 | 49.16 | 2.06 |
-| System.Data.SQLite | 179.29 | 22.68 | 58.71 | 2.06 |
+| SQL CE Managed | 744.09 | 124.51 | 198.98 | — |
+| Microsoft SQL CE 4 | 156.40 | 23.75 | 49.48 | — |
+| Microsoft.Data.Sqlite | 274.66 | 17.54 | 49.59 | 2.06 |
+| System.Data.SQLite | 179.29 | 22.59 | 58.68 | 2.06 |
 
 - `CallerAllocated` counts cumulative [.NET allocations on the calling thread](https://learn.microsoft.com/en-us/dotnet/api/system.gc.getallocatedbytesforcurrentthread), including temporary objects and client work such as value generation.
 - `RuntimeAllocatedEstimate` covers more threads. Modern .NET uses `GC.GetTotalAllocatedBytes(true)`. The Framework build uses [AppDomain monitoring](https://learn.microsoft.com/en-us/dotnet/api/system.appdomain.monitoringtotalallocatedmemorysize), which can report zero over short intervals. The chart uses the consistent calling-thread counter.
