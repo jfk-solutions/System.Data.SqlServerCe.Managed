@@ -138,7 +138,7 @@ internal sealed partial class Sdf
         changes.Add(() =>
         {
             if (shift) RemoveIndexSlot(leaf, at, count);
-            else PackIndex(leaf, entries, Int(leaf, 24) >>> 12, Int(leaf, 20) >>> 12);
+            else PackIndex(leaf, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(entries), Int(leaf, 24) >>> 12, Int(leaf, 20) >>> 12);
             RememberPoint(leaf);
             AdvancePage(leaf);
             Store(leaf);

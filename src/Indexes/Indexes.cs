@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -406,7 +407,7 @@ internal sealed partial class Sdf
 
     static byte[] IndexBytes(TableIndex index, Column[] columns, object[] values, int[]? ordinals = null)
     {
-        var key = new List<byte>();
+        var key = index.Parts.Length == 1 ? null : new List<byte>();
         for (int i = 0; i < index.Parts.Length; i++)
         {
             var part = index.Parts[i];
@@ -414,9 +415,10 @@ internal sealed partial class Sdf
             var bytes = KeyPart(values[ordinal], columns[ordinal]);
             if (part.Descending)
                 for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;
+            if (key == null) return StoredKey(bytes);
             key.AddRange(bytes);
         }
-        return StoredKey(key.ToArray());
+        return StoredKey(key!.ToArray());
     }
 
     void RebuildIndexes(Heap heap, List<int> pointers)
@@ -601,16 +603,27 @@ internal sealed partial class Sdf
 
     void WriteEntries(byte[] index, List<(int Pointer, byte[] Key)> entries, TableIndex? definition)
     {
-        entries.Sort((x, y) =>
+        static int Compare((int Pointer, byte[] Key) x, (int Pointer, byte[] Key) y)
         {
             int comparison = x.Key.AsSpan().SequenceCompareTo(y.Key);
             return comparison != 0 ? comparison : ((uint)x.Pointer).CompareTo((uint)y.Pointer);
-        });
-        var groups = new List<List<(int Pointer, byte[] Key)>> { new() };
+        }
+
+        // Entries are complete before packing. Never grow the list while
+        // borrowing its storage. Sequential primary keys are often in order.
+        var ordered = CollectionsMarshal.AsSpan(entries);
+        for (int i = 1; i < ordered.Length; i++)
+            if (Compare(ordered[i - 1], ordered[i]) > 0)
+            {
+                ordered.Sort(Compare);
+                break;
+            }
+        var ends = new List<int>();
         int available = Size - 34;
         byte[]? previous = null;
-        foreach (var entry in entries)
+        for (int i = 0; i < ordered.Length; i++)
         {
+            var entry = ordered[i];
             if (definition is { Unique: true } && previous != null && previous.AsSpan().SequenceEqual(entry.Key))
                 throw SqlCeException.Duplicate(definition.Table, definition.Name);
             int prefix = SharedPrefix(previous, entry.Key);
@@ -620,18 +633,18 @@ internal sealed partial class Sdf
             {
                 required = entry.Key.Length + 6;
                 if (required > Size - 34) throw new NotSupportedException("Index key exceeds page capacity.");
-                groups.Add(new());
+                ends.Add(i);
                 available = Size - 34;
             }
-            groups[^1].Add(entry);
             available -= required;
         }
+        ends.Add(ordered.Length);
 
         var branches = new List<byte[]>();
         var leaves = IndexLeaves(index, branches: branches);
         if (leaves[0] == index) leaves.Clear();
         int owner = Int(index, 16) & 4095;
-        int children = groups.Count > 1 ? groups.Count : 0;
+        int children = ends.Count > 1 ? ends.Count : 0;
         while (leaves.Count < children) leaves.Add(AllocatePage(6, 0));
         while (leaves.Count > children)
         {
@@ -642,17 +655,18 @@ internal sealed partial class Sdf
         if (children == 0)
         {
             WriteInt32LittleEndian(index.AsSpan(16), owner);
-            PackIndex(index, entries, 0, 0);
+            PackIndex(index, ordered, 0, 0);
         }
         else
         {
             int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
-            var level = new List<IndexNode>();
+            var level = new List<IndexNode>(children);
             for (int i = 0; i < leaves.Count; i++)
             {
-                PackIndex(leaves[i], groups[i], Id(i - 1), Id(i + 1));
+                var group = ordered[(i == 0 ? 0 : ends[i - 1])..ends[i]];
+                PackIndex(leaves[i], group, Id(i - 1), Id(i + 1));
                 Store(leaves[i]);
-                level.Add(new(Id(i), groups[i].Count, groups[i][0]));
+                level.Add(new(Id(i), group.Length, group[0]));
             }
             // Promote the first key of each subtree. Only the final level
             // occupies the root referenced by the catalog.
@@ -689,7 +703,7 @@ internal sealed partial class Sdf
                         separators.Add((child.First.Pointer, key));
                     }
                     WriteInt32LittleEndian(page.AsSpan(16), (top ? owner : 0) | first.Id << 12);
-                    PackIndex(page, separators, 0, 0, branch: true);
+                    PackIndex(page, CollectionsMarshal.AsSpan(separators), 0, 0, branch: true);
                     WriteInt32LittleEndian(page.AsSpan(28), first.Count);
                     if (!top) Store(page);
                     parents.Add(new(Int(page, 4) & Mask, count, first.First));
@@ -711,11 +725,11 @@ internal sealed partial class Sdf
 
     static int PrefixSize(int length) => length == 0 ? 0 : length < 128 ? 1 : 2;
 
-    static void PackIndex(byte[] index, List<(int Pointer, byte[] Key)> entries, int previous, int next, bool branch = false)
+    static void PackIndex(byte[] index, ReadOnlySpan<(int Pointer, byte[] Key)> entries, int previous, int next, bool branch = false)
     {
         Array.Clear(index, 20, Size - 20);
         WriteInt32LittleEndian(index.AsSpan(20), next << 12);
-        WriteInt32LittleEndian(index.AsSpan(24), entries.Count | previous << 12);
+        WriteInt32LittleEndian(index.AsSpan(24), entries.Length | previous << 12);
         int cursor = 32, slot = Size - 2;
         ReadOnlySpan<byte> prior = default;
         int header = branch ? 8 : 0;
@@ -725,7 +739,7 @@ internal sealed partial class Sdf
             ReadOnlySpan<byte> key = entry.Key.AsSpan(header);
             int prefix = SharedPrefix(prior, key);
             prior = key;
-            if (cursor + 4 + header + PrefixSize(prefix) + key.Length - prefix > Size - 2 * (entries.Count + 1))
+            if (cursor + 4 + header + PrefixSize(prefix) + key.Length - prefix > Size - 2 * (entries.Length + 1))
                 throw new NotSupportedException("Index requires an additional branch level.");
             WriteInt32LittleEndian(index.AsSpan(cursor), entry.Pointer);
             cursor += 4;

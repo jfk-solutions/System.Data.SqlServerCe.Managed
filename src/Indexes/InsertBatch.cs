@@ -7,11 +7,26 @@ internal sealed partial class Sdf
     readonly Dictionary<string, InsertBatch> batches = new(StringComparer.OrdinalIgnoreCase);
     bool failedFlush;
 
+    // Keys are private, immutable CE index encodings. Equality must include
+    // collation, direction and the checksum suffix of truncated keys.
+    sealed class KeyBytes : IEqualityComparer<byte[]>
+    {
+        internal static readonly KeyBytes Instance = new();
+        public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+        public int GetHashCode(byte[] key)
+        {
+            var hash = new HashCode();
+            hash.AddBytes(key);
+            return hash.ToHashCode();
+        }
+    }
+
     sealed class InsertBatch
     {
         internal readonly Heap Heap;
         internal readonly int OriginalCount;
-        internal readonly Dictionary<string, HashSet<string>> Keys = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, HashSet<byte[]>> Keys = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, byte[]> Pending = new(StringComparer.OrdinalIgnoreCase);
         internal readonly List<Reference> References = [];
         internal bool Dirty;
         internal bool Bound;
@@ -28,23 +43,21 @@ internal sealed partial class Sdf
         {
             Heap = heap;
             OriginalCount = heap.Rows.Count;
-            foreach (var ix in heap.Indexes.Where(ix => ix.Unique))
-                Keys.Add(ix.Name, new(StringComparer.Ordinal));
+            var unique = heap.Indexes.Where(ix => ix.Unique).ToArray();
+            foreach (var ix in unique)
+                Keys.Add(ix.Name, new(OriginalCount, KeyBytes.Instance));
             if (Keys.Count == 0) return;
-            var columns = heap.Indexes.Where(ix => ix.Unique).SelectMany(ix => ix.Parts.Select(p => p.Ordinal)).Distinct().ToArray();
+            var columns = unique.SelectMany(ix => ix.Parts.Select(p => p.Ordinal)).Distinct().ToArray();
             foreach (var row in heap.Rows)
             {
                 var values = heap.DecodeKeys(row, columns);
-                foreach (var ix in heap.Indexes.Where(ix => ix.Unique))
-                    Keys[ix.Name].Add(IndexKey(heap, ix, values));
+                foreach (var ix in unique)
+                    Keys[ix.Name].Add(IndexBytes(ix, heap.Columns, values));
             }
         }
     }
 
     sealed record Reference(string Name, int[] Columns, InsertBatch Parent, TableIndex Index);
-
-    static string IndexKey(Heap heap, TableIndex ix, object[] values) =>
-        Convert.ToHexString(IndexBytes(ix, heap.Columns, values));
 
     InsertBatch GetBatch(string name)
     {
@@ -81,10 +94,27 @@ internal sealed partial class Sdf
     {
         var batch = batches[heap.Name!];
         values ??= batch.ReadKeys(row);
-        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // A single index with no foreign keys has no later constraint
+        // that could reject the row. Check and reserve in a single lookup.
+        if (heap.Indexes is [{ Unique: true } ix] && batch.References.Count == 0)
+        {
+            if (!batch.Keys[ix.Name].Add(IndexBytes(ix, heap.Columns, values)))
+                throw SqlCeException.Duplicate(ix.Table, ix.Name);
+        }
+        else if (heap.Indexes.Length != 0 || batch.References.Count != 0)
+            CheckInsertKeys(batch, heap, values);
+        heap.Rows.Add(row);
+        Revision = new object();
+        batch.Dirty = true;
+    }
+
+    static void CheckInsertKeys(InsertBatch batch, Heap heap, object[] values)
+    {
+        var keys = batch.Pending;
+        keys.Clear();
         foreach (var ix in heap.Indexes)
         {
-            string key = IndexKey(heap, ix, values);
+            var key = IndexBytes(ix, heap.Columns, values);
             if (!ix.Unique) continue;
             if (batch.Keys[ix.Name].Contains(key)) throw SqlCeException.Duplicate(ix.Table, ix.Name);
             keys.Add(ix.Name, key);
@@ -92,17 +122,14 @@ internal sealed partial class Sdf
         foreach (var fk in batch.References)
         {
             if (fk.Columns.Any(i => values[i] is DBNull)) continue;
-            var key = Convert.ToHexString(IndexBytes(fk.Index, heap.Columns, values, fk.Columns));
+            var key = IndexBytes(fk.Index, heap.Columns, values, fk.Columns);
             if (!fk.Parent.Keys[fk.Index.Name].Contains(key) &&
-                !(fk.Parent == batch && keys[fk.Index.Name] == key))
+                !(fk.Parent == batch && keys[fk.Index.Name].AsSpan().SequenceEqual(key)))
                 throw ReferenceError(fk.Name, false);
         }
 
         // Failed statements must not reserve unique keys.
         foreach (var pair in keys) batch.Keys[pair.Key].Add(pair.Value);
-        heap.Rows.Add(row);
-        Revision = new object();
-        batch.Dirty = true;
     }
 
     internal void FlushInserts()

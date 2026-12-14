@@ -39,6 +39,7 @@ CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
+BatchKeyTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
