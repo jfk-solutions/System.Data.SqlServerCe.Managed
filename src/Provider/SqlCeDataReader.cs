@@ -56,29 +56,18 @@ public class SqlCeDataReader : DbDataReader
     public override bool HasRows => scan?.HasRows ?? stream?.HasRows ?? reader.HasRows;
     public override bool IsClosed => reader.IsClosed;
     object[]? streamed;
-    bool buffered;
     DataTableReader Current
     {
         get
         {
             if (stream?.Deleted == true)
                 throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]));
-            // Keep DataTableReader's buffer and offset semantics for partial
-            // reads. Scalar getters can consume the projected row directly.
-            if (streamed != null && !buffered)
-            {
-                if (table.Rows.Count == 0) table.Rows.Add(streamed);
-                else table.Rows[0].ItemArray = streamed;
-                if (!streamPositioned) streamPositioned = reader.Read();
-                buffered = true;
-            }
             return reader;
         }
     }
 
     public override object this[int ordinal] => GetValue(ordinal);
-    public override object this[string name] => streamed == null ? Current[name] : streamed[GetOrdinal(name)];
-    bool streamPositioned;
+    public override object this[string name] => streamed == null ? Current[name] : GetValue(GetOrdinal(name));
     int pendingSeek = -1;
     public bool Seek(DbSeekOptions options, params object[] index)
     {
@@ -118,7 +107,6 @@ public class SqlCeDataReader : DbDataReader
         reader = table.CreateDataReader();
         pendingSeek = -1;
         streamed = null;
-        streamPositioned = false;
         OnReset();
     }
 
@@ -132,7 +120,6 @@ public class SqlCeDataReader : DbDataReader
         BeforeMove();
         if (scan != null || stream != null)
         {
-            buffered = false;
             streamed = null;
             if (scan != null) streamed = scan.Read();
             else
@@ -265,7 +252,8 @@ public class SqlCeDataReader : DbDataReader
     public virtual SqlSingle GetSqlSingle(int ordinal) => IsDBNull(ordinal) ? SqlSingle.Null : new SqlSingle(GetFloat(ordinal));
     public virtual SqlDouble GetSqlDouble(int ordinal) => IsDBNull(ordinal) ? SqlDouble.Null : new SqlDouble(GetDouble(ordinal));
     public virtual SqlMoney GetSqlMoney(int ordinal) => IsDBNull(ordinal) ? SqlMoney.Null : new SqlMoney(GetDecimal(ordinal));
-    public virtual SqlDecimal GetSqlDecimal(int ordinal) => IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
+    public virtual SqlDecimal GetSqlDecimal(int ordinal) => streamed?[ordinal] is SqlDecimal number
+        ? number : IsDBNull(ordinal) ? SqlDecimal.Null : new SqlDecimal(GetDecimal(ordinal));
     public virtual SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));
     public virtual SqlBoolean GetSqlBoolean(int ordinal) => IsDBNull(ordinal) ? SqlBoolean.Null : new SqlBoolean(GetBoolean(ordinal));
     public virtual SqlGuid GetSqlGuid(int ordinal) => IsDBNull(ordinal) ? SqlGuid.Null : new SqlGuid(GetGuid(ordinal));
@@ -278,15 +266,46 @@ public class SqlCeDataReader : DbDataReader
         if (streamed == null) return Current.GetValues(values);
         ArgumentNullException.ThrowIfNull(values);
         int count = Math.Min(values.Length, streamed.Length);
-        Array.Copy(streamed, values, count);
+        for (int i = 0; i < count; i++) values[i] = GetValue(i);
         return count;
     }
-    public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
-        Current.GetBytes(ordinal, offset, buffer, index, length);
-    public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
-        Current.GetChars(ordinal, offset, buffer, index, length);
+    public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length)
+    {
+        if (IsDBNull(ordinal)) throw new SqlNullValueException();
+        return CopyField((byte[])GetValue(ordinal), offset, buffer, index, length);
+    }
+
+    public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length)
+    {
+        if (IsDBNull(ordinal)) throw new SqlNullValueException();
+        return CopyField(GetString(ordinal).AsSpan(), offset, buffer, index, length);
+    }
+
+    static long CopyField<T>(ReadOnlySpan<T> source, long offset, T[]? buffer, int index, int length)
+    {
+        if (buffer == null) return source.Length;
+        if (offset > source.Length) return 0;
+        if (offset < 0)
+            throw new ArgumentOutOfRangeException($"Invalid source buffer (size of {buffer.Length}) offset: {offset}");
+        if ((uint)index >= buffer.Length)
+            throw new ArgumentOutOfRangeException($"Invalid destination buffer (size of {buffer.Length}) offset: {index}");
+        if (length < 0) throw new IndexOutOfRangeException();
+        var remaining = source[(int)offset..];
+        int count = Math.Min(remaining.Length, length);
+        if (count > buffer.Length - index)
+        {
+            string units = typeof(T) == typeof(char) ? "characters" : "bytes";
+            throw new ArgumentOutOfRangeException($"The number of {units} available to read ({remaining.Length}) " +
+                $"is greater than the number of {units} left in the destination buffer ({buffer.Length - index}). " +
+                $"The number of {units} requested to read was too large.");
+        }
+        remaining[..count].CopyTo(buffer.AsSpan(index));
+        return count;
+    }
+
     public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
-    public override object GetValue(int ordinal) => streamed?[ordinal] ?? Current.GetValue(ordinal);
+    public override object GetValue(int ordinal) => streamed?[ordinal] is SqlDecimal number
+        ? number.Value : streamed?[ordinal] ?? Current.GetValue(ordinal);
     public override string GetName(int ordinal) => reader.GetName(ordinal);
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
     public override string GetDataTypeName(int ordinal) => Metadata(ordinal).Code.ToString();
@@ -294,7 +313,7 @@ public class SqlCeDataReader : DbDataReader
     public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)streamed[ordinal];
     public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)streamed[ordinal];
     public override DateTime GetDateTime(int ordinal) => streamed == null ? Current.GetDateTime(ordinal) : (DateTime)streamed[ordinal];
-    public override decimal GetDecimal(int ordinal) => streamed == null ? Current.GetDecimal(ordinal) : (decimal)streamed[ordinal];
+    public override decimal GetDecimal(int ordinal) => streamed == null ? Current.GetDecimal(ordinal) : (decimal)GetValue(ordinal);
     public override double GetDouble(int ordinal) => streamed == null ? Current.GetDouble(ordinal) : (double)streamed[ordinal];
     public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)streamed[ordinal];
     public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)streamed[ordinal];

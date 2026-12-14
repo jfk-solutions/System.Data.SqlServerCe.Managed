@@ -94,10 +94,10 @@ public static class AlterColumnTests
             Execute(q, "INSERT INTO NarrowId(V) VALUES(1)");
             Execute(q, "INSERT INTO HugeId(V) VALUES(1)");
             Execute(q, "INSERT INTO TinyId(V) VALUES(1)");
-            Execute(q, "CREATE TABLE Digits (Id int PRIMARY KEY, V nvarchar(50))");
-            Execute(q, "INSERT INTO Digits VALUES(1,'12345678.123456789012345678901234567890')");
-            Execute(q, "INSERT INTO Digits VALUES(2,'-0.000000000000000000000000000001')");
-            Execute(q, "INSERT INTO Digits VALUES(3,'0')");
+            Execute(q, "CREATE TABLE Digits (Id int CONSTRAINT PK_Digits PRIMARY KEY, V nvarchar(50), T nvarchar(3), B varbinary(4))");
+            Execute(q, "INSERT INTO Digits VALUES(1,'12345678.123456789012345678901234567890','abc',0x01020304)");
+            Execute(q, "INSERT INTO Digits VALUES(2,'-0.000000000000000000000000000001','abc',0x01020304)");
+            Execute(q, "INSERT INTO Digits VALUES(3,'0','abc',NULL)");
             Execute(q, "CREATE TABLE WideVal(Id int PRIMARY KEY,A numeric(10,4),B money,C int)");
             Execute(q, "INSERT INTO WideVal VALUES(1,-123.4550,123.4550,2)");
             Execute(q, "INSERT INTO WideVal VALUES(2,123.4550,-123.4550,3)");
@@ -194,6 +194,58 @@ public static class AlterColumnTests
         }
     }
 
+    static void CheckPrecision(SqlCeConnection db, bool indexed)
+    {
+        using (var q = db.CreateCommand())
+        {
+            q.CommandText = indexed ? "Digits" : "SELECT Id,V,T,B FROM Digits";
+            if (indexed)
+            {
+                q.CommandType = System.Data.CommandType.TableDirect;
+                q.IndexName = "PK_Digits";
+            }
+            using (var reader = q.ExecuteReader())
+            {
+                int seen = 0;
+                while (reader.Read())
+                {
+                    int id = reader.GetInt32(0);
+                    var number = reader.GetSqlDecimal(1);
+                    if (reader.IsDBNull(1) || number.Precision != 38 || number.Scale != 30)
+                        throw new Exception("Lost numeric metadata.");
+                    if (id == 1 && number.ToString() != "12345678.123456789012345678901234567890")
+                        throw new Exception("Lost numeric digits.");
+                    try { reader.GetValue(1); throw new Exception("Expected decimal overflow."); }
+                    catch (OverflowException) { }
+                    try { reader.GetDecimal(1); throw new Exception("Expected decimal overflow."); }
+                    catch (OverflowException) { }
+                    var text = new char[3];
+                    if (reader.GetChars(2, 0, text, 0, 3) != 3 || new string(text) != "abc")
+                        throw new Exception("Partial read after decimal overflow.");
+                    if (reader.GetChars(2, 1, null, 0, 0) != 3 ||
+                        reader.GetChars(2, 2, text, 1, 10) != 1 || text[1] != 'c' ||
+                        reader.GetChars(2, 4, text, 0, 2) != 0) throw new Exception("Text bounds.");
+                    try { reader.GetChars(2, 0, text, 1, 3); throw new Exception("Small text buffer."); }
+                    catch (ArgumentOutOfRangeException) { }
+                    if (id == 3)
+                    {
+                        try { reader.GetBytes(3, 0, null, 0, 0); throw new Exception("Missing binary null."); }
+                        catch (System.Data.SqlTypes.SqlNullValueException) { }
+                    }
+                    else
+                    {
+                        var bytes = new byte[3];
+                        if (reader.GetBytes(3, 2, null, 0, 0) != 4 ||
+                            reader.GetBytes(3, 2, bytes, 1, 8) != 2 || bytes[1] != 3 || bytes[2] != 4 ||
+                            reader.GetBytes(3, 5, bytes, 0, 2) != 0) throw new Exception("Binary bounds.");
+                    }
+                    seen++;
+                }
+                if (seen != 3) throw new Exception("Missing high precision rows.");
+            }
+        }
+    }
+
     public static void Verify(string path)
     {
         string cs = "Data Source=" + path;
@@ -203,6 +255,8 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckPrecision(db, false);
+            CheckPrecision(db, true);
             CheckBytes(q, "A", "12-34-00");
             CheckBytes(q, "B", "12-00");
             CheckBytes(q, "I", "56-78");

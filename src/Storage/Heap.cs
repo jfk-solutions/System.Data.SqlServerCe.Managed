@@ -236,7 +236,7 @@ internal sealed class Heap
     internal void Project(ReadOnlySpan<byte> row, int[] projection, object[] values)
     {
         CheckLayout(row);
-        for (int i = 0; i < projection.Length; i++) values[i] = ReadColumn(row, projection[i]);
+        for (int i = 0; i < projection.Length; i++) values[i] = ReadStorageColumn(row, projection[i]);
     }
 
     internal object[] Decode(byte[] row) => Decode(row, false);
@@ -250,13 +250,16 @@ internal sealed class Heap
         CheckLayout(row);
         var values = new object[Columns.Length];
         for (int i = 0; i < values.Length; i++)
-        {
-            var c = Columns[i];
-            values[i] = storage && c.Code == CeType.Numeric && (row[8 + i / 8] & (1 << (i % 8))) == 0
-                ? Column.ReadNumeric(row.AsSpan(fixedStart + c.Position, c.Size))
-                : ReadColumn(row, i);
-        }
+            values[i] = storage ? ReadStorageColumn(row, i) : ReadColumn(row, i);
         return values;
+    }
+
+    object ReadStorageColumn(ReadOnlySpan<byte> row, int i)
+    {
+        var c = Columns[i];
+        return c.Code == CeType.Numeric && (row[8 + i / 8] & (1 << (i % 8))) == 0
+            ? Column.ReadNumeric(row.Slice(fixedStart + c.Position, c.Size))
+            : ReadColumn(row, i);
     }
 
     // Appending nullable columns moves both bitmaps and the variable directory.
