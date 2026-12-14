@@ -127,6 +127,25 @@ try { $file.SetLength($file.Length + 256KB); $file.Flush($true) } finally { $fil
 & $managed Managed 1000000 $env:TEMP --batch-close-from $extra
 ```
 
+### Indexed deletes and bookmark positions
+
+The [bookmark measurements](bookmarks-x86.csv) compare `0b810af` (A) with `2be7091` (B) on the same million-row seed with 256 KiB of extra space. The provider needs the physical row ordinal to keep updatable cursors on the correct record. B sums counts from immutable page views and reads slots on edited pages and the target page. This still walks the directory up to the target.
+
+| Operation | A ms | B ms | A allocated MB | B allocated MB |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 36.96 | 36.23 | 9.94 | 9.94 |
+| Update ID 7, immediate commit | 18.19 | 19.10 | 0.068 | 0.068 |
+| Delete ID 8, immediate commit | 2.62 | 2.90 | 0.231 | 0.231 |
+| Ten distributed updates, commit and close | 10.14 | 11.19 | 1.17 | 1.17 |
+| Ten distributed deletes, commit and close | 88.14 | 13.27 | 133.38 | 2.42 |
+
+The benchmark ran on Windows ARM64 using .NET 10.0.15 x86 and exclusive shadow commits. Results are medians of 18 samples per cell with one warm-up per series in A B B A order. MB counts managed allocations on the calling thread. Only the distributed deletes showed a large improvement. The single-row tests run in sequence after opening a fresh copy. The distributed tests flush the copy before timing and include final close, so their times are not directly comparable with the single-row tests.
+
+```powershell
+& $managed Managed 1000000 $env:TEMP --commits-from $extra --shadow
+& $managed Managed 1000000 $env:TEMP --batch-close-from $extra --shadow
+```
+
 ### Opening and committing on a fresh copy
 
 The [one-million-row comparison](commits-1000000-x86.csv) used `c35b515` on Windows ARM64 with all four clients running as x86 processes. Each provider creates its own seed. After a warm-up, each of nine iterations starts with a file copy. The OS cache remains active. Values are median milliseconds.
