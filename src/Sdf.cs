@@ -13,7 +13,7 @@ internal sealed partial class Sdf
     readonly Dictionary<int, int> offsets = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
-    internal bool LatinSort => Int(pages[0], 40) is 1031 or 1033;
+    internal bool LatinSort => pages.Locale is 1031 or 1033;
     byte[] image;
     internal byte[] Image
     {

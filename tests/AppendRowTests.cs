@@ -72,7 +72,9 @@ internal static class AppendRowTests
             using (var snapshot = direct.ExecuteReader())
             using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {
-                for (int i = initial; i < initial + 16; i++)
+                // Keep a second reader on the first relocated pages while
+                // subsequent writes recycle their physical addresses.
+                long Insert(int i)
                 {
                     var row = cursor.CreateRecord();
                     row.SetInt32(0, i);
@@ -80,10 +82,24 @@ internal static class AppendRowTests
                     long before = GC.GetAllocatedBytesForCurrentThread();
                     cursor.Insert(row);
                     long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                    if (i > initial && allocated >= length)
-                        throw new Exception($"Point insert allocated {allocated} bytes for a {length}-byte file.");
                     if ((int)count.ExecuteScalar()! != i + 1) throw new Exception("Stale peer after point insert.");
+                    return allocated;
                 }
+                Insert(initial);
+                using var first = direct.ExecuteReader();
+                long totalBytes = 0;
+                for (int i = initial + 1; i < initial + 16; i++)
+                {
+                    long allocated = Insert(i);
+                    if (allocated >= length)
+                        throw new Exception($"Point insert allocated {allocated} bytes for a {length}-byte file.");
+                    totalBytes += allocated;
+                }
+                if (!first.Seek(DbSeekOptions.FirstEqual, initial) || !first.Read() ||
+                    first.GetInt32(0) != initial || first.Read() || first.Seek(DbSeekOptions.FirstEqual, initial + 1))
+                    throw new Exception("A later insert changed a relocated snapshot.");
+                if (totalBytes / 15 >= (bitmap ? 180000 : encrypted ? 110000 : 80000))
+                    throw new Exception($"Point append allocated {totalBytes / 15} bytes per insert.");
                 if (snapshot.Seek(DbSeekOptions.FirstEqual, initial))
                     throw new Exception("Older index reader picked up a later insert.");
                 if (!snapshot.Seek(DbSeekOptions.FirstEqual, initial - 1) || !snapshot.Read() ||

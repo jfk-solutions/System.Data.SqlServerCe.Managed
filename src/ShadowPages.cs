@@ -39,7 +39,13 @@ internal sealed partial class Sdf
         {
             // The only new page admitted by the point writer is a heap tail.
             int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : 4;
-            var page = DecodePage(id, physical, kind);
+            // Store and Place have already sealed these private patches with
+            // checksums. Plain pages are immutable in both the file version
+            // and the committed snapshot. Writers detach them before editing.
+            var page = version.Pages[physical * Size];
+            if (Int(page, 4) != (kind << 20 | id))
+                throw new InvalidDataException("Relocated page tag mismatch.");
+            if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
             pages.Install(id, page);
             offsets[id] = physical * Size;
         }

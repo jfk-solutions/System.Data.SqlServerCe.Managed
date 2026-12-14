@@ -9,20 +9,32 @@ internal sealed partial class Sdf
     sealed class SnapshotPages(bool writable)
     {
         readonly Dictionary<int, byte[]> buffers = new();
-        readonly HashSet<int>? borrowed = writable ? new() : null;
+        // A whole-snapshot copy can compare references against the immutable
+        // source dictionary. Only the loader mixes new pages with individually
+        // borrowed buffers and needs a separate set of their IDs.
+        readonly Dictionary<int, byte[]>? inherited;
+        HashSet<int>? borrowed;
 
         internal SnapshotPages(SnapshotPages committed, bool writable) : this(writable)
         {
-            if (committed.borrowed != null) throw new InvalidOperationException();
+            if (committed.Writable) throw new InvalidOperationException();
             buffers = new(committed.buffers);
-            if (writable) borrowed = new(buffers.Keys);
+            if (writable) inherited = committed.buffers;
         }
+
+        bool Writable => writable;
+
+        bool IsBorrowed(int id, byte[] page) => inherited != null
+            ? inherited.TryGetValue(id, out var original) && original == page
+            : borrowed?.Contains(id) == true;
+
+        internal int Locale => Int(buffers[0], 40);
 
         internal byte[] Copy(int id) => (byte[])buffers[id].Clone();
 
         internal void Install(int id, byte[] page)
         {
-            if (borrowed != null) throw new InvalidOperationException();
+            if (writable) throw new InvalidOperationException();
             buffers[id] = page;
         }
 
@@ -49,10 +61,10 @@ internal sealed partial class Sdf
 
         byte[] Detach(int id, byte[] page)
         {
-            if (borrowed?.Contains(id) != true) return page;
+            if (!writable || !IsBorrowed(id, page)) return page;
             var copy = (byte[])page.Clone();
             buffers[id] = copy;
-            borrowed.Remove(id);
+            borrowed?.Remove(id);
             return copy;
         }
 
@@ -67,10 +79,10 @@ internal sealed partial class Sdf
         {
             // A pending statement can hold changes that have not reached its
             // encoded image yet. Only pass on its still-immutable buffers.
-            if (source.borrowed != null && !source.borrowed.Contains(id)) return false;
             if (!source.buffers.TryGetValue(id, out var page)) return false;
+            if (source.Writable && !source.IsBorrowed(id, page)) return false;
             buffers.Add(id, page);
-            borrowed?.Add(id);
+            if (writable) (borrowed ??= new()).Add(id);
             return true;
         }
     }
