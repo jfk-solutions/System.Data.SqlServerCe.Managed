@@ -29,6 +29,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Measure managed allocations and process memory in [all four providers](../benchmarks/README.md#memory-comparison). Record the baseline for inserts, reads and commits.
 - [x] Remove unused nonquery tables, use spans for parameter names and bounded stack buffers for short records, and pack index keys from stable list storage.
 - [x] [Compare dense integer batch keys and reused projection arrays](../benchmarks/README.md#integer-batch-comparison) on one million sequential inserts.
+- [x] Measure live managed bytes before a million-row commit and allocations during immediate point writes. Exercise packed inserts, sorted integer indexes and directory changes under a live reader.
 - [ ] Profile retained memory in large transactions with random keys, cached pages, rollback state and commit retries.
 - [ ] Measure parsing, binding, projection, joins, grouping, windows, schema changes and change tracking. Include reader and cursor allocations.
 - [ ] Compare scalar and SIMD paths for page checksums, key comparisons, encrypted pages and large values on x86 and ARM64. Test tails and unaligned inputs.

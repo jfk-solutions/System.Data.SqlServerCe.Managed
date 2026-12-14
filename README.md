@@ -426,6 +426,8 @@ Median times at one million rows on Windows ARM64 under x86 emulation, revision 
 | Update one row and commit | 48.51 ms | 2.08 ms | 2.21 ms | 2.41 ms |
 | Delete one row and commit | 47.18 ms | 1.75 ms | 1.73 ms | 1.36 ms |
 
+The [transaction comparison](benchmarks/README.md#transaction-memory-and-point-commits) at `9eb77f5` measured 36.29 MiB of live managed growth before a million-row commit and a 124.09 MiB private process peak. Single-row updates and deletes allocated fewer bytes on the calling thread. Immediate commit times varied across experiments.
+
 In the earlier memory run at `374925b` the managed provider allocated 878.37 MiB on the calling thread. Its process reached 210.42 MiB of observed private memory. A separate [native ARM64 comparison](benchmarks/README.md#managed-allocation-comparison) measured a 70.9% reduction in calling-thread allocations after optimizing the insert path.
 
 A [separate comparison on fresh copies](benchmarks/README.md#opening-and-committing-on-a-fresh-copy) runs the update before any queries. The table above measures both writes after scans and lookups.

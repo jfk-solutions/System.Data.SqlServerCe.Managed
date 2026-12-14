@@ -56,7 +56,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>
 <h2>SQL Server Compact vs. SQLite</h2>
-<p>Measured 14 December 2026 on Windows ARM64 under x86 emulation. Each chart shows the median of three runs. Timings use the latest comparison. Memory figures come from an earlier build.</p>
+<p>Measured 14 December 2026 on Windows ARM64 under x86 emulation. Each chart shows the median of three runs. The charts use separate timing and memory runs. A newer managed transaction test follows below.</p>
 <div class="chart-tools">
 <label for="metric">Measure
 <select id="metric" disabled>
@@ -76,6 +76,11 @@ dotnet run --project tests -c Release</code></pre></div>
 </div>
 <div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
 <p id="time-note">Updates and deletes include immediate commit after the read workloads. SQL CE Managed stages and verifies the entire replacement file.</p>
+<details><summary>Transaction memory · one million rows</summary>
+<p>With sequential integer keys, estimated live .NET memory growth before commit fell from 51.60 to 36.29 MiB. Observed peak private memory fell from 167.18 to 124.09 MiB and insert time from 2.53 to 2.26 seconds.</p>
+<p>Using identical file copies, a single update allocated 93% fewer bytes on the calling thread and a delete allocated 80% fewer. Commit times varied between experiments. The default writer still stages the full file.</p>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#transaction-memory-and-point-commits">Before and after measurements ↗</a></div>
+</details>
 <details><summary>Open and commit on fresh copies · one million rows</summary>
 <p>When the update was the first SQL operation on a fresh copy, median open times were 30.12 ms for Managed and 30.08 ms for Microsoft CE. The first update took 57.16 and 558.30 ms respectively. The following delete took 55.04 and 1.65 ms. Each median covers nine runs.</p>
 <p>In a separate 36-run comparison, overlapping checks reduced managed open time from 34.96 to 28.73 ms, update from 48.76 to 43.82 ms and delete from 48.78 to 42.45 ms.</p>

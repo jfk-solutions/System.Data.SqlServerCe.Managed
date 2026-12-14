@@ -15,7 +15,7 @@ public static partial class Program
 #if !NATIVE
     static bool shadow;
 #endif
-    static bool allocations, retained;
+    static bool allocations, retained = false;
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
     static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
@@ -229,6 +229,20 @@ public static partial class Program
             Array.Resize(ref args, args.Length - 1);
         }
 #endif
+        if (args.Length == 4 && args[3] == "--create-commit-seed")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (!Ce || rows < 9 || File.Exists(args[2])) throw new ArgumentException("Expected a new CE file and at least nine rows.");
+            Run(args[2], seedOnly: true);
+            return;
+        }
+        if (args.Length == 5 && args[3] == "--commits-from")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (!Ce || rows < 9) throw new ArgumentException("Expected a CE seed with at least nine rows.");
+            MeasureCommits(args[2], args[4]);
+            return;
+        }
         if (args.Length == 4 && args[3] == "--commits")
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);

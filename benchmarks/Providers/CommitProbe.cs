@@ -6,14 +6,15 @@ using System.IO;
 
 public static partial class Program
 {
-    static void MeasureCommits(string directory)
+    static void MeasureCommits(string directory, string input = null)
     {
         Directory.CreateDirectory(directory);
         string seed = Path.Combine(directory, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
         string path = seed + ".copy" + Path.GetExtension(seed);
         try
         {
-            Run(seed, seedOnly: true);
+            if (input == null) Run(seed, seedOnly: true);
+            else File.Copy(input, seed);
             Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
             allocations = true;
             for (run = 0; run <= 9; run++)

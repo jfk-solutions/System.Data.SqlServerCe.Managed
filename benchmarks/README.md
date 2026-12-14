@@ -25,6 +25,50 @@ Each timer starts after opening and includes cursor disposal and closing the las
 
 This is a local diagnostic. Runtime, architecture, emulation, caching, storage and default durability all affect results. It does not establish a hardware-independent performance ratio.
 
+## Transaction memory and point commits
+
+Compare `1efcb9e` with `9eb77f5` using the benchmark client from the latter revision. The measurements use .NET 10.0.15 x86 on Windows ARM64. Each command runs in a separate process.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-x86
+$exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
+foreach ($mode in '--retained', '--allocations', '--memory', '--commits') {
+    & $exe Managed 1000000 $env:TEMP $mode
+}
+```
+
+[One million inserts](transaction-memory-x86.csv) used sequential primary keys in one transaction. Each median covers three fresh files after a 5,000-row warm-up. The newer build ran first. CSV rows pair observations by run number across separate processes.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Estimated live managed growth before commit | 51.60 MiB | 36.29 MiB |
+| Calling thread allocated through close | 768.59 MiB | 744.09 MiB |
+| Highest private process memory observed | 167.18 MiB | 124.09 MiB |
+| Highest working set observed | 242.36 MiB | 199.18 MiB |
+| Insert including commit and close | 2,527.91 ms | 2,260.20 ms |
+
+The retained mode uses the difference between two `GC.GetTotalMemory(true)` estimates, after beginning the transaction and after disposing the insert command before commit. This includes other live managed objects in the process. The allocation mode reports elapsed time and cumulative calling-thread allocations without forcing collection. The [memory probe](#memory-comparison) samples process peaks separately. The [storage notes](../docs/storage.md#large-writes-and-unchanged-payloads) describe the block layout and ordered index conditions.
+
+
+Each point comparison uses four series of nine measured copies per build. The update runs immediately after open and the delete follows it. Both include immediate commit. A is the earlier build and B the newer build.
+
+| Seed | Operation | Before (KiB allocated) | After (KiB allocated) | Before (ms) | After (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Generated per series](directory-commits-x86.csv) | Update | 1,016.71 | 72.77 | 49.45 | 56.20 |
+| Generated per series | Delete | 1,181.52 | 237.61 | 49.90 | 55.77 |
+| [Identical seed](identical-commits-x86.csv) | Update | 1,017.35 | 73.40 | 59.65 | 58.51 |
+| Identical seed | Delete | 1,182.19 | 238.27 | 57.81 | 57.10 |
+
+The first experiment ran A B B A B A A B. The second ran B A A B A B B A using the same client location and copies of a single SDF. Each series starts a new process. Calling-thread allocations fell consistently. Timings increased in the first experiment and differed by less than 2% in the second. There is no consistent improvement in immediate commit latency. The default writer still stages, flushes and checks a full file.
+
+Create the synthetic seed once. Use the same input for each tested assembly. The diagnostic only changes disposable copies.
+
+```powershell
+$seed = Join-Path $env:TEMP ("entries-" + [guid]::NewGuid() + ".sdf")
+& $exe Managed 1000000 $seed --create-commit-seed
+& $exe Managed 1000000 $env:TEMP --commits-from $seed
+```
+
 ## Immediate commit costs
 
 Run the managed diagnostic with .NET 10. The final directory argument selects a scratch directory for the seed and its copies. For all four providers, use the [Windows comparison setup](#four-provider-sql-comparison) and the PowerShell command below.
