@@ -1,0 +1,68 @@
+name: Publish NuGet package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/interop.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Pack and test the release version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          $version = $env:RELEASE_TAG -creplace '^v', ''
+          if ($version -cnotmatch '\A\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z' -or
+              ![semver]::TryParse($version, [ref]$null)) {
+            throw 'Expected a semantic version such as 1.2.3 or v1.2.3-preview.1.'
+          }
+          if ($env:PRERELEASE -eq 'true' -and !$version.Contains('-')) {
+            throw 'A prerelease needs a version suffix.'
+          }
+          dotnet pack src/System.Data.SqlServerCe.csproj -c Release -o packages -warnaserror "-p:Version=$version" -p:ContinuousIntegrationBuild=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tests/VerifyPackage.ps1 -PackagePath "packages/System.Data.SqlServerCe.Managed.$version.nupkg" -ExpectedVersion $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Log in to NuGet with OIDC
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: jogibear9988
+      - name: Publish the tested package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push packages/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

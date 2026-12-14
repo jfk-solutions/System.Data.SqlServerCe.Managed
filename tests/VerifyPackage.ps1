@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([string]$AdditionalHost, [string]$PackagePath)
+param([string]$AdditionalHost, [string]$PackagePath, [string]$ExpectedVersion)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath("$PSScriptRoot/..")
 $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
@@ -37,6 +37,10 @@ try {
         if ($spec.package.metadata.id -cne $id -or $spec.GetElementsByTagName('dependency').Count) {
             throw "Unexpected package identity or dependencies."
         }
+        $version = $spec.package.metadata.version
+        if ($ExpectedVersion -and $version -cne $ExpectedVersion) {
+            throw "Expected package version $ExpectedVersion, found $version."
+        }
         $license = $spec.package.metadata.license
         if ($license.type -cne 'expression' -or $license.InnerText -cne 'MIT') {
             throw "Expected an MIT license expression."
@@ -52,6 +56,9 @@ try {
             try {
                 $flags = $pe.PEHeaders.CorHeader.Flags
                 $meta = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+                if ($meta.GetAssemblyDefinition().Version -ne [version]'4.0.0.0') {
+                    throw "The assembly version must remain 4.0.0.0."
+                }
                 $imports = [System.Reflection.Metadata.Ecma335.MetadataReaderExtensions]::GetTableRowCount(
                     $meta, [System.Reflection.Metadata.Ecma335.TableIndex]::ImplMap)
                 if (!$flags.HasFlag([System.Reflection.PortableExecutable.CorFlags]::ILOnly) -or
@@ -67,6 +74,12 @@ try {
 
     Copy-Item -LiteralPath "$root/samples/PackageClient/PackageClient.csproj", "$root/samples/PackageClient/Program.cs" -Destination $client
     $project = Join-Path $client 'PackageClient.csproj'
+    if ($PackagePath) {
+        # Only the temporary client should follow the release tag.
+        [xml]$sample = Get-Content -Raw -LiteralPath $project
+        $sample.Project.ItemGroup.PackageReference.Version = "[$version]"
+        $sample.Save($project)
+    }
     Invoke-DotnetChecked restore $project --source $feed --packages "$work/packages"
     foreach ($tfm in 'net8.0', 'net10.0') {
         Invoke-DotnetChecked run --project $project --no-restore -c Release -f $tfm

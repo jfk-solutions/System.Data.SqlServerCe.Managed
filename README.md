@@ -22,6 +22,12 @@ dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 
 Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.5`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
 
+## Release automation
+
+Publishing a GitHub release runs the [release workflow](.github/workflows/release.yml). Tags such as `1.2.3` and `v1.2.3-preview.1` set the NuGet version. Use a prerelease suffix for a GitHub prerelease. The assembly version stays at `4.0.0.0`. The workflow runs the interoperability matrix, verifies the packaged client on .NET 8 and 10 and uploads the tested package as a workflow artifact. Only the publish job can request a short-lived NuGet credential.
+
+Before the first release, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) on NuGet.org for user `jogibear9988`, owner `jfk-solutions`, repository `System.Data.SqlServerCe.Managed` and workflow `release.yml`. Leave the environment empty. Confirm package ID availability before publishing.
+
 ## Source layout
 
 The [SDK project](src/System.Data.SqlServerCe.csproj) builds one assembly. All folders retain the same namespace.
