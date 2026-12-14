@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Locale-specific parsing and implicit conversion of fractional numeric days remain incomplete. For example, the reference converts -0.25 to a time of 17:59:59.997 while the managed provider returns 18:00:00.000.
+Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Numeric literals use the 1900 epoch. Both engines convert -0.25 to 1899-12-31 17:59:59.997. Tests also compare integer and decimal range checks. Direct parameters use the inferred argument type, so passing a Double as a date raises InvalidCastException. Locale-specific parsing and high-scale numeric inputs still need work. For example, CE 4 converts 0.500000000 to 11:59:59.997 while the managed provider returns noon.
 
 Transactional table-direct readers follow staged inserts and deletes during navigation. A shared test compares row order, SingleRow seeks, deletion after a successful seek, the HRESULT raised by the getter, subsequent navigation and rollback.
 

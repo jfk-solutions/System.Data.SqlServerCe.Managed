@@ -36,6 +36,8 @@ internal sealed partial class Statement
         string message = code switch
         {
             25905 => "There was a syntax error in the date format. [ Expression =  ]",
+            25925 => "An overflow might have occurred while converting numeric to datetime.",
+            25933 => "An overflow occurred while converting to datetime.",
             25941 => "The specified millisecond in the time datepart is not valid. [ String =  ]",
             _ => "There was an error in a part of the date format. [ Expression (if known) =  ]"
         };
@@ -67,7 +69,23 @@ internal sealed partial class Statement
             if (date.Year < 1753) throw InvalidDate();
             return new SqlDateTime(date);
         }
-        return new SqlDateTime(new DateTime(1900, 1, 1).AddDays(Convert.ToDouble(value, CultureInfo.InvariantCulture)));
+        double days = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+        if (value is decimal or double or float)
+        {
+            if (!(days >= SqlDateTime.MinValue.DayTicks && days < SqlDateTime.MaxValue.DayTicks + 1))
+                throw InvalidDate(25925);
+            // CE scales the fraction to the last representable tick of the day.
+            // Floor keeps the fraction positive for dates before the 1900 epoch.
+            double whole = Math.Floor(days);
+            int ticks = (int)Math.Round((days - whole) * SqlDateTime.MaxValue.TimeTicks, MidpointRounding.AwayFromZero);
+            return new SqlDateTime((int)whole, ticks);
+        }
+        // Integer conversion distinguishes dates before year 100 from dates
+        // inside the calendar range but below the datetime minimum.
+        if (days < -657434 || days > SqlDateTime.MaxValue.DayTicks) throw ArithmeticError();
+        // The minimum check uses the OLE Automation epoch, two days earlier.
+        if (days < -53688) throw InvalidDate(25933);
+        return new SqlDateTime((int)days, 0);
     }
 
     static int Part(DateUnit unit, DateTime date) => unit switch
@@ -136,6 +154,17 @@ internal sealed partial class Statement
         {
             var c = operands[i].Column;
             bool number = op == "DATEADD" && i == 0;
+            if (operands[i].Parameter)
+            {
+                // A direct parameter is bound to the inferred argument type
+                // before execution, even when the query returns no rows.
+                object value = operands[i].Read([]);
+                if (value is not DBNull)
+                    value = number ? (object)Convert.ToInt32(value, CultureInfo.CurrentCulture)
+                        : Convert.ToDateTime(value, CultureInfo.CurrentCulture);
+                operands[i] = new(new("", number ? CeType.Int : CeType.DateTime, number ? 4 : 8, 0, true), _ => value);
+                continue;
+            }
             if (c.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Numeric
                 or CeType.Real or CeType.Float or CeType.Money || !number && (c.Code is CeType.DateTime or CeType.NVarChar
                 or CeType.NChar || c.Code == CeType.VarBinary && c.Size == 0)) continue;

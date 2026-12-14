@@ -48,6 +48,31 @@ public static class ScalarTests
         Row(q, "SELECT DATEADD(month,1,'20240131'),DATEADD(yy,1,'2024-02-29'),DATEADD(q,1,'2024-01-31')," +
             "DATEADD(dw,1,'2024-01-05'),DATEADD(d,-1.9,0)", new DateTime(2024,2,29), new DateTime(2025,2,28),
             new DateTime(2024,4,30), new DateTime(2024,1,6), new DateTime(1899,12,31));
+        Row(q, "SELECT DATEADD(day,0,-0.25),DATEADD(day,0,0.75),DATEADD(day,0,-1.25),DATEADD(day,0,-0.5)," +
+            "DATEPART(hour,0.75),DATEDIFF(second,0,0.75),DATENAME(day,-0.25)",
+            new DateTime(1899,12,31,17,59,59,997), new DateTime(1900,1,1,17,59,59,997),
+            new DateTime(1899,12,30,17,59,59,997), new DateTime(1899,12,31,12,0,0), 17, 64799, "31");
+        Row(q, "SELECT DATEADD(d,0,-53690.0),DATEADD(d,0,-53688),DATEADD(d,0,2958463),DATEADD(d,0,0.99999999),DATEADD(d,0,0.00000002)",
+            new DateTime(1753,1,1), new DateTime(1753,1,3), new DateTime(9999,12,31), new DateTime(1900,1,1,23,59,59,997),
+            new DateTime(1900,1,1,0,0,0,3));
+        DateError(q, "DATEPART(year,-657435)", 25901, -2147467259, "", 0);
+        DateError(q, "DATEPART(year,-657434)", 25933, -2147467259, "", 0);
+        DateError(q, "DATEPART(year,-53689)", 25933, -2147467259, "", 0);
+        DateError(q, "DATEPART(year,-53690.1)", 25925, -2147467259, "", 0);
+        DateError(q, "DATEPART(year,2958464.0)", 25925, -2147467259, "", 0);
+        DateError(q, "DATEPART(year,2958464)", 25901, -2147467259, "", 0);
+        q.Parameters.AddWithValue("@days", -0.25d);
+        q.CommandText = "SELECT DATEADD(day,0,@days)";
+        try { q.ExecuteScalar(); throw new Exception("Accepted a numeric datetime parameter"); }
+        catch (InvalidCastException) { }
+        q.Parameters.Clear();
+        q.Parameters.AddWithValue("@days", 1.9d);
+        q.Parameters.AddWithValue("@stamp", "2024-01-02");
+        Row(q, "SELECT DATEADD(day,@days,@stamp)", new DateTime(2024,1,4));
+        q.Parameters.Clear();
+        q.Parameters.AddWithValue("@days", DBNull.Value);
+        Row(q, "SELECT DATEADD(day,@days,0)", DBNull.Value);
+        q.Parameters.Clear();
         Row(q, "SELECT DATEADD(ms,-5,0),DATEADD(ms,5,'2024-01-01 10:00:00.003'),DATEDIFF(ms,0,DATEADD(ms,7,0))," +
             "DATEDIFF(ms,'2024-01-01 23:59:59.997','2024-01-02')", new DateTime(1899,12,31,23,59,59,993),
             new DateTime(2024,1,1,10,0,0,10), 6, 4);
