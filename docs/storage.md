@@ -10,6 +10,10 @@ INSERT INTO Items VALUES(5,N'Grüße',NULL,NULL)
 
 The active root map lives at the physical address in header offset 44. Each map packs three 20-bit addresses in eight bytes. Old physical copies remain in the file after commits. Scanning every physical page would expose stale data. The reader resolves logical page IDs through both maps and checks each active page's tag and checksum.
 
+For a single-page DELETE using a unique lookup, the writer prepares changes to every index before editing the heap. It decrements subtree counts on the path to each leaf and removes the matching row pointer. When the following key still has a valid prefix, the writer shifts encoded entries and their offsets without recompressing them. Otherwise it repacks the leaf. Separator changes, empty leaves and spanning records use the full writer.
+
+The heap slot becomes 0x01000000. The high 12 bits at offset 16 accumulate freed bytes. The low 12 bits at offset 20 exclude trailing unused slots. Neighboring slots retain their positions. The table row count at offset 388 decreases by one. As in CE 4, discarded bytes may remain in free space.
+
 For an eligible UPDATE, the unique index supplies a logical page and slot. The writer rechecks the full predicate and evaluates assignments against the original row. It encodes the replacement once and compares every old and new encoded index key. When all keys match and the page holds a dense sequence of complete records with enough free space, the writer shifts the trailing records within that page and adjusts their slot offsets. Page IDs and slot numbers stay fixed. Shrinking a row clears the released bytes. The writer recalculates the checksum and encrypts the changed page where required.
 
 A key change, fragmented layout, spanning record or insufficient room triggers the normal repack using the already evaluated replacement. Long columns, foreign key relationships and change tracking use the full write path from the start. Each statement still works on a private copy and commits still publish a complete file image.

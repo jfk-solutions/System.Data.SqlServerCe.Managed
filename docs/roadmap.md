@@ -86,6 +86,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare TOP parameters and OFFSET/FETCH with ordered groups, DISTINCT, IN subqueries, writable result sets and invalid row counts.
 - [x] Compare scalar projections with and without FROM, text functions, nullable filters in UPDATE and DELETE, sorting and mixed writable cursors.
 - [x] Compare hexadecimal literals, reverse binary conversions, substring, concatenation, defaults, writes and trailing-zero comparisons with CE 4.
+- [x] Delete single rows through unique indexes, preserve neighboring slots and verify reinsertion with CE 4.
+- [ ] Compare table root counters and page headers across matched CE 4 and managed write sequences.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.

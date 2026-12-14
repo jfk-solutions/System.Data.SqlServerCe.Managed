@@ -477,7 +477,7 @@ internal sealed partial class Statement
         bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
         var heap = batch || copy ? db.InsertTable(tableName) :
-            verb == "INSERT" ? connection.AutoInsertTable(db, tableName) : db.Table(tableName, true, pointUpdate: verb == "UPDATE");
+            verb == "INSERT" ? connection.AutoInsertTable(db, tableName) : db.Table(tableName, true, pointWrite: verb is "UPDATE" or "DELETE");
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -588,9 +588,10 @@ internal sealed partial class Statement
             }
             if (lookup != null)
             {
-                var hit = db.ScanIndex(heap, lookup, false).SingleOrDefault();
+                var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
                 if (hit.Values == null || !matches(hit.Values)) return (new DataTable(), 0);
-                db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values));
+                if (verb == "DELETE") db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
+                else db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values));
                 connection.Apply(db);
                 return (new DataTable(), 1);
             }

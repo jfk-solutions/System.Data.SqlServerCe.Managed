@@ -97,6 +97,15 @@ public class Workload
                     tx.Commit(CommitMode.Immediate);
                 }
             });
+            Measure("DeleteTransaction", 10, delegate {
+                using (var tx = db.BeginTransaction())
+                using (var q = new SqlCeCommand("DELETE FROM Entries WHERE Id=@id", db, tx))
+                {
+                    var p = q.Parameters.Add("@id", SqlDbType.Int);
+                    for (int i = 1001; i <= 1010; i++) { p.Value = i; Check(q.ExecuteNonQuery() == 1); }
+                    tx.Commit(CommitMode.Immediate);
+                }
+            });
             if (managed)
             {
                 AppContext.SetSwitch(Batch, true);
@@ -109,7 +118,9 @@ public class Workload
             db.Open();
             using (var q = new SqlCeCommand("SELECT COUNT(*) FROM Entries", db))
             {
-                Check((int)q.ExecuteScalar() == Rows + (managed ? 4020 : 2020));
+                Check((int)q.ExecuteScalar() == Rows + (managed ? 4010 : 2010));
+                q.CommandText = "SELECT COUNT(*) FROM Entries WHERE Id BETWEEN 1001 AND 1010";
+                Check((int)q.ExecuteScalar() == 0);
                 q.CommandText = "SELECT COUNT(*) FROM Entries WHERE Payload='Changed'";
                 Check((int)q.ExecuteScalar() == 10);
             }

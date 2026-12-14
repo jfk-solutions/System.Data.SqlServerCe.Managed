@@ -43,6 +43,11 @@ public static class IndexedUpdateTests
 
     public static void Check(string path, bool encrypted, bool changed)
     {
+        CheckRows(path, encrypted, changed, null);
+    }
+
+    public static void CheckRows(string path, bool encrypted, bool changed, bool? restored)
+    {
         string cs = Connection(path, encrypted);
         using (var engine = new SqlCeEngine(cs))
             if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Point update broke index.");
@@ -54,13 +59,33 @@ public static class IndexedUpdateTests
             {
                 for (int i = 1999; i >= 0; i--)
                 {
-                    string label = i == 1001 ? (changed ? "native" : "short") : i == 1002 ? new string('Q', 78) : Text(i);
+                    if (restored == false && (i == 1001 || i == 1002)) continue;
+                    string label = restored.HasValue ? Text(i) : i == 1001 ? (changed ? "native" : "short") : i == 1002 ? new string('Q', 78) : Text(i);
                     if (!reader.Read() || reader.GetInt32(0) != i || reader.GetInt64(1) != 9000000000L + i ||
                         reader.GetString(2) != label) throw new Exception("Unexpected row " + i);
                 }
                 if (reader.Read()) throw new Exception("Extra row after update.");
             }
         }
+    }
+
+    public static void RestoreDeleted(string path, bool encrypted)
+    {
+        CheckRows(path, encrypted, false, false);
+        using (var db = new SqlCeConnection(Connection(path, encrypted)))
+        using (var q = new SqlCeCommand("INSERT INTO Entries VALUES (@id,@code,@text)", db))
+        {
+            db.Open();
+            for (int i = 1001; i <= 1002; i++)
+            {
+                q.Parameters.Clear();
+                q.Parameters.AddWithValue("@id", i);
+                q.Parameters.AddWithValue("@code", 9000000000L + i);
+                q.Parameters.AddWithValue("@text", Text(i));
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Could not reinsert deleted key.");
+            }
+        }
+        CheckRows(path, encrypted, false, true);
     }
 
     public static void Change(string path, bool encrypted)

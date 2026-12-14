@@ -15,6 +15,8 @@ Add-Type -Path "$PSScriptRoot/NullRangeTests.cs" -ReferencedAssemblies @(
 [NullRangeTests]::Run("$Database.nullrange.sdf")
 Add-Type -Path "$PSScriptRoot/IndexedUpdateTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[IndexedUpdateTests]::RestoreDeleted("$Database.deletes.sdf", $false)
+[IndexedUpdateTests]::RestoreDeleted("$Database.deletes-encrypted.sdf", $true)
 [IndexedUpdateTests]::Change("$Database.updates.sdf", $false)
 [IndexedUpdateTests]::Change("$Database.updates-encrypted.sdf", $true)
 Write-Output 'Native verification, ordered scan and write after indexed updates passed.'

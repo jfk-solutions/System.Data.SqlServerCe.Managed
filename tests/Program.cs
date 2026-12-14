@@ -26,6 +26,10 @@ if (args is not ["--after-native", _])
     AppendRowTests.Run();
     foreach (bool encrypted in new[] { false, true })
     {
+        string deletePath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") :
+            args[0] + (encrypted ? ".deletes-encrypted.sdf" : ".deletes.sdf");
+        try { PointDeleteTests.Run(deletePath, encrypted); }
+        finally { if (args.Length == 0) File.Delete(deletePath); }
         string updatePath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") :
             args[0] + (encrypted ? ".updates-encrypted.sdf" : ".updates.sdf");
         try { PointWriteTests.Run(updatePath, encrypted); }
@@ -56,6 +60,8 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    IndexedUpdateTests.CheckRows(nativePath + ".deletes.sdf", false, false, true);
+    IndexedUpdateTests.CheckRows(nativePath + ".deletes-encrypted.sdf", true, false, true);
     IndexedUpdateTests.Check(nativePath + ".updates.sdf", false, true);
     IndexedUpdateTests.Check(nativePath + ".updates-encrypted.sdf", true, true);
     LongKeyTests.Check(nativePath + ".long-native.sdf");
