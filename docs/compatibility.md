@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Catalog and user indexes now use prefix compression on both leaf and branch pages. A Windows round trip covers a 241-column table with long identifiers, transactional CREATE and DROP, and indexed seeks over 20 groups of four identical text keys. The index depth limit remains one branch level above leaves.
+
 Windows process tests terminate a writer before commit, during a blocked rename and after an acknowledged immediate commit. The tests verify the encrypted database and check the exact rows after reopening. A changed temporary image now raises DBConcurrencyException before replacement. These tests do not simulate power loss or guarantee atomicity against competing path changes.
 
 In-place commits and engine rewrites now transfer Windows file access rules to the staged image. Local Windows tests verify a protected DACL across database writes and engine operations and a permission change during a blocked commit. Unix mode tests for new databases, copies and replacements await Linux and macOS execution. These changes are subsequent to preview 4.

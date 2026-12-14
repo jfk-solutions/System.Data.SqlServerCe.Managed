@@ -423,10 +423,13 @@ internal sealed partial class Sdf
         {
             if (definition is { Unique: true } && previous != null && previous.AsSpan().SequenceEqual(entry.Key))
                 throw SqlCeException.Duplicate(definition.Table, definition.Name);
+            int prefix = SharedPrefix(previous, entry.Key);
+            int required = entry.Key.Length + 6 - prefix + PrefixSize(prefix);
             previous = entry.Key;
-            int required = entry.Key.Length + 6;
             if (required > available)
             {
+                required = entry.Key.Length + 6;
+                if (required > Size - 34) throw new NotSupportedException("Index key exceeds page capacity.");
                 groups.Add(new());
                 available = Size - 34;
             }
@@ -475,24 +478,47 @@ internal sealed partial class Sdf
             separators.Add((first.Pointer, key));
         }
         WriteInt32LittleEndian(index.AsSpan(16), owner | Id(0) << 12);
-        PackIndex(index, separators, 0, 0);
+        PackIndex(index, separators, 0, 0, branch: true);
         WriteInt32LittleEndian(index.AsSpan(28), groups[0].Count);
     }
 
-    static void PackIndex(byte[] index, List<(int Pointer, byte[] Key)> entries, int previous, int next)
+    static int SharedPrefix(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> key)
+    {
+        int length = previous.CommonPrefixLength(key);
+        return length >= 2 ? length : 0;
+    }
+
+    static int PrefixSize(int length) => length == 0 ? 0 : length < 128 ? 1 : 2;
+
+    static void PackIndex(byte[] index, List<(int Pointer, byte[] Key)> entries, int previous, int next, bool branch = false)
     {
         Array.Clear(index, 20, Size - 20);
         WriteInt32LittleEndian(index.AsSpan(20), next << 12);
         WriteInt32LittleEndian(index.AsSpan(24), entries.Count | previous << 12);
         int cursor = 32, slot = Size - 2;
+        ReadOnlySpan<byte> prior = default;
+        int header = branch ? 8 : 0;
         foreach (var entry in entries)
         {
-            slot -= 2;
-            if (cursor + 4 + entry.Key.Length > Size - 2 * (entries.Count + 1))
+            // Branch child counts and page IDs are never part of the shared prefix.
+            ReadOnlySpan<byte> key = entry.Key.AsSpan(header);
+            int prefix = SharedPrefix(prior, key);
+            prior = key;
+            if (cursor + 4 + header + PrefixSize(prefix) + key.Length - prefix > Size - 2 * (entries.Count + 1))
                 throw new NotSupportedException("Index requires an additional branch level.");
             WriteInt32LittleEndian(index.AsSpan(cursor), entry.Pointer);
-            entry.Key.CopyTo(index, cursor + 4);
-            cursor += 4 + entry.Key.Length;
+            cursor += 4;
+            entry.Key.AsSpan(0, header).CopyTo(index.AsSpan(cursor));
+            cursor += header;
+            if (prefix != 0)
+            {
+                index[slot] |= 1;
+                if (prefix >= 128) index[cursor++] = (byte)(128 | (prefix >> 8));
+                index[cursor++] = (byte)prefix;
+            }
+            key[prefix..].CopyTo(index.AsSpan(cursor));
+            cursor += key.Length - prefix;
+            slot -= 2;
             WriteUInt16LittleEndian(index.AsSpan(slot), (ushort)((cursor - 32) << 4));
         }
     }

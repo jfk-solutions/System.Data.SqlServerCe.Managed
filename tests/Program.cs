@@ -42,6 +42,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    CatalogPrefixTests.Verify(nativePath + ".prefix.sdf");
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
@@ -185,6 +186,10 @@ try
     if (args.Length == 0) ReferenceActionTests.Exercise(references, 2);
 }
 finally { if (args.Length == 0) File.Delete(references); }
+
+string prefixPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".prefix.sdf";
+try { CatalogPrefixTests.Create(prefixPath); }
+finally { if (args.Length == 0) File.Delete(prefixPath); }
 
 string copied = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".copy.sdf";
 try { InsertSelectTests.Create(copied); }

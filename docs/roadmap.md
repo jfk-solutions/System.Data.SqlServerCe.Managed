@@ -31,6 +31,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Repack multi-page catalogs, split a root into linked leaves, check native ordered scans and seek across page boundaries.
 - [x] Read two-byte catalog prefix lengths and verify indexed punctuation keys with native queries and uniqueness checks.
 - [x] Drop tables with owned pages, verify rollback and reject drops that would break references.
+- [x] Compress common key prefixes on leaf and branch pages. Verify wide catalogs and duplicate seeks with CE 4.
 - [ ] Allocate and release pages and extents, grow maps, maintain free space, split and merge indexes.
 - [x] Create an empty, unencrypted CE 4 database and verify native DDL and DML on it.
 - [x] Create simple tables transactionally, extend a native catalog and verify that the native provider can add a third table to a managed catalog.

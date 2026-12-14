@@ -96,6 +96,8 @@ CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result
 
 ## Catalog compression and text keys
 
+The writer computes each leaf entry's size from the previous key on that page. It restarts with a full key when a split moves an entry to a new page. Bit zero of the starting slot marks a compressed key. The encoded prefix length follows the row pointer and, on branch pages, the child count and child page ID. Only the key bytes participate in compression. Equal keys can share all key bytes while retaining separate row pointers.
+
 Compressed.sdf was created with CE 4 on Windows. The table name consists of Example followed by 94 lowercase t characters. Its 25 nullable int columns are named Field1 through Field25. Consecutive index entries share more than 127 leading bytes. When the prefix length has its high bit set, use its remaining seven bits as the high part and consume one more byte for the low part.
 
 To measure printable ASCII weights, insert each character between two letters into an indexed NVARCHAR column with a leading integer key identifying the character code. The tests check lookup and duplicate rejection in a native composite index after managed writes. Other character sets and locale-specific comparisons still need separate testing.
