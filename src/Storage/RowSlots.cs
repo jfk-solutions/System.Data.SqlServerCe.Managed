@@ -93,21 +93,23 @@ internal sealed class FileVersion(PageImage original, ImmutableDictionary<string
 
     // Stage and verify the full image without cloning it for a handful of
     // replacements. Bound the number of I/O requests for denser versions.
+    // Consume each segment before advancing. Publication reuses its buffers.
     internal IEnumerable<ReadOnlyMemory<byte>> Segments()
     {
+        var scan = Base.Cache is { Active: true } cache ? new ExtentCache.Scan(cache) : null;
         if (Pages.Count is 0 or > 64 || Volatile.Read(ref materialized) != null)
         {
-            foreach (var segment in Image.Segments(0, (int)(Base.Length / 4096))) yield return segment;
+            foreach (var segment in Image.Segments(0, (int)(Base.Length / 4096), scan)) yield return segment;
             yield break;
         }
         int start = 0;
         foreach (var (offset, page) in Pages.OrderBy(pair => pair.Key))
         {
-            foreach (var segment in Base.Segments(start, offset)) yield return segment;
+            foreach (var segment in Base.Segments(start, offset, scan)) yield return segment;
             yield return page;
             start = offset + 1;
         }
-        foreach (var segment in Base.Segments(start, (int)(Base.Length / 4096))) yield return segment;
+        foreach (var segment in Base.Segments(start, (int)(Base.Length / 4096), scan)) yield return segment;
     }
 
     internal FileVersion Replace(ImmutableDictionary<string, RowSlots> bookmarks, Dictionary<int, byte[]> pages) =>

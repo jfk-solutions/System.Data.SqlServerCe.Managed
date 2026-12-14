@@ -89,14 +89,73 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
             // Never recycle an evicted array. A concurrent reader may still
             // hold a span over it after it leaves the cache.
             var bytes = GC.AllocateUninitializedArray<byte>(PageImage.Extent);
-            file.Position = record.Offset;
-            file.ReadExactly(bytes);
-            Span<byte> digest = stackalloc byte[32];
-            SHA256.HashData(bytes, digest);
-            if (!digest.SequenceEqual(record.Hash))
-                throw new InvalidDataException("Temporary SDF extent changed.");
+            ReadRecord(file, record, bytes);
+            if (!Valid(record, bytes)) throw new InvalidDataException("Temporary SDF extent changed.");
             Remember(record, bytes);
             return bytes;
+        }
+    }
+
+    static void ReadRecord(FileStream file, Record record, byte[] bytes)
+    {
+        file.Position = record.Offset;
+        file.ReadExactly(bytes);
+    }
+
+    static bool Valid(Record record, byte[] bytes)
+    {
+        Span<byte> digest = stackalloc byte[32];
+        SHA256.HashData(bytes, digest);
+        return digest.SequenceEqual(record.Hash);
+    }
+
+    // Publication walks the image several times. Bypass LRU admission so
+    // sequential I/O cannot evict the query working set. Scratch buffers
+    // never enter the cache and are reused only after the consumer advances.
+    internal sealed class Scan(ExtentCache cache)
+    {
+        internal const int Width = 16;
+        readonly byte[][] scratch = new byte[Width][];
+        readonly byte[][] data = new byte[Width][];
+        readonly Record?[] pending = new Record[Width];
+        static readonly ParallelOptions Options = new() { MaxDegreeOfParallelism = 4, TaskScheduler = TaskScheduler.Default };
+
+        internal ReadOnlyMemory<byte> this[int i] => data[i];
+
+        internal void Load(object?[] blocks, int first, int count)
+        {
+            int misses = 0;
+            lock (cache.recent)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var record = (Record)blocks[first + i]!;
+                    if (cache.resident.TryGetValue(record, out var node))
+                    {
+                        data[i] = node.Value.Data;
+                        pending[i] = null;
+                        continue;
+                    }
+                    data[i] = scratch[i] ??= GC.AllocateUninitializedArray<byte>(PageImage.Extent);
+                    ReadRecord(cache.storage!, record, data[i]);
+                    pending[i] = record;
+                    misses++;
+                }
+            }
+
+            // Hash only private bytes outside the file lock. No worker
+            // accesses the connection or a shared stream.
+            int invalid = 0;
+            void Verify(int i)
+            {
+                if (pending[i] is { } record && !Valid(record, data[i]))
+                    Interlocked.Exchange(ref invalid, 1);
+            }
+            if (misses >= 4 && Environment.ProcessorCount > 1)
+                Parallel.For(0, count, Options, Verify);
+            else
+                for (int i = 0; i < count; i++) Verify(i);
+            if (invalid != 0) throw new InvalidDataException("Temporary SDF extent changed.");
         }
     }
 

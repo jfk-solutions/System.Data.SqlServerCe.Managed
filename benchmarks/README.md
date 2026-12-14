@@ -85,6 +85,12 @@ These [separate measurements](../docs/cache-x86.csv) used provider revision `bee
 
 The larger cache can hold the encoded snapshot for this table. With a smaller budget, staging and checking a complete file can reload the same extents from temporary storage several times. The trade-off is additional memory per open database. A larger table can exceed either budget. Neither setting changes the SDF format or skips commit checks.
 
+### Publication with a spilled snapshot
+
+The [before and after measurements](publication-x86.csv) repeat the 4096 KiB command above at `7ee6a24` and with batched [publication reads](../docs/storage.md#snapshot-cache). Both used the same Windows ARM64 host, x86 .NET 10.0.15 and one million rows. The median for a single update including commit fell from 659 to 243 ms. A single delete including commit fell from 812 to 369 ms. Each median covers three timed runs after warm-up. The four-provider charts use the earlier revision shown in their test setup.
+
+The cost still depends on the entire file size. Processing several checksums concurrently trades CPU capacity for lower elapsed time. Results may differ on single-core or heavily loaded systems.
+
 ## Four-provider feature checks
 
 Use the same Windows prerequisites and original DLL directory as the SQL comparison. Run the following in PowerShell 7.

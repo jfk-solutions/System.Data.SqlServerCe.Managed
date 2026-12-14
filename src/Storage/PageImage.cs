@@ -194,10 +194,24 @@ internal sealed class PageImage
         return ((byte[])blocks[i]!).AsSpan(Within(physical), Size);
     }
 
-    internal IEnumerable<ReadOnlyMemory<byte>> Segments(int start, int end)
+    // Each segment is valid only until the next MoveNext.
+    internal IEnumerable<ReadOnlyMemory<byte>> Segments(int start, int end, ExtentCache.Scan? scan)
     {
         while (start < end)
         {
+            if (scan != null && start % 16 == 0 && end - start >= 64)
+            {
+                int first = start / 16, n = 0;
+                int limit = Math.Min(ExtentCache.Scan.Width, (end - start) / 16);
+                while (n < limit && blocks[first + n] is ExtentCache.Record) n++;
+                if (n >= 4)
+                {
+                    scan.Load(blocks, first, n);
+                    for (int i = 0; i < n; i++) yield return scan[i];
+                    start += n * 16;
+                    continue;
+                }
+            }
             int count = Math.Min(16 - start % 16, end - start);
             yield return Block(start).AsMemory(Within(start), count * Size);
             start += count;

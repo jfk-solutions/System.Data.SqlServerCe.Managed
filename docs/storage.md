@@ -43,6 +43,8 @@ When the budget is exceeded, the provider stores immutable encoded extents in a 
 
 Use `Temp File Directory` to choose the location. Otherwise the system temporary directory is used. Plan for space for the nonzero extents, extra versions held by readers and a separate staged file when publishing. Old slots become reusable after their last reference is collected. The provider releases the cache on final close. A larger budget can avoid temporary I/O for repeated scans.
 
+When staging or comparing the file, the provider reads runs of four or more complete spilled extents in batches of up to 16. It reuses up to 1 MiB of private scratch space per pass. These reads use resident data when available and avoid filling the query cache with sequential misses. Each reload still checks SHA-256, with up to four workers checking independent buffers. The staged, original and reopened files still undergo complete byte comparisons. [Publication tests](../tests/PublicationTests.cs) cover inactive extents across multiple batches and, on Windows, changes to the middle and end of the staged file.
+
 The budget applies to cached encoded extents. Page directories, indexes, query results, decoded values, pending writes and buffers still in use take additional memory. Full rewrites and large transactions can still require substantial working space. The [cache tests](../tests/ExtentCacheTests.cs) use 256 KiB with plain files and both CE 4 encryption modes. They exercise rollback, immediate commit, several heap rewrites, an older reader, verification and shrink. The [large directory test](../tests/VerifyLargeDirectories.ps1) checks retained managed memory separately from cumulative allocations.
 
 ### Large writes and unchanged payloads

@@ -4,7 +4,7 @@ using System.Diagnostics;
 internal static class PublicationTests
 {
     static string Connection(string path) => "Data Source=" + path +
-        ";Password=PublicationSample;Encrypt Database=True;File Access Retry Timeout=15";
+        ";Max Buffer Size=256;Password=PublicationSample;Encrypt Database=True;File Access Retry Timeout=15";
 
     // This entry point runs only in the disposable worker process. The parent
     // terminates it without executing finally blocks or closing the connection.
@@ -69,7 +69,7 @@ internal static class PublicationTests
         throw new Exception("No staged database appeared while publication was blocked.");
     }
 
-    static void ChangedImage(string path)
+    static void ChangedImage(string path, long offset)
     {
         byte[] before = File.ReadAllBytes(path);
         using var worker = Start(path);
@@ -82,10 +82,10 @@ internal static class PublicationTests
                 using var change = WaitForImage(worker, path);
                 if (change.Length <= 128 * 1024 || change.Length % (128 * 1024) == 0)
                     throw new Exception("Expected a partial final comparison block.");
-                change.Position = change.Length - 1;
-                int last = change.ReadByte();
+                change.Position = offset;
+                int original = change.ReadByte();
                 change.Position--;
-                change.WriteByte((byte)(last ^ 1));
+                change.WriteByte((byte)(original ^ 1));
                 change.Flush(true);
             }
             Expect(worker, "rejected");
@@ -169,18 +169,27 @@ internal static class PublicationTests
                 q.CommandText = "INSERT Journal VALUES (2,2)";
                 q.ExecuteNonQuery();
             }
-            // Leave unused extents beyond the active pages to exercise the
-            // last, short comparison block as well as the first full block.
+            // Distinct nonzero inactive extents force multiple batches through
+            // the spill file. The middle and final bytes must both be checked.
+            const int extent = 65536;
+            byte[] tail = new byte[40 * extent];
+            new Random(41).NextBytes(tail);
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
-                file.SetLength(3 * 65536);
+            {
+                file.Position = 3 * extent;
+                file.Write(tail);
+            }
             Interrupt(path, commit: false, block: false);
             Interrupt(path, commit: true, block: false, deferred: true);
             if (OperatingSystem.IsWindows())
             {
-                ChangedImage(path);
+                ChangedImage(path, 24 * extent + 123);
+                ChangedImage(path, 43 * extent - 1);
                 Interrupt(path, commit: true, block: true);
             }
             Interrupt(path, commit: true, block: false);
+            if (!File.ReadAllBytes(path).AsSpan(3 * extent).SequenceEqual(tail))
+                throw new Exception("Publication altered inactive extents.");
         }
         finally
         {
