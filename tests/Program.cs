@@ -43,6 +43,7 @@ if (args is ["--after-native", var nativePath])
     TypedIndexTests.Check(typedCs);
     using (var typed = new SqlCeEngine(typedCs)) typed.Compact(null);
     TypedIndexTests.Check(typedCs);
+    TrackingTests.CheckUpgrade("Data Source=" + nativePath + ".tracking-upgrade-native.sdf");
     TrackingTests.CheckSchema("Data Source=" + nativePath + ".tracking-altered-native.sdf");
     TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.Write("Data Source=" + nativePath + ".tracking.sdf");
@@ -132,6 +133,16 @@ try
     TypedIndexTests.Check(cs);
 }
 finally { if (args.Length == 0) File.Delete(typedFile); }
+
+string trackingUpgrade = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".tracking-upgrade.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyTracking.sdf"), trackingUpgrade);
+try
+{
+    var cs = "Data Source=" + trackingUpgrade;
+    TrackingTests.Upgrade(cs);
+    if (args.Length == 0) TrackingTests.CheckUpgrade(cs);
+}
+finally { if (args.Length == 0) File.Delete(trackingUpgrade); }
 
 string trackingFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".tracking-managed.sdf";
 try

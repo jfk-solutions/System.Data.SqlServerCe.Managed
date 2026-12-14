@@ -671,6 +671,9 @@ Write-Output 'Native foreign key actions passed.'
 Add-Type -Path "$PSScriptRoot/TrackingTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 $trackingCs = "Data Source=$Database.tracking.sdf"
+Copy-Item -LiteralPath "$PSScriptRoot/Fixtures/LegacyTracking.sdf" -Destination "$Database.tracking-upgrade-native.sdf"
+[TrackingTests]::Upgrade("Data Source=$Database.tracking-upgrade-native.sdf")
+[TrackingTests]::CheckUpgrade("Data Source=$Database.tracking-upgrade.sdf")
 [TrackingTests]::Create($trackingCs)
 [TrackingTests]::ChangeSchema("Data Source=$Database.tracking-altered-native.sdf")
 [TrackingTests]::CheckSchema("Data Source=$Database.tracking-managed.sdf.altered.sdf")

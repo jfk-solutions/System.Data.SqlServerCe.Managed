@@ -4,12 +4,12 @@ namespace System.Data.SqlServerCe;
 
 public sealed partial class SqlCeChangeTracking
 {
-    void Change(string table, Action<Sdf> action)
+    void Change(string table, Action<Sdf> action, bool allowLegacy = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(table);
         lock (connection.TransactionGate)
         {
-            Snapshot();
+            Snapshot(allowLegacy);
             using var write = connection.BeginWrite(transaction, table);
             var db = connection.Snapshot(transaction, true);
             action(db);
@@ -26,7 +26,7 @@ public sealed partial class SqlCeChangeTracking
         Change(tableName, db => db.EnableTracking(tableName, trackingKeyType, trackingOptions));
     }
 
-    public void DisableTracking(string tableName) => Change(tableName, db => db.DisableTracking(tableName));
+    public void DisableTracking(string tableName) => Change(tableName, db => db.DisableTracking(tableName), allowLegacy: true);
 }
 
 internal sealed partial class Sdf

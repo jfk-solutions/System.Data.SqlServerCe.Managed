@@ -2,7 +2,7 @@
 
 ## Source changes since preview 2
 
-The current API comparison matches 664 of 849 entries with 185 missing and no extras. SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
+The current API comparison matches 665 of 849 entries with 184 missing and no extras. The remaining missing entries concern replication and remote data access. UpgradePublicTracking, SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
 
 An unchanged Framework-compiled client exercises overlapping local transactions on one connection under .NET 10. The tests cover isolation from autocommit commands, out-of-order completion, rollback, schema visibility, command reuse and close. Simultaneous writers still serialize per file.
 

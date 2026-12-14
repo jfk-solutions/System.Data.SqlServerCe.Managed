@@ -135,3 +135,9 @@ Comparison probes covered Latin-1 and selected mixed strings in both locales, pl
 ### Catalog text storage
 
 Each variable catalog field tracks its own text encoding in the high bit of the corresponding directory entry. Latin-1 uses a set bit and a single zero terminator. UTF-16LE uses a clear bit and a two-byte terminator. Offsets count bytes from position 93. The same record can contain a wide owner name, a compressed column name and a wide default expression. Index constraints and foreign keys also carry encoded names in later fields.
+
+### Public tracking upgrade
+
+LegacyTracking.sdf is a synthetic CE 3.5 SP2 database with two tables, T1 and T2. Each contains an integer primary key Id, an nvarchar(10) field V and a non-null uniqueidentifier ROWGUIDCOL named G. Both had row 0 before tracking began. The original runtime enabled legacy tracking with option 15 using the primary key on T1 and the GUID on T2. Rows 1 and 2 were inserted and row 2 was deleted from each table.
+
+The CE 4 file upgrade preserves the registry options. A separate public tracking upgrade changes __sysTrackOpt from 15 to 112 in __sysOCSTrackedObjects. Options 1 through 14 remained unchanged in a separate native comparison. This operation preserves the keys, tracking columns and tombstones. The managed writer rejects writes to tables with unsupported old tracking modes to avoid publishing untracked changes.

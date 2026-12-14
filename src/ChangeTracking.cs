@@ -31,10 +31,12 @@ public sealed partial class SqlCeChangeTracking : IDisposable
     public void Dispose() => Dispose(true);
     public void Dispose(bool disposing) => disposed = true;
 
-    Sdf Snapshot()
+    Sdf Snapshot(bool allowLegacy = false)
     {
         if (disposed || transaction != null && transaction.ActiveSession != connection) throw Completed();
-        return connection.TrackingSnapshot(transaction);
+        var snapshot = connection.TrackingSnapshot(transaction);
+        if (!allowLegacy) snapshot.RequireCurrentTracking();
+        return snapshot;
     }
 
     public long GetLastCommittedCsn()

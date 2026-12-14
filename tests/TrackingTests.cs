@@ -8,6 +8,73 @@ public static class TrackingTests
         if (!success) throw new Exception(detail);
     }
 
+    public static void Upgrade(string cs)
+    {
+        try { SqlCeChangeTracking.UpgradePublicTracking(cs); throw new Exception("Accepted a CE 3.5 file."); }
+        catch (NullReferenceException) { }
+        using (var engine = new SqlCeEngine(cs)) engine.Upgrade();
+        string readOnly = cs + ";Mode=Read Only;Temp File Directory=" + System.IO.Path.GetTempPath();
+        Check(!SqlCeChangeTracking.UpgradePublicTracking(readOnly), "Upgraded read-only metadata.");
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            {
+                try { tracker.GetLastCommittedCsn(); throw new Exception("Accepted legacy tracking metadata."); }
+                catch (InvalidOperationException) { }
+            }
+        }
+        Check(SqlCeChangeTracking.UpgradePublicTracking(cs), "Upgrade public tracking.");
+        Check(SqlCeChangeTracking.UpgradePublicTracking(cs), "Repeat tracking upgrade.");
+        Check(SqlCeChangeTracking.UpgradePublicTracking(readOnly), "Read-only no-op upgrade.");
+    }
+
+    public static void CheckUpgrade(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs)) Check(engine.Verify(VerifyOption.Enhanced), "Upgraded file verification.");
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            using (var q = c.CreateCommand())
+            {
+                long before = tracker.GetLastCommittedCsn();
+                Check(before >= 13, "Commit sequence reset.");
+                foreach (string name in new[] { "T1", "T2" })
+                {
+                    TrackingOptions options;
+                    Check(tracker.GetTrackingOptions(name, out options) && options == TrackingOptions.All,
+                        "Missing upgraded options for " + name);
+                    q.CommandText = "SELECT __sysRK,__sysDeleteTxBsn,__sysInsertTxCsn FROM __sysOCSDeletedRows " +
+                        "WHERE __sysTName='" + name + "'";
+                    using (var r = q.ExecuteReader())
+                    {
+                        Check(r.Read() && r.GetInt64(1) > r.GetInt64(2) && r.GetInt64(2) > 0, "Lost delete metadata.");
+                        object key = tracker.UnpackTombstoneKey(name, (byte[])r[0])[0];
+                        Check(name == "T1" ? object.Equals(key, 2) : key is Guid && (Guid)key != Guid.Empty,
+                            "Incorrect upgraded key.");
+                        Check(!r.Read(), "Unexpected tombstone.");
+                    }
+                    q.CommandText = "SELECT V,__sysInsertTxBsn FROM " + name + " WHERE Id=1";
+                    using (var r = q.ExecuteReader())
+                        Check(r.Read() && r.GetString(0) == "one" && r.GetInt64(1) > 0, "Lost existing tracking data.");
+                    using (var tx = c.BeginTransaction())
+                    {
+                        q.Transaction = tx;
+                        tx.TrackingContext = Context;
+                        q.CommandText = "UPDATE " + name + " SET V='updated' WHERE Id=1";
+                        Check(q.ExecuteNonQuery() == 1, "Update after upgrade.");
+                        tx.Commit(CommitMode.Immediate);
+                    }
+                    q.Transaction = null;
+                    q.CommandText = "SELECT __sysTrackingContext FROM " + name + " WHERE Id=1";
+                    Check(object.Equals(q.ExecuteScalar(), Context), "Tracking context after upgrade.");
+                }
+                Check(tracker.GetLastCommittedCsn() > before, "Upgrade stopped change tracking.");
+            }
+        }
+    }
+
     public static void CheckPlain(string cs)
     {
         using (var c = new SqlCeConnection(cs))

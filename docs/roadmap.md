@@ -99,7 +99,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Create and reopen ROWGUIDCOL tables and track GUID deletes. Verify mixed row layouts before and after enabling tracking with the original provider.
 - [x] Compact CE 4 tracked tables and verify system flags, GUID keys, tombstones and out-of-order commit mappings against the original provider.
 - [x] Disable tracking after adding fixed, variable and bit columns. Verify the surviving index and later nullable columns with both providers.
-- [ ] Cover tracking upgrades and keys that reference tracking fields.
+- [x] Migrate legacy public tracking after CE 3.5 SP2 file upgrade. Verify primary and GUID tombstones, repeat calls, read-only results and subsequent updates in both directions.
+- [ ] Cover other legacy tracking modes and keys that reference tracking fields.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
 
 ## 4. Release gates

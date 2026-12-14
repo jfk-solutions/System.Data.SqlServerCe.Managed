@@ -16,6 +16,8 @@ internal sealed partial class Sdf
         if (WriteBsn == 0) return null;
         if (!tracked.TryGetValue(heap.Name!, out var definition))
             tracked[heap.Name!] = definition = Tracking(heap.Name!);
+        if (definition is { Options: TrackingOptions.None })
+            throw new NotSupportedException("Upgrade legacy tracking before writing tracked rows.");
         return definition;
     }
 
