@@ -67,6 +67,7 @@ if (args is ["--shadow"])
 }
 
 Contract.Compare(args is ["--contract"]);
+ApiMetadata.Compare(Path.Combine(AppContext.BaseDirectory, "SqlCe4.metadata"));
 if (args is ["--contract"]) return;
 
 ChecksumTests.Run();

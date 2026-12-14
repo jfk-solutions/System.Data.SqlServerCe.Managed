@@ -1,0 +1,1215 @@
+System.Data.SqlServerCe.AddOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.AddOption field System.Data.SqlServerCe.AddOption CreateDatabase attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.AddOption field System.Data.SqlServerCe.AddOption ExistingDatabase attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.AddOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.AddOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.AddOption underlying=System.Int32
+System.Data.SqlServerCe.CommitMode field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.CommitMode field System.Data.SqlServerCe.CommitMode Deferred attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.CommitMode field System.Data.SqlServerCe.CommitMode Immediate attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.CommitMode layout=0 serializable=True flags=False
+System.Data.SqlServerCe.CommitMode sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.CommitMode underlying=System.Int32
+System.Data.SqlServerCe.DbInsertOptions field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.DbInsertOptions field System.Data.SqlServerCe.DbInsertOptions KeepCurrentPosition attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbInsertOptions field System.Data.SqlServerCe.DbInsertOptions PositionOnInsertedRow attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbInsertOptions layout=0 serializable=True flags=True
+System.Data.SqlServerCe.DbInsertOptions sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.DbInsertOptions underlying=System.Int32
+System.Data.SqlServerCe.DbRangeOptions field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions Default attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions ExcludeNulls attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions ExclusiveEnd attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions ExclusiveStart attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions InclusiveEnd attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions InclusiveStart attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions Match attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions field System.Data.SqlServerCe.DbRangeOptions Prefix attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbRangeOptions layout=0 serializable=True flags=True
+System.Data.SqlServerCe.DbRangeOptions sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.DbRangeOptions underlying=System.Int32
+System.Data.SqlServerCe.DbSeekOptions field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions After attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions AfterEqual attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions Before attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions BeforeEqual attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions FirstEqual attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions field System.Data.SqlServerCe.DbSeekOptions LastEqual attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DbSeekOptions layout=0 serializable=True flags=True
+System.Data.SqlServerCe.DbSeekOptions sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.DbSeekOptions underlying=System.Int32
+System.Data.SqlServerCe.DropOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.DropOption field System.Data.SqlServerCe.DropOption DropDatabase attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DropOption field System.Data.SqlServerCe.DropOption LeaveDatabase attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DropOption field System.Data.SqlServerCe.DropOption UnregisterSubscription attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.DropOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.DropOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.DropOption underlying=System.Int32
+System.Data.SqlServerCe.ExchangeType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.ExchangeType field System.Data.SqlServerCe.ExchangeType BiDirectional attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ExchangeType field System.Data.SqlServerCe.ExchangeType None attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ExchangeType field System.Data.SqlServerCe.ExchangeType Upload attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ExchangeType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.ExchangeType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.ExchangeType underlying=System.Int32
+System.Data.SqlServerCe.NetworkType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.NetworkType field System.Data.SqlServerCe.NetworkType DefaultNetwork attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.NetworkType field System.Data.SqlServerCe.NetworkType MultiProtocol attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.NetworkType field System.Data.SqlServerCe.NetworkType TcpIpSockets attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.NetworkType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.NetworkType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.NetworkType underlying=System.Int32
+System.Data.SqlServerCe.OnStartTableDownload System.IAsyncResult BeginInvoke(System.IAsyncResult, System.String, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,tableName:None,callback:None,object:None
+System.Data.SqlServerCe.OnStartTableDownload Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.OnStartTableDownload Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.OnStartTableDownload Void Invoke(System.IAsyncResult, System.String) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,tableName:None
+System.Data.SqlServerCe.OnStartTableDownload layout=0 serializable=True flags=False
+System.Data.SqlServerCe.OnStartTableDownload sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.OnStartTableUpload System.IAsyncResult BeginInvoke(System.IAsyncResult, System.String, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,tableName:None,callback:None,object:None
+System.Data.SqlServerCe.OnStartTableUpload Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.OnStartTableUpload Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.OnStartTableUpload Void Invoke(System.IAsyncResult, System.String) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,tableName:None
+System.Data.SqlServerCe.OnStartTableUpload layout=0 serializable=True flags=False
+System.Data.SqlServerCe.OnStartTableUpload sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.OnSynchronization System.IAsyncResult BeginInvoke(System.IAsyncResult, Int32, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,percentComplete:None,callback:None,object:None
+System.Data.SqlServerCe.OnSynchronization Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.OnSynchronization Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.OnSynchronization Void Invoke(System.IAsyncResult, Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ar:None,percentComplete:None
+System.Data.SqlServerCe.OnSynchronization layout=0 serializable=True flags=False
+System.Data.SqlServerCe.OnSynchronization sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.PurgeType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.PurgeType field System.Data.SqlServerCe.PurgeType CsnBased attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.PurgeType field System.Data.SqlServerCe.PurgeType Max attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.PurgeType field System.Data.SqlServerCe.PurgeType None attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.PurgeType field System.Data.SqlServerCe.PurgeType TimeBased attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.PurgeType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.PurgeType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.PurgeType underlying=System.Int32
+System.Data.SqlServerCe.RdaBatchOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.RdaBatchOption field System.Data.SqlServerCe.RdaBatchOption BatchingOff attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaBatchOption field System.Data.SqlServerCe.RdaBatchOption BatchingOn attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaBatchOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.RdaBatchOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.RdaBatchOption underlying=System.Int32
+System.Data.SqlServerCe.RdaTrackOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.RdaTrackOption field System.Data.SqlServerCe.RdaTrackOption TrackingOff attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaTrackOption field System.Data.SqlServerCe.RdaTrackOption TrackingOffWithIndexes attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaTrackOption field System.Data.SqlServerCe.RdaTrackOption TrackingOn attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaTrackOption field System.Data.SqlServerCe.RdaTrackOption TrackingOnWithIndexes attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RdaTrackOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.RdaTrackOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.RdaTrackOption underlying=System.Int32
+System.Data.SqlServerCe.RepairOption attribute System.Data.SqlServerCe.RepairOption RecoverCorruptedRows System.ObsoleteAttribute=This is deprecated, please use RecoverAllPossibleRows
+System.Data.SqlServerCe.RepairOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.RepairOption field System.Data.SqlServerCe.RepairOption DeleteCorruptedRows attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RepairOption field System.Data.SqlServerCe.RepairOption RecoverAllOrFail attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RepairOption field System.Data.SqlServerCe.RepairOption RecoverAllPossibleRows attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RepairOption field System.Data.SqlServerCe.RepairOption RecoverCorruptedRows attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.RepairOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.RepairOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.RepairOption underlying=System.Int32
+System.Data.SqlServerCe.ResultSetEnumerator Boolean MoveNext() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.ResultSetEnumerator System.Data.SqlServerCe.SqlCeUpdatableRecord get_Current() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.ResultSetEnumerator Void .ctor(System.Data.SqlServerCe.SqlCeResultSet) static=False newslot=False virtual=False final=False abstract=False parameters=resultSet:None
+System.Data.SqlServerCe.ResultSetEnumerator Void Reset() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.ResultSetEnumerator layout=0 serializable=False flags=False
+System.Data.SqlServerCe.ResultSetEnumerator property System.Data.SqlServerCe.SqlCeUpdatableRecord Current read=get_Current write=-
+System.Data.SqlServerCe.ResultSetEnumerator sealed=True abstract=False interfaces=System.Collections.IEnumerator
+System.Data.SqlServerCe.ResultSetOptions field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.ResultSetOptions field System.Data.SqlServerCe.ResultSetOptions Insensitive attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetOptions field System.Data.SqlServerCe.ResultSetOptions None attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetOptions field System.Data.SqlServerCe.ResultSetOptions Scrollable attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetOptions field System.Data.SqlServerCe.ResultSetOptions Sensitive attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetOptions field System.Data.SqlServerCe.ResultSetOptions Updatable attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetOptions layout=0 serializable=True flags=True
+System.Data.SqlServerCe.ResultSetOptions sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.ResultSetOptions underlying=System.Int32
+System.Data.SqlServerCe.ResultSetSensitivity field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.ResultSetSensitivity field System.Data.SqlServerCe.ResultSetSensitivity Asensitive attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetSensitivity field System.Data.SqlServerCe.ResultSetSensitivity Insensitive attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetSensitivity field System.Data.SqlServerCe.ResultSetSensitivity Sensitive attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ResultSetSensitivity layout=0 serializable=True flags=False
+System.Data.SqlServerCe.ResultSetSensitivity sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.ResultSetSensitivity underlying=System.Int32
+System.Data.SqlServerCe.ResultSetView Int32[] get_Ordinals() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.ResultSetView System.String[] get_Columns() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.ResultSetView Void add_ListChanged(System.ComponentModel.ListChangedEventHandler) static=False newslot=True virtual=True final=True abstract=False parameters=value:None
+System.Data.SqlServerCe.ResultSetView Void remove_ListChanged(System.ComponentModel.ListChangedEventHandler) static=False newslot=True virtual=True final=True abstract=False parameters=value:None
+System.Data.SqlServerCe.ResultSetView Void set_Columns(System.String[]) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.ResultSetView Void set_Ordinals(Int32[]) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.ResultSetView event ListChanged System.ComponentModel.ListChangedEventHandler add=add_ListChanged remove=remove_ListChanged
+System.Data.SqlServerCe.ResultSetView layout=0 serializable=False flags=False
+System.Data.SqlServerCe.ResultSetView property Int32[] Ordinals read=get_Ordinals write=set_Ordinals
+System.Data.SqlServerCe.ResultSetView property System.String[] Columns read=get_Columns write=set_Columns
+System.Data.SqlServerCe.ResultSetView sealed=True abstract=False interfaces=System.Collections.ICollection,System.Collections.IEnumerable,System.Collections.IList,System.ComponentModel.IBindingList,System.ComponentModel.ITypedList,System.IDisposable
+System.Data.SqlServerCe.RowView Boolean Equals(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=other:None
+System.Data.SqlServerCe.RowView Int32 GetHashCode() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.RowView System.Data.SqlServerCe.SqlCeUpdatableRecord get_UpdatableRecord() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.RowView Void Dispose() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.RowView layout=0 serializable=False flags=False
+System.Data.SqlServerCe.RowView property System.Data.SqlServerCe.SqlCeUpdatableRecord UpdatableRecord read=get_UpdatableRecord write=-
+System.Data.SqlServerCe.RowView sealed=True abstract=False interfaces=System.ComponentModel.IDataErrorInfo,System.ComponentModel.IEditableObject,System.IDisposable
+System.Data.SqlServerCe.SecurityType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.SecurityType field System.Data.SqlServerCe.SecurityType DBAuthentication attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.SecurityType field System.Data.SqlServerCe.SecurityType NTAuthentication attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.SecurityType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SecurityType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SecurityType underlying=System.Int32
+System.Data.SqlServerCe.SnapshotTransferType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.SnapshotTransferType field System.Data.SqlServerCe.SnapshotTransferType FTP attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.SnapshotTransferType field System.Data.SqlServerCe.SnapshotTransferType UNC attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.SnapshotTransferType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SnapshotTransferType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SnapshotTransferType underlying=System.Int32
+System.Data.SqlServerCe.SqlCeChangeTracking Boolean GetTrackingOptions(System.String, System.Data.SqlServerCe.TrackingOptions ByRef) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None,trackingOptions:Out
+System.Data.SqlServerCe.SqlCeChangeTracking Boolean UpgradePublicTracking(System.String) static=True newslot=False virtual=False final=False abstract=False parameters=connectionString:None
+System.Data.SqlServerCe.SqlCeChangeTracking Byte[] PackTombstoneKey(System.String, System.Object[]) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None,columnValues:None
+System.Data.SqlServerCe.SqlCeChangeTracking Int64 GetLastCommittedCsn() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeChangeTracking System.Object[] UnpackTombstoneKey(System.String, Byte[]) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None,tombstoneKey:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void .ctor(System.Data.SqlServerCe.SqlCeConnection) static=False newslot=False virtual=False final=False abstract=False parameters=connection:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void .ctor(System.Data.SqlServerCe.SqlCeTransaction) static=False newslot=False virtual=False final=False abstract=False parameters=transaction:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void DisableTracking(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void Dispose() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeChangeTracking Void Dispose(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=disposing:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void EnableTracking(System.String, System.Data.SqlServerCe.TrackingKeyType, System.Data.SqlServerCe.TrackingOptions) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None,trackingKeyType:None,trackingOptions:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void PurgeTombstoneTableData(System.String, System.Data.SqlServerCe.PurgeType, Int64) static=False newslot=False virtual=False final=False abstract=False parameters=tableName:None,pType:None,retentionValue:None
+System.Data.SqlServerCe.SqlCeChangeTracking Void PurgeTransactionSequenceData(System.Data.SqlServerCe.PurgeType, Int64) static=False newslot=False virtual=False final=False abstract=False parameters=pType:None,retentionValue:None
+System.Data.SqlServerCe.SqlCeChangeTracking layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeChangeTracking sealed=True abstract=False interfaces=System.IDisposable
+System.Data.SqlServerCe.SqlCeCommand Boolean get_DesignTimeVisible() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Int32 ExecuteNonQuery() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Int32 get_CommandTimeout() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.CommandType get_CommandType() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeConnection get_Connection() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeDataReader ExecuteReader() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeDataReader ExecuteReader(System.Data.CommandBehavior) static=False newslot=False virtual=False final=False abstract=False parameters=behavior:None
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeParameter CreateParameter() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeParameterCollection get_Parameters() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeResultSet ExecuteResultSet(System.Data.SqlServerCe.ResultSetOptions) static=False newslot=False virtual=False final=False abstract=False parameters=options:None
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeResultSet ExecuteResultSet(System.Data.SqlServerCe.ResultSetOptions, System.Data.SqlServerCe.SqlCeResultSet) static=False newslot=False virtual=False final=False abstract=False parameters=options:None,resultSet:None
+System.Data.SqlServerCe.SqlCeCommand System.Data.SqlServerCe.SqlCeTransaction get_Transaction() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Data.UpdateRowSource get_UpdatedRowSource() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.Object ExecuteScalar() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.String get_CommandText() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand System.String get_IndexName() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Void .ctor(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=commandText:None
+System.Data.SqlServerCe.SqlCeCommand Void .ctor(System.String, System.Data.SqlServerCe.SqlCeConnection) static=False newslot=False virtual=False final=False abstract=False parameters=commandText:None,connection:None
+System.Data.SqlServerCe.SqlCeCommand Void .ctor(System.String, System.Data.SqlServerCe.SqlCeConnection, System.Data.SqlServerCe.SqlCeTransaction) static=False newslot=False virtual=False final=False abstract=False parameters=commandText:None,connection:None,transaction:None
+System.Data.SqlServerCe.SqlCeCommand Void Cancel() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Void Prepare() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommand Void SetRange(System.Data.SqlServerCe.DbRangeOptions, System.Object[], System.Object[]) static=False newslot=False virtual=False final=False abstract=False parameters=dbRangeOptions:None,startData:None,endData:None
+System.Data.SqlServerCe.SqlCeCommand Void set_CommandText(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_CommandTimeout(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_CommandType(System.Data.CommandType) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_Connection(System.Data.SqlServerCe.SqlCeConnection) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_DesignTimeVisible(Boolean) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_IndexName(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_Transaction(System.Data.SqlServerCe.SqlCeTransaction) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand Void set_UpdatedRowSource(System.Data.UpdateRowSource) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommand layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeCommand property Boolean DesignTimeVisible read=get_DesignTimeVisible write=set_DesignTimeVisible
+System.Data.SqlServerCe.SqlCeCommand property Int32 CommandTimeout read=get_CommandTimeout write=set_CommandTimeout
+System.Data.SqlServerCe.SqlCeCommand property System.Data.CommandType CommandType read=get_CommandType write=set_CommandType
+System.Data.SqlServerCe.SqlCeCommand property System.Data.SqlServerCe.SqlCeConnection Connection read=get_Connection write=set_Connection
+System.Data.SqlServerCe.SqlCeCommand property System.Data.SqlServerCe.SqlCeParameterCollection Parameters read=get_Parameters write=-
+System.Data.SqlServerCe.SqlCeCommand property System.Data.SqlServerCe.SqlCeTransaction Transaction read=get_Transaction write=set_Transaction
+System.Data.SqlServerCe.SqlCeCommand property System.Data.UpdateRowSource UpdatedRowSource read=get_UpdatedRowSource write=set_UpdatedRowSource
+System.Data.SqlServerCe.SqlCeCommand property System.String CommandText read=get_CommandText write=set_CommandText
+System.Data.SqlServerCe.SqlCeCommand property System.String IndexName read=get_IndexName write=set_IndexName
+System.Data.SqlServerCe.SqlCeCommand sealed=True abstract=False interfaces=System.ICloneable
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.Common.CatalogLocation get_CatalogLocation() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.ConflictOption get_ConflictOption() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.SqlServerCe.SqlCeCommand GetDeleteCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.SqlServerCe.SqlCeCommand GetInsertCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.SqlServerCe.SqlCeCommand GetUpdateCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.Data.SqlServerCe.SqlCeDataAdapter get_DataAdapter() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String QuoteIdentifier(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=unquotedIdentifier:None
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String UnquoteIdentifier(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=quotedIdentifier:None
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String get_CatalogSeparator() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String get_QuotePrefix() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String get_QuoteSuffix() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder System.String get_SchemaSeparator() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeCommandBuilder Void .ctor(System.Data.SqlServerCe.SqlCeDataAdapter) static=False newslot=False virtual=False final=False abstract=False parameters=adapter:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_CatalogLocation(System.Data.Common.CatalogLocation) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_CatalogSeparator(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_ConflictOption(System.Data.ConflictOption) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_DataAdapter(System.Data.SqlServerCe.SqlCeDataAdapter) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_QuotePrefix(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_QuoteSuffix(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder Void set_SchemaSeparator(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeCommandBuilder layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.Data.Common.CatalogLocation CatalogLocation read=get_CatalogLocation write=set_CatalogLocation
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.Data.ConflictOption ConflictOption read=get_ConflictOption write=set_ConflictOption
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.Data.SqlServerCe.SqlCeDataAdapter DataAdapter read=get_DataAdapter write=set_DataAdapter
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.String CatalogSeparator read=get_CatalogSeparator write=set_CatalogSeparator
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.String QuotePrefix read=get_QuotePrefix write=set_QuotePrefix
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.String QuoteSuffix read=get_QuoteSuffix write=set_QuoteSuffix
+System.Data.SqlServerCe.SqlCeCommandBuilder property System.String SchemaSeparator read=get_SchemaSeparator write=set_SchemaSeparator
+System.Data.SqlServerCe.SqlCeCommandBuilder sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeConnection Int32 get_ConnectionTimeout() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Collections.Generic.List`1[System.Collections.Generic.KeyValuePair`2[System.String,System.String]] GetDatabaseInfo() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Data.ConnectionState get_State() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Data.DataTable GetSchema() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Data.DataTable GetSchema(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=collectionName:None
+System.Data.SqlServerCe.SqlCeConnection System.Data.DataTable GetSchema(System.String, System.String[]) static=False newslot=False virtual=True final=False abstract=False parameters=collectionName:None,restrictionValues:None
+System.Data.SqlServerCe.SqlCeConnection System.Data.SqlServerCe.SqlCeCommand CreateCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Data.SqlServerCe.SqlCeTransaction BeginTransaction() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.Data.SqlServerCe.SqlCeTransaction BeginTransaction(System.Data.IsolationLevel) static=False newslot=False virtual=False final=False abstract=False parameters=isolationLevel:None
+System.Data.SqlServerCe.SqlCeConnection System.String get_ConnectionString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.String get_DataSource() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.String get_Database() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.String get_DatabaseIdentifier() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection System.String get_ServerVersion() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection Void .ctor(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=connectionString:None
+System.Data.SqlServerCe.SqlCeConnection Void ChangeDatabase(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void Close() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection Void Dispose() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection Void EnlistTransaction(System.Transactions.Transaction) static=False newslot=False virtual=True final=False abstract=False parameters=SysTrans:None
+System.Data.SqlServerCe.SqlCeConnection Void Open() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnection Void add_FlushFailure(System.Data.SqlServerCe.SqlCeFlushFailureEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void add_InfoMessage(System.Data.SqlServerCe.SqlCeInfoMessageEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void add_StateChange(System.Data.StateChangeEventHandler) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void remove_FlushFailure(System.Data.SqlServerCe.SqlCeFlushFailureEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void remove_InfoMessage(System.Data.SqlServerCe.SqlCeInfoMessageEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void remove_StateChange(System.Data.StateChangeEventHandler) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection Void set_ConnectionString(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnection event FlushFailure System.Data.SqlServerCe.SqlCeFlushFailureEventHandler add=add_FlushFailure remove=remove_FlushFailure
+System.Data.SqlServerCe.SqlCeConnection event InfoMessage System.Data.SqlServerCe.SqlCeInfoMessageEventHandler add=add_InfoMessage remove=remove_InfoMessage
+System.Data.SqlServerCe.SqlCeConnection event StateChange System.Data.StateChangeEventHandler add=add_StateChange remove=remove_StateChange
+System.Data.SqlServerCe.SqlCeConnection layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeConnection property Int32 ConnectionTimeout read=get_ConnectionTimeout write=-
+System.Data.SqlServerCe.SqlCeConnection property System.Data.ConnectionState State read=get_State write=-
+System.Data.SqlServerCe.SqlCeConnection property System.String ConnectionString read=get_ConnectionString write=set_ConnectionString
+System.Data.SqlServerCe.SqlCeConnection property System.String DataSource read=get_DataSource write=-
+System.Data.SqlServerCe.SqlCeConnection property System.String Database read=get_Database write=-
+System.Data.SqlServerCe.SqlCeConnection property System.String DatabaseIdentifier read=get_DatabaseIdentifier write=-
+System.Data.SqlServerCe.SqlCeConnection property System.String ServerVersion read=get_ServerVersion write=-
+System.Data.SqlServerCe.SqlCeConnection sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean ContainsKey(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean Remove(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean ShouldSerialize(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean TryGetValue(System.String, System.Object ByRef) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None,value:Out
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean get_CaseSensitive() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean get_Encrypt() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean get_Enlist() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean get_IsFixedSize() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Boolean get_PersistSecurityInfo() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_AutoshrinkThreshold() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_DefaultLockEscalation() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_DefaultLockTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_FileAccessRetryTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_FlushInterval() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_InitialLcid() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_MaxBufferSize() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_MaxDatabaseSize() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Int32 get_TempFileMaxSize() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.Collections.ICollection get_Keys() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.Collections.ICollection get_Values() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.Object get_Item(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.String get_DataSource() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.String get_EncryptionMode() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.String get_FileMode() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.String get_Password() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder System.String get_TempFilePath() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void .ctor(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=connectionString:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void Clear() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_AutoshrinkThreshold(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_CaseSensitive(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_DataSource(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_DefaultLockEscalation(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_DefaultLockTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_Encrypt(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_EncryptionMode(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_Enlist(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_FileAccessRetryTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_FileMode(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_FlushInterval(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_InitialLcid(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_Item(System.String, System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=keyword:None,value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_MaxBufferSize(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_MaxDatabaseSize(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_Password(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_PersistSecurityInfo(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_TempFileMaxSize(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder Void set_TempFilePath(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean CaseSensitive System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean CaseSensitive System.ComponentModel.DisplayNameAttribute=Case Sensitive
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean CaseSensitive System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean CaseSensitive category=Initialization
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean CaseSensitive description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Encrypt System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Encrypt System.ComponentModel.DisplayNameAttribute=Encrypt Database
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Encrypt System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Encrypt category=Security
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Encrypt description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Enlist System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Enlist System.ComponentModel.DisplayNameAttribute=Enlist
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Enlist System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Enlist category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean Enlist description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean PersistSecurityInfo System.ComponentModel.DisplayNameAttribute=Persist Security Info
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean PersistSecurityInfo System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean PersistSecurityInfo category=Security
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Boolean PersistSecurityInfo description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 AutoshrinkThreshold System.ComponentModel.DisplayNameAttribute=Autoshrink Threshold
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 AutoshrinkThreshold System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 AutoshrinkThreshold category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 AutoshrinkThreshold description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockEscalation System.ComponentModel.DisplayNameAttribute=Default Lock Escalation
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockEscalation System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockEscalation category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockEscalation description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockTimeout System.ComponentModel.DisplayNameAttribute=Default Lock Timeout
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockTimeout System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockTimeout category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 DefaultLockTimeout description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FileAccessRetryTimeout System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FileAccessRetryTimeout System.ComponentModel.DisplayNameAttribute=File Access Retry Timeout
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FileAccessRetryTimeout System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FileAccessRetryTimeout category=Initialization
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FileAccessRetryTimeout description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FlushInterval System.ComponentModel.DisplayNameAttribute=Flush Interval
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FlushInterval System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FlushInterval category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 FlushInterval description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 InitialLcid System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 InitialLcid System.ComponentModel.DisplayNameAttribute=Locale Identifier
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 InitialLcid System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 InitialLcid category=Initialization
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 InitialLcid description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxBufferSize System.ComponentModel.DisplayNameAttribute=Max Buffer Size
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxBufferSize System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxBufferSize category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxBufferSize description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxDatabaseSize System.ComponentModel.DisplayNameAttribute=Max Database Size
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxDatabaseSize System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxDatabaseSize category=Source
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 MaxDatabaseSize description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 TempFileMaxSize System.ComponentModel.DisplayNameAttribute=Temp File Max Size
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 TempFileMaxSize System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 TempFileMaxSize category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute Int32 TempFileMaxSize description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String DataSource System.ComponentModel.DisplayNameAttribute=Data Source
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String DataSource System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String DataSource category=Source
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String DataSource description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode System.ComponentModel.DisplayNameAttribute=Encryption Mode
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode System.ComponentModel.TypeConverterAttribute=System.Data.SqlServerCe.SqlCeConnectionStringBuilder+EncryptionModeConverter
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode category=Security
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String EncryptionMode description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String FileMode System.ComponentModel.BrowsableAttribute=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String FileMode System.ComponentModel.DisplayNameAttribute=Mode
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String FileMode System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String FileMode category=Source
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String FileMode description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String Password System.ComponentModel.DisplayNameAttribute=Password
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String Password System.ComponentModel.PasswordPropertyTextAttribute=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String Password System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String Password category=Security
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String Password description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String TempFilePath System.ComponentModel.DisplayNameAttribute=Temp File Directory
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String TempFilePath System.ComponentModel.RefreshPropertiesAttribute=1
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String TempFilePath category=Advanced
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute System.String TempFilePath description=True
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute type System.ComponentModel.DefaultPropertyAttribute=DataSource
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute type System.ComponentModel.TypeConverterAttribute=System.Data.SqlServerCe.SqlCeConnectionStringBuilder+SqlCeConnectionStringBuilderConverter
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Boolean CaseSensitive read=get_CaseSensitive write=set_CaseSensitive
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Boolean Encrypt read=get_Encrypt write=set_Encrypt
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Boolean Enlist read=get_Enlist write=set_Enlist
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Boolean IsFixedSize read=get_IsFixedSize write=-
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Boolean PersistSecurityInfo read=get_PersistSecurityInfo write=set_PersistSecurityInfo
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 AutoshrinkThreshold read=get_AutoshrinkThreshold write=set_AutoshrinkThreshold
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 DefaultLockEscalation read=get_DefaultLockEscalation write=set_DefaultLockEscalation
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 DefaultLockTimeout read=get_DefaultLockTimeout write=set_DefaultLockTimeout
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 FileAccessRetryTimeout read=get_FileAccessRetryTimeout write=set_FileAccessRetryTimeout
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 FlushInterval read=get_FlushInterval write=set_FlushInterval
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 InitialLcid read=get_InitialLcid write=set_InitialLcid
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 MaxBufferSize read=get_MaxBufferSize write=set_MaxBufferSize
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 MaxDatabaseSize read=get_MaxDatabaseSize write=set_MaxDatabaseSize
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property Int32 TempFileMaxSize read=get_TempFileMaxSize write=set_TempFileMaxSize
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.Collections.ICollection Keys read=get_Keys write=-
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.Collections.ICollection Values read=get_Values write=-
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.Object Item [System.String] read=get_Item write=set_Item
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.String DataSource read=get_DataSource write=set_DataSource
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.String EncryptionMode read=get_EncryptionMode write=set_EncryptionMode
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.String FileMode read=get_FileMode write=set_FileMode
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.String Password read=get_Password write=set_Password
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder property System.String TempFilePath read=get_TempFilePath write=set_TempFilePath
+System.Data.SqlServerCe.SqlCeConnectionStringBuilder sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeDataAdapter System.Data.SqlServerCe.SqlCeCommand get_DeleteCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter System.Data.SqlServerCe.SqlCeCommand get_InsertCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter System.Data.SqlServerCe.SqlCeCommand get_SelectCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter System.Data.SqlServerCe.SqlCeCommand get_UpdateCommand() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter Void .ctor(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=selectCommand:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void .ctor(System.String, System.Data.SqlServerCe.SqlCeConnection) static=False newslot=False virtual=False final=False abstract=False parameters=selectCommandText:None,selectConnection:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void .ctor(System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=selectCommandText:None,selectConnectionString:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void Dispose() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataAdapter Void add_RowUpdated(System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void add_RowUpdating(System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void remove_RowUpdated(System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void remove_RowUpdating(System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void set_DeleteCommand(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void set_InsertCommand(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void set_SelectCommand(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter Void set_UpdateCommand(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeDataAdapter event RowUpdated System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler add=add_RowUpdated remove=remove_RowUpdated
+System.Data.SqlServerCe.SqlCeDataAdapter event RowUpdating System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler add=add_RowUpdating remove=remove_RowUpdating
+System.Data.SqlServerCe.SqlCeDataAdapter layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeDataAdapter property System.Data.SqlServerCe.SqlCeCommand DeleteCommand read=get_DeleteCommand write=set_DeleteCommand
+System.Data.SqlServerCe.SqlCeDataAdapter property System.Data.SqlServerCe.SqlCeCommand InsertCommand read=get_InsertCommand write=set_InsertCommand
+System.Data.SqlServerCe.SqlCeDataAdapter property System.Data.SqlServerCe.SqlCeCommand SelectCommand read=get_SelectCommand write=set_SelectCommand
+System.Data.SqlServerCe.SqlCeDataAdapter property System.Data.SqlServerCe.SqlCeCommand UpdateCommand read=get_UpdateCommand write=set_UpdateCommand
+System.Data.SqlServerCe.SqlCeDataAdapter sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeDataReader Boolean GetBoolean(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Boolean IsDBNull(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Boolean NextResult() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Boolean Read() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Boolean Seek(System.Data.SqlServerCe.DbSeekOptions, System.Object[]) static=False newslot=False virtual=False final=False abstract=False parameters=dbSeekOptions:None,index:None:params
+System.Data.SqlServerCe.SqlCeDataReader Boolean get_HasRows() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Boolean get_IsClosed() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Byte GetByte(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Char GetChar(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Double GetDouble(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Int16 GetInt16(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Int32 GetInt32(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Int32 GetOrdinal(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=name:None
+System.Data.SqlServerCe.SqlCeDataReader Int32 GetValues(System.Object[]) static=False newslot=False virtual=True final=False abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeDataReader Int32 get_Depth() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Int32 get_FieldCount() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Int32 get_HiddenFieldCount() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Int32 get_RecordsAffected() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Int64 GetBytes(Int32, Int64, Byte[], Int32, Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeDataReader Int64 GetChars(Int32, Int64, Char[], Int32, Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeDataReader Int64 GetInt64(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Single GetFloat(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Collections.IEnumerator GetEnumerator() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader System.Data.DataTable GetSchemaTable() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlBinary GetSqlBinary(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlBoolean GetSqlBoolean(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlByte GetSqlByte(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlDateTime GetSqlDateTime(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlDecimal GetSqlDecimal(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlDouble GetSqlDouble(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlGuid GetSqlGuid(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlInt16 GetSqlInt16(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlInt32 GetSqlInt32(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlInt64 GetSqlInt64(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlMoney GetSqlMoney(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlSingle GetSqlSingle(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Data.SqlTypes.SqlString GetSqlString(Int32) static=False newslot=True virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.DateTime GetDateTime(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Decimal GetDecimal(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Guid GetGuid(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Object GetValue(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Object get_Item(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeDataReader System.Object get_Item(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=name:None
+System.Data.SqlServerCe.SqlCeDataReader System.String GetDataTypeName(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeDataReader System.String GetName(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeDataReader System.String GetString(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Type GetFieldType(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader System.Type GetProviderSpecificFieldType(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeDataReader Void Close() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader Void Dispose() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeDataReader attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeDataReader layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeDataReader property Boolean HasRows read=get_HasRows write=-
+System.Data.SqlServerCe.SqlCeDataReader property Boolean IsClosed read=get_IsClosed write=-
+System.Data.SqlServerCe.SqlCeDataReader property Int32 Depth read=get_Depth write=-
+System.Data.SqlServerCe.SqlCeDataReader property Int32 FieldCount read=get_FieldCount write=-
+System.Data.SqlServerCe.SqlCeDataReader property Int32 HiddenFieldCount read=get_HiddenFieldCount write=-
+System.Data.SqlServerCe.SqlCeDataReader property Int32 RecordsAffected read=get_RecordsAffected write=-
+System.Data.SqlServerCe.SqlCeDataReader property System.Object Item [Int32] read=get_Item write=-
+System.Data.SqlServerCe.SqlCeDataReader property System.Object Item [System.String] read=get_Item write=-
+System.Data.SqlServerCe.SqlCeDataReader protected Boolean IsCommandBehavior(System.Data.CommandBehavior) attributes=132
+System.Data.SqlServerCe.SqlCeDataReader protected Void Dispose(Boolean) attributes=196
+System.Data.SqlServerCe.SqlCeDataReader protected Void OnMove() attributes=452
+System.Data.SqlServerCe.SqlCeDataReader sealed=False abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeEngine Boolean Verify() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Boolean Verify(System.Data.SqlServerCe.VerifyOption) static=False newslot=False virtual=False final=False abstract=False parameters=option:None
+System.Data.SqlServerCe.SqlCeEngine System.String get_LocalConnectionString() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void .ctor(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=connectionString:None
+System.Data.SqlServerCe.SqlCeEngine Void Compact(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=connectionString:None
+System.Data.SqlServerCe.SqlCeEngine Void CreateDatabase() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void Dispose() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void Repair(System.String, System.Data.SqlServerCe.RepairOption) static=False newslot=False virtual=False final=False abstract=False parameters=connectionString:None,options:None
+System.Data.SqlServerCe.SqlCeEngine Void Shrink() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void Upgrade() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeEngine Void Upgrade(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=destConnectionString:None
+System.Data.SqlServerCe.SqlCeEngine Void set_LocalConnectionString(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeEngine layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeEngine property System.String LocalConnectionString read=get_LocalConnectionString write=set_LocalConnectionString
+System.Data.SqlServerCe.SqlCeEngine sealed=True abstract=False interfaces=System.IDisposable
+System.Data.SqlServerCe.SqlCeError Int32 get_HResult() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError Int32 get_NativeError() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError Int32[] get_NumericErrorParameters() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError System.String ToString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError System.String get_Message() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError System.String get_Source() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError System.String[] get_ErrorParameters() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeError layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeError property Int32 HResult read=get_HResult write=-
+System.Data.SqlServerCe.SqlCeError property Int32 NativeError read=get_NativeError write=-
+System.Data.SqlServerCe.SqlCeError property Int32[] NumericErrorParameters read=get_NumericErrorParameters write=-
+System.Data.SqlServerCe.SqlCeError property System.String Message read=get_Message write=-
+System.Data.SqlServerCe.SqlCeError property System.String Source read=get_Source write=-
+System.Data.SqlServerCe.SqlCeError property System.String[] ErrorParameters read=get_ErrorParameters write=-
+System.Data.SqlServerCe.SqlCeError sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeErrorCollection Int32 get_Count() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeErrorCollection System.Collections.IEnumerator GetEnumerator() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeErrorCollection System.Data.SqlServerCe.SqlCeError get_Item(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeErrorCollection Void CopyTo(System.Array, Int32) static=False newslot=True virtual=True final=True abstract=False parameters=array:None,index:None
+System.Data.SqlServerCe.SqlCeErrorCollection attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeErrorCollection layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeErrorCollection property Int32 Count read=get_Count write=-
+System.Data.SqlServerCe.SqlCeErrorCollection property System.Data.SqlServerCe.SqlCeError Item [Int32] read=get_Item write=-
+System.Data.SqlServerCe.SqlCeErrorCollection sealed=True abstract=False interfaces=System.Collections.ICollection,System.Collections.IEnumerable
+System.Data.SqlServerCe.SqlCeException Int32 get_HResult() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeException Int32 get_NativeError() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeException System.Data.SqlServerCe.SqlCeErrorCollection get_Errors() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeException System.String get_Message() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeException System.String get_Source() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeException Void GetObjectData(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) static=False newslot=False virtual=True final=False abstract=False parameters=info:None,context:None
+System.Data.SqlServerCe.SqlCeException layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeException property Int32 HResult read=get_HResult write=-
+System.Data.SqlServerCe.SqlCeException property Int32 NativeError read=get_NativeError write=-
+System.Data.SqlServerCe.SqlCeException property System.Data.SqlServerCe.SqlCeErrorCollection Errors read=get_Errors write=-
+System.Data.SqlServerCe.SqlCeException property System.String Message read=get_Message write=-
+System.Data.SqlServerCe.SqlCeException property System.String Source read=get_Source write=-
+System.Data.SqlServerCe.SqlCeException protected Void .ctor(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) attributes=6276
+System.Data.SqlServerCe.SqlCeException sealed=False abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs System.Data.SqlServerCe.SqlCeErrorCollection get_Errors() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs System.String ToString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs System.String get_Message() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs property System.Data.SqlServerCe.SqlCeErrorCollection Errors read=get_Errors write=-
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs property System.String Message read=get_Message write=-
+System.Data.SqlServerCe.SqlCeFlushFailureEventArgs sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler System.IAsyncResult BeginInvoke(System.Object, System.Data.SqlServerCe.SqlCeFlushFailureEventArgs, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None,callback:None,object:None
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler Void Invoke(System.Object, System.Data.SqlServerCe.SqlCeFlushFailureEventArgs) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeFlushFailureEventHandler sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs System.Data.SqlServerCe.SqlCeErrorCollection get_Errors() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs System.String ToString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs System.String get_Message() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs property System.Data.SqlServerCe.SqlCeErrorCollection Errors read=get_Errors write=-
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs property System.String Message read=get_Message write=-
+System.Data.SqlServerCe.SqlCeInfoMessageEventArgs sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler System.IAsyncResult BeginInvoke(System.Object, System.Data.SqlServerCe.SqlCeInfoMessageEventArgs, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None,callback:None,object:None
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler Void Invoke(System.Object, System.Data.SqlServerCe.SqlCeInfoMessageEventArgs) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeInfoMessageEventHandler sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeInvalidDatabaseFormatException Void GetObjectData(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) static=False newslot=False virtual=True final=False abstract=False parameters=info:None,context:None
+System.Data.SqlServerCe.SqlCeInvalidDatabaseFormatException layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeInvalidDatabaseFormatException protected Void .ctor(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) attributes=6276
+System.Data.SqlServerCe.SqlCeInvalidDatabaseFormatException sealed=False abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeLockTimeoutException Void GetObjectData(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) static=False newslot=False virtual=True final=False abstract=False parameters=info:None,context:None
+System.Data.SqlServerCe.SqlCeLockTimeoutException layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeLockTimeoutException protected Void .ctor(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) attributes=6276
+System.Data.SqlServerCe.SqlCeLockTimeoutException sealed=False abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeParameter Boolean get_IsNullable() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Boolean get_SourceColumnNullMapping() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Byte get_Precision() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Byte get_Scale() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Int32 get_Offset() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Int32 get_Size() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.Data.DataRowVersion get_SourceVersion() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.Data.DbType get_DbType() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.Data.ParameterDirection get_Direction() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.Data.SqlDbType get_SqlDbType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.Object get_Value() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.String ToString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.String get_ParameterName() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter System.String get_SourceColumn() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Data.SqlDbType) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dataType:None
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Data.SqlDbType, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dataType:None,size:None
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Data.SqlDbType, Int32, Boolean, Byte, Byte, System.String, System.Data.DataRowVersion, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,dbType:None,size:None,isNullable:None,precision:None,scale:None,sourceColumn:None,sourceVersion:None,value:None
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Data.SqlDbType, Int32, System.Data.ParameterDirection, Boolean, Byte, Byte, System.String, System.Data.DataRowVersion, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,dbType:None,size:None,direction:None,isNullable:None,precision:None,scale:None,sourceColumn:None,sourceVersion:None,value:None
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Data.SqlDbType, Int32, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dataType:None,size:None,sourceColumn:None
+System.Data.SqlServerCe.SqlCeParameter Void .ctor(System.String, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,value:None
+System.Data.SqlServerCe.SqlCeParameter Void ResetDbType() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameter Void set_DbType(System.Data.DbType) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Direction(System.Data.ParameterDirection) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_IsNullable(Boolean) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Offset(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_ParameterName(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Precision(Byte) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Scale(Byte) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Size(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_SourceColumn(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_SourceColumnNullMapping(Boolean) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_SourceVersion(System.Data.DataRowVersion) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_SqlDbType(System.Data.SqlDbType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter Void set_Value(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameter attribute System.Data.SqlDbType SqlDbType System.Data.Common.DbProviderSpecificTypePropertyAttribute=True
+System.Data.SqlServerCe.SqlCeParameter layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeParameter property Boolean IsNullable read=get_IsNullable write=set_IsNullable
+System.Data.SqlServerCe.SqlCeParameter property Boolean SourceColumnNullMapping read=get_SourceColumnNullMapping write=set_SourceColumnNullMapping
+System.Data.SqlServerCe.SqlCeParameter property Byte Precision read=get_Precision write=set_Precision
+System.Data.SqlServerCe.SqlCeParameter property Byte Scale read=get_Scale write=set_Scale
+System.Data.SqlServerCe.SqlCeParameter property Int32 Offset read=get_Offset write=set_Offset
+System.Data.SqlServerCe.SqlCeParameter property Int32 Size read=get_Size write=set_Size
+System.Data.SqlServerCe.SqlCeParameter property System.Data.DataRowVersion SourceVersion read=get_SourceVersion write=set_SourceVersion
+System.Data.SqlServerCe.SqlCeParameter property System.Data.DbType DbType read=get_DbType write=set_DbType
+System.Data.SqlServerCe.SqlCeParameter property System.Data.ParameterDirection Direction read=get_Direction write=set_Direction
+System.Data.SqlServerCe.SqlCeParameter property System.Data.SqlDbType SqlDbType read=get_SqlDbType write=set_SqlDbType
+System.Data.SqlServerCe.SqlCeParameter property System.Object Value read=get_Value write=set_Value
+System.Data.SqlServerCe.SqlCeParameter property System.String ParameterName read=get_ParameterName write=set_ParameterName
+System.Data.SqlServerCe.SqlCeParameter property System.String SourceColumn read=get_SourceColumn write=set_SourceColumn
+System.Data.SqlServerCe.SqlCeParameter sealed=True abstract=False interfaces=System.ICloneable
+System.Data.SqlServerCe.SqlCeParameterCollection Boolean Contains(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Boolean Contains(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Boolean get_IsFixedSize() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection Boolean get_IsReadOnly() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection Boolean get_IsSynchronized() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection Int32 Add(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Int32 IndexOf(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Int32 IndexOf(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=parameterName:None
+System.Data.SqlServerCe.SqlCeParameterCollection Int32 get_Count() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection System.Collections.IEnumerator GetEnumerator() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter Add(System.Data.SqlServerCe.SqlCeParameter) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter Add(System.String, System.Data.SqlDbType) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,type:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter Add(System.String, System.Data.SqlDbType, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,type:None,size:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter Add(System.String, System.Data.SqlDbType, Int32, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,type:None,size:None,sourceColumn:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter Add(System.String, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,value:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter AddWithValue(System.String, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,value:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter get_Item(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Data.SqlServerCe.SqlCeParameter get_Item(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None
+System.Data.SqlServerCe.SqlCeParameterCollection System.Object get_SyncRoot() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection Void AddRange(System.Array) static=False newslot=False virtual=True final=False abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void Clear() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeParameterCollection Void CopyTo(System.Array, Int32) static=False newslot=False virtual=True final=False abstract=False parameters=array:None,index:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void Insert(Int32, System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=index:None,value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void Remove(System.Object) static=False newslot=False virtual=True final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void RemoveAt(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void RemoveAt(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=parameterName:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void set_Item(Int32, System.Data.SqlServerCe.SqlCeParameter) static=False newslot=False virtual=False final=False abstract=False parameters=index:None,value:None
+System.Data.SqlServerCe.SqlCeParameterCollection Void set_Item(System.String, System.Data.SqlServerCe.SqlCeParameter) static=False newslot=False virtual=False final=False abstract=False parameters=parameterName:None,value:None
+System.Data.SqlServerCe.SqlCeParameterCollection attribute System.Data.SqlServerCe.SqlCeParameter Add(System.String, System.Object) System.ObsoleteAttribute=Add(String parameterName, Object value) has been deprecated.  Use AddWithValue(String parameterName, Object value).,False
+System.Data.SqlServerCe.SqlCeParameterCollection attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeParameterCollection layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeParameterCollection property Boolean IsFixedSize read=get_IsFixedSize write=-
+System.Data.SqlServerCe.SqlCeParameterCollection property Boolean IsReadOnly read=get_IsReadOnly write=-
+System.Data.SqlServerCe.SqlCeParameterCollection property Boolean IsSynchronized read=get_IsSynchronized write=-
+System.Data.SqlServerCe.SqlCeParameterCollection property Int32 Count read=get_Count write=-
+System.Data.SqlServerCe.SqlCeParameterCollection property System.Data.SqlServerCe.SqlCeParameter Item [Int32] read=get_Item write=set_Item
+System.Data.SqlServerCe.SqlCeParameterCollection property System.Data.SqlServerCe.SqlCeParameter Item [System.String] read=get_Item write=set_Item
+System.Data.SqlServerCe.SqlCeParameterCollection property System.Object SyncRoot read=get_SyncRoot write=-
+System.Data.SqlServerCe.SqlCeParameterCollection sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbCommand CreateCommand() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbCommandBuilder CreateCommandBuilder() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbConnection CreateConnection() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbConnectionStringBuilder CreateConnectionStringBuilder() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbDataAdapter CreateDataAdapter() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory System.Data.Common.DbParameter CreateParameter() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeProviderFactory field System.Data.SqlServerCe.SqlCeProviderFactory Instance attributes=Public, Static, InitOnly
+System.Data.SqlServerCe.SqlCeProviderFactory layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeProviderFactory sealed=True abstract=False interfaces=System.IServiceProvider
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Boolean get_ConnectionManager() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Int16 get_CompressionLevel() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Int16 get_ConnectionRetryTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Int32 get_ConnectTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Int32 get_ReceiveTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Int32 get_SendTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetProxyLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetProxyPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetProxyServer() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_InternetUrl() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess System.String get_LocalConnectionString() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void .ctor(System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=internetUrl:None,localConnectionString:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void .ctor(System.String, System.String, System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=internetUrl:None,internetLogin:None,internetPassword:None,localConnectionString:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Dispose() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Pull(System.String, System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=localTableName:None,sqlSelectString:None,oleDBConnectionString:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Pull(System.String, System.String, System.String, System.Data.SqlServerCe.RdaTrackOption) static=False newslot=False virtual=False final=False abstract=False parameters=localTableName:None,sqlSelectString:None,oleDBConnectionString:None,trackOption:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Pull(System.String, System.String, System.String, System.Data.SqlServerCe.RdaTrackOption, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=localTableName:None,sqlSelectString:None,oleDBConnectionString:None,trackOption:None,errorTable:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Push(System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=localTableName:None,oleDBConnectionString:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void Push(System.String, System.String, System.Data.SqlServerCe.RdaBatchOption) static=False newslot=False virtual=False final=False abstract=False parameters=localTableName:None,oleDBConnectionString:None,batchOption:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void SubmitSql(System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=sqlString:None,oleDBConnectionString:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_CompressionLevel(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_ConnectTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_ConnectionManager(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_ConnectionRetryTimeout(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetProxyLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetProxyPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetProxyServer(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_InternetUrl(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_LocalConnectionString(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_ReceiveTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess Void set_SendTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRemoteDataAccess layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Boolean ConnectionManager read=get_ConnectionManager write=set_ConnectionManager
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Int16 CompressionLevel read=get_CompressionLevel write=set_CompressionLevel
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Int16 ConnectionRetryTimeout read=get_ConnectionRetryTimeout write=set_ConnectionRetryTimeout
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Int32 ConnectTimeout read=get_ConnectTimeout write=set_ConnectTimeout
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Int32 ReceiveTimeout read=get_ReceiveTimeout write=set_ReceiveTimeout
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property Int32 SendTimeout read=get_SendTimeout write=set_SendTimeout
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetLogin read=get_InternetLogin write=set_InternetLogin
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetPassword read=get_InternetPassword write=set_InternetPassword
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetProxyLogin read=get_InternetProxyLogin write=set_InternetProxyLogin
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetProxyPassword read=get_InternetProxyPassword write=set_InternetProxyPassword
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetProxyServer read=get_InternetProxyServer write=set_InternetProxyServer
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String InternetUrl read=get_InternetUrl write=set_InternetUrl
+System.Data.SqlServerCe.SqlCeRemoteDataAccess property System.String LocalConnectionString read=get_LocalConnectionString write=set_LocalConnectionString
+System.Data.SqlServerCe.SqlCeRemoteDataAccess sealed=True abstract=False interfaces=System.IDisposable
+System.Data.SqlServerCe.SqlCeReplication Boolean LoadProperties() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Boolean get_ConnectionManager() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int16 get_CompressionLevel() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int16 get_ConnectionRetryTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int16 get_LoginTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int16 get_PostSyncCleanup() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int16 get_QueryTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_ConnectTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_PublisherChanges() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_PublisherConflicts() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_ReceiveTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_SendTimeout() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_SubscriberChanges() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Int32 get_SubscriberConflicts() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.ExchangeType get_ExchangeType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.NetworkType get_DistributorNetwork() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.NetworkType get_PublisherNetwork() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.SecurityType get_DistributorSecurityMode() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.SecurityType get_PublisherSecurityMode() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.SnapshotTransferType get_SnapshotTransferType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.Data.SqlServerCe.ValidateType get_Validate() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.IAsyncResult BeginSynchronize(System.AsyncCallback, System.Data.SqlServerCe.OnStartTableUpload, System.Data.SqlServerCe.OnStartTableDownload, System.Data.SqlServerCe.OnSynchronization, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=onSyncCompletion:None,onStartTableUpload:None,onStartTableDownload:None,onSynchronization:None,state:None
+System.Data.SqlServerCe.SqlCeReplication System.IAsyncResult BeginSynchronize(System.AsyncCallback, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=onSyncCompletion:None,state:None
+System.Data.SqlServerCe.SqlCeReplication System.String get_Distributor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_DistributorAddress() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_DistributorLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_DistributorPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_HostName() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetProxyLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetProxyPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetProxyServer() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_InternetUrl() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_ProfileName() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_Publication() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_Publisher() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_PublisherAddress() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_PublisherDatabase() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_PublisherLogin() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_PublisherPassword() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_Subscriber() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication System.String get_SubscriberConnectionString() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void .ctor() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void .ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=internetUrl:None,internetLogin:None,internetPassword:None,publisher:None,publisherDatabase:None,publication:None,subscriber:None,subscriberConnectionString:None
+System.Data.SqlServerCe.SqlCeReplication Void .ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=internetUrl:None,internetLogin:None,internetPassword:None,publisher:None,publisherDatabase:None,publisherLogin:None,publisherPassword:None,publication:None,subscriber:None,subscriberConnectionString:None
+System.Data.SqlServerCe.SqlCeReplication Void AddSubscription(System.Data.SqlServerCe.AddOption) static=False newslot=False virtual=False final=False abstract=False parameters=addOption:None
+System.Data.SqlServerCe.SqlCeReplication Void CancelSynchronize() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void Dispose() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void DropSubscription(System.Data.SqlServerCe.DropOption) static=False newslot=False virtual=False final=False abstract=False parameters=dropOption:None
+System.Data.SqlServerCe.SqlCeReplication Void EndSynchronize(System.IAsyncResult) static=False newslot=False virtual=False final=False abstract=False parameters=ar:None
+System.Data.SqlServerCe.SqlCeReplication Void ReinitializeSubscription(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=uploadBeforeReinitialize:None
+System.Data.SqlServerCe.SqlCeReplication Void SaveProperties() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void Synchronize() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeReplication Void set_CompressionLevel(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ConnectTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ConnectionManager(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ConnectionRetryTimeout(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_Distributor(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_DistributorAddress(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_DistributorLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_DistributorNetwork(System.Data.SqlServerCe.NetworkType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_DistributorPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_DistributorSecurityMode(System.Data.SqlServerCe.SecurityType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ExchangeType(System.Data.SqlServerCe.ExchangeType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_HostName(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetProxyLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetProxyPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetProxyServer(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_InternetUrl(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_LoginTimeout(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PostSyncCleanup(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ProfileName(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_Publication(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_Publisher(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherAddress(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherDatabase(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherLogin(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherNetwork(System.Data.SqlServerCe.NetworkType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherPassword(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_PublisherSecurityMode(System.Data.SqlServerCe.SecurityType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_QueryTimeout(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_ReceiveTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_SendTimeout(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_SnapshotTransferType(System.Data.SqlServerCe.SnapshotTransferType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_Subscriber(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_SubscriberConnectionString(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication Void set_Validate(System.Data.SqlServerCe.ValidateType) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeReplication layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeReplication property Boolean ConnectionManager read=get_ConnectionManager write=set_ConnectionManager
+System.Data.SqlServerCe.SqlCeReplication property Int16 CompressionLevel read=get_CompressionLevel write=set_CompressionLevel
+System.Data.SqlServerCe.SqlCeReplication property Int16 ConnectionRetryTimeout read=get_ConnectionRetryTimeout write=set_ConnectionRetryTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int16 LoginTimeout read=get_LoginTimeout write=set_LoginTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int16 PostSyncCleanup read=get_PostSyncCleanup write=set_PostSyncCleanup
+System.Data.SqlServerCe.SqlCeReplication property Int16 QueryTimeout read=get_QueryTimeout write=set_QueryTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int32 ConnectTimeout read=get_ConnectTimeout write=set_ConnectTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int32 PublisherChanges read=get_PublisherChanges write=-
+System.Data.SqlServerCe.SqlCeReplication property Int32 PublisherConflicts read=get_PublisherConflicts write=-
+System.Data.SqlServerCe.SqlCeReplication property Int32 ReceiveTimeout read=get_ReceiveTimeout write=set_ReceiveTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int32 SendTimeout read=get_SendTimeout write=set_SendTimeout
+System.Data.SqlServerCe.SqlCeReplication property Int32 SubscriberChanges read=get_SubscriberChanges write=-
+System.Data.SqlServerCe.SqlCeReplication property Int32 SubscriberConflicts read=get_SubscriberConflicts write=-
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.ExchangeType ExchangeType read=get_ExchangeType write=set_ExchangeType
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.NetworkType DistributorNetwork read=get_DistributorNetwork write=set_DistributorNetwork
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.NetworkType PublisherNetwork read=get_PublisherNetwork write=set_PublisherNetwork
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.SecurityType DistributorSecurityMode read=get_DistributorSecurityMode write=set_DistributorSecurityMode
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.SecurityType PublisherSecurityMode read=get_PublisherSecurityMode write=set_PublisherSecurityMode
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.SnapshotTransferType SnapshotTransferType read=get_SnapshotTransferType write=set_SnapshotTransferType
+System.Data.SqlServerCe.SqlCeReplication property System.Data.SqlServerCe.ValidateType Validate read=get_Validate write=set_Validate
+System.Data.SqlServerCe.SqlCeReplication property System.String Distributor read=get_Distributor write=set_Distributor
+System.Data.SqlServerCe.SqlCeReplication property System.String DistributorAddress read=get_DistributorAddress write=set_DistributorAddress
+System.Data.SqlServerCe.SqlCeReplication property System.String DistributorLogin read=get_DistributorLogin write=set_DistributorLogin
+System.Data.SqlServerCe.SqlCeReplication property System.String DistributorPassword read=get_DistributorPassword write=set_DistributorPassword
+System.Data.SqlServerCe.SqlCeReplication property System.String HostName read=get_HostName write=set_HostName
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetLogin read=get_InternetLogin write=set_InternetLogin
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetPassword read=get_InternetPassword write=set_InternetPassword
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetProxyLogin read=get_InternetProxyLogin write=set_InternetProxyLogin
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetProxyPassword read=get_InternetProxyPassword write=set_InternetProxyPassword
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetProxyServer read=get_InternetProxyServer write=set_InternetProxyServer
+System.Data.SqlServerCe.SqlCeReplication property System.String InternetUrl read=get_InternetUrl write=set_InternetUrl
+System.Data.SqlServerCe.SqlCeReplication property System.String ProfileName read=get_ProfileName write=set_ProfileName
+System.Data.SqlServerCe.SqlCeReplication property System.String Publication read=get_Publication write=set_Publication
+System.Data.SqlServerCe.SqlCeReplication property System.String Publisher read=get_Publisher write=set_Publisher
+System.Data.SqlServerCe.SqlCeReplication property System.String PublisherAddress read=get_PublisherAddress write=set_PublisherAddress
+System.Data.SqlServerCe.SqlCeReplication property System.String PublisherDatabase read=get_PublisherDatabase write=set_PublisherDatabase
+System.Data.SqlServerCe.SqlCeReplication property System.String PublisherLogin read=get_PublisherLogin write=set_PublisherLogin
+System.Data.SqlServerCe.SqlCeReplication property System.String PublisherPassword read=get_PublisherPassword write=set_PublisherPassword
+System.Data.SqlServerCe.SqlCeReplication property System.String Subscriber read=get_Subscriber write=set_Subscriber
+System.Data.SqlServerCe.SqlCeReplication property System.String SubscriberConnectionString read=get_SubscriberConnectionString write=set_SubscriberConnectionString
+System.Data.SqlServerCe.SqlCeReplication sealed=True abstract=False interfaces=System.IDisposable
+System.Data.SqlServerCe.SqlCeResultSet Boolean GetBoolean(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Boolean IsDBNull(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Boolean IsSetAsDefault(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Boolean ReadAbsolute(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=position:None
+System.Data.SqlServerCe.SqlCeResultSet Boolean ReadFirst() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Boolean ReadLast() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Boolean ReadPrevious() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Boolean ReadRelative(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=position:None
+System.Data.SqlServerCe.SqlCeResultSet Boolean get_Scrollable() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Boolean get_Updatable() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Byte GetByte(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Double GetDouble(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Int16 GetInt16(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Int32 GetInt32(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Int32 GetValues(System.Object[]) static=False newslot=False virtual=True final=False abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeResultSet Int32 SetValues(System.Object[]) static=False newslot=False virtual=False final=False abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeResultSet Int64 GetBytes(Int32, Int64, Byte[], Int32, Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeResultSet Int64 GetChars(Int32, Int64, Char[], Int32, Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeResultSet Int64 GetInt64(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Single GetFloat(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Collections.IEnumerator GetEnumerator() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlServerCe.ResultSetSensitivity get_Sensitivity() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlServerCe.ResultSetView get_ResultSetView() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlServerCe.SqlCeUpdatableRecord CreateRecord() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlServerCe.SqlMetaData GetSqlMetaData(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlBinary GetSqlBinary(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlBoolean GetSqlBoolean(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlByte GetSqlByte(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlDateTime GetSqlDateTime(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlDecimal GetSqlDecimal(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlDouble GetSqlDouble(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlGuid GetSqlGuid(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlInt16 GetSqlInt16(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlInt32 GetSqlInt32(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlInt64 GetSqlInt64(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlMoney GetSqlMoney(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlSingle GetSqlSingle(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Data.SqlTypes.SqlString GetSqlString(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.DateTime GetDateTime(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Decimal GetDecimal(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Guid GetGuid(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Object GetValue(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet System.Object get_Item(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=index:None
+System.Data.SqlServerCe.SqlCeResultSet System.Object get_Item(System.String) static=False newslot=False virtual=True final=False abstract=False parameters=name:None
+System.Data.SqlServerCe.SqlCeResultSet System.String GetString(Int32) static=False newslot=False virtual=True final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Void Delete() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet Void Insert(System.Data.SqlServerCe.SqlCeUpdatableRecord) static=False newslot=False virtual=False final=False abstract=False parameters=record:None
+System.Data.SqlServerCe.SqlCeResultSet Void Insert(System.Data.SqlServerCe.SqlCeUpdatableRecord, System.Data.SqlServerCe.DbInsertOptions) static=False newslot=False virtual=False final=False abstract=False parameters=record:None,options:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetBoolean(Int32, Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetByte(Int32, Byte) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetBytes(Int32, Int64, Byte[], Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetChar(Int32, Char) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,c:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetChars(Int32, Int64, Char[], Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetDateTime(Int32, System.DateTime) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetDecimal(Int32, System.Decimal) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetDefault(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetDouble(Int32, Double) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetFloat(Int32, Single) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetGuid(Int32, System.Guid) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetInt16(Int32, Int16) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetInt32(Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetInt64(Int32, Int64) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetObjectRef(Int32, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,buffer:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlBinary(Int32, System.Data.SqlTypes.SqlBinary) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlBoolean(Int32, System.Data.SqlTypes.SqlBoolean) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlByte(Int32, System.Data.SqlTypes.SqlByte) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlDateTime(Int32, System.Data.SqlTypes.SqlDateTime) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlDecimal(Int32, System.Data.SqlTypes.SqlDecimal) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlDouble(Int32, System.Data.SqlTypes.SqlDouble) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlGuid(Int32, System.Data.SqlTypes.SqlGuid) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlInt16(Int32, System.Data.SqlTypes.SqlInt16) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlInt32(Int32, System.Data.SqlTypes.SqlInt32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlInt64(Int32, System.Data.SqlTypes.SqlInt64) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlMoney(Int32, System.Data.SqlTypes.SqlMoney) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlSingle(Int32, System.Data.SqlTypes.SqlSingle) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetSqlString(Int32, System.Data.SqlTypes.SqlString) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetString(Int32, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void SetValue(Int32, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeResultSet Void Update() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeResultSet attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeResultSet layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeResultSet property Boolean Scrollable read=get_Scrollable write=-
+System.Data.SqlServerCe.SqlCeResultSet property Boolean Updatable read=get_Updatable write=-
+System.Data.SqlServerCe.SqlCeResultSet property System.Data.SqlServerCe.ResultSetSensitivity Sensitivity read=get_Sensitivity write=-
+System.Data.SqlServerCe.SqlCeResultSet property System.Data.SqlServerCe.ResultSetView ResultSetView read=get_ResultSetView write=-
+System.Data.SqlServerCe.SqlCeResultSet property System.Object Item [Int32] read=get_Item write=-
+System.Data.SqlServerCe.SqlCeResultSet property System.Object Item [System.String] read=get_Item write=-
+System.Data.SqlServerCe.SqlCeResultSet protected Boolean get_ContainsListCollection() attributes=2180
+System.Data.SqlServerCe.SqlCeResultSet protected System.Collections.IList GetList() attributes=132
+System.Data.SqlServerCe.SqlCeResultSet protected Void .ctor() attributes=6276
+System.Data.SqlServerCe.SqlCeResultSet protected Void OnMove() attributes=196
+System.Data.SqlServerCe.SqlCeResultSet sealed=False abstract=False interfaces=System.ComponentModel.IListSource
+System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs System.Data.SqlServerCe.SqlCeCommand get_Command() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs Void .ctor(System.Data.DataRow, System.Data.IDbCommand, System.Data.StatementType, System.Data.Common.DataTableMapping) static=False newslot=False virtual=False final=False abstract=False parameters=dataRow:None,command:None,statementType:None,tableMapping:None
+System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs property System.Data.SqlServerCe.SqlCeCommand Command read=get_Command write=-
+System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler System.IAsyncResult BeginInvoke(System.Object, System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None,callback:None,object:None
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler Void Invoke(System.Object, System.Data.SqlServerCe.SqlCeRowUpdatedEventArgs) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeRowUpdatedEventHandler sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs System.Data.SqlServerCe.SqlCeCommand get_Command() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs Void .ctor(System.Data.DataRow, System.Data.IDbCommand, System.Data.StatementType, System.Data.Common.DataTableMapping) static=False newslot=False virtual=False final=False abstract=False parameters=dataRow:None,command:None,statementType:None,tableMapping:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs Void set_Command(System.Data.SqlServerCe.SqlCeCommand) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs property System.Data.SqlServerCe.SqlCeCommand Command read=get_Command write=set_Command
+System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler System.IAsyncResult BeginInvoke(System.Object, System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs, System.AsyncCallback, System.Object) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None,callback:None,object:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler Void .ctor(System.Object, IntPtr) static=False newslot=False virtual=False final=False abstract=False parameters=object:None,method:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler Void EndInvoke(System.IAsyncResult) static=False newslot=True virtual=True final=False abstract=False parameters=result:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler Void Invoke(System.Object, System.Data.SqlServerCe.SqlCeRowUpdatingEventArgs) static=False newslot=True virtual=True final=False abstract=False parameters=sender:None,e:None
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeRowUpdatingEventHandler sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeTransaction Int64 get_CurrentTransactionBsn() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction System.Data.IsolationLevel get_IsolationLevel() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction System.Guid get_TrackingContext() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction Void Commit() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction Void Commit(System.Data.SqlServerCe.CommitMode) static=False newslot=False virtual=False final=False abstract=False parameters=mode:None
+System.Data.SqlServerCe.SqlCeTransaction Void Dispose() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction Void Rollback() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeTransaction Void set_TrackingContext(System.Guid) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlCeTransaction layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeTransaction property Int64 CurrentTransactionBsn read=get_CurrentTransactionBsn write=-
+System.Data.SqlServerCe.SqlCeTransaction property System.Data.IsolationLevel IsolationLevel read=get_IsolationLevel write=-
+System.Data.SqlServerCe.SqlCeTransaction property System.Guid TrackingContext read=get_TrackingContext write=set_TrackingContext
+System.Data.SqlServerCe.SqlCeTransaction sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeTransactionInProgressException Void GetObjectData(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) static=False newslot=False virtual=True final=False abstract=False parameters=info:None,context:None
+System.Data.SqlServerCe.SqlCeTransactionInProgressException layout=0 serializable=True flags=False
+System.Data.SqlServerCe.SqlCeTransactionInProgressException protected Void .ctor(System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext) attributes=6276
+System.Data.SqlServerCe.SqlCeTransactionInProgressException sealed=False abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeType System.Data.SqlDbType get_SqlDbType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeType System.String ToString() static=False newslot=False virtual=True final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeType layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeType property System.Data.SqlDbType SqlDbType read=get_SqlDbType write=-
+System.Data.SqlServerCe.SqlCeType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.SqlCeUpdatableRecord Boolean GetBoolean(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Boolean IsDBNull(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Boolean IsSetAsDefault(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Boolean get_Updatable() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeUpdatableRecord Byte GetByte(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Char GetChar(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Double GetDouble(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int16 GetInt16(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 GetInt32(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 GetOrdinal(System.String) static=False newslot=True virtual=True final=True abstract=False parameters=name:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 GetValues(System.Object[]) static=False newslot=True virtual=True final=True abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 SetValues(System.Object[]) static=False newslot=False virtual=False final=False abstract=False parameters=values:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 get_FieldCount() static=False newslot=True virtual=True final=True abstract=False parameters=
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int32 get_HiddenFieldCount() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int64 GetBytes(Int32, Int64, Byte[], Int32, Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int64 GetChars(Int32, Int64, Char[], Int32, Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Int64 GetInt64(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Single GetFloat(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.IDataReader GetData(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlServerCe.SqlMetaData GetSqlMetaData(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlBinary GetSqlBinary(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlBoolean GetSqlBoolean(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlByte GetSqlByte(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlBytes GetSqlBytesRef(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlChars GetSqlCharsRef(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlDateTime GetSqlDateTime(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlDecimal GetSqlDecimal(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlDouble GetSqlDouble(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlGuid GetSqlGuid(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlInt16 GetSqlInt16(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlInt32 GetSqlInt32(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlInt64 GetSqlInt64(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlMoney GetSqlMoney(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlSingle GetSqlSingle(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Data.SqlTypes.SqlString GetSqlString(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.DateTime GetDateTime(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Decimal GetDecimal(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Guid GetGuid(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Object GetValue(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Object get_Item(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Object get_Item(System.String) static=False newslot=True virtual=True final=True abstract=False parameters=name:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.String GetDataTypeName(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.String GetName(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.String GetString(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord System.Type GetFieldType(Int32) static=False newslot=True virtual=True final=True abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetBoolean(Int32, Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetByte(Int32, Byte) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetBytes(Int32, Int64, Byte[], Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetChar(Int32, Char) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetChars(Int32, Int64, Char[], Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,dataIndex:None,buffer:None,bufferIndex:None,length:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetDateTime(Int32, System.DateTime) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetDecimal(Int32, System.Decimal) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetDefault(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetDouble(Int32, Double) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetFloat(Int32, Single) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetGuid(Int32, System.Guid) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetInt16(Int32, Int16) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetInt32(Int32, Int32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetInt64(Int32, Int64) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetObjectRef(Int32, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlBinary(Int32, System.Data.SqlTypes.SqlBinary) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlBoolean(Int32, System.Data.SqlTypes.SqlBoolean) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlByte(Int32, System.Data.SqlTypes.SqlByte) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlDateTime(Int32, System.Data.SqlTypes.SqlDateTime) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlDecimal(Int32, System.Data.SqlTypes.SqlDecimal) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlDouble(Int32, System.Data.SqlTypes.SqlDouble) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlGuid(Int32, System.Data.SqlTypes.SqlGuid) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlInt16(Int32, System.Data.SqlTypes.SqlInt16) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlInt32(Int32, System.Data.SqlTypes.SqlInt32) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlInt64(Int32, System.Data.SqlTypes.SqlInt64) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlMoney(Int32, System.Data.SqlTypes.SqlMoney) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlSingle(Int32, System.Data.SqlTypes.SqlSingle) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetSqlString(Int32, System.Data.SqlTypes.SqlString) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetString(Int32, System.String) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void SetValue(Int32, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void set_Item(Int32, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=ordinal:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord Void set_Item(System.String, System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,value:None
+System.Data.SqlServerCe.SqlCeUpdatableRecord attribute type System.Reflection.DefaultMemberAttribute=Item
+System.Data.SqlServerCe.SqlCeUpdatableRecord layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlCeUpdatableRecord property Boolean Updatable read=get_Updatable write=-
+System.Data.SqlServerCe.SqlCeUpdatableRecord property Int32 FieldCount read=get_FieldCount write=-
+System.Data.SqlServerCe.SqlCeUpdatableRecord property Int32 HiddenFieldCount read=get_HiddenFieldCount write=-
+System.Data.SqlServerCe.SqlCeUpdatableRecord property System.Object Item [Int32] read=get_Item write=set_Item
+System.Data.SqlServerCe.SqlCeUpdatableRecord property System.Object Item [System.String] read=get_Item write=set_Item
+System.Data.SqlServerCe.SqlCeUpdatableRecord sealed=False abstract=False interfaces=System.Data.IDataRecord
+System.Data.SqlServerCe.SqlMetaData Boolean Adjust(Boolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Byte Adjust(Byte) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Byte get_Precision() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Byte get_Scale() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Byte[] Adjust(Byte[]) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Char Adjust(Char) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Char[] Adjust(Char[]) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Double Adjust(Double) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Int16 Adjust(Int16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Int32 Adjust(Int32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Int64 Adjust(Int64) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData Int64 get_LocaleId() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Int64 get_Max() static=True newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Int64 get_MaxLength() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Single Adjust(Single) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.DbType get_DbType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlDbType get_SqlDbType() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlBinary Adjust(System.Data.SqlTypes.SqlBinary) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlBoolean Adjust(System.Data.SqlTypes.SqlBoolean) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlByte Adjust(System.Data.SqlTypes.SqlByte) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlBytes Adjust(System.Data.SqlTypes.SqlBytes) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlChars Adjust(System.Data.SqlTypes.SqlChars) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlCompareOptions get_CompareOptions() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlDateTime Adjust(System.Data.SqlTypes.SqlDateTime) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlDecimal Adjust(System.Data.SqlTypes.SqlDecimal) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlDouble Adjust(System.Data.SqlTypes.SqlDouble) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlGuid Adjust(System.Data.SqlTypes.SqlGuid) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlInt16 Adjust(System.Data.SqlTypes.SqlInt16) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlInt32 Adjust(System.Data.SqlTypes.SqlInt32) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlInt64 Adjust(System.Data.SqlTypes.SqlInt64) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlMoney Adjust(System.Data.SqlTypes.SqlMoney) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlSingle Adjust(System.Data.SqlTypes.SqlSingle) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Data.SqlTypes.SqlString Adjust(System.Data.SqlTypes.SqlString) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.DateTime Adjust(System.DateTime) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Decimal Adjust(System.Decimal) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Guid Adjust(System.Guid) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.Object Adjust(System.Object) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.String Adjust(System.String) static=False newslot=False virtual=False final=False abstract=False parameters=value:None
+System.Data.SqlServerCe.SqlMetaData System.String get_Name() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData System.String get_TypeName() static=False newslot=False virtual=False final=False abstract=False parameters=
+System.Data.SqlServerCe.SqlMetaData Void .ctor(System.String, System.Data.SqlDbType) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dbType:None
+System.Data.SqlServerCe.SqlMetaData Void .ctor(System.String, System.Data.SqlDbType, Byte, Byte) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dbType:None,precision:None,scale:None
+System.Data.SqlServerCe.SqlMetaData Void .ctor(System.String, System.Data.SqlDbType, Int64) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dbType:None,maxLength:None
+System.Data.SqlServerCe.SqlMetaData Void .ctor(System.String, System.Data.SqlDbType, Int64, Byte, Byte, Int64, System.Data.SqlTypes.SqlCompareOptions, System.Type) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dbType:None,maxLength:None,precision:None,scale:None,localeId:None,compareOptions:None,userDefinedType:None
+System.Data.SqlServerCe.SqlMetaData Void .ctor(System.String, System.Data.SqlDbType, Int64, Int64, System.Data.SqlTypes.SqlCompareOptions) static=False newslot=False virtual=False final=False abstract=False parameters=name:None,dbType:None,maxLength:None,locale:None,compareOptions:None
+System.Data.SqlServerCe.SqlMetaData layout=0 serializable=False flags=False
+System.Data.SqlServerCe.SqlMetaData property Byte Precision read=get_Precision write=-
+System.Data.SqlServerCe.SqlMetaData property Byte Scale read=get_Scale write=-
+System.Data.SqlServerCe.SqlMetaData property Int64 LocaleId read=get_LocaleId write=-
+System.Data.SqlServerCe.SqlMetaData property Int64 Max read=get_Max write=-
+System.Data.SqlServerCe.SqlMetaData property Int64 MaxLength read=get_MaxLength write=-
+System.Data.SqlServerCe.SqlMetaData property System.Data.DbType DbType read=get_DbType write=-
+System.Data.SqlServerCe.SqlMetaData property System.Data.SqlDbType SqlDbType read=get_SqlDbType write=-
+System.Data.SqlServerCe.SqlMetaData property System.Data.SqlTypes.SqlCompareOptions CompareOptions read=get_CompareOptions write=-
+System.Data.SqlServerCe.SqlMetaData property System.String Name read=get_Name write=-
+System.Data.SqlServerCe.SqlMetaData property System.String TypeName read=get_TypeName write=-
+System.Data.SqlServerCe.SqlMetaData sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.TrackingKeyType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.TrackingKeyType field System.Data.SqlServerCe.TrackingKeyType Guid attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingKeyType field System.Data.SqlServerCe.TrackingKeyType Max attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingKeyType field System.Data.SqlServerCe.TrackingKeyType None attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingKeyType field System.Data.SqlServerCe.TrackingKeyType PrimaryKey attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingKeyType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.TrackingKeyType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.TrackingKeyType underlying=System.Int32
+System.Data.SqlServerCe.TrackingOptions field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions All attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions Delete attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions Insert attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions Max attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions None attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions field System.Data.SqlServerCe.TrackingOptions Update attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.TrackingOptions layout=0 serializable=True flags=True
+System.Data.SqlServerCe.TrackingOptions sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.TrackingOptions underlying=System.Int32
+System.Data.SqlServerCe.ValidateType field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.ValidateType field System.Data.SqlServerCe.ValidateType NoValidation attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ValidateType field System.Data.SqlServerCe.ValidateType RowCountOnly attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.ValidateType layout=0 serializable=True flags=False
+System.Data.SqlServerCe.ValidateType sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.ValidateType underlying=System.Int32
+System.Data.SqlServerCe.VerifyOption field Int32 value__ attributes=Public, SpecialName, RTSpecialName
+System.Data.SqlServerCe.VerifyOption field System.Data.SqlServerCe.VerifyOption Default attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.VerifyOption field System.Data.SqlServerCe.VerifyOption Enhanced attributes=Public, Static, Literal, HasDefault
+System.Data.SqlServerCe.VerifyOption layout=0 serializable=True flags=False
+System.Data.SqlServerCe.VerifyOption sealed=True abstract=False interfaces=
+System.Data.SqlServerCe.VerifyOption underlying=System.Int32

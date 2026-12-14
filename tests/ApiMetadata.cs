@@ -22,6 +22,48 @@ public static class ApiMetadata
         return method == null ? "-" : method.Name;
     }
 
+    // Compare designer metadata without loading localized resource strings.
+    // CE uses private resource attributes for categories and descriptions.
+    static IEnumerable<string> Attributes(Type type, MemberInfo member)
+    {
+        string prefix = type.FullName + " attribute " + (member == type ? "type" : member.ToString()) + " ";
+        foreach (var attribute in CustomAttributeData.GetCustomAttributes(member))
+        {
+            var name = attribute.AttributeType.FullName;
+            var args = attribute.ConstructorArguments;
+            switch (name)
+            {
+                case "System.Data.SqlServerCe.ResCategoryAttribute":
+                case "System.ComponentModel.CategoryAttribute":
+                    string category = args[0].Value as string ?? "";
+                    if (name == "System.Data.SqlServerCe.ResCategoryAttribute" &&
+                        category.StartsWith("DataCategory_", StringComparison.Ordinal))
+                        category = category.Substring("DataCategory_".Length);
+                    yield return prefix + "category=" + category;
+                    break;
+                case "System.Data.SqlServerCe.ResDescriptionAttribute":
+                case "System.ComponentModel.DescriptionAttribute":
+                    yield return prefix + "description=" + !string.IsNullOrWhiteSpace(args[0].Value as string);
+                    break;
+                case "System.ObsoleteAttribute":
+                    // .NET marks formatter serialization overrides as obsolete.
+                    if (member.Name == "GetObjectData" && typeof(Exception).IsAssignableFrom(type)) break;
+                    goto case "System.Reflection.DefaultMemberAttribute";
+                case "System.Reflection.DefaultMemberAttribute":
+                case "System.ComponentModel.BrowsableAttribute":
+                case "System.ComponentModel.DefaultPropertyAttribute":
+                case "System.ComponentModel.DisplayNameAttribute":
+                case "System.ComponentModel.PasswordPropertyTextAttribute":
+                case "System.ComponentModel.RefreshPropertiesAttribute":
+                case "System.ComponentModel.TypeConverterAttribute":
+                case "System.Data.Common.DbProviderSpecificTypePropertyAttribute":
+                    yield return prefix + name + "=" + string.Join(",", args.Select(arg =>
+                        Convert.ToString(arg.Value, System.Globalization.CultureInfo.InvariantCulture)));
+                    break;
+            }
+        }
+    }
+
     static IEnumerable<string> Members(Type type)
     {
         string prefix = type.FullName + " ";
@@ -50,6 +92,10 @@ public static class ApiMetadata
         foreach (var type in typeof(SqlCeConnection).Assembly.GetExportedTypes())
         {
             foreach (var entry in Members(type)) yield return entry;
+            foreach (var entry in Attributes(type, type)) yield return entry;
+            foreach (var member in type.GetMembers(Flags))
+                foreach (var entry in Attributes(type, member)) yield return entry;
+            if (type.IsEnum) yield return type.FullName + " underlying=" + Enum.GetUnderlyingType(type);
             var inherited = type.BaseType == null ? Type.EmptyTypes : type.BaseType.GetInterfaces();
             var contracts = type.GetInterfaces().Except(inherited).Select(i => i.FullName)
                 .OrderBy(n => n, StringComparer.Ordinal);

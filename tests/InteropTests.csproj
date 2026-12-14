@@ -3,6 +3,7 @@
   <ItemGroup>
     <None Update="Relationships.sql" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="Framework/Client.cs" />
+    <None Update="SqlCe4.metadata" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.contract" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/*.sdf" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\src\System.Data.SqlServerCe.csproj" />

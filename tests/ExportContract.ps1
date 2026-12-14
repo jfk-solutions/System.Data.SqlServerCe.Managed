@@ -15,3 +15,6 @@ $lines = foreach ($type in $assembly.GetExportedTypes()) {
 }
 [Array]::Sort($lines, [StringComparer]::Ordinal)
 [IO.File]::WriteAllLines("$PSScriptRoot/SqlCe4.contract", [string[]]$lines)
+Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
+[ApiMetadata]::Export("$PSScriptRoot/SqlCe4.metadata")
