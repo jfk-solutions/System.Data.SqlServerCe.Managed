@@ -2,10 +2,11 @@ name: LINQ to DB comparison
 on:
   workflow_dispatch:
     inputs:
-      focused:
-        description: Run only schema setup and the SQL CE fixtures
-        type: boolean
-        default: false
+      suite:
+        description: Test selection
+        type: choice
+        options: [Full, Regression, Focused]
+        default: Full
 permissions:
   contents: read
 jobs:
@@ -24,14 +25,14 @@ jobs:
       - name: Compare test outcomes
         shell: pwsh
         env:
-          FOCUSED: ${{ inputs.focused }}
+          SUITE: ${{ inputs.suite }}
         run: |
           nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
           Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" "$package/NativeBinaries/"
           ./tests/CompareLinqToDB.ps1 -Provider "$package/NativeBinaries/System.Data.SqlServerCe.dll" `
-            -Focused:($env:FOCUSED -eq 'true') -OutputDirectory "$env:RUNNER_TEMP/ce"
+            -Suite $env:SUITE -OutputDirectory "$env:RUNNER_TEMP/ce"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

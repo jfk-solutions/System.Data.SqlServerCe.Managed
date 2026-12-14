@@ -460,9 +460,9 @@ The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream
 For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, an x64 .NET 10 host and the Microsoft 4.0.8876.1 provider with its native dependencies.
 
 ```powershell
-./tests/CompareLinqToDB.ps1 -Provider C:\SqlCe\System.Data.SqlServerCe.dll -Focused
+./tests/CompareLinqToDB.ps1 -Provider C:\SqlCe\System.Data.SqlServerCe.dll -Suite Regression
 ```
 
-Omit `-Focused` for the full suite. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
+Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
 Lock hints use the managed provider’s table-level transaction locks. Row and page granularity are unavailable. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.

@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName='Run')][string]$Provider,
     [Parameter(ParameterSetName='Run')][string]$DotNetHost = 'dotnet',
-    [Parameter(ParameterSetName='Run')][switch]$Focused,
+    [Parameter(ParameterSetName='Run')][ValidateSet('Full','Focused','Regression')][string]$Suite = 'Full',
     [Parameter(Mandatory, ParameterSetName='Report')][string]$MicrosoftTrx,
     [Parameter(Mandatory, ParameterSetName='Report')][string]$ManagedTrx,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) "ce-linq-$([guid]::NewGuid().ToString('N'))")
@@ -26,19 +26,33 @@ function Invoke-ProviderRun([string]$Name, [string]$Library) {
         & $DotNetHost linq2db.Tests.dll --provider SqlCe --settings "$checkout/.runsettings" --filter $filter `
             --report-trx --report-trx-filename "$Name.trx" --results-directory $root *> "$root/$Name.log"
         $status = $LASTEXITCODE
+        Select-String -Path "$root/$Name.log" -Pattern '^\s*(total|failed|skipped|succeeded|duration):|discovered \d+ of' |
+            ForEach-Object { Write-Host $_.Line }
         if ($status -notin 0,2) { throw "$Name test host exited with $status. See $root/$Name.log" }
         if ((Get-Content ce-provider.txt -Raw) -ne $Library) { throw "Unexpected $Name assembly" }
         $discovery = Select-String -Path "$root/$Name.log" -Pattern 'discovered (\d+) of' | Select-Object -First 1
         if (!$discovery) { throw "Missing $Name discovery count" }
         $expected[$Name] = [int]$discovery.Matches[0].Groups[1].Value
+        if ($expected[$Name] -ne $count) { Write-Warning "Expected $count cases in $Suite, found $($expected[$Name])" }
     }
     finally { Pop-Location }
 }
 
 $expected = @{}
 if ($PSCmdlet.ParameterSetName -eq 'Run') {
+    $count = @{ Full = 11053; Focused = 84; Regression = 335 }[$Suite]
     $revision = 'bb2b8a4635e74223a6b091d5fd283696617eb15a'
-    $filter = if ($Focused) { 'FullyQualifiedName~a_CreateData|FullyQualifiedName~SqlCeTests' } else { 'TestCategory != SkipCI' }
+    $fixtures = @('a_CreateData', 'SqlCeTests')
+    if ($Suite -eq 'Regression') {
+        $fixtures += @(
+            'DistinctTests.Distinct5', 'DataExtensionsTests.TestObject', 'EnumerableSourceTests',
+            'ParameterTests.TestIQueryableParameterEvaluation', 'MathFunctionTests.Round12',
+            'AggregationTests.NonNullable', 'Tests.Linq.ConditionalTests', 'Tests.Linq.BooleanTests',
+            'Tests.Linq.OperatorsTests', 'Tests.Linq.DataTypesTests'
+        )
+    }
+    $filter = if ($Suite -eq 'Full') { 'TestCategory != SkipCI' }
+              else { ($fixtures | ForEach-Object { "FullyQualifiedName~$_" }) -join '|' }
     $native = (Resolve-Path $Provider).Path
     $DotNetHost = (Get-Command $DotNetHost -CommandType Application | Select-Object -First 1).Source
     $checkout = "$root/linq2db"
@@ -90,7 +104,13 @@ function Read-Outcomes([string]$Name, [string]$Path) {
                 UnitTestResult { $results.Add(@($xml.GetAttribute('testId'), $xml.GetAttribute('testName'), $xml.GetAttribute('outcome'))) }
                 UnitTest { $id = $xml.GetAttribute('id') }
                 TestMethod { $methods[$id] = $xml.GetAttribute('className') + '.' + $xml.GetAttribute('name') }
-                RunInfo { if ($xml.GetAttribute('outcome') -eq 'Error') { throw "$Name test host error" } }
+                RunInfo {
+                    # MTP also emits an Error for exit 2 (completed with failed tests).
+                    if ($xml.GetAttribute('outcome') -eq 'Error' -and
+                        $xml.ReadInnerXml() -notmatch "Exit code indicates failure: '2'\.") {
+                        throw "$Name test host error"
+                    }
+                }
                 ResultSummary { $summary = $xml.GetAttribute('outcome') }
                 Counters { $total = [int]$xml.GetAttribute('total') }
             }
@@ -126,4 +146,10 @@ $report = foreach ($key in $keys) {
 $report | Export-Csv "$root/comparison.csv" -NoTypeInformation
 $report | Group-Object Microsoft, Managed | Select-Object Count, Name | Format-Table
 $differences = @($report | Where-Object { !$_.Match })
-if ($differences.Count) { throw "$($differences.Count) differing test groups. See $root/comparison.csv" }
+if ($differences.Count) {
+    $differences | Select-Object -First 12 | Format-Table -Wrap
+    throw "$($differences.Count) differing test groups. See $root/comparison.csv"
+}
+if ($PSCmdlet.ParameterSetName -eq 'Run' -and ($expected.Microsoft -ne $count -or $expected.Managed -ne $count)) {
+    throw "Unexpected number of tests in $Suite. Review the discovery logs and comparison.csv."
+}
