@@ -60,6 +60,12 @@ if (args is ["--large-address", var largePath])
     return;
 }
 
+if (args is ["--image-boundary", var imageFile, var action])
+{
+    ImageBoundary.Run(imageFile, action);
+    return;
+}
+
 if (args is ["--large-write"])
 {
     LargeWriteTests.Run();

@@ -9,6 +9,8 @@ internal sealed partial class Sdf
         const int Inline = 248;
         const int Block = Size - 16;
         const int MapSlots = 1527;
+        const int DescriptorSlots = Inline / 8 * 3;
+        const int MaxPayload = DescriptorSlots * MapSlots * Block;
 
         readonly Sdf db;
         readonly byte[] root;
@@ -96,9 +98,13 @@ internal sealed partial class Sdf
 
         internal byte[] Write(byte[] data)
         {
+            // CE 4 reports STG_E_MEDIUMFULL when a parameter would require
+            // more map pointers than fit in the row descriptor.
+            if (data.Length > MaxPayload)
+                throw new SqlCeException(new SqlCeError(0, unchecked((int)0x80030070),
+                    "There is insufficient disk space to complete operation.", ["", "", ""]));
             int count = data.Length <= Inline ? 0 : (data.Length + Block - 1) / Block;
-            int mapCount = count <= 93 ? 0 : (count + MapSlots - 1) / MapSlots;
-            if (mapCount > 93) throw new NotSupportedException("Additional large value map level required.");
+            int mapCount = count <= DescriptorSlots ? 0 : (count + MapSlots - 1) / MapSlots;
             int tail = count == 0 ? data.Length : PackedBytes(mapCount == 0 ? count : mapCount);
             var descriptor = new byte[8 + tail];
             WriteInt64LittleEndian(descriptor, data.Length);
@@ -191,7 +197,7 @@ internal sealed partial class Sdf
             ReadOnlySpan<byte> map = default;
             for (int i = 0; i < count; i++)
             {
-                if (count > 93 && i % MapSlots == 0)
+                if (count > DescriptorSlots && i % MapSlots == 0)
                 {
                     int mapId = Slot(descriptor, i / MapSlots);
                     CheckReference(mapId, 9, visited);
