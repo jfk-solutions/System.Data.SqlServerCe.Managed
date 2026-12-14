@@ -211,9 +211,10 @@ internal sealed partial class Statement
 
         internal int Key(Reference reference)
         {
-            if (reference.Name == "*") throw Syntax();
-            int ordinal = Resolve(input, reference);
-            int key = Array.FindIndex(keys, k => k.Ordinal == ordinal);
+            if (reference.Name == "*")
+                throw InvalidColumn(new(reference.Source ?? input.FirstOrDefault()?.Source, "*"));
+            int ordinal = Resolve(input, reference, allowMissing: Clause == GroupClause.Order);
+            int key = ordinal < 0 ? -1 : Array.FindIndex(keys, k => k.Ordinal == ordinal);
             if (key >= 0) return key;
             if (Clause == GroupClause.Order)
                 throw new SqlCeException(new SqlCeError(25518, -2147217900,

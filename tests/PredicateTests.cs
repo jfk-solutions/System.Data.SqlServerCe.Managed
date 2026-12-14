@@ -20,6 +20,22 @@ public static class PredicateTests
         throw new Exception("Invalid escape accepted.");
     }
 
+    static void NameError(SqlCeCommand command, string sql, int code, string first, string second = "",
+        int result = -2147217900)
+    {
+        command.CommandText = sql;
+        try { command.ExecuteNonQuery(); }
+        catch (SqlCeException e)
+        {
+            var parameters = e.Errors[0].ErrorParameters;
+            if (e.NativeError == code && e.HResult == result && parameters[0] == first &&
+                parameters[1] == second && parameters[2] == "") return;
+            throw new Exception(sql + " returned " + e.NativeError + " " + e.HResult + " " +
+                string.Join("|", parameters), e);
+        }
+        throw new Exception("Invalid name accepted in " + sql);
+    }
+
     static void CheckCursor(SqlCeCommand command, string sql, int forwardError, int scrollError)
     {
         command.CommandText = sql;
@@ -61,6 +77,21 @@ public static class PredicateTests
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Pairs VALUES(1,2,8)";
                 q.ExecuteNonQuery();
+                NameError(q, "SELECT x.Missing FROM Pairs x", 25503, "x", "Missing");
+                NameError(q, "SELECT q.* FROM Pairs x", 25503, "q", "*");
+                NameError(q, "SELECT * FROM Pairs x GROUP BY x.Id", 25503, "x", "*");
+                NameError(q, "SELECT Id FROM Pairs a JOIN Pairs b ON a.Id=b.Id", 25531, "Id");
+                NameError(q, "SELECT Id FROM Pairs GROUP BY Id ORDER BY UnknownKey", 25518, "");
+                NameError(q, "DELETE FROM Pairs WHERE Missing=3", 25503, "", "Missing");
+                NameError(q, "UPDATE Pairs SET Missing=1", 25503, "", "Missing");
+                NameError(q, "UPDATE Pairs SET Payload=2,payload=3", 25530, "payload");
+                NameError(q, "INSERT INTO Pairs (Id,id) VALUES(3,4)", 25530, "id");
+                NameError(q, "INSERT INTO Pairs (Id,Missing) VALUES(3,4)", 25503, "", "Missing", -2147467259);
+                foreach (string sql in new[] { "SELECT * FROM MissingTable", "INSERT INTO MissingTable VALUES(1)",
+                    "UPDATE MissingTable SET Id=1", "DELETE MissingTable", "DROP TABLE MissingTable" })
+                    NameError(q, sql, 0, "MissingTable", "", -2147217865);
+                q.CommandText = "SELECT SUM(Payload) FROM Pairs";
+                if (!object.Equals(q.ExecuteScalar(), 15)) throw new Exception("Invalid names changed rows.");
                 CheckCursor(q, "SELECT DISTINCT Id FROM Pairs", 25586, 25595);
                 CheckCursor(q, "SELECT DISTINCT Seq,Id FROM Pairs", 0, 25595);
                 using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))

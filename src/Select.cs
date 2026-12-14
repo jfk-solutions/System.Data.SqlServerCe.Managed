@@ -21,7 +21,12 @@ internal sealed partial class Statement
         return Take(".") ? new(first, Take("*") ? "*" : Identifier()) : new(null, first);
     }
 
-    static int Resolve(Field[] fields, Reference reference)
+    static SqlCeException InvalidColumn(Reference reference, bool insert = false) =>
+        new(new SqlCeError(25503, insert ? -2147467259 : -2147217900,
+            $"The column name is not valid. [ Node name (if any) = {reference.Source},Column name = {reference.Name} ]",
+            [reference.Source ?? "", reference.Name, ""]));
+
+    static int Resolve(Field[] fields, Reference reference, bool allowMissing = false)
     {
         int found = -1;
         for (int i = 0; i < fields.Length; i++)
@@ -29,10 +34,17 @@ internal sealed partial class Statement
             if (reference.Source != null && !Same(reference.Source, fields[i].Source)) continue;
             if (!Same(reference.Name, fields[i].Column.Name)) continue;
             if (found >= 0 && fields[i].Scope > fields[found].Scope) break;
-            if (found >= 0) throw new InvalidOperationException($"Ambiguous column {reference.Name}.");
+            if (found >= 0)
+                throw new SqlCeException(new SqlCeError(25531, -2147217900,
+                    "The column name cannot be resolved to a table. Specify the table to which the column belongs. " +
+                    $"[ Name of ambiguous column = {reference.Name} ]", [reference.Name, "", ""]));
             found = i;
         }
-        if (found < 0) throw new InvalidOperationException($"Unknown column {reference.Name}.");
+        if (found < 0)
+        {
+            if (allowMissing) return -1;
+            throw InvalidColumn(reference);
+        }
         fields[found].OnResolve?.Invoke();
         return found;
     }
@@ -501,7 +513,7 @@ internal sealed partial class Statement
                 for (int i = 0; i < localCount; i++)
                     if (item.Source == null || Same(item.Source, source.Fields[i].Source))
                         Add(i, source.Fields[i].Column, null);
-                if (before == indices.Count) throw Syntax();
+                if (before == indices.Count) throw InvalidColumn(item);
             }
         }
         if (plan != null)

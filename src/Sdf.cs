@@ -229,7 +229,9 @@ internal sealed partial class Sdf
     {
         if (batches.TryGetValue(name, out var batch)) return batch.Heap;
         bool Matches(string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
-        var table = catalog.Single(r => Short(r, 15) == 1 && Matches(Name(r, 1)));
+        var table = catalog.SingleOrDefault(r => Short(r, 15) == 1 && Matches(Name(r, 1)))
+            ?? throw new SqlCeException(new SqlCeError(0, -2147217865,
+                $"The specified table does not exist. [ {name} ]", [name, "", ""]));
         int owner = Int(table, 31);
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");

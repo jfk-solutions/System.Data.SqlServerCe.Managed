@@ -484,12 +484,23 @@ internal sealed partial class Statement
         var heap = batch ? db.InsertTable(tableName) : db.Table(tableName, true);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
+        Dictionary<int, Func<object[], object>>? assignments = null;
+        int TargetColumn(string name)
+        {
+            int index = Array.FindIndex(heap.Columns, c => Same(c.Name, name));
+            if (index < 0) throw InvalidColumn(new(null, name), verb == "INSERT");
+            if (changes.ContainsKey(index) || assignments?.ContainsKey(index) == true)
+                throw new SqlCeException(new SqlCeError(25530, -2147217900,
+                    $"A column with the same name has already been specified. [ Name of duplicate column = {name} ]",
+                    [name, "", ""]));
+            return index;
+        }
         if (verb == "INSERT")
         {
             if (Take("(")) { names = Names(); Require(")"); }
             Require("VALUES");
             Require("(");
-            foreach (int i in names?.Select(heap.Index) ?? Enumerable.Range(0, heap.Columns.Length))
+            foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
             {
                 if (changes.Count > 0) Require(",");
                 if (Take("DEFAULT")) changes.Add(i, null);
@@ -500,7 +511,6 @@ internal sealed partial class Statement
             }
             Require(")");
         }
-        Dictionary<int, Func<object[], object>>? assignments = null;
         if (verb == "UPDATE")
         {
             assignments = [];
@@ -508,7 +518,7 @@ internal sealed partial class Statement
             Require("SET");
             do
             {
-                int i = heap.Index(Identifier());
+                int i = TargetColumn(Identifier());
                 if (heap.Columns[i].Identity != null || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
                 var column = heap.Columns[i];
