@@ -21,10 +21,19 @@ internal sealed partial class Sdf
         readonly int[] ends;
         readonly int start, end, total;
         int next, cached = -1;
+        bool missingSeek;
+        internal bool Deleted { get; private set; }
+        readonly SqlCeTransaction? transaction;
+        readonly object revision;
+        Dictionary<int, PageStart>? starts;
+        (byte[] Key, long Id, bool Pending)? anchor;
+        internal object Gate => transaction?.ActiveSession?.TransactionGate ?? this;
 
-        internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single)
+        internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single, SqlCeTransaction? transaction)
         {
             this.db = db;
+            revision = db.Revision;
+            this.transaction = transaction;
             this.heap = heap;
             this.cursor = cursor;
             this.single = single;
@@ -98,6 +107,63 @@ internal sealed partial class Sdf
             throw new InvalidDataException("Missing index prefix.");
         }
 
+        int Pointer(int ordinal)
+        {
+            var (page, slot, count) = Locate(ordinal);
+            return IndexSlot(page, slot, count, false).Pointer;
+        }
+
+        long Bookmark(int ordinal)
+        {
+            starts ??= db.PageOrdinals(heap.IndexOwner!.Value);
+            return db.Bookmarks(heap.Name!).Id(db.RecordOrdinal(starts, Pointer(ordinal)));
+        }
+
+        // A transaction can stage inserts on the same Sdf instance, so compare
+        // revisions rather than instance identity. Do not retain old row data.
+        internal IndexReader Refresh(bool seeking)
+        {
+            if (transaction == null) return this;
+            transaction.EnsureActive();
+            var current = transaction.ActiveSession!.Snapshot(transaction, false);
+            if (revision == current.Revision) return this;
+            current.FlushInserts();
+            var fresh = current.Table(heap.Name!, false, indexOnly: true);
+            if (!heap.Columns.SequenceEqual(fresh.Columns) ||
+                db.Bookmarks(heap.Name!).Generation != current.Bookmarks(heap.Name!).Generation)
+                throw new DBConcurrencyException("Indexed table changed.");
+            var updated = new IndexReader(current, fresh, cursor, single, transaction);
+            if (anchor is not { } saved) return updated;
+            updated.anchor = saved;
+            if (single && !saved.Pending) updated.next = updated.end;
+            else if (saved.Pending)
+            {
+                while (updated.next < updated.end && updated.Bookmark(updated.next) != saved.Id) updated.next++;
+                if (!seeking && updated.next == updated.end)
+                {
+                    updated.missingSeek = true;
+                    updated.anchor = (saved.Key, saved.Id, false);
+                    updated.Resume(saved.Key, saved.Id);
+                }
+            }
+            else updated.Resume(saved.Key, saved.Id);
+            return updated;
+        }
+
+        void Resume(byte[] key, long id)
+        {
+            int lo = start, hi = end;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                int cmp = Key(mid).AsSpan().SequenceCompareTo(key);
+                if (cmp < 0 || cmp == 0 && Bookmark(mid) < id) lo = mid + 1;
+                else hi = mid;
+            }
+            next = lo;
+            if (lo < end && Bookmark(lo) == id) next++;
+        }
+
         internal bool HasRows => start < end;
 
         internal bool Seek(DbSeekOptions mode, object[] values)
@@ -107,17 +173,26 @@ internal sealed partial class Sdf
             var keys = new IndexKeys(count, i => Key(origin + i));
             int found = origin + cursor.Find(keys, mode, values);
             if (found < (cursor.CanSeekBeforeStart ? 0 : start) || found >= end) return false;
+            if (transaction != null) anchor = (Key(found), Bookmark(found), true);
+            Deleted = false;
             next = found;
             return true;
         }
 
         internal object[]? Read()
         {
+            Deleted = missingSeek;
+            if (missingSeek)
+            {
+                missingSeek = false;
+                if (single) next = end;
+                return null;
+            }
             if (next >= end) return null;
-            var (page, slot, count) = Locate(next);
-            int pointer = IndexSlot(page, slot, count, false).Pointer;
+            int pointer = Pointer(next);
             var bytes = db.IndexedRecord(heap.IndexOwner!.Value, pointer);
             var values = heap.Decode(heap.ExpandOlderRow(bytes));
+            if (transaction != null) anchor = (Key(next), Bookmark(next), false);
             next = single ? end : next + 1;
             return values;
         }

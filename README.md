@@ -242,11 +242,13 @@ if (reader.Seek(DbSeekOptions.FirstEqual, 3) && reader.Read())
     Console.WriteLine(reader.GetString(1));
 ```
 
-For indexed table-direct commands outside transactions, ExecuteReader reads one record at a time. Seek searches the stored keys without loading the preceding rows. This works with or without SetRange. With CommandBehavior.SingleRow, each successful seek allows one read. The reader retains the committed database image and a list of the relevant index pages until closed.
+For indexed table-direct commands, ExecuteReader reads one record at a time. Seek searches the stored keys without loading the preceding rows. This works with or without SetRange. With CommandBehavior.SingleRow, each successful seek allows one read. Outside a transaction the reader retains the committed database image and a list of the relevant index pages until closed.
+
+In a transaction, opening an indexed reader can rebuild pending index entries on the transaction's private image. This does not commit the transaction. Navigation checks for changes and uses the previous index key and row bookmark to resume. If a command deletes the target between Seek and Read, Read returns true and accessing the deleted value raises SqlCeException. The following Read can advance to the next key.
 
 For a composite index, ExcludeNulls without bounds skips NULL in the leading component. With Match and a partial key, it skips NULL in the next component. This affects the scan start. A direct seek can still reach a leading NULL in an ascending index when only ExcludeNulls is specified.
 
-Bounded scans use branch separators to skip subtrees outside the range. ExecuteResultSet and transactional readers still materialize the matching rows. Use SetRange before execution to limit those rows. Result sets also count row heads on each table page for bookmarks. Pending insert batches without physical row pointers use an in-memory sort. Stored text keys can contain non-ASCII characters, but text bounds and new keys still require supported sort weights.
+Bounded scans use branch separators to skip subtrees outside the range. ExecuteResultSet still materializes the matching rows. Use SetRange before execution to limit those rows. Result sets also count row heads on each table page for bookmarks. Result sets over pending insert batches without physical row pointers use an in-memory sort. Stored text keys can contain non-ASCII characters, but text bounds and new keys still require supported sort weights.
 
 Sensitive table-direct cursors reload their index on navigation after a local change. After Update, getters return the edited row even if its key moved outside the range. Relative movement resumes from the original index position. A row moved forward can appear again later in the scan. Use a successful Seek or ReadFirst to navigate in the updated order. A failed Seek preserves the current position. Sorted and filtered SQL projections do not automatically reapply their ordering or predicates after edits.
 

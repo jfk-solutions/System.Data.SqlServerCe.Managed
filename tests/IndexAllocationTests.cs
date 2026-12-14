@@ -29,11 +29,15 @@ internal static class IndexAllocationTests
             q.CommandText = "CREATE UNIQUE INDEX IX ON Payloads(Id)";
             q.ExecuteNonQuery();
             using var direct = new SqlCeCommand("Payloads", db) { CommandType = CommandType.TableDirect, IndexName = "IX" };
+            foreach (bool transactional in new[] { false, true })
+            using (var tx = transactional ? db.BeginTransaction() : null)
             foreach (bool bounded in new[] { false, true })
             foreach (bool scroll in new[] { false, true })
             {
                 if (scroll && !bounded) continue;
+                direct.Transaction = tx;
                 if (bounded) direct.SetRange(DbRangeOptions.Match, [127], null);
+                else direct.SetRange(DbRangeOptions.ExcludeNulls, null, null);
                 void ReadOne()
                 {
                     using var reader = scroll ? direct.ExecuteResultSet(ResultSetOptions.Scrollable) : direct.ExecuteReader();

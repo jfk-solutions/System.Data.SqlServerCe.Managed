@@ -601,13 +601,17 @@ internal sealed partial class Statement
         }
         if (schemaOnly) return result;
         // A table-direct command always projects the complete base row.
-        // Transaction batches can change in place.
-        if (!forResultSet && command.EffectiveTransaction == null &&
-            source.Heap is { IndexOwner: not null } indexed &&
+        if (!forResultSet && source.Heap is { } indexed &&
             result.ExtendedProperties["Index"] is IndexCursor indexCursor)
         {
+            if (indexed.IndexOwner == null)
+            {
+                // Build persisted keys on the private transaction image only.
+                db.FlushInserts();
+                indexed = db.Table(indexed.Name!, false, indexOnly: true);
+            }
             result.ExtendedProperties["IndexReader"] = new Sdf.IndexReader(db, indexed, indexCursor,
-                behavior.HasFlag(CommandBehavior.SingleRow));
+                behavior.HasFlag(CommandBehavior.SingleRow), command.EffectiveTransaction);
             return result;
         }
         var readers = indices.Select(Reader).ToArray();

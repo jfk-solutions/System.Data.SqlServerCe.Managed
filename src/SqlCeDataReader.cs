@@ -36,8 +36,11 @@ public class SqlCeDataReader : DbDataReader
     public override int FieldCount => reader.FieldCount;
     public override bool HasRows => stream?.HasRows ?? reader.HasRows;
     public override bool IsClosed => reader.IsClosed;
-    public override object this[int ordinal] => reader[ordinal];
-    public override object this[string name] => reader[name];
+    DataTableReader Current => stream?.Deleted == true
+        ? throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]))
+        : reader;
+    public override object this[int ordinal] => Current[ordinal];
+    public override object this[string name] => Current[name];
     bool streamPositioned;
     int pendingSeek = -1;
     public bool Seek(DbSeekOptions options, params object[] index)
@@ -45,7 +48,12 @@ public class SqlCeDataReader : DbDataReader
         if (IsClosed) throw new InvalidOperationException();
         if (stream != null)
         {
-            if (!stream.Seek(options, index)) return false;
+            lock (stream.Gate)
+            {
+                var current = stream.Refresh(seeking: true);
+                if (!current.Seek(options, index)) return false;
+                stream = current;
+            }
             ResetReader();
             return true;
         }
@@ -86,7 +94,13 @@ public class SqlCeDataReader : DbDataReader
         BeforeMove();
         if (stream != null)
         {
-            var values = stream.Read();
+            object[]? values;
+            lock (stream.Gate)
+            {
+                stream = stream.Refresh(seeking: false);
+                values = stream.Read();
+            }
+            if (stream.Deleted) return true;
             if (values == null)
             {
                 reader.Read();
@@ -205,26 +219,26 @@ public class SqlCeDataReader : DbDataReader
     public virtual SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
 
     public override int GetOrdinal(string name) => reader.GetOrdinal(name);
-    public override int GetValues(object[] values) => reader.GetValues(values);
+    public override int GetValues(object[] values) => Current.GetValues(values);
     public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
-        reader.GetBytes(ordinal, offset, buffer, index, length);
+        Current.GetBytes(ordinal, offset, buffer, index, length);
     public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
-        reader.GetChars(ordinal, offset, buffer, index, length);
-    public override bool IsDBNull(int ordinal) => reader.IsDBNull(ordinal);
-    public override object GetValue(int ordinal) => reader.GetValue(ordinal);
+        Current.GetChars(ordinal, offset, buffer, index, length);
+    public override bool IsDBNull(int ordinal) => Current.IsDBNull(ordinal);
+    public override object GetValue(int ordinal) => Current.GetValue(ordinal);
     public override string GetName(int ordinal) => reader.GetName(ordinal);
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
     public override string GetDataTypeName(int ordinal) => Metadata(ordinal).Code.ToString();
-    public override bool GetBoolean(int ordinal) => reader.GetBoolean(ordinal);
-    public override byte GetByte(int ordinal) => reader.GetByte(ordinal);
-    public override char GetChar(int ordinal) => reader.GetChar(ordinal);
-    public override DateTime GetDateTime(int ordinal) => reader.GetDateTime(ordinal);
-    public override decimal GetDecimal(int ordinal) => reader.GetDecimal(ordinal);
-    public override double GetDouble(int ordinal) => reader.GetDouble(ordinal);
-    public override float GetFloat(int ordinal) => reader.GetFloat(ordinal);
-    public override Guid GetGuid(int ordinal) => reader.GetGuid(ordinal);
-    public override short GetInt16(int ordinal) => reader.GetInt16(ordinal);
-    public override int GetInt32(int ordinal) => reader.GetInt32(ordinal);
-    public override long GetInt64(int ordinal) => reader.GetInt64(ordinal);
-    public override string GetString(int ordinal) => reader.GetString(ordinal);
+    public override bool GetBoolean(int ordinal) => Current.GetBoolean(ordinal);
+    public override byte GetByte(int ordinal) => Current.GetByte(ordinal);
+    public override char GetChar(int ordinal) => Current.GetChar(ordinal);
+    public override DateTime GetDateTime(int ordinal) => Current.GetDateTime(ordinal);
+    public override decimal GetDecimal(int ordinal) => Current.GetDecimal(ordinal);
+    public override double GetDouble(int ordinal) => Current.GetDouble(ordinal);
+    public override float GetFloat(int ordinal) => Current.GetFloat(ordinal);
+    public override Guid GetGuid(int ordinal) => Current.GetGuid(ordinal);
+    public override short GetInt16(int ordinal) => Current.GetInt16(ordinal);
+    public override int GetInt32(int ordinal) => Current.GetInt32(ordinal);
+    public override long GetInt64(int ordinal) => Current.GetInt64(ordinal);
+    public override string GetString(int ordinal) => Current.GetString(ordinal);
 }

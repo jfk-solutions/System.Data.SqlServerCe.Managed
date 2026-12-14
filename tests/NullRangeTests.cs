@@ -25,6 +25,48 @@ public static class NullRangeTests
         }
     }
 
+    static void CheckTransaction(SqlCeConnection db)
+    {
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand("Steps", db, tx) { CommandType = CommandType.TableDirect, IndexName = "IX" })
+        using (var write = new SqlCeCommand("INSERT INTO Steps VALUES (8,5,1)", db, tx))
+        {
+            write.ExecuteNonQuery();
+            q.SetRange(DbRangeOptions.ExcludeNulls, null, null);
+            using (var r = q.ExecuteReader())
+            {
+                if (!r.Read() || r.GetInt32(0) != 3) throw new Exception("Missing first transaction row.");
+                write.CommandText = "INSERT INTO Steps VALUES (9,4,1)";
+                write.ExecuteNonQuery();
+                if (!r.Read() || r.GetInt32(0) != 4) throw new Exception("Lost position on staged insert.");
+                write.CommandText = "DELETE FROM Steps WHERE Id=5";
+                write.ExecuteNonQuery();
+                string ids = "";
+                while (r.Read()) ids += r.GetInt32(0);
+                if (ids != "6798") throw new Exception("Unexpected transactional rows " + ids);
+                if (!r.Seek(DbSeekOptions.FirstEqual, 4)) throw new Exception("Missing new index entry.");
+                write.CommandText = "DELETE FROM Steps WHERE Id=9";
+                write.ExecuteNonQuery();
+                if (!r.Read()) throw new Exception("Missing deleted seek position.");
+                try
+                {
+                    r.GetInt32(0);
+                    throw new Exception("Deleted seek target remained visible.");
+                }
+                catch (SqlCeException e) { if (e.NativeError != 0 || e.HResult != -2147217885) throw; }
+                if (!r.Read() || r.GetInt32(0) != 8) throw new Exception("Lost successor after deleted seek.");
+                if (!r.Seek(DbSeekOptions.FirstEqual, 5) || !r.Read() || r.GetInt32(0) != 8)
+                    throw new Exception("Failed to reposition after deletion.");
+            }
+            using (var r = q.ExecuteReader(CommandBehavior.SingleRow))
+            {
+                if (!r.Seek(DbSeekOptions.FirstEqual, 2) || !r.Read() || r.GetInt32(0) != 6 || r.Read())
+                    throw new Exception("Transactional SingleRow seek failed.");
+            }
+            tx.Rollback();
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -47,6 +89,7 @@ public static class NullRangeTests
                     q.CommandText = "CREATE INDEX " + index;
                     q.ExecuteNonQuery();
                 }
+                CheckTransaction(db);
                 var one = new object[] { 1 };
                 Check(db, "IX", DbRangeOptions.Default, new object[0], "34567", DBNull.Value, 1, 2);
                 Check(db, "IX", DbRangeOptions.Match, one, "4", 1, -1, 4);
