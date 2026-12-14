@@ -2,28 +2,69 @@ using System.Collections.Immutable;
 
 namespace System.Data.SqlServerCe;
 
-// Heap writes repack records. Keep bookmarks independent of byte offsets and
-// row ordinals for the lifetime of the shared file. Only a delete needs to
-// materialize a map. Inserts occupy the implicit contiguous tail.
-internal sealed class RowSlots(long[] prefix, long next, int generation)
+// A bookmark is the original insertion number. Each gap records the first
+// surviving ordinal after a deleted range and the cumulative number missing.
+// Keep a gap at the end too, so inserts never reuse a deleted bookmark.
+internal sealed class RowSlots((int Ordinal, long Missing)[] gaps, int generation)
 {
-    internal static readonly RowSlots Initial = new([], 0, 0);
+    internal static readonly RowSlots Initial = new([], 0);
     internal int Generation => generation;
 
-    internal long Id(int index) => index < prefix.Length ? prefix[index] : next + index - prefix.Length;
+    internal long Id(int index)
+    {
+        int lo = 0, hi = gaps.Length;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (gaps[mid].Ordinal <= index) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo == 0 ? index : index + gaps[lo - 1].Missing;
+    }
 
     internal int Find(long id, int count)
     {
-        long index = id < next ? Array.BinarySearch(prefix, id) : id - next + prefix.Length;
-        return index >= 0 && index < count ? (int)index : -1;
+        int lo = 0, hi = gaps.Length;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            var gap = gaps[mid];
+            if (gap.Ordinal + gap.Missing <= id) lo = mid + 1;
+            else hi = mid;
+        }
+        long index = lo == 0 ? id : id - gaps[lo - 1].Missing;
+        int end = lo == gaps.Length ? count : Math.Min(count, gaps[lo].Ordinal);
+        return index >= 0 && index < end ? (int)index : -1;
     }
 
     internal RowSlots Without(int count, HashSet<int> removed)
     {
-        var kept = new long[count - removed.Count];
-        for (int i = 0, j = 0; i < count; i++)
-            if (!removed.Contains(i)) kept[j++] = Id(i);
-        return new(kept, Id(count), generation);
+        if (removed.Count == 0) return this;
+        var result = new List<(int Ordinal, long Missing)>();
+        int prior = 0, deleted = 0;
+        void Record(int ordinal, long missing)
+        {
+            if (result.Count != 0 && result[^1].Ordinal == ordinal) result.RemoveAt(result.Count - 1);
+            result.Add((ordinal, missing));
+        }
+        void CopyThrough(int index)
+        {
+            while (prior < gaps.Length && gaps[prior].Ordinal <= index)
+            {
+                var gap = gaps[prior++];
+                Record(gap.Ordinal - deleted, gap.Missing + deleted);
+            }
+        }
+        foreach (int index in removed.Order())
+        {
+            if ((uint)index >= count) throw new InvalidDataException("Invalid deleted row ordinal.");
+            CopyThrough(index);
+            long missing = prior == 0 ? 0 : gaps[prior - 1].Missing;
+            Record(index - deleted, missing + deleted + 1);
+            deleted++;
+        }
+        CopyThrough(count);
+        return new(result.ToArray(), generation);
     }
 }
 
@@ -102,7 +143,7 @@ internal sealed partial class Sdf
     internal RowSlots Bookmarks(string name) => slots.GetValueOrDefault(name, RowSlots.Initial);
 
     internal void ForgetTable(string name) =>
-        slots = slots.SetItem(name, new RowSlots([], 0, Bookmarks(name).Generation + 1));
+        slots = slots.SetItem(name, new RowSlots([], Bookmarks(name).Generation + 1));
 
     internal void DeleteRows(Heap heap, HashSet<int> removed)
     {

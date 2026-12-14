@@ -36,6 +36,51 @@ static class SharedFileTests
         q.ExecuteNonQuery();
         try { survivor.Delete(); throw new Exception("Deleted a replacement row."); }
         catch (System.Data.DBConcurrencyException) { }
+
+        // A cursor keeps insertion identities while peers create, merge and
+        // extend gaps, including a deletion at the old end of the table.
+        q.CommandText = "DELETE FROM Copies";
+        q.ExecuteNonQuery();
+        for (int i = 0; i < 12; i++)
+        {
+            q.CommandText = $"INSERT INTO Copies VALUES({i})";
+            q.ExecuteNonQuery();
+        }
+        var cursors = new List<SqlCeResultSet>();
+        try
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                other.CommandText = $"SELECT * FROM Copies WHERE V={i}";
+                var cursor = other.ExecuteResultSet(ResultSetOptions.Updatable);
+                cursors.Add(cursor);
+                Check(cursor.Read() && cursor.GetInt32(0) == i, "Missing original cursor row.");
+            }
+            foreach (var filter in new[] { "V=2 OR V=5 OR V=11", "V=3 OR V=4 OR V=8", "V=0 OR V=9" })
+            {
+                q.CommandText = "DELETE FROM Copies WHERE " + filter;
+                q.ExecuteNonQuery();
+            }
+            q.CommandText = "INSERT INTO Copies VALUES(11)";
+            q.ExecuteNonQuery();
+            for (int i = 0; i < cursors.Count; i++)
+            {
+                var cursor = cursors[i];
+                cursor.SetInt32(0, i + 100);
+                if (i is 1 or 6 or 7 or 10) cursor.Update();
+                else
+                {
+                    try { cursor.Update(); throw new Exception("Stale bookmark accepted."); }
+                    catch (System.Data.DBConcurrencyException) { }
+                }
+            }
+        }
+        finally { foreach (var cursor in cursors) cursor.Dispose(); }
+        q.CommandText = "SELECT V FROM Copies ORDER BY V";
+        using var check = q.ExecuteReader();
+        foreach (int value in new[] { 11, 101, 106, 107, 110 })
+            Check(check.Read() && check.GetInt32(0) == value, "Incorrect survivor after merged deletions.");
+        Check(!check.Read(), "Unexpected row after merged deletions.");
     }
 
     internal static void Run()
