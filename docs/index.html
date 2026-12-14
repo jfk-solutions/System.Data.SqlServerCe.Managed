@@ -590,13 +590,13 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Heap page directory</th>
-<td data-provider="SQL CE Managed">Inline or one bitmap for writes</td>
+<td data-provider="SQL CE Managed">Inline and multiple bitmap groups</td>
 <td data-provider="Microsoft SQL CE 4">Native CE layout</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Large text and binary values</th>
-<td data-provider="SQL CE Managed">Reads multiple bitmap groups. Writes up to one.</td>
+<td data-provider="SQL CE Managed">Multiple groups · up to 579,404,880 bytes per value on write</td>
 <td data-provider="Microsoft SQL CE 4">Native CE layout</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
@@ -607,7 +607,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
-<tr class="note"><td colspan="5">A successful SELECT does not establish that the same table can be updated. Check the target schema, indexes and large values on a copy. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The entire SDF must fit in memory and be smaller than 2 GiB. Updates can need extra copies. Test changes to indexed columns and large values on a copy. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
 <tbody data-topic="providers"><tr class="topic"><th scope="rowgroup" colspan="5">Providers</th></tr>
 <tr><th scope="row">Database file</th>
 <td data-provider="SQL CE Managed">SQL CE 4 · SDF subset</td>

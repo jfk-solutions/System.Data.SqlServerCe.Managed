@@ -8,7 +8,8 @@ Version 1 keeps the SQL CE 4 file format. An extension such as `ROW_NUMBER()` co
 | --- | --- | --- |
 | File version | Open and update CE 4 files, including both CE 4 password modes | CE 3.5 SP2 needs a [supported upgrade](#legacy-upgrade). Other header versions and cipher combinations are rejected. |
 | Row decoding | Ordinary records, spanning rows, inline and external values | Unknown record flags, column arrangements or catalog layouts can prevent reads. |
-| Heap and large values | Inline directories and a single bitmap per directory for writes | Reading can traverse multiple large-value bitmap groups. The writer rejects multiple groups. A single bitmap covers logical page IDs through 32,511. This limit depends on page placement, so there is no equivalent fixed row count. |
+| File size | Files that fit in a single managed byte array and the configured database size | Files of 2 GiB or more cannot open. Available memory and extra copies for writes can impose a lower limit. Raising `Max Database Size` cannot remove the array limit. |
+| Heap and large values | Inline directories and multiple bitmap groups, including empty leading slots | The writer supports up to 93 maps of 1,527 pages per individual IMAGE or NTEXT value (579,404,880 payload bytes). This is an encoding limit. Available memory may limit writes earlier. |
 | Index maintenance | Common multi-level indexes and supported column combinations | Unknown tree layouts, null policies, separator sizes and unrecognized index descriptors may prevent writes. |
 | Collation | Printable ASCII plus tested Latin and Cyrillic weights for LCIDs 1031 and 1033 | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
 | Schema and rebuilds | Supported defaults, keys, foreign keys, identity, rowversion and tracked tables | Unknown generated columns, unsupported constraints or an incomplete system catalog can block writes. Rebuilding a cycle of foreign keys is unsupported. |
@@ -99,7 +100,7 @@ Chained.sdf contains the same Items schema with 160 copies of (1, REPLICATE('a',
 
 The managed growth test begins with Items.sdf and inserts 1100 rows in a transaction. The native test checks the row count and final value, inserts a row and verifies the file before returning it to the managed reader.
 
-When an inline directory fills, the table root switches to a type 8 bitmap page. The bitmap stores its count and logical page bounds at offsets 16, 18 and 20. The bit for a logical ID starts at byte 32 plus the ID divided by eight. The writer supports one such bitmap and allocates from the first secondary map.
+When an inline directory fills, the table root switches to indirect addressing. The field at byte 20 for heaps or 212 for long values is a flag. Each of the 33 packed slots points to a type 8 bitmap for a range of 32,512 logical pages. Zero slots represent empty ranges. Each bitmap stores its count and relative page bounds at offsets 16, 18 and 20. The bit for a relative page number starts at byte 32 plus that number divided by eight. The reader checks the bit count before using a map.
 
 ## Wide records
 
@@ -158,7 +159,14 @@ Split.sdf contains 950 native bigint keys. The managed test changes a key, inser
 
 Payloads.sdf and Indirect.sdf contain synthetic binary and Unicode values written by the original CE 4 provider. The managed tests check lengths 0, 1, 247, 248, 249, 4079, 4080, 4081, 12345, 380000, 380001 and 500000. A descriptor starts with the byte length. Values through 248 bytes fit inline. External data pages carry 4080 payload bytes each. A row can point to 93 data pages directly. Beyond that limit, type 9 pages hold up to 1527 packed addresses each. The table root tracks both data and map pages in a separate directory at offset 208.
 
-The writer checks ownership before mutation and releases obsolete pages in the statement image. Writes currently require one bitmap group. The Windows interoperability test compares SHA-256 hashes for a 379441-byte image and an encrypted 7000000-byte image, replaces NTEXT using the native provider, then reads the result through the managed provider. Test outputs use the suffixes `.payloads.sdf` and `.large.sdf`.
+The writer checks ownership before mutation and releases obsolete pages in the statement image. The Windows interoperability test compares SHA-256 hashes for a 379441-byte image and an encrypted 7000000-byte image, replaces NTEXT using the native provider, then reads the result through the managed provider. Test outputs use the suffixes `.payloads.sdf` and `.large.sdf`.
+
+[VerifyLargeDirectories.ps1](../tests/VerifyLargeDirectories.ps1) creates a native CE 4 file with 132 one-MiB images in one table, three in a second table and 33,000 wide rows in a third. The managed provider verifies the file, checks every payload, updates all three tables and creates a fourth table with new images. Microsoft SQL CE then runs enhanced verification and checks every key and SHA-256 digest. The Windows interoperability workflow runs this test. To run it locally, use PowerShell 7 on Windows with the x86 Microsoft assembly next to its native dependencies.
+
+```powershell
+dotnet build src -c Release
+pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/System.Data.SqlServerCe.dll
+```
 
 ## Legacy upgrade
 

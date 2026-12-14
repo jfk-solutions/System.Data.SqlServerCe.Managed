@@ -444,10 +444,54 @@ internal sealed partial class Sdf
         allocationHint = Math.Min(allocationHint, id - 1027);
     }
 
-    byte[]? DirectoryBitmap(byte[] root, List<byte[]> leaves) =>
+    const int BitmapBits = (Size - 32) * 8;
+
+    // The indirect flag selects 33 packed pointers. Slot numbers are logical
+    // page ranges, so a table created late in a file can start with empty slots.
+    Dictionary<int, byte[]> ReadBitmaps(byte[] root, int first)
+    {
+        var maps = new Dictionary<int, byte[]>();
+        for (int group = 0; group < 33; group++)
+        {
+            int id = Address(root, first + group);
+            if (id == 0) continue;
+            if (!pages.TryGetValue(id, out var map) || Int(map, 4) >> 20 != 8 || maps.ContainsValue(map))
+                throw new InvalidDataException("Invalid directory bitmap.");
+            int count = 0;
+            foreach (ulong word in MemoryMarshal.Cast<byte, ulong>(map.AsSpan(32)))
+                count += BitOperations.PopCount(word);
+            if (count != Short(map, 16)) throw new InvalidDataException("Directory bitmap count mismatch.");
+            maps.Add(group, map);
+        }
+        return maps;
+    }
+
+    void SaveBitmaps(byte[] root, int first, Dictionary<int, byte[]> maps, IEnumerable<int> ids)
+    {
+        var groups = ids.ToLookup(id => id / BitmapBits, id => id % BitmapBits);
+        foreach (int obsolete in maps.Keys.Where(k => !groups.Contains(k)).ToArray())
+        {
+            ReleasePage(Int(maps[obsolete], 4) & Mask);
+            maps.Remove(obsolete);
+        }
+        foreach (var group in groups)
+        {
+            if (!maps.TryGetValue(group.Key, out var map))
+                maps.Add(group.Key, map = AllocatePage(8, 0));
+            SetAddress(root, first + group.Key, Int(map, 4) & Mask);
+            Array.Clear(map, 16, Size - 16);
+            WriteUInt16LittleEndian(map.AsSpan(16), (ushort)group.Count());
+            WriteUInt16LittleEndian(map.AsSpan(18), (ushort)group.Min());
+            WriteUInt16LittleEndian(map.AsSpan(20), (ushort)group.Max());
+            foreach (int bit in group) map[32 + bit / 8] |= (byte)(1 << (bit % 8));
+            Store(map);
+        }
+    }
+
+    Dictionary<int, byte[]>? DirectoryBitmap(byte[] root, List<byte[]> leaves) =>
         DirectoryBitmap(root, leaves.Select(p => Int(p, 4) & Mask).ToHashSet());
 
-    byte[]? DirectoryBitmap(byte[] root, HashSet<int> ids)
+    Dictionary<int, byte[]>? DirectoryBitmap(byte[] root, HashSet<int> ids)
     {
         if (Int(root, 16) != ids.Count)
             throw new InvalidDataException("Heap directory count mismatch.");
@@ -458,30 +502,26 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Invalid inline heap directory.");
             return null;
         }
-        if (Int(root, 20) != 1 || !pages.TryGetValue(Address(root, 3), out var bitmap) ||
-            Int(bitmap, 4) >> 20 != 8 || ids.Any(id => id >= (Size - 32) * 8))
-            throw new NotSupportedException("Unsupported heap directory.");
-        if (Short(bitmap, 16) != ids.Count || ids.Any(id => (bitmap[32 + id / 8] & (1 << (id % 8))) == 0))
-            throw new InvalidDataException("Heap bitmap mismatch.");
-        return bitmap;
+        if (Int(root, 20) != 1) throw new NotSupportedException("Unsupported heap directory.");
+        var maps = ReadBitmaps(root, 3);
+        if (maps.Values.Sum(m => Short(m, 16)) != ids.Count)
+            throw new InvalidDataException("Heap bitmap count mismatch.");
+        foreach (int id in ids)
+        {
+            int bit = id % BitmapBits;
+            if (!maps.TryGetValue(id / BitmapBits, out var map) || (map[32 + bit / 8] & (1 << (bit % 8))) == 0)
+                throw new InvalidDataException("Heap bitmap mismatch.");
+        }
+        return maps;
     }
 
-    void SaveDirectory(byte[] root, List<byte[]> leaves, byte[]? bitmap)
+    void SaveDirectory(byte[] root, List<byte[]> leaves, Dictionary<int, byte[]>? maps)
     {
         WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
-        if (leaves.Count <= 32 && bitmap == null) return;
-        bitmap ??= AllocatePage(8, 0);
+        if (leaves.Count <= 32 && maps == null) return;
         Array.Clear(root, 24, 88);
         WriteInt32LittleEndian(root.AsSpan(20), 1);
-        SetAddress(root, 3, Int(bitmap, 4) & Mask);
-        var ids = leaves.Select(p => Int(p, 4) & Mask).ToArray();
-        if (ids.Max() >= (Size - 32) * 8) throw new NotSupportedException("Additional heap bitmap required.");
-        Array.Clear(bitmap, 16, Size - 16);
-        WriteUInt16LittleEndian(bitmap.AsSpan(16), (ushort)ids.Length);
-        WriteUInt16LittleEndian(bitmap.AsSpan(18), (ushort)ids.Min());
-        WriteUInt16LittleEndian(bitmap.AsSpan(20), (ushort)ids.Max());
-        foreach (int id in ids) bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
-        Store(bitmap);
+        SaveBitmaps(root, 3, maps ?? [], leaves.Select(p => Int(p, 4) & Mask));
     }
 
     internal List<int> Save(Heap heap, bool deleting = false, HashSet<string>? path = null, bool updating = false)

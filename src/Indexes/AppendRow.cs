@@ -202,21 +202,23 @@ internal sealed partial class Sdf
         tail = [];
         if (Int(root, 112) is < 0 or > 1) return null;
         var leaves = pages.ReadLeaves(owner).Select(p => Int(p.Span, 4) & Mask).ToHashSet();
-        var bitmap = DirectoryBitmap(root, leaves);
-        if (bitmap == null && leaves.Count >= 32) return null;
+        var maps = DirectoryBitmap(root, leaves);
+        if (maps == null && leaves.Count >= 32) return null;
         var allocate = ReservePointPage(new(this), 4, owner, out tail);
         if (allocate == null) return null;
         int id = Int(tail, 4) & Mask;
-        if (id <= last || bitmap != null && id >= (Size - 32) * 8) return null;
+        byte[]? bitmap = null;
+        if (id <= last || maps != null && !maps.TryGetValue(id / BitmapBits, out bitmap)) return null;
+        int bit = id % BitmapBits;
         return () =>
         {
             allocate();
             if (bitmap == null) SetAddress(root, 3 + leaves.Count, id);
             else
             {
-                WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)(leaves.Count + 1)));
-                WriteUInt16LittleEndian(bitmap.AsSpan(20), (ushort)id);
-                bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
+                WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)(Short(bitmap, 16) + 1)));
+                WriteUInt16LittleEndian(bitmap.AsSpan(20), (ushort)bit);
+                bitmap[32 + bit / 8] |= (byte)(1 << (bit % 8));
                 AdvancePage(bitmap);
                 RememberPoint(bitmap);
                 Store(bitmap);

@@ -13,7 +13,7 @@ internal sealed partial class Sdf
         readonly Sdf db;
         readonly byte[] root;
         readonly HashSet<int> owned = [];
-        readonly List<byte[]> bitmaps = [];
+        readonly Dictionary<int, byte[]> bitmaps = [];
 
         internal LargeValues(Sdf db, byte[] root)
         {
@@ -21,7 +21,7 @@ internal sealed partial class Sdf
             this.root = root;
             int count = Int(root, 208);
             int indirect = Int(root, 212);
-            if (count < 0 || count > db.pages.Count || indirect is < 0 or > 32)
+            if (count < 0 || count > db.pages.Count || indirect is < 0 or > 1)
                 throw new InvalidDataException("Invalid large value directory.");
             if (indirect == 0)
             {
@@ -30,15 +30,12 @@ internal sealed partial class Sdf
             }
             else
             {
-                for (int i = 0; i < indirect; i++)
+                bitmaps = db.ReadBitmaps(root, 75);
+                foreach (var (group, map) in bitmaps)
                 {
-                    int id = Address(root, 75 + i);
-                    if (!db.pages.TryGetValue(id, out var map) || Int(map, 4) >> 20 != 8)
-                        throw new InvalidDataException("Invalid large value bitmap.");
-                    bitmaps.Add(map);
-                    for (int bit = 0; bit < (Size - 32) * 8; bit++)
+                    for (int bit = 0; bit < BitmapBits; bit++)
                         if ((map[32 + bit / 8] & (1 << (bit % 8))) != 0)
-                            owned.Add(bit + i * (Size - 32) * 8);
+                            owned.Add(bit + group * BitmapBits);
                 }
             }
             if (owned.Count != count || owned.Any(id => !db.pages.TryGetValue(id, out var p) ||
@@ -48,8 +45,6 @@ internal sealed partial class Sdf
 
         internal void ValidateOwnership(Heap heap)
         {
-            if (bitmaps.Count > 1)
-                throw new NotSupportedException("Multiple large value bitmap groups are not writable yet.");
             if (!owned.SetEquals(heap.ReferencedPages()))
                 throw new InvalidDataException("Large value references disagree with the table directory.");
         }
@@ -87,8 +82,6 @@ internal sealed partial class Sdf
             page = db.AllocatePage(type, 0);
             int id = Int(page, 4) & Mask;
             scope?.Pages.Add(id);
-            if (id >= (Size - 32) * 8)
-                throw new NotSupportedException("Large value requires another bitmap group.");
             owned.Add(id);
             return id;
         }
@@ -142,21 +135,13 @@ internal sealed partial class Sdf
             {
                 int slot = 75;
                 foreach (int id in live.Order()) SetAddress(root, slot++, id);
-                foreach (var old in bitmaps) db.ReleasePage(Int(old, 4) & Mask);
+                foreach (var old in bitmaps.Values) db.ReleasePage(Int(old, 4) & Mask);
                 bitmaps.Clear();
                 return;
             }
 
-            if (bitmaps.Count == 0) bitmaps.Add(db.AllocatePage(8, 0));
-            var bitmap = bitmaps[0];
             WriteInt32LittleEndian(root.AsSpan(212), 1);
-            SetAddress(root, 75, Int(bitmap, 4) & Mask);
-            Array.Clear(bitmap, 16, Size - 16);
-            WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)live.Count));
-            WriteUInt16LittleEndian(bitmap.AsSpan(18), checked((ushort)live.Min()));
-            WriteUInt16LittleEndian(bitmap.AsSpan(20), checked((ushort)live.Max()));
-            foreach (int id in live) bitmap[32 + id / 8] |= (byte)(1 << (id % 8));
-            db.Store(bitmap);
+            db.SaveBitmaps(root, 75, bitmaps, live);
         }
 
         static int Slot(ReadOnlySpan<byte> descriptor, int i)

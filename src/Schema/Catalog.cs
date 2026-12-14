@@ -183,7 +183,8 @@ internal sealed partial class Sdf
         heap.LongValues?.Save(heap);
         foreach (var ix in heap.Indexes) ReleaseIndex(ix);
         foreach (var leaf in leaves) ReleasePage(Int(leaf, 4) & Mask);
-        if (bitmap != null) ReleasePage(Int(bitmap, 4) & Mask);
+        if (bitmap != null)
+            foreach (var map in bitmap.Values) ReleasePage(Int(map, 4) & Mask);
         ReleasePage(rootId);
         catalog.RemoveAll(r => Same(Name(r, Short(r, 15) == 1 ? 1 : 0), name));
         SaveCatalog(Int(pages[0], 24));
