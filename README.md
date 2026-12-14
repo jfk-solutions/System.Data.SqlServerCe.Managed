@@ -309,7 +309,7 @@ DELETE can use a unique key lookup to release a row and maintain its indexes wit
 
 UPDATE can use the same unique key lookup. When encoded index keys stay unchanged, the provider can preserve the original row pointer while shortening, moving or splitting the record across existing pages. Shortened and moved records can leave old bytes in free space. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
 
-Consecutive autocommit inserts can avoid rebuilding the entire table if the row fits on the last page and each index key sorts after its predecessor. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
+Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
 
 ## Maintain a CE 4 database
 

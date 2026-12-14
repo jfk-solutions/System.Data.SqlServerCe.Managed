@@ -289,9 +289,6 @@ public sealed partial class SqlCeConnection : DbConnection
         return WritableCopy(current);
     }
 
-    internal Heap AutoInsertTable(Sdf db, string name) =>
-        db.Table(name, true, indexOnly: string.Equals(database!.PackedTable, name, StringComparison.OrdinalIgnoreCase));
-
     internal int Insert(Sdf db, Heap heap, byte[] row, object[] values)
     {
         CheckSize(db.Image.Length);
@@ -304,7 +301,6 @@ public sealed partial class SqlCeConnection : DbConnection
         db.AcceptTrackedInsert(heap);
         int ordinal = db.SaveInsert(heap, row);
         Apply(db);
-        database!.RememberInsert(heap);
         return ordinal;
     }
 

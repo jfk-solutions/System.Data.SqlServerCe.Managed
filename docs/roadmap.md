@@ -91,7 +91,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare complete active table and index pages after two indexed deletes from identical plain and encrypted CE 4 files.
 - [x] Preserve previous physical pages and compare allocation maps for immediate and deferred indexed deletes and immediate fixed-length updates.
 - [x] Compare variable-length updates, retained NULL directories, physical compaction and a two-page record against plain and encrypted native files.
-- [ ] Extend physical comparisons to inserts, index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
+- [x] Compare single and paired inserts, repeated secondary keys and new first keys against CE 4.
+- [ ] Extend physical comparisons to index splits, multiple allocation maps, schema changes, existing record chains and header activity counters.
 - [ ] Verify recovery from an interrupted header write before using incremental file publication.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.

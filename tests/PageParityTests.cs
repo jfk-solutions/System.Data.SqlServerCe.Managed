@@ -11,7 +11,7 @@ public static class PageParityTests
         return "Data Source=" + path + (encrypted ? ";Password=Pages123;Encrypt Database=True" : "");
     }
 
-    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice }
+    public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair }
 
     public static void Prepare(string path, bool encrypted)
     {
@@ -60,7 +60,16 @@ public static class PageParityTests
             using (var tx = db.BeginTransaction())
             using (var command = new SqlCeCommand("", db, tx))
             {
-                if (operation == Operation.Delete)
+                if (operation == Operation.Append) command.CommandText = "INSERT INTO Entries VALUES (9,9,'ok')";
+                else if (operation == Operation.DuplicateKey) command.CommandText = "INSERT INTO Entries VALUES (9,2,'ok')";
+                else if (operation == Operation.InsertFirst) command.CommandText = "INSERT INTO Entries VALUES (0,3,'ok')";
+                else if (operation == Operation.AppendPair)
+                {
+                    command.CommandText = "INSERT INTO Entries VALUES (9,9,'ok')";
+                    if (command.ExecuteNonQuery() != 1) throw new Exception("Missing first insert.");
+                    command.CommandText = "INSERT INTO Entries VALUES (10,10,'ok')";
+                }
+                else if (operation == Operation.Delete)
                 {
                     command.CommandText = "DELETE FROM Entries WHERE Id=3";
                     if (command.ExecuteNonQuery() != 1) throw new Exception("Missing duplicate.");

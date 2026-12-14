@@ -10,6 +10,7 @@ internal sealed partial class Sdf
     sealed class InsertBatch
     {
         internal readonly Heap Heap;
+        internal readonly int OriginalCount;
         internal readonly Dictionary<string, HashSet<string>> Keys = new(StringComparer.OrdinalIgnoreCase);
         internal readonly List<Reference> References = [];
         internal bool Dirty;
@@ -18,6 +19,7 @@ internal sealed partial class Sdf
         internal InsertBatch(Heap heap)
         {
             Heap = heap;
+            OriginalCount = heap.Rows.Count;
             foreach (var ix in heap.Indexes.Where(ix => ix.Unique))
                 Keys.Add(ix.Name, new(StringComparer.Ordinal));
             if (Keys.Count == 0) return;
@@ -100,7 +102,13 @@ internal sealed partial class Sdf
         try
         {
             foreach (var batch in batches.Values)
-                if (batch.Dirty) Save(batch.Heap);
+            {
+                if (!batch.Dirty) continue;
+                var heap = batch.Heap;
+                if (batch.OriginalCount != Int(heap.Root!, 388) || !CanWriteLocally(heap.Name!, heap.Columns) ||
+                    !TryAppend(heap, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(heap.Rows)[batch.OriginalCount..]))
+                    Save(heap);
+            }
             batches.Clear();
         }
         catch

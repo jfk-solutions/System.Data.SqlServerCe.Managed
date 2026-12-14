@@ -476,8 +476,7 @@ internal sealed partial class Statement
         // A multi-row insert must be discardable independently of earlier transaction writes.
         bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
-        var heap = batch || copy ? db.InsertTable(tableName) :
-            verb == "INSERT" ? connection.AutoInsertTable(db, tableName) : db.Table(tableName, true, pointWrite: verb is "UPDATE" or "DELETE");
+        var heap = batch || copy ? db.InsertTable(tableName) : db.Table(tableName, true, pointWrite: true);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;

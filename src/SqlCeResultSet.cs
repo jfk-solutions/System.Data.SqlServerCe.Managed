@@ -382,8 +382,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     Heap Target(Sdf db, bool batch = false, bool insert = false)
     {
         binding.Slots(db, table.TableName);
-        var heap = batch ? db.InsertTable(table.TableName) :
-            insert ? connection.AutoInsertTable(db, table.TableName) : db.Table(table.TableName, true);
+        var heap = batch ? db.InsertTable(table.TableName) : db.Table(table.TableName, true, pointWrite: insert);
         if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
         return heap;
     }

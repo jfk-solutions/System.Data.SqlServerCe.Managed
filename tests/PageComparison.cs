@@ -57,6 +57,13 @@ internal static class PageComparison
         using var db = new SqlCeConnection(cs);
         db.Open();
         using var command = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", db);
+        if (operation is Operation.Append or Operation.DuplicateKey or Operation.InsertFirst or Operation.AppendPair)
+        {
+            int id = operation == Operation.InsertFirst ? 0 : operation == Operation.AppendPair ? 10 : 9;
+            command.CommandText = $"SELECT Label FROM Entries WHERE Id={id}";
+            if (!Equals("ok", command.ExecuteScalar())) throw new Exception($"Missing row after {operation}.");
+            return;
+        }
         object expected = operation switch
         {
             Operation.Delete => "ABC",
@@ -85,7 +92,7 @@ internal static class PageComparison
             PageParityTests.Write(copy, encrypted, mode, operation);
             var actual = File.ReadAllBytes(copy);
             var expected = File.ReadAllBytes(path + suffix);
-            CheckChanges(before, actual, operation switch { Operation.Delete => 4, Operation.Split => 3, _ => 1 });
+            CheckChanges(before, actual, operation switch { Operation.Delete or Operation.Append or Operation.DuplicateKey or Operation.InsertFirst or Operation.AppendPair => 4, Operation.Split => 3, _ => 1 });
             // CE records runtime activity counters starting at offset 512.
             // Compare all physical pages, including both maps and old copies.
             if (actual.Length != expected.Length) throw new Exception("File length mismatch.");

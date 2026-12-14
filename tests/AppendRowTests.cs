@@ -49,10 +49,11 @@ internal static class AppendRowTests
                 long fast = 0, full = 0, fastTicks = 0, fullTicks = 0;
                 for (int i = 1; i <= 12; i++)
                 {
-                    // Reopening the second file discards all layout hints.
+                    // Compare autocommit against a reopened, fully decoded transaction.
                     using var other = new SqlCeConnection(Connection(reference));
                     other.Open();
-                    using var baselineQuery = new SqlCeCommand(query.CommandText, other);
+                    using var tx = other.BeginTransaction();
+                    using var baselineQuery = new SqlCeCommand(query.CommandText, other, tx);
                     using var baseline = baselineQuery.ExecuteResultSet(ResultSetOptions.Updatable);
                     int id = i == 10 ? 1 : -2000 - i;
                     string label = new('x', 64);
@@ -71,11 +72,13 @@ internal static class AppendRowTests
                     before = GC.GetAllocatedBytesForCurrentThread();
                     start = Stopwatch.GetTimestamp();
                     baseline.Insert(control);
+                    baseline.Close();
+                    tx.Commit();
                     elapsed = Stopwatch.GetTimestamp() - start;
                     allocated = GC.GetAllocatedBytesForCurrentThread() - before;
                     if (i > 1) { full += allocated; fullTicks += elapsed; }
                     if (OperatingSystem.IsWindows() && !ReadImage(path).AsSpan().SequenceEqual(ReadImage(reference)))
-                        throw new Exception($"Append differs from repack at row {i}.");
+                        throw new Exception($"Append differs from transaction at row {i}.");
                 }
                 Console.WriteLine($"Append encrypted={encrypted}: {fast} vs {full} allocated bytes, " +
                     $"{fastTicks * 1000.0 / Stopwatch.Frequency:F1} vs {fullTicks * 1000.0 / Stopwatch.Frequency:F1} ms.");
