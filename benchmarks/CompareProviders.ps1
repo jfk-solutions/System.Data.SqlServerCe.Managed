@@ -18,9 +18,18 @@ try {
     dotnet build $project -c Release -r win-x86 | Out-Host
     if ($LASTEXITCODE) { throw 'Modern benchmark compilation failed.' }
 
+    if ($Features) {
+        $bulk = Join-Path $PSScriptRoot 'BulkCopy'
+        dotnet build $bulk -c Release -r win-x86 | Out-Host
+        if ($LASTEXITCODE) { throw 'Bulk copy feature probe compilation failed.' }
+    }
     $results = foreach ($name in 'CE4','Microsoft.Data.Sqlite','System.Data.SQLite','Managed') {
         $exe = if ($name -eq 'CE4') { "$native/Providers.exe" } else { "$project/bin/Release/net10.0/win-x86/Providers.exe" }
         if ($Features) {
+            $library = if ($name -eq 'CE4') { "$native/System.Data.SqlServerCe.dll" }
+                       else { "$project/bin/Release/net10.0/win-x86/System.Data.SqlServerCe.dll" }
+            & "$bulk/bin/Release/net10.0/win-x86/BulkCopy.exe" $name $root ([IO.Path]::GetFullPath($library))
+            if ($LASTEXITCODE) { throw "Bulk copy check failed for $name" }
             & $exe $name --features $root
             if ($LASTEXITCODE) { throw "Feature check failed for $name" }
             $extension = if ($name -in 'Managed','CE4') { '.sdf' } else { '.db' }

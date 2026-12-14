@@ -25,6 +25,121 @@ public static partial class Program
         Console.WriteLine("{0},{1},{2}", provider, name, outcome);
     }
 
+    static void ProbeQueries(DbConnection db)
+    {
+        Execute(db, "CREATE TABLE Scores (Id int NOT NULL PRIMARY KEY, Team int NOT NULL, Points int NOT NULL)");
+        Execute(db, "INSERT INTO Scores VALUES (1,1,10)");
+        Execute(db, "INSERT INTO Scores VALUES (2,1,10)");
+        Execute(db, "INSERT INTO Scores VALUES (3,1,20)");
+        Execute(db, "INSERT INTO Scores VALUES (4,2,7)");
+        const string ordered = " OVER (PARTITION BY Team ORDER BY Id)";
+        const string peers = " OVER (PARTITION BY Team ORDER BY Points)";
+        Series(db, "Window", "ROW_NUMBER()" + ordered, 1, 2, 3, 1);
+        Series(db, "Rank", "RANK()" + peers, 1, 1, 3, 1);
+        Series(db, "DenseRank", "DENSE_RANK()" + peers, 1, 1, 2, 1);
+        Series(db, "Ntile", "NTILE(2)" + ordered, 1, 1, 2, 1);
+        Series(db, "Lag", "LAG(Points,1,0)" + ordered, 0, 10, 10, 0);
+        Series(db, "Lead", "LEAD(Points,1,0)" + ordered, 10, 20, 0, 0);
+        Series(db, "FirstValue", "FIRST_VALUE(Points)" + ordered, 10, 10, 10, 7);
+        Series(db, "LastValue", "LAST_VALUE(Points) OVER (PARTITION BY Team ORDER BY Id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)", 20, 20, 20, 7);
+        Series(db, "PartitionCount", "COUNT(*) OVER (PARTITION BY Team)", 3, 3, 3, 1);
+        Series(db, "RunningSum", "SUM(Points) OVER (PARTITION BY Team ORDER BY Id ROWS UNBOUNDED PRECEDING)", 10, 20, 40, 7);
+        Series(db, "PeerSum", "SUM(Points)" + peers, 20, 20, 40, 7);
+        Series(db, "MovingSum", "SUM(Points) OVER (PARTITION BY Team ORDER BY Id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)", 10, 20, 30, 7);
+        Feature("Recursive", delegate {
+            Check(Convert.ToInt32(Scalar(db, "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<3) SELECT SUM(x) FROM seq")) == 6);
+        });
+        Feature("RightJoin", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Entries a RIGHT JOIN Scores b ON a.Id=b.Id WHERE a.Id IS NULL")) == 3);
+        });
+        Feature("FullJoin", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Entries a FULL OUTER JOIN Scores b ON a.Id=b.Id+10")) == 5);
+        });
+        Feature("OuterApply", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Scores s OUTER APPLY (SELECT e.V FROM Entries e WHERE e.Id=s.Id) x WHERE x.V IS NULL")) == 3);
+        });
+        Feature("Exists", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Scores s WHERE EXISTS (SELECT 1 FROM Entries e WHERE e.Id=s.Id)")) == 1);
+        });
+        Feature("ScalarSubquery", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT (SELECT MAX(Points) FROM Scores) FROM Entries")) == 20);
+        });
+        Feature("UnionAll", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM (SELECT Id FROM Entries UNION ALL SELECT Id FROM Scores) u")) == 5);
+        });
+        Feature("Intersect", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT Id FROM Entries INTERSECT SELECT Id FROM Scores")) == 1);
+        });
+        Feature("Except", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM (SELECT Id FROM Scores EXCEPT SELECT Id FROM Entries) u")) == 3);
+        });
+        Feature("Top", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT TOP (1) Points FROM Scores ORDER BY Points DESC")) == 20); });
+        Feature("Limit", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT Points FROM Scores ORDER BY Points DESC LIMIT 1")) == 20); });
+        Feature("OffsetFetch", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT Id FROM Scores ORDER BY Id OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY")) == 2); });
+        Feature("Coalesce", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT COALESCE(NULL, NULL, 7)")) == 7); });
+        Feature("Space", delegate { Check((string)Scalar(db, "SELECT SPACE(3)") == "   "); });
+        Feature("Stuff", delegate { Check((string)Scalar(db, "SELECT STUFF('abc',2,1,'X')") == "aXc"); });
+        Feature("CharIndex", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT CHARINDEX('b','abc')")) == 2); });
+        Feature("DateAdd", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT DATEDIFF(day,'2026-01-01',DATEADD(day,2,'2026-01-01'))")) == 2); });
+        Feature("GroupConcat", delegate { Check((string)Scalar(db, "SELECT GROUP_CONCAT(Points, ',') FROM Scores WHERE Points=10") == "10,10"); });
+        Feature("Json", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT json_extract('{\"v\":7}','$.v')")) == 7); });
+        Feature("Bitwise", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT 5 & 3")) == 1); });
+
+        Execute(db, "CREATE TABLE BatchRows (Id int NOT NULL PRIMARY KEY, V int NOT NULL)");
+        Feature("InsertSelect", delegate {
+            Execute(db, "INSERT INTO BatchRows (Id,V) SELECT Id,Points FROM Scores");
+            Check(Convert.ToInt32(Scalar(db, "SELECT SUM(V) FROM BatchRows")) == 47);
+        });
+        Feature("MultiValues", delegate {
+            Execute(db, "INSERT INTO BatchRows (Id,V) VALUES (10,3),(11,4)");
+            Check(Convert.ToInt32(Scalar(db, "SELECT SUM(V) FROM BatchRows WHERE Id>=10")) == 7);
+        });
+        Feature("PreparedBatch", delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                using (var q = Query(db, "INSERT INTO BatchRows (Id,V) VALUES (@id,2)", tx))
+                {
+                    var id = Parameter(q, "@id", System.Data.DbType.Int32);
+                    q.Prepare();
+                    for (int i = 0; i < 128; i++) { id.Value = 100+i; q.ExecuteNonQuery(); }
+                }
+                tx.Commit();
+            }
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM BatchRows WHERE Id>=100")) == 128);
+        });
+        if (Ce) Feature("ResultSetInsert", delegate {
+            using (var tx = db.BeginTransaction())
+            using (var q = (System.Data.SqlServerCe.SqlCeCommand)Query(db, "BatchRows", tx))
+            {
+                q.CommandType = System.Data.CommandType.TableDirect;
+                using (var rs = q.ExecuteResultSet(System.Data.SqlServerCe.ResultSetOptions.Updatable))
+                {
+                    var record = rs.CreateRecord();
+                    for (int i = 0; i < 128; i++)
+                    {
+                        record.SetInt32(0, 500+i);
+                        record.SetInt32(1, i);
+                        rs.Insert(record);
+                    }
+                }
+                tx.Commit();
+            }
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM BatchRows WHERE Id>=500")) == 128);
+        });
+    }
+
+    static void Series(DbConnection db, string name, string expression, params int[] expected)
+    {
+        Feature(name, delegate {
+            using (var q = Query(db, "SELECT " + expression + " FROM Scores ORDER BY Id"))
+            using (var r = q.ExecuteReader())
+            {
+                foreach (int value in expected) Check(r.Read() && !r.IsDBNull(0) && Convert.ToInt32(r[0]) == value);
+                Check(!r.Read());
+            }
+        });
+    }
+
     static void ProbeFeatures(string root)
     {
         string path = Path.Combine(root, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
@@ -54,9 +169,7 @@ public static partial class Program
             Feature("CTE", delegate {
                 Check(Convert.ToInt32(Scalar(db, "WITH T AS (SELECT V FROM Entries) SELECT V FROM T")) == 7);
             });
-            Feature("Window", delegate {
-                Check(Convert.ToInt32(Scalar(db, "SELECT ROW_NUMBER() OVER (ORDER BY Id) FROM Entries")) == 1);
-            });
+            ProbeQueries(db);
             Feature("View", delegate {
                 Execute(db, "CREATE VIEW EntryView AS SELECT V FROM Entries");
                 Check(Convert.ToInt32(Scalar(db, "SELECT V FROM EntryView")) == 7);
