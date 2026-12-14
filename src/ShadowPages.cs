@@ -15,8 +15,51 @@ internal sealed partial class Sdf
         pointOrder.Add(id);
     }
 
-    internal FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity, bool consume)
+    internal Sdf PublishSnapshot(Sdf previous, CommitMode mode, SqlCeConnectionStringBuilder settings, bool consume)
     {
+        var version = PublicationVersion(previous, mode, settings.MaxDatabaseSize * 1024L * 1024, consume,
+            out var moved);
+        return moved == null ? new Sdf(version, settings, previous) : new Sdf(previous, version, moved);
+    }
+
+    // Only the publishing connection knows the full set of changed addresses.
+    // Recheck each relocated page against the new maps, retaining the validated
+    // catalog and untouched buffers of the same committed generation.
+    Sdf(Sdf previous, FileVersion version, Dictionary<int, int> moved)
+    {
+        committed = version;
+        image = version.Base;
+        slots = version.Slots;
+        cipher = previous.cipher;
+        catalog = previous.catalog;
+        catalogPointers = previous.catalogPointers;
+        pages = new SnapshotPages(previous.pages, writable: false);
+        offsets = new(previous.offsets);
+        foreach (var (id, physical) in moved)
+        {
+            // The only new page admitted by the point writer is a heap tail.
+            int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : 4;
+            var page = DecodePage(id, physical, kind);
+            pages.Install(id, page);
+            offsets[id] = physical * Size;
+        }
+        foreach (var (id, physical) in moved)
+        {
+            int mapped = id switch
+            {
+                0 => 0,
+                1 => Int(pages[0], 44) & Mask,
+                < 1027 => Address(pages[1], id - 2),
+                _ => Address(pages[2 + (id - 1027) / 1527], (id - 1027) % 1527)
+            };
+            if (physical != mapped) throw new InvalidDataException("Relocated page address mismatch.");
+        }
+    }
+
+    FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity, bool consume,
+        out Dictionary<int, int>? moved)
+    {
+        moved = null;
         if (pointOrder.Count == 0 || Length != committed.Length) return Version;
 
         // A new heap tail may fill one previously empty map slot. Verify
@@ -91,23 +134,34 @@ internal sealed partial class Sdf
             // the old generation after moving each modified page out of it.
             if (reuse) committed.Image.AsSpan(source, Size).CopyTo(image.AsSpan(source));
         }
-        var root = (byte[])pages[1].Clone();
+        var root = pages.Copy(1);
         foreach (var group in maps)
         {
-            var map = (byte[])pages[group.Key].Clone();
+            var map = pages.Copy(group.Key);
             foreach (int id in group) SetAddress(map, (id - 1027) % 1527, locations[id]);
             AdvancePage(map, group.Count());
             int physical = Reserve();
             Place(map, physical);
+            locations.Add(group.Key, physical);
             SetAddress(root, group.Key - 2, physical);
         }
         AdvancePage(root, maps.Length);
         int rootAddress = Reserve();
         Place(root, rootAddress);
-        var header = (byte[])pages[0].Clone();
+        var header = pages.Copy(0);
         WriteInt32LittleEndian(header.AsSpan(44), (Int(header, 44) & ~Mask) | rootAddress);
         AdvancePage(header);
         Place(header, 0);
-        return patches != null ? origin!.Replace(slots, patches) : new FileVersion(image, slots);
+        if (patches == null) return new FileVersion(image, slots);
+        static bool CatalogLeaf(byte[] page) => Int(page, 4) >> 20 == 4 && (Int(page, 16) & Mask) == 1027;
+        if (header.AsSpan(76, 136).SequenceEqual(committed.Encoded(0).Slice(76, 136)) &&
+            !pointOrder.Any(id => CatalogLeaf(pages[id]) ||
+                committed.pages.TryGetValue(id, out var prior) && CatalogLeaf(prior)))
+        {
+            locations.Add(1, rootAddress);
+            locations.Add(0, 0);
+            moved = locations;
+        }
+        return origin!.Replace(slots, patches);
     }
 }

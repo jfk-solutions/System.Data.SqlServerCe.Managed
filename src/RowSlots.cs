@@ -79,10 +79,8 @@ internal sealed partial class Sdf
         changes = new();
         slots = source.slots;
         cipher = source.cipher;
-        pages = new SnapshotPages(true);
+        pages = new SnapshotPages(source.pages, writable: true);
         offsets = new(source.offsets);
-        foreach (int id in offsets.Keys)
-            if (!pages.Reuse(id, source.pages)) throw new InvalidOperationException();
         foreach (var row in source.catalog) catalog.Add((byte[])row.Clone());
         catalogPointers.AddRange(source.catalogPointers);
     }

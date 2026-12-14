@@ -141,6 +141,14 @@ internal sealed partial class Sdf
 
     byte[] Load(int id, int physical, int? type = null)
     {
+        var page = DecodePage(id, physical, type);
+        offsets.Add(id, physical * Size);
+        pages.Add(id, page);
+        return page;
+    }
+
+    byte[] DecodePage(int id, int physical, int? type)
+    {
         if (physical >= Length / Size)
             throw new InvalidDataException("Page outside file.");
         int offset = physical * Size;
@@ -158,8 +166,6 @@ internal sealed partial class Sdf
                 throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
             damaged.Add(id);
         }
-        offsets.Add(id, offset);
-        pages.Add(id, page);
         return page;
     }
 

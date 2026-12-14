@@ -403,8 +403,7 @@ public sealed partial class SqlCeConnection : DbConnection
     void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false)
     {
         CheckSize(next.Length);
-        var version = next.PublicationVersion(database!, mode, settings.MaxDatabaseSize * 1024L * 1024, consume);
-        next = new Sdf(version, settings, database);
+        next = next.PublishSnapshot(database!, mode, settings, consume);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;

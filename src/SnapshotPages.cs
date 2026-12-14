@@ -11,6 +11,21 @@ internal sealed partial class Sdf
         readonly Dictionary<int, byte[]> buffers = new();
         readonly HashSet<int>? borrowed = writable ? new() : null;
 
+        internal SnapshotPages(SnapshotPages committed, bool writable) : this(writable)
+        {
+            if (committed.borrowed != null) throw new InvalidOperationException();
+            buffers = new(committed.buffers);
+            if (writable) borrowed = new(buffers.Keys);
+        }
+
+        internal byte[] Copy(int id) => (byte[])buffers[id].Clone();
+
+        internal void Install(int id, byte[] page)
+        {
+            if (borrowed != null) throw new InvalidOperationException();
+            buffers[id] = page;
+        }
+
         internal int Count => buffers.Count;
         internal IEnumerable<int> Keys => buffers.Keys;
         internal IEnumerable<byte[]> Values => Keys.Select(id => this[id]);

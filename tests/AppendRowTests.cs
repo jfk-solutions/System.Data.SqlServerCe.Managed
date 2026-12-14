@@ -40,7 +40,7 @@ internal static class AppendRowTests
             using var db = new SqlCeConnection(cs);
             db.Open();
             using var q = db.CreateCommand();
-            q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Payload varbinary(2200))";
+            q.CommandText = "CREATE TABLE Entries (Id int CONSTRAINT PKEntries PRIMARY KEY, Payload varbinary(2200))";
             q.ExecuteNonQuery();
             // The wide fixture needs a new page for each row and starts
             // beyond the inline directory. The narrow rows fit on one page.
@@ -67,6 +67,9 @@ internal static class AppendRowTests
             peer.Open();
             using var count = new SqlCeCommand("SELECT COUNT(*) FROM Entries", peer);
             q.CommandText = "SELECT * FROM Entries";
+            using (var direct = new SqlCeCommand("Entries", db)
+                { CommandType = System.Data.CommandType.TableDirect, IndexName = "PKEntries" })
+            using (var snapshot = direct.ExecuteReader())
             using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {
                 for (int i = initial; i < initial + 16; i++)
@@ -81,6 +84,21 @@ internal static class AppendRowTests
                         throw new Exception($"Point insert allocated {allocated} bytes for a {length}-byte file.");
                     if ((int)count.ExecuteScalar()! != i + 1) throw new Exception("Stale peer after point insert.");
                 }
+                if (snapshot.Seek(DbSeekOptions.FirstEqual, initial))
+                    throw new Exception("Older index reader picked up a later insert.");
+                if (!snapshot.Seek(DbSeekOptions.FirstEqual, initial - 1) || !snapshot.Read() ||
+                    snapshot.GetInt32(0) != initial - 1)
+                    throw new Exception("Older reader lost its original page.");
+                using var fresh = direct.ExecuteReader();
+                if (!fresh.Seek(DbSeekOptions.FirstEqual, initial + 15) || !fresh.Read() ||
+                    fresh.GetInt32(0) != initial + 15)
+                    throw new Exception("New reader missed the last relocated page.");
+            }
+            if (encrypted)
+            {
+                using var wrong = new SqlCeConnection("Data Source=" + path + ";Password=Invalid");
+                try { wrong.Open(); throw new Exception("Cached snapshot bypassed password validation."); }
+                catch (SqlCeException e) when (e.NativeError == 25028) { }
             }
             peer.Close();
             db.Close();
