@@ -118,3 +118,44 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
   #plot article { padding:16px 18px 22px }
   #plot b { font-size:14px }
 }
+
+#features { padding:68px 0; border-bottom:1px solid #ccdad4 }
+#features h2 { font-size:clamp(32px,3.8vw,44px); letter-spacing:-.04em }
+#features > p { font-size:16px; max-width:790px }
+#feature-filter:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; background:#e4ede7; padding:4px; border-radius:11px; width:fit-content; margin:28px 0 18px }
+#feature-filter button { color:#264b41; padding:8px 18px; border-radius:8px; font-size:15px; font-weight:600 }
+#feature-filter button[aria-pressed=true] { background:#104e41; color:white }
+#feature-filter button:hover { box-shadow:inset 0 0 0 1px #104e41; text-decoration:none }
+.matrix { width:100%; table-layout:fixed; text-align:left; background:white; border:1px solid #d5e0dc; border-spacing:0; border-radius:14px; font-size:15px; line-height:1.45; color:#27453e; overflow:hidden }
+.matrix th,.matrix td { padding:14px 16px; overflow-wrap:anywhere; border-top:1px solid #e6ebe7 }
+.matrix th { color:var(--ink); font-weight:600 }
+.matrix thead th { background:#103d34; color:white; border:none; font-size:15px; vertical-align:top; padding-block:19px }
+.matrix thead th:first-child { width:24% }
+.matrix thead span { display:block; font:13px/1.6 Consolas,monospace; color:#c1d9d3; margin-top:4px }
+.matrix .topic th { text-transform:uppercase; font:600 13px/1.5 Consolas,monospace; letter-spacing:1.1px; background:#e2f2eb; color:#104e41; padding-block:9px }
+.matrix tr:not(.topic,.note):hover { background:#f6faf8 }
+.matrix td span { display:inline-block; min-width:56px; padding:3px 12px; text-align:center; font-size:14px; font-weight:600; border-radius:7px }
+.matrix .yes { background:#d9f6e8; color:#07593f }
+.matrix .no { background:#eef1f0; color:#53615e }
+.matrix .note td { background:#f9fbf9; padding:18px; font-size:14px; line-height:1.65 }
+.matrix .note div { display:flex; flex-wrap:wrap; gap:6px 24px; margin-top:9px }
+#features .links { margin-top:20px; flex-wrap:wrap }
+@media(max-width:1050px) {
+  .matrix th,.matrix td { padding-inline:10px; font-size:14px }
+  .matrix thead th { font-size:14px }
+}
+@media(max-width:920px) {
+  #features { padding:48px 0 }
+  .matrix,.matrix tbody:not([hidden]),.matrix tr,.matrix th,.matrix td { display:block; width:100% }
+  .matrix thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .matrix th,.matrix td { padding:9px 16px }
+  .matrix th[scope=row] { font-size:16px; padding-block:14px 6px }
+  .matrix td[data-provider] { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; justify-items:end; text-align:right; border:0 }
+  .matrix td[data-provider]::before { content:attr(data-provider); color:#52675f; justify-self:start; text-align:left }
+  .matrix td[data-provider]:last-child { padding-bottom:16px }
+  #feature-filter button { flex:auto; padding-inline:12px }
+}
+@media(max-width:520px) {
+  #feature-filter:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; width:100% }
+  .matrix td[data-provider] { font-size:13px; grid-template-columns:1.2fr 1fr; padding-inline:12px }
+}

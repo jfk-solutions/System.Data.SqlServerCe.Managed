@@ -403,6 +403,8 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 Simple forward readers over committed tables stream the selected columns. For example, `SELECT Id FROM Entries` avoids copying unrelated payloads. The reader retains the original snapshot until closed. Use a short reader lifetime to release that snapshot promptly.
 
+The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#features) covers SQL syntax, DDL, transactions, recovery and .NET APIs. [Run the feature checks](benchmarks/README.md#four-provider-feature-checks) to reproduce the [individual results](docs/features.csv).
+
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [individual measurements](docs/providers-x86.csv) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
