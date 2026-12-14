@@ -30,6 +30,38 @@ public static class RowVersionTests
         }
     }
 
+    static long AppendedVersion(SqlCeCommand q, int id)
+    {
+        q.CommandText = "SELECT Stamp FROM ExistingRows WHERE N=" + id;
+        var bytes = q.ExecuteScalar() as byte[];
+        if (bytes == null) throw new Exception("Missing version.");
+        if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
+        return BitConverter.ToInt64(bytes, 0);
+    }
+
+    static void AddVersions(string path, SqlCeConnection connection, SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE ExistingRows (N int)");
+        Execute(q, "INSERT INTO ExistingRows VALUES(7)");
+        Execute(q, "INSERT INTO ExistingRows VALUES(3)");
+        connection.Close();
+        int start = BitConverter.ToInt32(System.IO.File.ReadAllBytes(path), 24);
+        connection.Open();
+        Execute(q, "ALTER TABLE ExistingRows ADD Seq bigint IDENTITY(5,2), Stamp rowversion, Marker int");
+        if (AppendedVersion(q, 7) != start + 3 || AppendedVersion(q, 3) != start + 4)
+            throw new Exception("Incorrect backfilled versions.");
+        connection.Close();
+        if (BitConverter.ToInt32(System.IO.File.ReadAllBytes(path), 24) != start + 8)
+            throw new Exception("Incorrect catalog counter after ALTER.");
+        connection.Open();
+        q.CommandText = "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='ExistingRows' AND COLUMN_NAME='Stamp'";
+        if (!Equals(q.ExecuteScalar(), "NO")) throw new Exception("Nullable generated column.");
+        try { Execute(q, "ALTER TABLE ExistingRows ADD Other timestamp"); throw new Exception("Accepted duplicate timestamp."); }
+        catch (SqlCeException e) { if (e.NativeError != 25064) throw; }
+        Execute(q, "INSERT INTO ExistingRows(N) VALUES(9)");
+        if (AppendedVersion(q, 9) != start + 8) throw new Exception("Wrong next version.");
+    }
+
     public static void Create(string path)
     {
         string cs = "Data Source=" + path;
@@ -38,6 +70,7 @@ public static class RowVersionTests
         using (var q = connection.CreateCommand())
         {
             connection.Open();
+            AddVersions(path, connection, q);
             Execute(q, "CREATE TABLE Parents (Id int NOT NULL IDENTITY PRIMARY KEY, Label nvarchar)");
             Execute(q, @"CREATE TABLE Details (
                 Id int NOT NULL PRIMARY KEY CONSTRAINT FK_Parent -- inline reference
@@ -57,6 +90,8 @@ public static class RowVersionTests
         using (var q = connection.CreateCommand())
         {
             connection.Open();
+            if (AppendedVersion(q, 3) != AppendedVersion(q, 7) + 1 || AppendedVersion(q, 9) != AppendedVersion(q, 7) + 5)
+                throw new Exception("Backfilled rowversion changed across providers.");
             long previous = Version(q, 2);
             Execute(q, "UPDATE Details SET Label='x' WHERE Id=1");
             if (Version(q, 1) != previous + 1 || Version(q, 2) != previous)

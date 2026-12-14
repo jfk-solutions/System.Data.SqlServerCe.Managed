@@ -319,7 +319,7 @@ internal sealed class Heap
     }
 
     // Expand preserves all existing bytes, including long-value descriptors.
-    internal void SetAddedIdentity(byte[] row, int ordinal, object value)
+    internal void SetAddedFixedValue(byte[] row, int ordinal, object value)
     {
         var column = Columns[ordinal];
         row[8 + ordinal / 8] &= (byte)~(1 << (ordinal % 8));

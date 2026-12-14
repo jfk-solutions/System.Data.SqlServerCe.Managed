@@ -18,8 +18,6 @@ internal sealed partial class Sdf
         if (catalog.Any(r => Short(r, 15) == 1 && Name(r, 1).Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Table already exists.");
 
-        if (columns.Count(c => c.Code == CeType.RowVersion) > 1)
-            throw new ArgumentException("Only one rowversion column is allowed.");
         if (columns.Count == 0 || keys.Count(k => k.Primary) > 1)
             throw new ArgumentException("Expected columns and at most one primary key.");
         foreach (var key in keys.Where(k => k.Primary))
@@ -43,7 +41,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(table.AsSpan(31), Int(root, 4) & Mask);
         catalog.Add(table);
 
-        ValidateIdentity(name, columns);
+        ValidateGeneratedColumns(name, columns);
         if (columns.Find(c => c.Identity != null) is { } generated)
             generated.Identity!.Initialize(root, generated.Code, generated.Name);
         AddColumns(name, columns, 0, ref objectId, system);
@@ -60,8 +58,19 @@ internal sealed partial class Sdf
     static bool IsRowGuid(byte[] descriptor) =>
         (CeType)Short(descriptor, 45) == CeType.UniqueIdentifier && Short(descriptor, 51) == 1;
 
-    static void ValidateIdentity(string name, List<Column> columns)
+    static void ValidateGeneratedColumns(string name, List<Column> columns)
     {
+        bool hasVersion = false;
+        foreach (var column in columns.Where(c => c.Code == CeType.RowVersion))
+        {
+            if (hasVersion)
+                throw AlterError(25064, "Another column of same special column type found.  ROWGUID, IDENTITY, rowversion are special column types.  " +
+                    $"For each special column type, there can be only column of that type. [ Object name = {column.Name} ]", column.Name);
+            if (column.Default != null)
+                throw AlterError(25625, $"Defaults cannot be created on row version columns. [ Name of table = {name},Name of column = {column.Name} ]",
+                    name, column.Name);
+            hasVersion = true;
+        }
         if (columns.Count(c => c.Identity != null) > 1)
             throw AlterError(25550, "Too many identity columns are specified for the table. Only one identity column for each table is allowed.");
         if (columns.Find(c => c.Identity != null && c.Default != null) is { } invalid)
@@ -90,7 +99,7 @@ internal sealed partial class Sdf
                 throw AlterError(25072, $"Primary keys cannot be created on columns that support null values. [ Column name = {column.Name} ]",
                     column.Name);
             if (key) additions[i] = column = column with { Nullable = false };
-            if (!column.Nullable && column.Default == null && column.Identity == null)
+            if (!column.Nullable && column.Default == null && column.Identity == null && column.Code != CeType.RowVersion)
             {
                 if (key && original.Rows.Count != 0) throw AlterError(25022, "Null values are not allowed in indexes.");
                 throw AlterError(25582, "Alter table only allows columns to be added which can contain null values. " +
@@ -99,7 +108,7 @@ internal sealed partial class Sdf
             int position = column.Bit ? bits : column.Variable ? variables : bytes;
             columns.Add(column with { Position = position + column.Position });
         }
-        ValidateIdentity(name, columns);
+        ValidateGeneratedColumns(name, columns);
         Heap.ValidateLayout(columns);
         int addedIdentity = additions.FindIndex(c => c.Identity != null);
         int ordinal = original.Columns.Length + addedIdentity;
@@ -117,6 +126,12 @@ internal sealed partial class Sdf
             Indexes = original.Indexes,
             LongValues = original.LongValues
         };
+        // ALTER uses the current counter for its first descriptor. CREATE
+        // reserves that value for the table itself. Each backfilled version
+        // consumes a number before the next descriptor is assigned.
+        int objectId = checked(Int(pages[0], 24) - 1);
+        int nextVersion = AddColumns(name, columns, original.Columns.Length, ref objectId, system, original.Rows.Count);
+        int versionOrdinal = expanded.RowVersionOrdinal;
         bool fill = additions.Any(c => c.Default != null || c.RowGuid);
         foreach (var row in original.Rows)
         {
@@ -128,10 +143,17 @@ internal sealed partial class Sdf
                 generated?.Invoke(current);
                 value = counter.Type == CeType.Int ? (object)(int)current : current;
             }
+            byte[]? version = null;
+            if (versionOrdinal >= original.Columns.Length)
+            {
+                version = new byte[8];
+                WriteInt64BigEndian(version, nextVersion++);
+            }
             if (fill)
             {
                 object[] values = [.. original.DecodeStorage(row), .. additions.Select(Statement.DefaultValue)];
                 if (value != null) values[ordinal] = value;
+                if (version != null) values[versionOrdinal] = version;
                 for (int i = original.Columns.Length; i < columns.Count; i++)
                     if (values[i] is DBNull && !columns[i].Nullable)
                         throw AlterError(25005, $"The column cannot contain null values. [ Column name = {columns[i].Name},Table name = {name} ]",
@@ -141,20 +163,20 @@ internal sealed partial class Sdf
             else
             {
                 var record = expanded.Expand(original, row);
-                if (value != null) expanded.SetAddedIdentity(record, ordinal, value);
+                if (value != null) expanded.SetAddedFixedValue(record, ordinal, value);
+                if (version != null) expanded.SetAddedFixedValue(record, versionOrdinal, version);
                 expanded.Rows.Add(record);
             }
         }
         if (addedIdentity >= 0) counter.Write(original.Root!);
 
-        int objectId = Int(pages[0], 24);
-        AddColumns(name, columns, original.Columns.Length, ref objectId, system);
         Save(expanded);
         SaveCatalog(objectId);
     }
 
-    void AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system)
+    int AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system, int existingRows = 0)
     {
+        int firstVersion = 0;
         // Column IDs survive ordinal changes. Reuse holes left by DROP COLUMN.
         var ids = catalog.Where(r => Short(r, 15) == 4 && Same(Name(r, 0), name))
             .Select(r => Short(r, 29)).ToHashSet();
@@ -172,6 +194,11 @@ internal sealed partial class Sdf
             r[15] = 4;
             WriteInt64BigEndian(r.AsSpan(17), checked(objectId + 1));
             objectId = checked(objectId + 2);
+            if (c.Code == CeType.RowVersion)
+            {
+                firstVersion = objectId;
+                objectId = checked(objectId + existingRows);
+            }
             WriteUInt16LittleEndian(r.AsSpan(25), (ushort)i);
             do { columnId++; } while (ids.Contains(columnId));
             WriteUInt16LittleEndian(r.AsSpan(29), checked((ushort)columnId));
@@ -179,6 +206,7 @@ internal sealed partial class Sdf
             if (c.Default != null) AddDefault(name, c, ref r, ref objectId);
             catalog.Add(r);
         }
+        return firstVersion;
     }
 
     static void SetColumnType(byte[] r, Column c)

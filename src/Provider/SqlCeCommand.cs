@@ -528,7 +528,7 @@ internal sealed partial class Statement
                         "Nullable columns cannot be identity columns.", ["", "", ""]));
             }
             expression ??= ColumnDefault();
-            if (identity != null || required) nullable = false;
+            if (identity != null || required || code == CeType.RowVersion && !explicitNulls.Contains(name)) nullable = false;
             if (ForeignKey(name) is { } reference) references.Add(reference);
             else if (Key(name) is { } inline)
             {
