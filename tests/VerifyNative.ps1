@@ -10,6 +10,10 @@ Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [PageParityTests]::Prepare("$Database.pages.sdf", $false)
 [PageParityTests]::Prepare("$Database.pages-encrypted.sdf", $true)
+Add-Type -Path "$PSScriptRoot/FlushIntervalTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[FlushIntervalTests]::Run("$PSScriptRoot/Fixtures/Items.sdf")
+Write-Output 'Native flush interval, peer visibility and immediate commit passed.'
 Add-Type -Path "$PSScriptRoot/TransactionCursorTests.cs" -ReferencedAssemblies @(
     'System.Transactions.dll', 'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [TransactionCursorTests]::Run("$Database.cursors.sdf")

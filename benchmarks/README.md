@@ -11,4 +11,6 @@ The same optimized AnyCPU executable runs against the original provider on .NET 
 
 The scan consumes both columns. The parameterized SQL query reuses its command, and the table-direct lookup reuses a reader. Transactional inserts, updates and deletes include immediate commit. The default insert loop has no explicit transaction and uses each provider's default durability policy. The final managed-only measurement enables deferred inserts on an isolated copy and includes disposal. Every run checks lookup results and verifies row counts, updates and deletions after reopening.
 
+InsertDefaultAndClose and InsertIntervalAndClose start from separate fresh copies of the same 5,000-row file. Each times 20 autocommit inserts and the final close, then reopens the file and checks the row count. The latter sets Flush Interval explicitly to 10 seconds. The former omits the option. The execution order alternates between samples. These timings include the last disk publication in both cases.
+
 This is a local diagnostic. Runtime, architecture, emulation, caching, storage and default durability all affect results. It does not establish a hardware-independent performance ratio.

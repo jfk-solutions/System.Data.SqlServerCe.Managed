@@ -51,6 +51,25 @@ public class Workload
         Console.WriteLine("{0},{1},{2}", name, count, clock.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture));
     }
 
+    static void MeasureClose(string seed, bool interval)
+    {
+        string path = seed + "." + Guid.NewGuid() + ".sdf";
+        File.Copy(seed, path);
+        var cs = new SqlCeConnectionStringBuilder { DataSource = path };
+        if (interval) cs.FlushInterval = 10;
+        using (var db = new SqlCeConnection(cs.ConnectionString))
+        {
+            db.Open();
+            Measure(interval ? "InsertIntervalAndClose" : "InsertDefaultAndClose", 20, delegate {
+                Insert(db, Rows, 20, false);
+                db.Close();
+            });
+            db.Open();
+            using (var check = new SqlCeCommand("SELECT COUNT(*) FROM Entries", db))
+                Check((int)check.ExecuteScalar() == Rows + 20);
+        }
+    }
+
     static void Run(string cs, bool managed)
     {
         using (var db = new SqlCeConnection(cs))
@@ -139,6 +158,8 @@ public class Workload
             var copy = path + "." + Guid.NewGuid() + ".sdf";
             File.Copy(path, copy);
             Run(new SqlCeConnectionStringBuilder { DataSource = copy }.ConnectionString, args[0] == "managed");
+            MeasureClose(path, i % 2 == 0);
+            MeasureClose(path, i % 2 != 0);
         }
     }
 }

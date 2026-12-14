@@ -36,6 +36,7 @@ static class FileAccessTests
             }
             if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Read-only file changed.");
             if (!OperatingSystem.IsWindows()) return;
+            CheckFlushRetry(file);
             using (var blocked = new SqlCeConnection(cs))
             {
                 blocked.Open();
@@ -99,6 +100,31 @@ static class FileAccessTests
             File.Delete(copy);
             File.Delete(file);
         }
+    }
+
+    static void CheckFlushRetry(string source)
+    {
+        string path = source + ".flush.sdf";
+        File.Copy(source, path);
+        try
+        {
+            using var db = new SqlCeConnection("Data Source=" + path + ";Flush Interval=60;File Access Retry Timeout=1");
+            db.Open();
+            using var q = new SqlCeCommand("UPDATE Items SET Qty=93 WHERE Id=42", db);
+            q.ExecuteNonQuery();
+            using (var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                try { db.Close(); throw new Exception("Closed without persisting the deferred write."); }
+                catch (UnauthorizedAccessException) { }
+                catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { }
+            }
+            if (db.State != System.Data.ConnectionState.Open) throw new Exception("Lost retryable session.");
+            db.Close();
+            db.Open();
+            q.CommandText = "SELECT Qty FROM Items WHERE Id=42";
+            if (q.ExecuteScalar() is not 93) throw new Exception("Close retry lost deferred changes.");
+        }
+        finally { File.Delete(path); }
     }
 
     static void CheckPermissions()

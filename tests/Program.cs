@@ -21,6 +21,7 @@ ParameterTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
+    FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
     IndexAllocationTests.Run();
     AppendRowTests.Run();

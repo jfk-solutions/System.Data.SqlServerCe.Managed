@@ -233,7 +233,13 @@ On Windows, in-place writes create the temporary image with the source file's di
 
 Remote Data Access currently supports local configuration and validation only. Pull, Push and SubmitSql cannot exchange data with a server. Other DDL, legacy encryption modes and replication remain open.
 
-The managed provider raises InfoMessage once after a successful file replacement that required a retry. FlushFailure reports a publication I/O or access error before the original exception propagates. Both events carry the OS error HResult in Errors[0]. Diagnostic handler exceptions are traced and do not change the outcome of the write. These synchronous triggers are specific to managed file publication. Native background flush timing and warning parity remain unverified.
+### Deferred file writes
+
+Setting `Flush Interval` explicitly to a value from 1 through 1000 seconds enables delayed file replacement. For example, `Data Source=sample.sdf;Flush Interval=10` lets autocommit statements and deferred transactions share an upcoming disk write. Connections in the same process see committed changes immediately. The first pending commit starts the timer. Closing the last connection or committing a writing transaction with `CommitMode.Immediate` also writes the latest committed image. An empty transaction does not force a write.
+
+A crash before publication can lose recent commits. Close every connection before copying a database that uses this option. A transient failure on final close can leave the connection open so the application can retry. Omitting the option preserves synchronous publication in this provider, even though the builder reports the CE default of 10. Native CE can defer writes even when the option is omitted.
+
+The managed provider raises InfoMessage once after a successful file replacement that required a retry. FlushFailure reports a publication I/O or access error before the original exception propagates. Both events carry the OS error HResult in Errors[0]. Diagnostic handler exceptions are traced and do not change the outcome of the write. A background flush failure raises FlushFailure on the timer thread when the initiating connection is available. The provider retries while the shared file remains usable. Exact native timer scheduling and warning parity remain unverified.
 
 ## Discover schema
 
@@ -299,7 +305,7 @@ If a precompiled client repeatedly calls SqlCeResultSet.Insert without a transac
 AppContext.SetSwitch("System.Data.SqlServerCe.Managed.BatchResultSetInserts", true);
 ```
 
-This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor before copying the file and handle errors from disposal. The last batch can be lost on process termination or a failed flush. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
+This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor and handle errors from disposal. If Flush Interval is explicit, also close all connections before copying the file. The last batch can be lost on process termination or a failed flush. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
 
 ## Measuring performance
 
@@ -309,7 +315,7 @@ DELETE can use a unique key lookup to release a row and maintain its indexes wit
 
 UPDATE can use the same unique key lookup. When encoded index keys stay unchanged, the provider can preserve the original row pointer while shortening, moving or splitting the record across existing pages. Shortened and moved records can leave old bytes in free space. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
 
-Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
+Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. By default the database file is replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
 
 ## Maintain a CE 4 database
 

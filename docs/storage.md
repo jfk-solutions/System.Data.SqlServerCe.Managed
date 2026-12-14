@@ -18,7 +18,9 @@ A native interruption experiment combined the new data pages for a fixed-length 
 
 When the file size stays constant, autocommit can reuse the statement's private encoded image. The writer copies each modified page to a free address, then restores its original bytes at the old location from the committed snapshot. Explicit transactions keep their pending image for retries.
 
-Commits still stage a complete image and check the staged, original and reopened files byte for byte. The comparison reads up to 128 KiB per block with a pooled buffer cleared on return. This reduces file read calls while preserving the original checks, including the last partial block.
+With an explicit Flush Interval, the shared file holds a committed version visible to readers and the original on-disk bytes used for publication checks. Further commits replace only the visible version until the timer fires, the last session closes or a synchronous writer publishes. The timer never resets on a new commit. A successful replacement cancels the pending timer. A failed replacement that leaves the original intact can be retried. The file lock serializes timer callbacks and synchronous publication.
+
+Disk writes still stage a complete image and check the staged, original and reopened files byte for byte. The comparison reads up to 128 KiB per block with a pooled buffer cleared on return. This reduces file read calls while preserving the original checks, including the last partial block.
 
 For a single-page DELETE using a unique lookup, the writer prepares changes to every index before editing the heap. It decrements subtree counts on the path to each leaf and removes the matching row pointer. When the following key still has a valid prefix, the writer shifts encoded entries and their offsets without recompressing them. Otherwise it repacks the leaf. Separator changes, empty leaves and spanning records use the full writer.
 

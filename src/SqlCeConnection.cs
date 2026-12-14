@@ -78,18 +78,20 @@ public sealed partial class SqlCeConnection : DbConnection
     static bool SharingViolation(IOException error) =>
         OperatingSystem.IsWindows() ? (error.HResult & 0xffff) is 32 or 33 : error.HResult is 11 or 35;
 
-    FileStream OpenFile(string filename)
+    FileStream OpenFile(string filename) => OpenFile(filename, settings.FileMode, settings.FileAccessRetryTimeout);
+
+    static FileStream OpenFile(string filename, string mode, int timeout)
     {
         // Windows CopyFile requests read access and shares existing writers.
         // On Unix keep the exclusive advisory lock for writable connections.
-        var share = ReadOnly ? FileShare.ReadWrite :
-            OperatingSystem.IsWindows() && settings.FileMode != "Exclusive" ? FileShare.Read : FileShare.None;
-        long deadline = Environment.TickCount64 + settings.FileAccessRetryTimeout * 1000L;
+        var share = mode == "Read Only" ? FileShare.ReadWrite :
+            OperatingSystem.IsWindows() && mode != "Exclusive" ? FileShare.Read : FileShare.None;
+        long deadline = Environment.TickCount64 + timeout * 1000L;
         while (true)
         {
             try
             {
-                return new FileStream(filename, FileMode.Open, ReadOnly ? FileAccess.Read : FileAccess.ReadWrite, share);
+                return new FileStream(filename, FileMode.Open, mode == "Read Only" ? FileAccess.Read : FileAccess.ReadWrite, share);
             }
             catch (IOException e) when (SharingViolation(e))
             {
@@ -407,7 +409,7 @@ public sealed partial class SqlCeConnection : DbConnection
         Exception? retry;
         try
         {
-            lock (session.Shared) retry = PublishLocked(session.Shared, next);
+            lock (session.Shared) retry = PublishLocked(session.Shared, next, mode);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -417,40 +419,21 @@ public sealed partial class SqlCeConnection : DbConnection
         if (retry != null) ReportWrite(retry, recovered: true);
     }
 
-    Exception? PublishLocked(SharedFile shared, Sdf next)
+    Exception? PublishLocked(SharedFile shared, Sdf next, CommitMode mode)
     {
         if (shared.Faulted || shared.Image != database!.Image)
             throw new DBConcurrencyException("Database changed during write.");
 
-        if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
-        using var replacement = new DatabaseImageFile(target, next.Image, shared.Stream!);
-
-        // Windows requires closing the target handle before replacing the file.
-        shared.Stream!.Dispose();
-        try
+        Exception? retry = null;
+        if (mode == CommitMode.Deferred && settings.ShouldSerialize("Flush Interval"))
         {
-            var retry = ReplaceFile(replacement, shared.Image, settings.FileAccessRetryTimeout);
-            database = next;
+            if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+            shared.PendingFlush ??= new DeferredFlush(shared, this);
             shared.Version = next.Version;
-            return retry;
         }
-        finally
-        {
-            FileStream? reopened = null;
-            try
-            {
-                reopened = OpenFile(target);
-                if (!MatchesImage(reopened, database!.Image))
-                    throw new DBConcurrencyException("Database changed during replacement.");
-                shared.Stream = reopened;
-            }
-            catch
-            {
-                reopened?.Dispose();
-                shared.Faulted = true;
-                throw;
-            }
-        }
+        else retry = PersistLocked(shared, next.Version, target, settings.FileMode, settings.FileAccessRetryTimeout);
+        database = next;
+        return retry;
     }
 }
 

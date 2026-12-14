@@ -35,6 +35,7 @@ public sealed partial class SqlCeConnection
         internal long LastBsn;
         internal string? WriterMode;
         internal volatile bool Faulted;
+        internal DeferredFlush? PendingFlush;
     }
 
     sealed class Session : IDisposable
@@ -44,6 +45,7 @@ public sealed partial class SqlCeConnection
         readonly string path;
         readonly bool writable;
         internal bool Writing;
+        bool detached;
 
         internal Session(SharedFile shared, string path, string mode)
         {
@@ -66,20 +68,46 @@ public sealed partial class SqlCeConnection
             Writing = false;
         }
 
-        ~Session() => Dispose();
+        ~Session()
+        {
+            try { Close(abandoned: true); }
+            catch (Exception e) { System.Diagnostics.Trace.TraceError("Final flush failed: {0}", e.GetType()); }
+        }
 
         public void Dispose()
         {
+            Close(abandoned: false);
             GC.SuppressFinalize(this);
+        }
+
+        void Close(bool abandoned)
+        {
             Release(endTransaction: true);
             lock (Shared)
             {
-                if (writable && --Shared.Writers == 0) Shared.WriterMode = null;
-                if (--Shared.Users == 0)
+                if (detached) return;
+                if (Shared.Users == 1 && Shared.PendingFlush != null)
                 {
-                    Shared.Stream?.Dispose();
-                    files.TryRemove(path, out _);
+                    try { Shared.PendingFlush.Flush(); }
+                    catch when (abandoned || Shared.Faulted)
+                    {
+                        Detach();
+                        throw;
+                    }
                 }
+                Detach();
+            }
+        }
+
+        void Detach()
+        {
+            detached = true;
+            if (writable && --Shared.Writers == 0) Shared.WriterMode = null;
+            if (--Shared.Users == 0)
+            {
+                Shared.PendingFlush?.Cancel();
+                Shared.Stream?.Dispose();
+                files.TryRemove(path, out _);
             }
         }
     }

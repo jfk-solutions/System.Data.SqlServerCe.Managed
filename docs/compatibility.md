@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A shared test runs on CE 4 and the managed provider with an explicit Flush Interval. It checks bounds, visibility across two connections, rollback, an empty immediate transaction, a writing immediate commit, final close and a timed flush. Windows tests compare file fingerprints while the database is open. A managed Windows test blocks replacement at final close and verifies recovery on retry. Omitted Flush Interval retains synchronous managed writes. The reference provider can defer them by default.
+
 The plain and encrypted point-write tests check reads on the same connection after rollback. For ten indexed updates or deletes against the 2,000-row fixture, allocations must stay below twice the file size per statement. This includes the encoded copy and excludes commit. The Windows publication test modifies the last byte of a staged image with a partial final read block and checks rejection and cleanup.
 
 Indexed DELETE tests remove adjacent keys through the primary and descending secondary indexes of a 2,000-row table. Six logical pages change in this fixture. CE 4 verifies both plain and encrypted files, checks every remaining row, reinserts both keys and verifies the result. Managed tests reopen both files.
