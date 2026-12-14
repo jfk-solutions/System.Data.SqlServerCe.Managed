@@ -26,6 +26,13 @@ internal sealed partial class Sdf
     {
         var version = PublicationVersion(previous, mode, settings.MaxDatabaseSize * 1024L * 1024, consume,
             out var moved);
+        if (version.Base.Cache is { } cache && version.Pages.Count > cache.Capacity * 16)
+        {
+            // Bound accumulated point replacements, including dirty metadata.
+            version = new FileVersion(version.Image.Fork(), version.Slots);
+            moved = null;
+        }
+        if (version.Pages.IsEmpty && version.Base != previous.image) version.Base.Seal();
         return moved == null ? new Sdf(version, settings, previous) : new Sdf(previous, version, moved);
     }
 

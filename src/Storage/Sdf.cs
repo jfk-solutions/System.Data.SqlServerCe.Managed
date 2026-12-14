@@ -96,6 +96,9 @@ internal sealed partial class Sdf
         // Never reuse decoded bytes across a change of encryption parameters.
         if (previous != null && !header.AsSpan(76, 136).SequenceEqual(previous.Encoded(0).Slice(76, 136)))
             previous = null;
+        bool useViews = !writable && (committed != null && cipher == null ||
+            image.Cache is { } cache && image.Length > (long)cache.Capacity * PageImage.Extent);
+        Span<byte> decoded = stackalloc byte[Size];
         var root = LoadMetadata(1, Int(header, 44) & Mask, 1, options.DataSource);
         for (int i = 0; i < 1025; i++)
         {
@@ -112,12 +115,20 @@ internal sealed partial class Sdf
                     Encoded(physical).SequenceEqual(previous.Encoded(physical)) &&
                     pages.Reuse(id, previous.pages))
                     physicalPages.Add(id, physical);
-                else if (committed != null && cipher == null && !committed.Pages.ContainsKey(physical) &&
+                else if (useViews && committed?.Pages.ContainsKey(physical) != true &&
                     Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9)
                 {
-                    ValidatePage(image.ReadPage(physical), id, physical, null);
+                    scoped ReadOnlySpan<byte> page = image.ReadPage(physical);
+                    if (cipher != null)
+                    {
+                        page[..16].CopyTo(decoded);
+                        cipher.Page(page, decoded, false);
+                        page = decoded;
+                    }
+                    ValidatePage(page, id, physical, null);
                     physicalPages.Add(id, physical);
-                    pages.AddView(id, image.Block(physical), PageImage.Within(physical));
+                    int owner = Int(page, 4) >> 20 == 4 ? Int(page, 16) & Mask : -1;
+                    pages.AddView(id, image, cipher, physical, owner);
                 }
                 else Load(id, physical);
             }

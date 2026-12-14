@@ -29,6 +29,7 @@ public sealed partial class SqlCeConnection
         internal readonly string Identifier = Guid.NewGuid().ToString();
         internal readonly TableLocks Locks = new();
         internal FileStream? Stream;
+        internal ExtentCache? Cache;
         internal volatile FileVersion Version = new(new PageImage(0));
         internal int Users, Writers, SessionNumber;
         internal long LastBsn;
@@ -110,6 +111,7 @@ public sealed partial class SqlCeConnection
             {
                 Shared.PendingFlush?.Cancel();
                 Shared.Stream?.Dispose();
+                Shared.Cache?.Dispose();
                 files.TryRemove(path, out _);
             }
         }
@@ -135,7 +137,9 @@ public sealed partial class SqlCeConnection
                     {
                         shared.Stream = OpenFile(target);
                         CheckSize(shared.Stream.Length);
-                        shared.Version = new(PageImage.Read(shared.Stream));
+                        var image = PageImage.BeginRead(shared.Stream, settings);
+                        shared.Cache = image.Cache;
+                        shared.Version = new(image);
                         // CE binds the schedule to the first open, including
                         // writes made later by another session on this file.
                         bool synchronous = AppContext.TryGetSwitch(
@@ -144,6 +148,7 @@ public sealed partial class SqlCeConnection
                     }
                     CheckSize(shared.Version.Base.Length);
                     var snapshot = new Sdf(shared.Version, settings);
+                    if (shared.Users == 0) shared.Version.Base.FinishRead();
                     if (!ReadOnly && !shared.Stream!.CanWrite)
                     {
                         shared.Stream.Dispose();
@@ -170,6 +175,7 @@ public sealed partial class SqlCeConnection
                     if (shared.Users == 0)
                     {
                         shared.Stream?.Dispose();
+                        shared.Cache?.Dispose();
                         files.TryRemove(target, out _);
                     }
                     throw;

@@ -81,12 +81,17 @@ try {
 
 $c = [System.Data.SqlServerCe.SqlCeConnection]::new($cs)
 try {
-    if ($Mode -eq 'Managed') { $before = [GC]::GetAllocatedBytesForCurrentThread() }
+    if ($Mode -eq 'Managed') {
+        $baseline = [GC]::GetTotalMemory($true)
+        $before = [GC]::GetAllocatedBytesForCurrentThread()
+    }
     $c.Open()
     if ($Mode -eq 'Managed') {
         $allocated = [GC]::GetAllocatedBytesForCurrentThread() - $before
         $length = (Get-Item -LiteralPath $Database).Length
-        Write-Output "Opening $length bytes allocated $allocated bytes."
+        $retained = [GC]::GetTotalMemory($true) - $baseline
+        Write-Output "Opening $length bytes allocated $allocated bytes and retained $retained bytes."
+        if ($retained -gt 64MB) { throw 'Opening pinned too many extents.' }
         # The file already contains 135 MiB of payloads. Allocating a second
         # buffer for every image page would exceed this metadata allowance.
         if ($allocated -gt $length + 64MB) { throw 'Excessive allocations opening large values.' }

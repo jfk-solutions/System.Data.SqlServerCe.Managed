@@ -86,6 +86,7 @@ internal sealed class FileVersion(PageImage original, ImmutableDictionary<string
             if (Volatile.Read(ref materialized) is { } cached) return cached;
             var bytes = Base.Fork();
             foreach (var (offset, page) in Pages) page.CopyTo(bytes.WritePage(offset));
+            bytes.Seal();
             return Interlocked.CompareExchange(ref materialized, bytes, null) ?? bytes;
         }
     }

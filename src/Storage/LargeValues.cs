@@ -38,8 +38,7 @@ internal sealed partial class Sdf
                             owned.Add(bit + group * BitmapBits);
                 }
             }
-            if (owned.Count != count || owned.Any(id => db.pages.Read(id).IsEmpty ||
-                    Int(db.pages.Read(id), 4) >> 20 is not (5 or 9)))
+            if (owned.Count != count || owned.Any(id => !db.pages.IsLargeValue(id)))
                 throw new InvalidDataException("Large value directory ownership mismatch.");
         }
 

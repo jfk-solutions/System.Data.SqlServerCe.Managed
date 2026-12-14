@@ -23,6 +23,8 @@ if (args is ["--contract"]) return;
 
 ChecksumTests.Run();
 if (args is ["--checksum"]) return;
+if (args is not ["--after-native", _]) ExtentCacheTests.Run();
+if (args is ["--cache"]) return;
 HeapReaderTests.Run();
 IndexAggregateTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 DdlTransactionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));

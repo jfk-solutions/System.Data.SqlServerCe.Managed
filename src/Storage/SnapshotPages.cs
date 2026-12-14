@@ -8,14 +8,27 @@ internal sealed partial class Sdf
     // pages, but must detach a buffer before exposing it to any mutable code.
     sealed class SnapshotPages(bool writable)
     {
-        // An unencrypted heap or large value page can be a view into an immutable file image.
-        // Never expose the backing file as a writable page.
-        readonly record struct Buffer(byte[] Bytes, int Offset = 0)
+        // A view holds a page address, never an array from the eviction list.
+        // Remember the owner so scanning a table skips unrelated extents.
+        sealed class View(PageImage image, PageCipher? cipher)
         {
-            internal ReadOnlyMemory<byte> Memory => Bytes.AsMemory(Offset, Size);
-            internal bool IsView => Bytes.Length != Size;
+            internal ReadOnlyMemory<byte> Read(int physical)
+            {
+                var encoded = image.Block(physical).AsMemory(PageImage.Within(physical), Size);
+                if (cipher == null) return encoded;
+                var decoded = encoded.ToArray();
+                cipher.Page(encoded.Span, decoded, false);
+                return decoded;
+            }
         }
 
+        readonly record struct Buffer(object Source, int Physical = 0, int Owner = 0)
+        {
+            internal ReadOnlyMemory<byte> Memory => Source is View view ? view.Read(Physical) : (byte[])Source;
+            internal bool IsView => Source is View;
+        }
+
+        View? view;
         readonly Dictionary<int, Buffer> buffers = new();
         // A whole-snapshot copy can compare references against the immutable
         // source dictionary. Only the loader mixes new pages with individually
@@ -51,7 +64,14 @@ internal sealed partial class Sdf
         internal IEnumerable<byte[]> Values => Keys.Select(id => this[id]);
 
         internal void Add(int id, byte[] page) => buffers.Add(id, new(page));
-        internal void AddView(int id, byte[] image, int offset) => buffers.Add(id, new(image, offset));
+        internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner) =>
+            buffers.Add(id, new(view ??= new View(image, cipher), physical, owner));
+
+        // The loader only creates views for heap, data and map pages.
+        // A negative owner identifies either kind of large-value page.
+        internal bool IsLargeValue(int id) =>
+            buffers.TryGetValue(id, out var buffer) &&
+            (buffer.IsView ? buffer.Owner < 0 : Int(buffer.Memory.Span, 4) >> 20 is 5 or 9);
 
         internal ReadOnlySpan<byte> Read(int id) =>
             buffers.TryGetValue(id, out var buffer) ? buffer.Memory.Span : default;
@@ -72,7 +92,7 @@ internal sealed partial class Sdf
 
         byte[] Detach(int id, Buffer buffer)
         {
-            if (!buffer.IsView && (!writable || !IsBorrowed(id, buffer))) return buffer.Bytes;
+            if (!buffer.IsView && (!writable || !IsBorrowed(id, buffer))) return (byte[])buffer.Source;
             var copy = buffer.Memory.ToArray();
             if (writable)
             {
@@ -86,6 +106,7 @@ internal sealed partial class Sdf
         {
             foreach (var buffer in buffers.Values)
             {
+                if (buffer.IsView && buffer.Owner != owner) continue;
                 var page = buffer.Memory;
                 if (Int(page.Span, 4) >> 20 == 4 && (Int(page.Span, 16) & Mask) == owner)
                     yield return page;

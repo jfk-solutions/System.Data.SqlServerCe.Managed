@@ -125,6 +125,9 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
                     "EXCLUSIVE" => "Exclusive", "SHARED READ" => "Shared Read",
                     _ => throw new ArgumentException("Invalid Mode value.")
                 };
+            if (key == "Max Buffer Size" && (int)converted is < 256 or > 262140)
+                throw new ArgumentException("The specified value for the parameter Max Buffer Size is invalid. " +
+                    "The valid range of the value for the parameter is from 256 to 262140.");
             if (key == "Flush Interval" && (int)converted is < 1 or > 1000)
                 throw new ArgumentException("The specified value for the parameter Flush Interval is invalid. " +
                     "The valid range of the value for the parameter is from 1 to 1000.");
@@ -169,7 +172,7 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
             if (ShouldSerialize(key) && key is not ("Data Source" or "Locale Identifier" or "Password" or "Encrypt Database" or "Encryption Mode" or "Persist Security Info" or "Max Database Size"
-                or "Enlist" or "Mode" or "Flush Interval" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
+                or "Enlist" or "Mode" or "Max Buffer Size" or "Flush Interval" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
                 !Equals(this[key], Defaults[key]))
                 throw new NotSupportedException($"Unsupported connection option '{key}'.");
     }

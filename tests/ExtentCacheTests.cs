@@ -1,0 +1,125 @@
+using System.Data.SqlServerCe;
+
+internal static class ExtentCacheTests
+{
+    static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+    }
+
+    internal static void Run()
+    {
+        foreach (int value in new[] { 255, 262141 })
+        {
+            try
+            {
+                using var invalid = new SqlCeConnection("Data Source=invalid.sdf;Max Buffer Size=" + value);
+                throw new Exception("Invalid cache size accepted.");
+            }
+            catch (ArgumentException e) when (e.Message.Contains("262140")) { }
+        }
+        foreach (int value in new[] { 256, 257, 262140 })
+            using (new SqlCeConnection("Data Source=unused.sdf;SSCE:Max Buffer Size=" + value)) { }
+
+        foreach (var password in new[] { "", ";Password=CacheTest123", ";Password=CacheTest123;Encryption Mode=Engine Default" })
+        {
+            var directory = Directory.CreateTempSubdirectory("ce-cache-");
+            string path = Path.Combine(directory.FullName, "data.sdf");
+            try
+            {
+                string cs = $"Data Source={path};Max Buffer Size=256;Temp File Directory={directory.FullName}" + password;
+                using var engine = new SqlCeEngine(cs);
+                engine.CreateDatabase();
+                using var db = new SqlCeConnection(cs);
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Payload varbinary(3200))";
+                command.ExecuteNonQuery();
+                using (var tx = db.BeginTransaction())
+                {
+                    command.Transaction = tx;
+                    command.CommandText = "INSERT INTO Entries VALUES(@id, @bytes)";
+                    var id = command.Parameters.AddWithValue("@id", 0);
+                    var bytes = command.Parameters.AddWithValue("@bytes", new byte[3200]);
+                    for (int i = 0; i < 384; i++)
+                    {
+                        id.Value = i;
+                        var payload = new byte[3200];
+                        BitConverter.GetBytes(i).CopyTo(payload, 0);
+                        bytes.Value = payload;
+                        command.ExecuteNonQuery();
+                    }
+                    tx.Commit(CommitMode.Immediate);
+                }
+                db.Close();
+                Check(new FileInfo(path).Length > 1024 * 1024, "Cache fixture too small.");
+                if (password.Length != 0)
+                {
+                    using var wrong = new SqlCeConnection(cs.Replace("CacheTest123", "bad"));
+                    try { wrong.Open(); throw new Exception("Bad cache password accepted."); }
+                    catch (SqlCeException e) when (e.NativeError == 25028) { }
+                    Check(!directory.EnumerateFiles("*.tmp").Any(), "Failed open left a cache file.");
+                }
+                db.Open();
+                using var peer = new SqlCeConnection(cs);
+                peer.Open();
+                using var scan = new SqlCeCommand("SELECT Id, Payload FROM Entries", db);
+                using var reader = scan.ExecuteReader();
+                Check(reader.Read() && reader.GetInt32(0) == 0, "Missing first row.");
+                using var update = new SqlCeCommand("UPDATE Entries SET Payload=@p WHERE Id=370", peer);
+                update.Parameters.AddWithValue("@p", BitConverter.GetBytes(-1));
+                foreach (bool commit in new[] { false, true })
+                {
+                    using var tx = peer.BeginTransaction();
+                    update.Transaction = tx;
+                    Check(update.ExecuteNonQuery() == 1, "Cached update missed row.");
+                    if (commit) tx.Commit(CommitMode.Immediate);
+                    else tx.Rollback();
+                    using var check = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id=370", peer);
+                    Check(BitConverter.ToInt32((byte[])check.ExecuteScalar()!) == (commit ? -1 : 370), "Wrong cached generation.");
+                }
+                // Rewrite the entire heap several times. Obsolete extents can
+                // be reclaimed, but the original reader still owns its records.
+                using (var rewrite = new SqlCeCommand("UPDATE Entries SET Payload=@p WHERE Id<>370", peer))
+                {
+                    var value = rewrite.Parameters.AddWithValue("@p", new byte[3200]);
+                    for (int generation = 1; generation <= 3; generation++)
+                    {
+                        GC.Collect();
+                        var data = new byte[3200];
+                        data[0] = (byte)generation;
+                        value.Value = data;
+                        Check(rewrite.ExecuteNonQuery() == 383, "Missing rows in cache rewrite.");
+                    }
+                }
+                peer.Close();
+                GC.Collect();
+                int count = 1;
+                while (reader.Read())
+                {
+                    int id = reader.GetInt32(0);
+                    Check(BitConverter.ToInt32((byte[])reader.GetValue(1)) == id, "Eviction changed old reader.");
+                    count++;
+                }
+                Check(count == 384, "Truncated old reader.");
+                reader.Close();
+                scan.CommandText = "SELECT Payload FROM Entries WHERE Id=369";
+                Check(((byte[])scan.ExecuteScalar()!)[0] == 3, "Missing final heap generation.");
+                db.Close();
+                Check(engine.Verify(VerifyOption.Enhanced), "Verification after eviction.");
+                engine.Shrink();
+                db.Open();
+                using var verify = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id=370", db);
+                Check(BitConverter.ToInt32((byte[])verify.ExecuteScalar()!) == -1, "Reopen after shrink.");
+                db.Close();
+                Check(!directory.EnumerateFiles("*.tmp").Any(), "Last close left temporary files.");
+            }
+            finally
+            {
+                File.Delete(path);
+                directory.Delete();
+            }
+        }
+        Console.WriteLine("Bounded plain and encrypted snapshot caches passed.");
+    }
+}
