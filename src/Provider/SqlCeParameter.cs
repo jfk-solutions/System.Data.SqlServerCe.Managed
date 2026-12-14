@@ -70,6 +70,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         _ => throw new ArgumentException($"No SQL CE type for {value.GetType()}.")
     };
 
+    [DbProviderSpecificTypeProperty(true)]
     public SqlDbType SqlDbType
     {
         get => type;

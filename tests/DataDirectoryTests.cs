@@ -2,11 +2,52 @@ using System;
 using System.Data.SqlServerCe;
 using System.IO;
 using System.ComponentModel;
+using System.ComponentModel.Design.Serialization;
+using System.Data.Common;
 
 public static class DataDirectoryTests
 {
+    public static void CheckDesignTime()
+    {
+        var builder = new SqlCeConnectionStringBuilder();
+        var converter = TypeDescriptor.GetConverter(builder);
+        if (!converter.GetPropertiesSupported() || converter.GetCreateInstanceSupported() ||
+            !converter.CanConvertTo(typeof(InstanceDescriptor)) || converter.CanConvertFrom(typeof(string)))
+            throw new Exception("Unexpected builder conversion capabilities.");
+        foreach (string text in new[] { "", "Data Source='a;b.sdf';Flush Interval=7;Password='p;q'" })
+        {
+            builder.ConnectionString = text;
+            string expected = builder.ConnectionString;
+            var descriptor = converter.ConvertTo(builder, typeof(InstanceDescriptor)) as InstanceDescriptor;
+            if (descriptor == null || !descriptor.IsComplete || descriptor.Arguments.Count != 1 ||
+                descriptor.MemberInfo != typeof(SqlCeConnectionStringBuilder).GetConstructor(new[] { typeof(string) }) ||
+                converter.ConvertToString(builder) != expected)
+                throw new Exception("Missing builder constructor descriptor.");
+            builder.Clear();
+            var restored = descriptor.Invoke() as SqlCeConnectionStringBuilder;
+            if (restored == null || restored.ConnectionString != expected)
+                throw new Exception("Builder descriptor lost its original settings.");
+        }
+        var descriptors = TypeDescriptor.GetProperties(builder);
+        foreach (var property in typeof(SqlCeConnectionStringBuilder).GetProperties(
+            System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.Instance))
+        {
+            if (!property.IsDefined(typeof(DisplayNameAttribute), false)) continue;
+            var item = descriptors[property.Name];
+            if (item == null || string.IsNullOrWhiteSpace(item.Description))
+                throw new Exception("Missing description for " + property.Name);
+        }
+        var sqlType = TypeDescriptor.GetProperties(new SqlCeParameter())["SqlDbType"];
+        var marker = sqlType == null ? null : sqlType.Attributes[typeof(DbProviderSpecificTypePropertyAttribute)]
+            as DbProviderSpecificTypePropertyAttribute;
+        if (marker == null || !marker.IsProviderSpecificTypeProperty)
+            throw new Exception("Missing provider-specific parameter type.");
+    }
+
     public static void Run()
     {
+        CheckDesignTime();
         var builder = new SqlCeConnectionStringBuilder();
         var properties = TypeDescriptor.GetProperties(builder);
         var primary = TypeDescriptor.GetDefaultProperty(builder);

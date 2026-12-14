@@ -1,5 +1,6 @@
 using System.Collections;
 using System.ComponentModel;
+using System.ComponentModel.Design.Serialization;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -7,6 +8,7 @@ using System.Globalization;
 namespace System.Data.SqlServerCe;
 
 [DefaultProperty(nameof(DataSource))]
+[TypeConverter(typeof(SqlCeConnectionStringBuilderConverter))]
 public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
 {
     static readonly Dictionary<string, object?> Defaults = new()
@@ -178,68 +180,102 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     }
 
 
+    [Description("Percentage of free space at which automatic shrinking is requested.")]
     [DisplayName("Autoshrink Threshold"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int AutoshrinkThreshold { get => (int)this["Autoshrink Threshold"]; set => this["Autoshrink Threshold"] = value; }
 
+    [Description("Use case-sensitive comparisons when creating the database.")]
     [DisplayName("Case Sensitive"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public bool CaseSensitive { get => (bool)this["Case Sensitive"]; set => this["Case Sensitive"] = value; }
 
+    [Description("Path to the SQL Server Compact database file.")]
     [DisplayName("Data Source"), Category("Source"), RefreshProperties(RefreshProperties.All)]
     public string DataSource { get => (string)this["Data Source"]; set => this["Data Source"] = value; }
 
+    [Description("Number of locks at which lock escalation is requested.")]
     [DisplayName("Default Lock Escalation"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int DefaultLockEscalation { get => (int)this["Default Lock Escalation"]; set => this["Default Lock Escalation"] = value; }
 
+    [Description("Time in milliseconds to wait for a lock.")]
     [DisplayName("Default Lock Timeout"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int DefaultLockTimeout { get => (int)this["Default Lock Timeout"]; set => this["Default Lock Timeout"] = value; }
 
+    [Description("Request encryption when creating the database.")]
     [DisplayName("Encrypt Database"), Category("Security"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public bool Encrypt { get => (bool)this["Encrypt Database"]; set => this["Encrypt Database"] = value; }
 
+    [Description("Encryption mode for a password-protected database.")]
     [DisplayName("Encryption Mode"), Category("Security"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     [TypeConverter(typeof(EncryptionModeConverter))]
     public string? EncryptionMode { get => (string?)this["Encryption Mode"]; set => this["Encryption Mode"] = value; }
 
+    [Description("Automatically enlist the connection in an ambient transaction.")]
     [DisplayName("Enlist"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public bool Enlist { get => (bool)this["Enlist"]; set => this["Enlist"] = value; }
 
+    [Description("Time in seconds to retry opening a file that is in use.")]
     [DisplayName("File Access Retry Timeout"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public int FileAccessRetryTimeout { get => (int)this["File Access Retry Timeout"]; set => this["File Access Retry Timeout"] = value; }
 
+    [Description("Access and sharing mode for the database file.")]
     [DisplayName("Mode"), Category("Source"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public string FileMode { get => (string)this["Mode"]; set => this["Mode"] = value; }
 
+    [Description("Delay in seconds before writing pending changes to disk.")]
     [DisplayName("Flush Interval"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int FlushInterval { get => (int)this["Flush Interval"]; set => this["Flush Interval"] = value; }
 
+    [Description("Locale identifier used to create the database.")]
     [DisplayName("Locale Identifier"), Category("Initialization"), RefreshProperties(RefreshProperties.All)]
     [Browsable(false)]
     public int InitialLcid { get => (int)this["Locale Identifier"]; set => this["Locale Identifier"] = value; }
 
+    [Description("Maximum size of the page buffer in kilobytes.")]
     [DisplayName("Max Buffer Size"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int MaxBufferSize { get => (int)this["Max Buffer Size"]; set => this["Max Buffer Size"] = value; }
 
+    [Description("Maximum size of the database file in megabytes.")]
     [DisplayName("Max Database Size"), Category("Source"), RefreshProperties(RefreshProperties.All)]
     public int MaxDatabaseSize { get => (int)this["Max Database Size"]; set => this["Max Database Size"] = value; }
 
+    [Description("Password for the database file.")]
     [DisplayName("Password"), Category("Security"), RefreshProperties(RefreshProperties.All)]
     [PasswordPropertyText(true)]
     public string Password { get => (string)this["Password"]; set => this["Password"] = value; }
 
+    [Description("Keep sensitive connection information available after opening the connection.")]
     [DisplayName("Persist Security Info"), Category("Security"), RefreshProperties(RefreshProperties.All)]
     public bool PersistSecurityInfo { get => (bool)this["Persist Security Info"]; set => this["Persist Security Info"] = value; }
 
+    [Description("Maximum size of the temporary database in megabytes.")]
     [DisplayName("Temp File Max Size"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public int TempFileMaxSize { get => (int)this["Temp File Max Size"]; set => this["Temp File Max Size"] = value; }
 
+    [Description("Directory for temporary database files.")]
     [DisplayName("Temp File Directory"), Category("Advanced"), RefreshProperties(RefreshProperties.All)]
     public string? TempFilePath { get => (string?)this["Temp File Directory"]; set => this["Temp File Directory"] = value; }
+
+    sealed class SqlCeConnectionStringBuilderConverter : ExpandableObjectConverter
+    {
+        public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) =>
+            destinationType == typeof(InstanceDescriptor) || base.CanConvertTo(context, destinationType);
+
+        public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture,
+            object? value, Type destinationType)
+        {
+            ArgumentNullException.ThrowIfNull(destinationType);
+            if (destinationType == typeof(InstanceDescriptor) && value is SqlCeConnectionStringBuilder builder)
+                return new InstanceDescriptor(typeof(SqlCeConnectionStringBuilder).GetConstructor([typeof(string)]),
+                    new[] { builder.ConnectionString });
+            return base.ConvertTo(context, culture, value, destinationType);
+        }
+    }
 
     sealed class EncryptionModeConverter : StringConverter
     {

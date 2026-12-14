@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The connection string builder now exposes an expandable type converter and descriptions for its 18 settings. Its complete constructor descriptor captures the connection string at conversion time, including any password. Keep serialized descriptors out of logs. The managed descriptions are in English. `SqlCeParameter.SqlDbType` carries the provider-specific type marker used by component tooling.
+
 Explicit salvage can rebuild plaintext files with an [erased header](storage.md#erased-header) when two consecutive generations validate. Shared tests compare all three repair policies and verify recovered rows, error codes and unchanged input bytes with a separate destination.
 
 A [shared ordering test](../tests/HyphenOrderTests.cs) checks 500 rows in locale 1033 with leading, repeated and embedded hyphens, duplicates, spaces, dots and digits. It checks both directions with and without an ID tie-breaker before index creation and after reopening with a composite index. CE 4.0.8876.1 and the managed provider returned all rows in the expected order for this dataset. Other inputs and the hotfix build remain unverified.
