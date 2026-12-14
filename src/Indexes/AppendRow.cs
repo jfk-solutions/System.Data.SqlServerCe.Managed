@@ -75,6 +75,19 @@ internal sealed partial class Sdf
                 int offset = 32 + (Short(parent, Size - 2 * count) >> 4);
                 int added = rows.Length;
                 int child = Int(parent, offset + 8);
+                if (rows.Length == 1 && index.Primary)
+                {
+                    var incoming = IndexBytes(index, heap.Columns, heap.Decode(rows[0]));
+                    int separator = 0;
+                    child = Int(parent, 16) >>> 12;
+                    offset = 24;
+                    foreach (var entry in IndexEntries(parent, branch: true))
+                    {
+                        if (entry.Key.AsSpan().SequenceCompareTo(incoming) > 0) break;
+                        offset = 32 + (Short(parent, Size - 2 * ++separator) >> 4);
+                        child = Int(parent, offset + 8);
+                    }
+                }
                 if (child < 1029 || !pages.TryGetValue(child, out page) ||
                     Int(page, 4) >> 20 != 6 || (Int(page, 16) & 4095) != 0)
                     throw new InvalidDataException("Invalid index child.");
@@ -91,7 +104,8 @@ internal sealed partial class Sdf
 
             var leaf = page;
             int entryCount = Int(leaf, 24) & 4095;
-            if (entryCount == 0 || Int(leaf, 20) >>> 12 != 0) return false;
+            bool lastLeaf = Int(leaf, 20) >>> 12 == 0;
+            if (entryCount == 0 || !lastLeaf && (rows.Length != 1 || !index.Primary)) return false;
             // Keep a decoded list only when later rows will search it again.
             var entries = rows.Length > 1 ? IndexEntries(leaf).ToList() : null;
             var planned = (byte[])leaf.Clone();
@@ -118,18 +132,18 @@ internal sealed partial class Sdf
                     duplicate = at > 0 && entries[at - 1].Key.AsSpan().SequenceEqual(key) ||
                         at < entries.Count && entries[at].Key.AsSpan().SequenceEqual(key);
                 }
-                if (at == 0 && depth != 0) return false;
+                if (at == 0 && Int(leaf, 24) >>> 12 != 0) return false;
                 if (duplicate && index.Unique) throw SqlCeException.Duplicate(index.Table, index.Name);
                 int count = entryCount + i;
                 if (!TryInsertIndexSlot(planned, at, count, pointer, key))
                 {
-                    if (at != count || !CompressLeaf(planned, count)) return false;
+                    if (!CompressLeaf(planned, count)) return false;
                     if (!TryInsertIndexSlot(planned, at, count, pointer, key))
                     {
-                        if (rows.Length != 1 || extend != null || depth > 1)
+                        if (!lastLeaf || rows.Length != 1 || extend != null || depth > 1)
                             return false;
-                        publishSplit = PlanRightSplit(reservations ??= new(this), priorChanges, index.Primary,
-                            pages[index.Page], leaf, planned, count, pointer, key);
+                        publishSplit = PlanLeafSplit(reservations ??= new(this), priorChanges, index.Primary,
+                            pages[index.Page], leaf, planned, count, at, pointer, key);
                         if (publishSplit == null) return false;
                         // The split replaces the parent's ordinary count increment.
                         if (depth != 0 && index.Primary) updates.RemoveAt(updates.Count - 1);
@@ -279,16 +293,19 @@ internal sealed partial class Sdf
         int end = 32 + (Slot(count) >> 4);
         int length = 4 + key.Length;
         if (end + length > Size - 2 * (count + 2)) return false;
-        // The successor may borrow bytes from its predecessor. Let the
-        // full writer handle that dependency.
+        // In sorted order an intervening key shares the prefix common to its
+        // neighbors. Check it before retaining the encoded successor.
         if (at < count)
         {
             int prefix = IndexSlot(leaf, at, count, false).Prefix;
-            if (prefix != 0) return false;
+            if (prefix != 0 && (at == 0 || prefix > key.Length ||
+                !IndexEntries(leaf).ElementAt(at).Key.AsSpan(0, prefix).SequenceEqual(key.AsSpan(0, prefix))))
+                return false;
         }
         leaf.AsSpan(start, end - start).CopyTo(leaf.AsSpan(start + length));
         for (int i = count; i >= at; i--)
             WriteUInt16LittleEndian(leaf.AsSpan(Size - 2 * (i + 2)), (ushort)(Slot(i) + (length << 4)));
+        WriteUInt16LittleEndian(leaf.AsSpan(Size - 2 * (at + 1)), (ushort)((start - 32) << 4));
         WriteInt32LittleEndian(leaf.AsSpan(start), pointer);
         key.CopyTo(leaf, start + 4);
         WriteInt32LittleEndian(leaf.AsSpan(24), Int(leaf, 24) + 1);

@@ -13,7 +13,21 @@ public static class PageParityTests
 
     public enum Operation { Delete, Update, Shrink, Grow, Clear, Compact, Split, MoveTwice, Append, DuplicateKey, InsertFirst, AppendPair, AutoInsert, Extend, Compress, Recompress, CompressOne, RootSplit, RightSplit, AutoRootSplit, AutoRightSplit,
         BothRoots, BothChildren, RepeatRoot, RepeatChild, SecondaryAppend, SecondaryDelete,
-        FragmentShrink, FragmentGrow, FragmentCollapse, FragmentDelete, WideShrink, WideGrow }
+        FragmentShrink, FragmentGrow, FragmentCollapse, FragmentDelete, WideShrink, WideGrow,
+        RootLeft, RootRight, EarlierLeaf, ChildLeft, ChildRight }
+
+    public static int MissingId(Operation operation)
+    {
+        switch (operation)
+        {
+            case Operation.EarlierLeaf:
+            case Operation.RootLeft: return 101;
+            case Operation.RootRight: return 401;
+            case Operation.ChildLeft: return 601;
+            case Operation.ChildRight: return 951;
+            default: return 0;
+        }
+    }
 
     public static bool IsWide(Operation operation)
     {
@@ -39,7 +53,7 @@ public static class PageParityTests
             string source = Source(path, operation);
             if (!File.Exists(source))
             {
-                Create(source, encrypted, InitialRows(operation), HasSecondary(operation), engineDefault, IsWide(operation));
+                Create(source, encrypted, InitialRows(operation), HasSecondary(operation), engineDefault, IsWide(operation), MissingId(operation));
                 if (IsWide(operation))
                     Write(source, encrypted, CommitMode.Immediate, Operation.Split, true);
             }
@@ -156,6 +170,7 @@ public static class PageParityTests
 
     public static string Source(string path, Operation operation)
     {
+        if (MissingId(operation) != 0) return path + "." + operation + ".seed";
         if (IsWide(operation)) return path + ".wide";
         if (HasFragments(operation)) return path + ".Split.sdf";
         int count = InitialRows(operation);
@@ -164,7 +179,7 @@ public static class PageParityTests
 
     static bool HasSecondary(Operation operation)
     {
-        return operation != Operation.RootSplit && operation != Operation.RightSplit &&
+        return MissingId(operation) == 0 && operation != Operation.RootSplit && operation != Operation.RightSplit &&
             operation != Operation.AutoRootSplit && operation != Operation.AutoRightSplit;
     }
 
@@ -181,8 +196,12 @@ public static class PageParityTests
             case Operation.RepeatRoot: return 4;
             case Operation.BothChildren:
             case Operation.RepeatChild:
+            case Operation.RootLeft:
+            case Operation.RootRight:
             case Operation.AutoRootSplit:
             case Operation.RootSplit: return 2;
+            case Operation.ChildLeft:
+            case Operation.ChildRight:
             case Operation.AutoRightSplit:
             case Operation.RightSplit:
             case Operation.Extend: return 1;
@@ -192,7 +211,7 @@ public static class PageParityTests
 
     public static bool IsAppend(Operation operation)
     {
-        return AddedPages(operation) != 0 || operation == Operation.Append ||
+        return operation == Operation.EarlierLeaf || AddedPages(operation) != 0 || operation == Operation.Append ||
             operation == Operation.SecondaryAppend || operation == Operation.Compress || operation == Operation.Recompress || operation == Operation.CompressOne;
     }
 
@@ -200,14 +219,19 @@ public static class PageParityTests
     {
         switch (operation)
         {
+            case Operation.RootLeft:
+            case Operation.RootRight:
             case Operation.AutoRootSplit:
             case Operation.BothRoots:
             case Operation.RepeatRoot:
             case Operation.RootSplit: return 501;
+            case Operation.ChildLeft:
+            case Operation.ChildRight:
             case Operation.AutoRightSplit:
             case Operation.BothChildren:
             case Operation.RepeatChild:
             case Operation.SecondaryDelete:
+            case Operation.EarlierLeaf:
             case Operation.RightSplit: return 1001;
             case Operation.SecondaryAppend: return 700;
             case Operation.Compress: return 369;
@@ -223,7 +247,7 @@ public static class PageParityTests
         return HasFragments(operation) || operation == Operation.Compact || operation == Operation.Split || operation == Operation.MoveTwice;
     }
 
-    static void Create(string path, bool encrypted, int count, bool secondary, bool engineDefault, bool wide = false)
+    static void Create(string path, bool encrypted, int count, bool secondary, bool engineDefault, bool wide = false, int missing = 0)
     {
         string cs = Connection(path, encrypted) + (engineDefault ? ";Encryption Mode=Engine Default" : "");
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
@@ -240,7 +264,8 @@ public static class PageParityTests
             }
             for (int i = 1; i <= count; i++)
             {
-                command.CommandText = "INSERT INTO Entries VALUES (" + i + "," + (i == 3 ? 2 : i) + ",'ABC')";
+                int id = missing != 0 && i >= missing ? i + 1 : i;
+                command.CommandText = "INSERT INTO Entries VALUES (" + id + "," + (id == 3 ? 2 : id) + ",'ABC')";
                 command.ExecuteNonQuery();
             }
         }
@@ -263,7 +288,7 @@ public static class PageParityTests
             {
                 if (IsAppend(operation))
                 {
-                    int id = InitialRows(operation) + 1;
+                    int id = MissingId(operation) != 0 ? MissingId(operation) : InitialRows(operation) + 1;
                     int code = operation == Operation.RepeatRoot || operation == Operation.RepeatChild ? id - 1 : id;
                     command.CommandText = "INSERT INTO Entries VALUES (" + id + "," + code + ",'ok')";
                 }

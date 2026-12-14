@@ -43,8 +43,8 @@ internal sealed partial class Sdf
         };
     }
 
-    Action? PlanRightSplit(PointReservations reservations, int priorChanges, bool primary,
-        byte[] parent, byte[] leaf, byte[] planned, int count, int pointer, byte[] key)
+    Action? PlanLeafSplit(PointReservations reservations, int priorChanges, bool primary,
+        byte[] parent, byte[] leaf, byte[] planned, int count, int at, int pointer, byte[] key)
     {
         if (count < 2) return null;
         bool promote = parent == leaf;
@@ -62,44 +62,62 @@ internal sealed partial class Sdf
         var allocate = ReservePointPage(reservations, 6, 0, out var right);
         if (allocate == null) return null;
         int leftId = Int(left, 4) & Mask, rightId = Int(right, 4) & Mask;
-        var last = IndexEntries(leaf).Last();
-        // Keep the previous maximum as the first entry and separator of
-        // the new leaf. The old leaf retains its unused payload and offsets.
+        // A right-edge append moves just the previous maximum. For an
+        // interior key CE halves the existing leaf before inserting it.
+        bool append = at == count;
+        if (!append && !primary) return null;
+        int split = append ? count - 1 : count / 2;
+        bool insertLeft = at <= split;
+        var first = IndexEntries(planned).ElementAt(split);
         WriteInt32LittleEndian(right.AsSpan(24), leftId << 12);
-        if (!TryInsertIndexSlot(right, 0, 0, last.Pointer, last.Key) ||
-            !TryInsertIndexSlot(right, 1, 1, pointer, key)) return null;
-        // Earlier index changes in the same statement also advance the
-        // revision assigned to newly allocated children.
-        AdvancePage(right, priorChanges + (promote ? 6 : 7));
+        if (!TryInsertIndexSlot(right, 0, 0, first.Pointer, first.Key)) return null;
+        // The separator restarts compression. The rest of the right child
+        // retains the old prefix flags and offsets relative to that key.
+        int source = Short(planned, Size - 2 * (split + 2)) >> 4;
+        int destination = 4 + first.Key.Length;
+        int remaining = (Short(planned, Size - 2 * (count + 1)) >> 4) - source;
+        if (32 + destination + remaining > Size - 2 * (count - split + 1)) return null;
+        planned.AsSpan(32 + source, remaining).CopyTo(right.AsSpan(32 + destination));
+        for (int i = split + 1; i <= count; i++)
+        {
+            int slot = Short(planned, Size - 2 * (i + 1));
+            WriteUInt16LittleEndian(right.AsSpan(Size - 2 * (i - split + 1)),
+                checked((ushort)(slot + ((destination - source) << 4))));
+        }
+        WriteInt32LittleEndian(right.AsSpan(24), leftId << 12 | (count - split));
+        AdvancePage(right, priorChanges + (promote ? 5 : 6) + (insertLeft ? 0 : 1));
 
-        planned[Size - 2 * count] &= 0xf0;
+        planned[Size - 2 * (split + 1)] &= 0xf0;
         var branch = promote ? planned : (byte[])parent.Clone();
         if (promote)
         {
             // Moving the original root into a fresh child only copies live
             // entries. The old payload remains in the new branch's free space.
-            int directory = Size - 2 * count;
+            int directory = Size - 2 * (split + 1);
             int bytes = Short(planned, directory) >> 4;
             planned.AsSpan(32, bytes).CopyTo(left.AsSpan(32));
             planned.AsSpan(directory).CopyTo(left.AsSpan(directory));
-            WriteInt32LittleEndian(left.AsSpan(24), count - 1);
-            AdvancePage(left, priorChanges + 5);
+            WriteInt32LittleEndian(left.AsSpan(24), split);
+            AdvancePage(left, priorChanges + (insertLeft ? 6 : 5));
             WriteInt32LittleEndian(branch.AsSpan(16), (Int(branch, 16) & 4095) | leftId << 12);
             WriteInt32LittleEndian(branch.AsSpan(24), 0);
         }
         else
         {
-            WriteInt32LittleEndian(planned.AsSpan(24), Int(planned, 24) - 1);
-            AdvancePage(planned);
+            WriteInt32LittleEndian(planned.AsSpan(24), (Int(planned, 24) & ~4095) | split);
+            AdvancePage(planned, insertLeft ? 2 : 1);
         }
         var leftImage = promote ? left : planned;
         WriteInt32LittleEndian(leftImage.AsSpan(20), rightId << 12);
-        var separator = new byte[8 + last.Key.Length];
-        WriteInt32LittleEndian(separator, primary ? 2 : 1);
+        if (insertLeft ? !TryInsertIndexSlot(leftImage, at, split, pointer, key)
+                       : !TryInsertIndexSlot(right, at - split, count - split, pointer, key)) return null;
+        int moved = count - split;
+        var separator = new byte[8 + first.Key.Length];
+        WriteInt32LittleEndian(separator, primary ? moved + (insertLeft ? 0 : 1) : 1);
         WriteInt32LittleEndian(separator.AsSpan(4), rightId);
-        last.Key.CopyTo(separator, 8);
-        if (!TryInsertIndexSlot(branch, separators, separators, last.Pointer, separator)) return null;
-        WriteInt32LittleEndian(branch.AsSpan(countOffset), oldCount - 1);
+        first.Key.CopyTo(separator, 8);
+        if (!TryInsertIndexSlot(branch, separators, separators, first.Pointer, separator)) return null;
+        WriteInt32LittleEndian(branch.AsSpan(countOffset), oldCount - moved + (insertLeft ? 1 : 0));
         AdvancePage(branch, primary ? 2 : 1);
         return () =>
         {

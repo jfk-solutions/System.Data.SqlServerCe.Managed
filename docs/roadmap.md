@@ -132,7 +132,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
 - [x] Check the free-space directory when updates cross the 64-byte threshold or remove existing continuation slots on full pages.
 - [x] Compare immediate and deferred changes across three secondary maps, including repeated updates, deletes, appends and previous-generation visibility.
-- [ ] Extend physical comparisons to middle and cascading index splits, schema changes, fragment page allocation and removal, and header activity counters.
+- [x] Compare interior primary key inserts into both halves of a full root and rightmost child and into an earlier compressed leaf.
+- [ ] Extend physical comparisons to splits with a following sibling and cascading index splits, schema changes, fragment page allocation and removal, and header activity counters.
 - [x] Compare six simulated header interruptions with CE 4 on plain and encrypted files. Check open, both verification modes and all repair policies.
 - [ ] Verify automatic crash recovery across interrupted header and page writes before using incremental file publication. Explicit salvage alone cannot guarantee atomic commits.
 - [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.

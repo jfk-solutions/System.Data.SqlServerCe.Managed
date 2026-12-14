@@ -50,8 +50,9 @@ internal static class PageComparison
         using var command = new SqlCeCommand("SELECT Id, Label FROM Entries ORDER BY Id", db);
         using var reader = command.ExecuteReader();
         string original = PageParityTests.IsWide(operation) ? new string('\u754c', 3000) : new string('Z', 60);
+        int missing = PageParityTests.MissingId(operation);
         for (int id = 1; id <= rows; id++)
-            if (!reader.Read() || reader.GetInt32(0) != id || reader.GetString(1) !=
+            if (!reader.Read() || reader.GetInt32(0) != (missing != 0 && id >= missing ? id + 1 : id) || reader.GetString(1) !=
                 (id == 5 && PageParityTests.HasFragments(operation) ? original : "ABC"))
                 throw new Exception("Mixed generations before header publication.");
         if (reader.Read()) throw new Exception("Extra row in previous generation.");
@@ -71,6 +72,7 @@ internal static class PageComparison
         if (InsertsRow(operation))
         {
             int id = operation == Operation.InsertFirst ? 0 : operation == Operation.AppendPair ? 10 : PageParityTests.InitialRows(operation) + 1;
+            if (PageParityTests.MissingId(operation) != 0) id = PageParityTests.MissingId(operation);
             command.CommandText = $"SELECT Label FROM Entries WHERE Id={id}";
             if (!Equals("ok", command.ExecuteScalar())) throw new Exception($"Missing row after {operation}.");
             if (operation is Operation.RepeatRoot or Operation.RepeatChild)
