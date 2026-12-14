@@ -12,6 +12,18 @@ if (args is ["--schema", var schemaFile])
     return;
 }
 
+if (args is ["--numeric", var numericReference])
+{
+    NumericComparison.Run(numericReference, false);
+    return;
+}
+
+if (args is ["--windows"])
+{
+    WindowTests.Run(null);
+    return;
+}
+
 if (args is ["--bookmarks"])
 {
     SharedFileTests.Run();
@@ -144,6 +156,7 @@ if (args is ["--after-native", var nativePath])
 {
     ShadowCommitTests.CheckNative(nativePath);
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
+    NumericComparison.Run(nativePath + ".numeric.txt", false);
     ApiMetadata.Compare(nativePath + ".api.txt");
     BuilderTests.Compare(nativePath + ".builder.txt");
     SchemaMetadataTests.Compare(nativePath + ".schema.txt");

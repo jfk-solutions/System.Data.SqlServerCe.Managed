@@ -148,10 +148,10 @@ internal sealed partial class Statement
             }
             try
             {
-                int count = 0, scale = 0;
+                int count = 0;
                 long integer = 0;
                 double floating = 0;
-                BigInteger numeric = 0;
+                NumericTotal numeric = default;
                 foreach (object value in values)
                 {
                     count++;
@@ -162,28 +162,7 @@ internal sealed partial class Statement
                         case CeType.Money: integer = checked(integer + (long)((decimal)value * 10000m)); break;
                         case CeType.Float: floating += Convert.ToDouble(value); break;
                         case CeType.Numeric:
-                            int digits;
-                            BigInteger n;
-                            if (value is SqlTypes.SqlDecimal wide)
-                            {
-                                digits = wide.Scale;
-                                n = new BigInteger(wide.BinData, isUnsigned: true);
-                                if (!wide.IsPositive) n = -n;
-                            }
-                            else
-                            {
-                                var bits = decimal.GetBits((decimal)value);
-                                digits = (bits[3] >> 16) & 255;
-                                n = ((BigInteger)(uint)bits[2] << 64) |
-                                    ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
-                                if (bits[3] < 0) n = -n;
-                            }
-                            if (digits > scale)
-                            {
-                                numeric *= BigInteger.Pow(10, digits - scale);
-                                scale = digits;
-                            }
-                            numeric += n * BigInteger.Pow(10, scale - digits);
+                            numeric.Change(value, 1);
                             break;
                     }
                 }
@@ -195,7 +174,7 @@ internal sealed partial class Statement
                     case CeType.BigInt: return integer / divisor;
                     case CeType.Money: return (integer / divisor) / 10000m;
                     case CeType.Float: return floating / divisor;
-                    default: return DecimalResult(numeric, scale, divisor);
+                    default: return numeric.Result(Result, Input!, divisor, Function == "AVG");
                 }
             }
             catch (OverflowException)
@@ -204,19 +183,52 @@ internal sealed partial class Statement
                     "Expression evaluation caused an overflow. [ Name of function (if known) =  ]", ["", "", ""]));
             }
         }
+    }
+
+    // The accumulator can temporarily exceed 38 digits. Only a returned
+    // value is narrowed, so removing rows from a sliding frame stays exact.
+    struct NumericTotal
+    {
+        BigInteger numeric;
+        int scale;
+
+        internal void Change(object value, int direction)
+        {
+            int digits;
+            BigInteger n;
+            if (value is SqlTypes.SqlDecimal wide)
+            {
+                digits = wide.Scale;
+                n = Unscaled(wide);
+            }
+            else
+            {
+                var bits = decimal.GetBits((decimal)value);
+                digits = (bits[3] >> 16) & 255;
+                n = ((BigInteger)(uint)bits[2] << 64) |
+                    ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+                if (bits[3] < 0) n = -n;
+            }
+            if (digits > scale)
+            {
+                numeric *= BigInteger.Pow(10, digits - scale);
+                scale = digits;
+            }
+            numeric += direction * n * BigInteger.Pow(10, scale - digits);
+        }
 
         // Divide before narrowing to the declared scale and precision.
-        object DecimalResult(BigInteger value, int scale, int count)
+        internal readonly object Result(Column result, Column input, int count, bool average)
         {
-            BigInteger divisor = count;
-            int digits = Result.Scale;
+            BigInteger value = numeric, divisor = count;
+            int digits = result.Scale;
             bool round = false;
-            if (Function == "AVG")
+            if (average)
             {
                 // CE truncates the quotient at an intermediate scale. Only
                 // narrowing it to the declared scale introduces rounding.
-                int precision = Input!.Precision;
-                int quotientScale = Math.Max(6, Input.Scale + Math.Min(precision + 4, Math.Max(0, 35 - precision)));
+                int precision = input.Precision;
+                int quotientScale = Math.Max(6, input.Scale + Math.Min(precision + 4, Math.Max(0, 35 - precision)));
                 round = quotientScale > digits;
                 digits = Math.Min(digits, quotientScale);
             }
@@ -224,13 +236,7 @@ internal sealed partial class Statement
             else divisor *= BigInteger.Pow(10, scale - digits);
             var n = BigInteger.DivRem(BigInteger.Abs(value), divisor, out var remainder);
             if (round && remainder * 2 >= divisor) n++;
-            if (n >= BigInteger.Pow(10, Result.Precision)) throw new OverflowException();
-            if (digits > 28 || n >> 96 != 0)
-                return new SqlTypes.SqlDecimal(Result.Precision, (byte)digits, value.Sign >= 0,
-                    (int)(uint)(n & uint.MaxValue), (int)(uint)((n >> 32) & uint.MaxValue),
-                    (int)(uint)((n >> 64) & uint.MaxValue), (int)(uint)(n >> 96));
-            return new decimal((int)(uint)(n & uint.MaxValue), (int)(uint)((n >> 32) & uint.MaxValue),
-                (int)(uint)(n >> 64), value.Sign < 0, (byte)digits);
+            return ExactNumber(value.Sign < 0 ? -n : n, result.Precision, (byte)digits);
         }
     }
 

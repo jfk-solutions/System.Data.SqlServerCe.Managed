@@ -224,6 +224,37 @@ public static class AlterColumnTests
         Check(q, "SELECT CAST(V AS bigint) FROM Amounts WHERE Id=3", -12345678L);
         Reject(q, "INSERT INTO Amounts VALUES(5,999999999,0)", 25901, -2147217900);
         CheckNumbers(q, "SELECT AVG(V) FROM Amounts WHERE Id=1", "12345678.1234567890123456789");
+        CheckNumbers(q, "SELECT V+CAST(2 AS bigint),V*CAST(2 AS bigint),V*CAST(2 AS money),V+CAST(1 AS bit) FROM Amounts WHERE Id=1",
+            "12345680.123456789012345678901234567890", "24691356.2469135780246913578024691358",
+            "24691356.24691357802469", "12345679.123456789012345678901234567890");
+        q.CommandText = "SELECT V+CAST(2 AS bigint),V*CAST(2 AS bigint),V*CAST(2 AS money) FROM Amounts WHERE Id=1";
+        using (var reader = q.ExecuteReader())
+        {
+            var schema = reader.GetSchemaTable();
+            int[] scales = { 18, 9, 14 };
+            for (int i = 0; i < scales.Length; i++)
+                if (Convert.ToInt32(schema.Rows[i]["NumericScale"]) != scales[i] ||
+                    Convert.ToInt32(schema.Rows[i]["NumericPrecision"]) != 38)
+                    throw new Exception("Mixed arithmetic metadata at " + i);
+        }
+        CheckNumbers(q, "SELECT CAST(1.23 AS numeric(12,2))/2,CAST(1.23 AS numeric(12,2))+CAST(0.125 AS money) FROM Amounts WHERE Id=1",
+            "0.615000000000000", "1.3550");
+        CheckNumbers(q, "SELECT V*'2',V/2.00,3/V,V*V,V*CAST(1 AS numeric(38,0)) FROM Amounts WHERE Id=1",
+            "24691356.2469135780246913578024691358", "6172839.0617283945061728394506172839",
+            "0.000000", "152415768327999.543362294306050908306", "12345678.123457");
+        CheckNumbers(q, "SELECT CAST(123456789012345678901234567890.9876 AS numeric(38,4))*2.00," +
+            "CAST(123456789012345678901234567890.9876 AS numeric(38,4))/3 FROM Amounts WHERE Id=1",
+            "246913578024691357802469135781.975200", "41152263004115226300411522630.329200");
+        CheckNumbers(q, "SELECT CAST(CAST(V AS varbinary(19)) AS numeric(38,30))," +
+            "CAST(CAST(V AS varbinary(19)) AS numeric(8,2)) FROM Amounts WHERE Id=1",
+            "382626.161392546156211415358711466706", "382626.16");
+        CheckNumbers(q, "SELECT CAST(CAST(1.23 AS real) AS numeric(38,30)), " +
+            "CAST(CAST(1.1 AS float) AS numeric(38,30)) FROM Amounts WHERE Id=1",
+            "1.230000019073486300000000000000", "1.100000000000000100000000000000");
+        Check(q, "SELECT CAST(CAST(1.25 AS numeric(38,30)) AS datetime) FROM Amounts WHERE Id=1",
+            new DateTime(1900, 1, 2, 6, 0, 0));
+        Check(q, "SELECT CAST(V AS bit) FROM Amounts WHERE Id=1", true);
+        Check(q, "SELECT CAST(V AS int) FROM Amounts WHERE Id=3", -12345678);
         CheckNumbers(q, "SELECT V+1,V-1,V*2,V/2 FROM Amounts WHERE Id=1",
             "12345679.1234567890123456789012345679", "12345677.1234567890123456789012345679",
             "24691356.2469135780246913578", "6172839.061728394506172839450617283945");

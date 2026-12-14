@@ -214,6 +214,7 @@ public static class ScalarTests
         ScalarError(q, "CAST(1 AS numeric(39,0))", 25930, -2147467259, "", 0);
         ScalarError(q, "CAST(1 AS numeric(3,4))", 25931, -2147467259, "", 0);
         ScalarError(q, "CAST('abc' AS int)", 26306, -2147467259, "", 0);
+        ScalarError(q, "CAST(CAST(-0.2 AS numeric(38,30)) AS tinyint)", 25953, -2147467259, "", 0);
         ScalarError(q, "CAST(256 AS tinyint)", 25901, -2147467259, "", 0);
         ScalarError(q, "CAST(123.456 AS numeric(4,2))", 25901, -2147467259, "", 0);
     }

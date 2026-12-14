@@ -324,7 +324,8 @@ internal sealed partial class Statement
             {
                 foreach (var operand in operands)
                     if (operand.Read(row) is not DBNull and var value)
-                        return operand.Column.Type == result.Type ? value : CastValue(value, operand.Column, result, 0);
+                        return operand.Column.Type == result.Type && result.Code != CeType.Numeric
+                            ? value : CastValue(value, operand.Column, result, 0);
                 return DBNull.Value;
             });
         }

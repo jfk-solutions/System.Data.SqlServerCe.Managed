@@ -80,8 +80,8 @@ internal sealed partial class Statement
             if (date.Year < 1753) throw InvalidDate();
             return new SqlDateTime(date);
         }
-        double days = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-        if (value is decimal or double or float)
+        double days = AsDouble(value);
+        if (value is decimal or double or float or SqlDecimal)
         {
             if (!(days >= SqlDateTime.MinValue.DayTicks && days < SqlDateTime.MaxValue.DayTicks + 1))
                 throw InvalidDate(25925);

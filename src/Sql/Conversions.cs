@@ -10,6 +10,7 @@ internal sealed partial class Statement
         25922 => "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
         25930 => "The operation cannot be performed because the precision of the numeric data types do not match. [ Precision of right data type (if known) = 0, Precision of left data type (if known) = 0 ]",
         25931 => "The operation cannot be performed because the scale of the numeric data types do not match. [ Scale of right data type (if known) = 0, Scale of left data type (if known) = 0 ]",
+        25953 => "Expression evaluation caused a sign mismatch.",
         25906 => "There was a syntax error while converting from one data type to another. [ Expression =  ]",
         _ => "Data conversion failed. [ OLE DB status value (if known) = 0 ]"
     }, ["", "", ""]));
@@ -123,12 +124,21 @@ internal sealed partial class Statement
     {
         var culture = CultureInfo.InvariantCulture;
         if (target.Type == typeof(byte[])) return CastBytes(value, source, target, altering);
+        if (value is byte[] bytes) value = FromBytes(bytes, target);
+        if (target.Code == CeType.TinyInt && value switch
+        {
+            SqlDecimal sql => !sql.IsPositive,
+            decimal d => d < 0, double d => d < 0, float f => f < 0,
+            long n => n < 0, int n => n < 0, short n => n < 0,
+            _ => false
+        }) throw ConversionError(25953);
         if (value is SqlDecimal number)
         {
             if (target.Code == CeType.Numeric)
                 return NumericValue(number, target, altering);
             if (target.Code == CeType.Money)
                 return new SqlMoney(SqlDecimal.ConvertToPrecScale(number, 19, 4).Value).Value;
+            if (target.Code == CeType.DateTime) return DateValue(number).Value;
             if (target.Code == CeType.Float) return number.ToDouble();
             if (target.Code == CeType.Real) return (float)number.ToDouble();
             if (target.Code == CeType.Bit) return (number != new SqlDecimal(0)).Value;
@@ -136,7 +146,6 @@ internal sealed partial class Statement
                 number = SqlDecimal.AdjustScale(number, -number.Scale, false);
             value = target.Type == typeof(string) ? number.ToString() : (object)number.Value;
         }
-        if (value is byte[] bytes) value = FromBytes(bytes, target);
         if (target.Type == typeof(string))
         {
             string output = value switch
@@ -185,6 +194,8 @@ internal sealed partial class Statement
         }
         if (target.Code == CeType.Numeric)
         {
+            if (value is double or float)
+                return NumericValue(new SqlDecimal(AsDouble(value)), target, altering);
             if ((altering || target.WideNumeric) && value is string literal)
                 return SqlDecimal.ConvertToPrecScale(SqlDecimal.Parse(literal), target.Precision, target.Scale);
             decimal n = Convert.ToDecimal(value, culture);

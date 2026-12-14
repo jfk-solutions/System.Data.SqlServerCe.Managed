@@ -150,6 +150,7 @@ static class WindowTests
             Check("SELECT SUM(V)" + peers + ",COUNT(V)" + peers + ",COUNT(*)" + peers +
                 " FROM Scores ORDER BY Id", 20,2,2, 40,3,3, 20,2,2, DBNull.Value,0,1, 5,1,2);
             const string frame = " OVER (ORDER BY Id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)";
+            CheckNumericWindows(q, frame);
             Check("SELECT MIN(V)" + frame + ",MAX(V)" + frame + ",AVG(V)" + frame +
                 " FROM Scores ORDER BY Id", 10,10,10, 10,20,15, 10,20,15, 10,10,10, 5,5,5);
             Check("SELECT TOP (2) Id,ROW_NUMBER() OVER (ORDER BY Id DESC) AS Seq FROM Scores " +
@@ -167,5 +168,59 @@ static class WindowTests
             Check("SELECT Seq FROM Ranked WHERE Id=2", 3L);
         }
         finally { if (output == null) File.Delete(path); }
+    }
+
+    static void CheckNumericWindows(SqlCeCommand q, string frame)
+    {
+        void Execute(string sql)
+        {
+            q.CommandText = sql;
+            q.ExecuteNonQuery();
+        }
+        void Numbers(string sql, params string?[] expected)
+        {
+            q.CommandText = sql;
+            using var reader = q.ExecuteReader();
+            int seen = 0;
+            while (reader.Read())
+                for (int i = 0; i < reader.FieldCount; i++)
+                {
+                    string? actual = reader.IsDBNull(i) ? null : reader.GetSqlDecimal(i).ToString();
+                    if (reader.GetFieldType(i) != typeof(decimal) || actual != expected[seen++])
+                        throw new Exception($"{sql} at {seen} returned {actual}");
+                }
+            if (seen != expected.Length) throw new Exception(sql);
+        }
+        const string a = "12345678.123456789012345678901234567890";
+        const string b = "12345678.123456789012345678901234567891";
+        const string unit = "0.000000000000000000000000000001";
+        const string zero = "0.0000000000000000000";
+        const string mean = "12345678.1234567890123456789";
+        Execute("CREATE TABLE Precise (Id int PRIMARY KEY, Grp int, V numeric(38,30))");
+        Execute("INSERT INTO Precise VALUES (1,1,NULL)");
+        Execute($"INSERT INTO Precise VALUES (2,1,-{a})");
+        Execute($"INSERT INTO Precise VALUES (3,1,{b})");
+        Execute($"INSERT INTO Precise VALUES (4,2,{a})");
+        Numbers("SELECT SUM(V)" + frame + ",AVG(V)" + frame + " FROM Precise ORDER BY Id",
+            null, null, "-" + a, "-" + mean, unit, zero, "24691356.246913578024691357802469135781", mean);
+        Numbers("SELECT SUM(V) OVER (PARTITION BY Grp),SUM(V) OVER (ORDER BY Grp) FROM Precise ORDER BY Id",
+            unit, unit, unit, unit, unit, unit, a, b);
+        Numbers("SELECT MIN(V)" + frame + ",MAX(V)" + frame + ",LAG(V,1,0)" + frame +
+            " FROM Precise ORDER BY Id", null, null, "0.000000000000000000000000000000",
+            "-" + a, "-" + a, null, "-" + a, b, "-" + a, a, b, b);
+        Numbers("SELECT COALESCE(V, CAST(1 AS money)) FROM Precise WHERE Id=1",
+            "1.000000000000000000000000000000");
+        Execute("CREATE TABLE Totals (Id int, V numeric(38,30))");
+        Execute("INSERT INTO Totals SELECT Id,SUM(V)" + frame + " FROM Precise");
+        Numbers("SELECT V FROM Totals ORDER BY Id", null, "-" + a, unit, "24691356.246913578024691357802469135781");
+        Execute("INSERT INTO Precise VALUES (5,2,99999999.0)");
+        try
+        {
+            q.CommandText = "SELECT SUM(V) OVER () FROM Precise";
+            using var reader = q.ExecuteReader();
+            reader.Read();
+            throw new Exception("Missing window sum overflow.");
+        }
+        catch (SqlCeException e) when (e.NativeError == 25901) { }
     }
 }

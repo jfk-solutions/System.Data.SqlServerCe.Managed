@@ -209,6 +209,7 @@ internal sealed partial class Statement
             ? new(Comparer<object>.Create((a, b) => plan.Spec.Name == "MIN" ? Compare(a, b, latin) : Compare(b, a, latin)))
             : null;
         int count;
+        NumericTotal numeric;
         decimal total;
         double floating;
 
@@ -224,7 +225,8 @@ internal sealed partial class Statement
             }
             else if (plan.Spec.Name is not ("COUNT" or "COUNT_BIG"))
             {
-                if (plan.Type.Code == CeType.Float) floating += direction * Convert.ToDouble(value);
+                if (plan.Type.Code == CeType.Numeric) numeric.Change(value, direction);
+                else if (plan.Type.Code == CeType.Float) floating += direction * AsDouble(value);
                 else
                 {
                     try { total += direction * Convert.ToDecimal(value); }
@@ -241,15 +243,17 @@ internal sealed partial class Statement
             if (extrema != null) return extrema.First().Key;
             int divisor = plan.Spec.Name == "AVG" ? count : 1;
             if (plan.Type.Code == CeType.Float) return floating / divisor;
-            decimal value = total / divisor;
             try
             {
+                if (plan.Type.Code == CeType.Numeric)
+                    return numeric.Result(plan.Type, plan.Argument!.Column, divisor, plan.Spec.Name == "AVG");
+                decimal value = total / divisor;
                 return plan.Type.Code switch
                 {
                     CeType.Int => (object)(int)value,
                     CeType.BigInt => (long)value,
                     CeType.Money => decimal.Round(value, 4, MidpointRounding.ToZero),
-                    _ => decimal.Round(value, Math.Min((int)plan.Type.Scale, 28), MidpointRounding.AwayFromZero)
+                    _ => throw Syntax()
                 };
             }
             catch (OverflowException) { throw ArithmeticError(); }

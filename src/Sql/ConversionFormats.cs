@@ -76,6 +76,7 @@ internal sealed partial class Statement
                 throw ConversionError();
             data.AsSpan(0, 2).CopyTo(buffer);
             data.AsSpan(3, count - 3).CopyTo(buffer.AsSpan(2));
+            return Column.ReadNumeric(buffer);
         }
         else
         {

@@ -1,5 +1,6 @@
 using System.Data.SqlTypes;
 using System.Globalization;
+using System.Numerics;
 
 namespace System.Data.SqlServerCe;
 
@@ -9,7 +10,8 @@ internal sealed partial class Statement
         "Expression evaluation caused an overflow. [ Name of function (if known) =  ]", ["", "", ""]));
 
     static SqlDecimal AsNumeric(object value) => value is SqlDecimal number
-        ? number : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+        ? number : value is string text ? SqlDecimal.Parse(text)
+        : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
 
     static double AsDouble(object value) => value is SqlDecimal number
         ? number.ToDouble() : Convert.ToDouble(value, CultureInfo.InvariantCulture);
@@ -48,6 +50,8 @@ internal sealed partial class Statement
         }
         try
         {
+            if (value is SqlDecimal number && column.Code != CeType.Numeric)
+                return CastValue(number, new("", CeType.Numeric, 19, 0, false, number.Precision, number.Scale), column, 0);
             if (column.WideNumeric && value is not (DBNull or byte[]))
                 return NumericValue(value is string literal ? SqlDecimal.Parse(literal) : AsNumeric(value), column);
             return ConvertValue(value, column);
@@ -139,14 +143,15 @@ internal sealed partial class Statement
         if (Rank(type.Code) == 0) throw Syntax();
         if (type.Code != CeType.Numeric) return new("", type.Code, type.Size, 0, true);
 
-        static (int Precision, int Scale) Shape(Column c) => c.Code switch
+        static (int Precision, int Scale) Shape(Column c, Column other) => c.Code switch
         {
-            CeType.TinyInt => (3, 0), CeType.SmallInt => (5, 0), CeType.Int => (10, 0),
-            CeType.BigInt => (19, 0), CeType.Money => (19, 4),
+            CeType.NVarChar or CeType.NChar => (Math.Min(38, c.Size / 2 + other.Scale), other.Scale),
+            CeType.Bit => (1, 0), CeType.TinyInt => (3, 0), CeType.SmallInt => (5, 0), CeType.Int => (10, 0),
+            CeType.BigInt => (20, 0), CeType.Money => (19, 4),
             CeType.Numeric => (c.Precision, c.Scale), _ => throw Syntax()
         };
-        var (p, s) = Shape(left);
-        var (q, t) = Shape(right);
+        var (p, s) = Shape(left, right);
+        var (q, t) = Shape(right, left);
         int scale = op switch { "*" => s + t, "/" => Math.Max(6, p + s + 1), _ => Math.Max(s, t) };
         int precision = op switch
         {
@@ -155,8 +160,45 @@ internal sealed partial class Statement
             _ => Math.Max(p - s, q - t) + scale + 1
         };
         if (op is "+" or "-" && precision > 38) precision--;
-        scale = Math.Max(0, scale - Math.Max(0, precision - 38));
+        // Products keep up to six fractional digits even when the declared
+        // integral widths exceed 32 digits. Division always keeps at least six.
+        int minimum = op switch { "*" => Math.Min(6, scale), "/" => 6, _ => 0 };
+        scale = Math.Max(minimum, scale - Math.Max(0, precision - 38));
         return new("", CeType.Numeric, 19, 0, true, (byte)Math.Min(38, precision), (byte)scale);
+    }
+
+    static BigInteger Unscaled(SqlDecimal number)
+    {
+        var magnitude = new BigInteger(number.BinData, isUnsigned: true);
+        return number.IsPositive ? magnitude : -magnitude;
+    }
+
+    // CE rounds a product once at the target scale, but truncates division.
+    // SqlDecimal operators can discard digits at their own intermediate scale.
+    static object ProductOrQuotient(SqlDecimal x, SqlDecimal y, Column result, bool divide)
+    {
+        var a = Unscaled(x);
+        var b = Unscaled(y);
+        int shift = result.Scale - x.Scale + (divide ? y.Scale : -y.Scale);
+        BigInteger numerator = divide ? a : a * b;
+        BigInteger denominator = divide ? b : BigInteger.One;
+        if (shift > 0) numerator *= BigInteger.Pow(10, shift);
+        if (shift < 0) denominator *= BigInteger.Pow(10, -shift);
+        if (divide && BigInteger.Abs(numerator) >= BigInteger.Pow(10, 38)) throw ArithmeticError();
+        var value = BigInteger.DivRem(numerator, denominator, out var remainder);
+        if (!divide && BigInteger.Abs(remainder) * 2 >= denominator) value += numerator.Sign;
+        return ExactNumber(value, result.Precision, result.Scale);
+    }
+
+    static object ExactNumber(BigInteger value, byte precision, byte scale)
+    {
+        var n = BigInteger.Abs(value);
+        if (n >= BigInteger.Pow(10, precision)) throw new OverflowException();
+        int low = (int)(uint)(n & uint.MaxValue), middle = (int)(uint)((n >> 32) & uint.MaxValue);
+        int high = (int)(uint)((n >> 64) & uint.MaxValue);
+        if (scale > 28 || n >> 96 != 0)
+            return new SqlDecimal(precision, scale, value.Sign >= 0, low, middle, high, (int)(uint)(n >> 96));
+        return new decimal(low, middle, high, value.Sign < 0, scale);
     }
 
     static BoundScalar Arithmetic(string op, BoundScalar left, BoundScalar right)
@@ -189,23 +231,34 @@ internal sealed partial class Statement
                 }
                 if (result.Code is CeType.Numeric or CeType.Money)
                 {
-                    if (result.Code == CeType.Numeric && (result.WideNumeric || a is SqlDecimal || b is SqlDecimal))
+                    if (result.Code == CeType.Numeric && (result.WideNumeric || op == "/" || a is SqlDecimal || b is SqlDecimal ||
+                        a is long or string || b is long or string))
                     {
-                        var firstNumber = AsNumeric(a);
-                        var secondNumber = AsNumeric(b);
-                        var calculated = op switch
+                        // Schema discovery budgets 20 digits for bigint. CE
+                        // evaluates a bigint using its actual decimal width.
+                        static Column RuntimeType(Column c, object value) => c.Code == CeType.BigInt
+                            ? c with { Code = CeType.Numeric, Precision = AsNumeric(value).Precision }
+                            : c;
+                        var actual = a is long || b is long
+                            ? ArithmeticType(op, RuntimeType(left.Column, a), RuntimeType(right.Column, b)) : result;
+                        static SqlDecimal Operand(object value, Column source, Column other)
                         {
-                            "+" => firstNumber + secondNumber, "-" => firstNumber - secondNumber,
-                            "*" => firstNumber * secondNumber, _ => firstNumber / secondNumber
-                        };
-                        return NumericValue(calculated, result);
+                            var number = AsNumeric(value);
+                            if (source.Code == CeType.Money) return SqlDecimal.ConvertToPrecScale(number, 19, 4);
+                            return value is string && other.Code == CeType.Numeric
+                                ? SqlDecimal.ConvertToPrecScale(number, other.Precision, other.Scale) : number;
+                        }
+                        var firstNumber = Operand(a, left.Column, right.Column);
+                        var secondNumber = Operand(b, right.Column, left.Column);
+                        if (op is "*" or "/")
+                            return ProductOrQuotient(firstNumber, secondNumber, actual, op == "/");
+                        return NumericValue(op == "+" ? firstNumber + secondNumber : firstNumber - secondNumber, actual);
                     }
                     decimal x = Convert.ToDecimal(a, culture), y = Convert.ToDecimal(b, culture);
                     decimal n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };
                     if (result.Code == CeType.Money)
                         return checked((long)(n * 10000m)) / 10000m;
-                    return Math.Round(n, Math.Min(28, (int)result.Scale),
-                        op == "/" ? MidpointRounding.ToZero : MidpointRounding.AwayFromZero);
+                    return NumericValue(new SqlDecimal(n), result);
                 }
                 long first = Convert.ToInt64(a, culture), second = Convert.ToInt64(b, culture);
                 long value = checked(op switch

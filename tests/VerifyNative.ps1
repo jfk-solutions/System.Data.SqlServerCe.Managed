@@ -87,6 +87,13 @@ try {
     if ($windowQuery.ExecuteScalar() -ne 13) { throw 'Default lost after rename' }
     $windowQuery.CommandText = 'SELECT Seq FROM Ranked WHERE Id=2'
     if ($windowQuery.ExecuteScalar() -ne 3) { throw 'Incorrect window result' }
+    $windowQuery.CommandText = 'SELECT V FROM Totals WHERE Id=3'
+    $totals = $windowQuery.ExecuteReader()
+    try {
+        if (!$totals.Read() -or $totals.GetSqlDecimal(0).ToString() -ne '0.000000000000000000000000000001') {
+            throw 'Lost precision in the persisted sliding window sum'
+        }
+    } finally { $totals.Dispose() }
     $windowQuery.CommandText = 'UPDATE Ranked SET Seq=9 WHERE Id=2'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of window result failed' }
 }
@@ -182,6 +189,9 @@ Add-Type -Path "$PSScriptRoot/EncryptionModeTests.cs" -ReferencedAssemblies @(
 [EncryptionModeTests]::Change("$Database.engine-managed.sdf")
 [EncryptionModeTests]::Verify("$Database.engine-managed.sdf")
 Write-Output 'Native Engine Default verification, modification, shrink and compact passed.'
+Add-Type -Path "$PSScriptRoot/NumericComparison.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
+[NumericComparison]::Run("$Database.numeric.txt", $true)
 Add-Type -Path "$PSScriptRoot/AlterColumnTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AlterColumnTests]::Verify("$Database.alter.sdf")
