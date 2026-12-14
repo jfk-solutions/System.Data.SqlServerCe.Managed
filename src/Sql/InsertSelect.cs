@@ -23,6 +23,16 @@ internal sealed partial class Statement
         if (position != tokens.Count) throw Syntax();
         if (source.Columns.Count != targets.Count)
             throw InsertCount(named, targets.Count, source.Columns.Count);
+        // CE binds the source expression before inspecting the row values.
+        // An untyped SELECT NULL has type varbinary, even when assigned to NTEXT.
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var input = (Column)source.Columns[i].ExtendedProperties["Column"]!;
+            if (heap.Columns[targets[i]].Code == CeType.NText && input.Code == CeType.VarBinary)
+                throw new SqlCeException(new SqlCeError(25947, -2147467259,
+                    "The conversion is not supported. [ Type to convert from (if known) = varbinary, Type to convert to (if known) = ntext ]",
+                    ["varbinary", "ntext", ""]));
+        }
         if (source.Rows.Count == 0) return 0;
 
         SqlCeConnection.Reservation? last = null;

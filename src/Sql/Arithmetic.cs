@@ -66,7 +66,7 @@ internal sealed partial class Statement
         static int Rank(CeType code) => code switch
         {
             CeType.NVarChar or CeType.NChar => 0,
-            CeType.TinyInt => 1, CeType.SmallInt => 2, CeType.Int => 3, CeType.BigInt => 4,
+            CeType.Bit or CeType.TinyInt => 1, CeType.SmallInt => 2, CeType.Int => 3, CeType.BigInt => 4,
             CeType.Money => 5, CeType.Numeric => 6, CeType.Real => 7, CeType.Float => 8,
             _ => throw Syntax()
         };
@@ -103,7 +103,8 @@ internal sealed partial class Statement
     static BoundScalar Arithmetic(string op, BoundScalar left, BoundScalar right)
     {
         // CE infers floating point parameters in arithmetic, even for an Int32 value.
-        Column TypeOf(BoundScalar value) => value.Parameter ? new("", CeType.Float, 8, 0, true) : value.Column;
+        bool concatenate = op == "+" && left.Column.Type == typeof(string) && right.Column.Type == typeof(string);
+        Column TypeOf(BoundScalar value) => value.Parameter && !concatenate ? new("", CeType.Float, 8, 0, true) : value.Column;
         var result = left.NullLiteral || right.NullLiteral ? new Column("", CeType.Int, 4, 0, true)
             : ArithmeticType(op, TypeOf(left), TypeOf(right));
         object Evaluate(object[] row)

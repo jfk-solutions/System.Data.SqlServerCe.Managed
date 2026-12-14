@@ -310,7 +310,9 @@ internal sealed partial class Statement
         return names;
     }
 
-    object ParameterValue(string token)
+    object ParameterValue(string token) => ReadParameter(token).Bind();
+
+    SqlCeParameter ReadParameter(string token)
     {
         if (command.Parameters.Count == 0)
         {
@@ -319,7 +321,7 @@ internal sealed partial class Statement
             error.NumericErrorParameters[0] = 1;
             throw new SqlCeException(error);
         }
-        return (token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token]).Bind();
+        return token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token];
     }
 
     object Value(Column column)
@@ -672,6 +674,12 @@ internal sealed partial class Statement
         string tableName = Identifier();
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT", delete: verb == "DELETE");
+        if (verb == "UPDATE" && Take("WITH"))
+        {
+            Require("(");
+            Require("TABLOCK");
+            Require(")");
+        }
         if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
         bool copy = verb == "INSERT" && StartsQuery();
         // A multi-row insert must be discardable independently of earlier transaction writes.

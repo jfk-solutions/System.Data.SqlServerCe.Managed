@@ -21,6 +21,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     };
     SqlDbType type = SqlDbType.NVarChar;
     bool explicitType;
+    internal bool HasDeclaredType => explicitType;
     object? data;
     int size;
     byte precision, scale;
@@ -162,6 +163,8 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     internal object Bind()
     {
         object value = RecordValues.Unwrap(data) ?? throw new ArgumentNullException(ParameterName);
+        if (explicitType && type == SqlDbType.NVarChar && size == 0 && value is string { Length: > 4000 } text)
+            throw new InvalidOperationException($"{name} : String truncation: max=4000, len={text.Length}");
         if (size == 0) return value;
         return value switch
         {

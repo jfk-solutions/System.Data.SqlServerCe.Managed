@@ -30,6 +30,7 @@ public sealed partial class SqlCeConnection
     sealed class TableLocks
     {
         readonly Dictionary<int, Dictionary<string, IsolationLevel>> readers = [];
+        readonly Dictionary<string, (int Session, bool Exclusive)> reservations = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
         int writer;
 
@@ -38,6 +39,12 @@ public sealed partial class SqlCeConnection
             lock (this)
             {
                 bool notify = endTransaction && readers.Remove(session);
+                if (endTransaction && reservations.Count != 0)
+                    foreach (var key in reservations.Where(p => p.Value.Session == session).Select(p => p.Key).ToArray())
+                    {
+                        reservations.Remove(key);
+                        notify = true;
+                    }
                 if (writer == session)
                 {
                     written.Clear();
@@ -61,16 +68,21 @@ public sealed partial class SqlCeConnection
             throw SqlCeException.FromError(error);
         }
 
-        internal void Read(Session session, string table, IsolationLevel level, int timeout)
+        internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive)
         {
             lock (this)
             {
                 long deadline = Environment.TickCount64 + timeout;
-                while (writer != session.Number && written.Contains(table))
+                while (writer != session.Number && written.Contains(table) ||
+                    reservations.TryGetValue(table, out var other) && other.Session != session.Number &&
+                        (other.Exclusive || update || exclusive) ||
+                    exclusive && readers.Any(p => p.Key != session.Number && p.Value.ContainsKey(table)))
                     Wait(session, deadline, table, "s lock (x blocks)");
                 if (!readers.TryGetValue(session.Number, out var held))
                     readers.Add(session.Number, held = new(StringComparer.OrdinalIgnoreCase));
-                held[table] = level;
+                if (update || exclusive)
+                    reservations[table] = (session.Number, exclusive || reservations.GetValueOrDefault(table).Exclusive);
+                if (held.GetValueOrDefault(table) != IsolationLevel.Serializable) held[table] = level;
             }
         }
 
@@ -116,12 +128,14 @@ public sealed partial class SqlCeConnection
         }
     }
 
-    internal bool ProtectRead(string table)
+    internal bool ProtectRead(string table, bool hold = false, bool update = false, bool exclusive = false)
     {
-        if (transaction?.IsolationLevel is not (IsolationLevel.Serializable or IsolationLevel.RepeatableRead))
+        if (transaction == null) return true;
+        var level = hold || exclusive ? IsolationLevel.Serializable : transaction.IsolationLevel;
+        if (!update && level is not (IsolationLevel.Serializable or IsolationLevel.RepeatableRead))
             return true;
         var session = file!;
-        session.Shared.Locks.Read(session, table, transaction.IsolationLevel, settings.DefaultLockTimeout);
+        session.Shared.Locks.Read(session, table, level, settings.DefaultLockTimeout, update, exclusive);
         // Re-run the projection if a writer committed while this statement was
         // acquiring its locks. All previously acquired read locks stay held.
         return session.Writing || session.Shared.Version == database!.Version;

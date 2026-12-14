@@ -89,10 +89,46 @@ internal sealed partial class Statement
         if (depth > 64 || position == tokens.Count) throw Syntax();
         if (tokens[position][0] is '@' or '?')
         {
-            if (depth == 0 && !HasArithmetic) throw new SqlCeException(new SqlCeError(25951, -2147217900,
+            bool standalone = depth == 0 && !HasArithmetic;
+            var parameter = ReadParameter(Next());
+            if (standalone && !parameter.HasDeclaredType) throw new SqlCeException(new SqlCeError(25951, -2147217900,
                 "A parameter is not allowed in this location. Ensure that the '@' sign is in a valid location or that parameters are valid at all in this SQL statement.",
                 ["", "", ""]));
-            object value = ParameterValue(Next());
+            object value = parameter.Bind();
+            value = value switch
+            {
+                char c => c.ToString(), sbyte n => (short)n, ushort n => (int)n,
+                uint n => (long)n, ulong n => (decimal)n, _ => value
+            };
+            if (parameter.HasDeclaredType)
+            {
+                var code = parameter.SqlDbType switch
+                {
+                    SqlDbType.Decimal => CeType.Numeric,
+                    SqlDbType.Timestamp => CeType.RowVersion,
+                    _ => Enum.Parse<CeType>(parameter.SqlDbType.ToString())
+                };
+                int size = code switch
+                {
+                    CeType.TinyInt => 1,
+                    CeType.Bit or CeType.SmallInt => 2,
+                    CeType.Int or CeType.Real => 4,
+                    CeType.Float or CeType.Money or CeType.DateTime or CeType.BigInt or CeType.RowVersion => 8,
+                    CeType.UniqueIdentifier => 16,
+                    CeType.Numeric => 19,
+                    CeType.NVarChar or CeType.NChar => 2 * (parameter.Size > 0 ? parameter.Size : (value as string)?.Length ?? 0),
+                    _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
+                };
+                byte precision = parameter.Precision, scale = parameter.Scale;
+                if (code == CeType.Numeric && precision == 0 && value is decimal number)
+                {
+                    var numeric = new SqlTypes.SqlDecimal(number);
+                    precision = numeric.Precision;
+                    scale = numeric.Scale;
+                }
+                var declared = new Column("", code, size, 0, true, precision, scale);
+                return new("value", [], Constant: new(declared, ConvertValue(value, declared)), Parameter: true, Target: declared);
+            }
             var type = value switch
             {
                 string s => (CeType.NVarChar, 2 * s.Length),
@@ -191,7 +227,7 @@ internal sealed partial class Statement
     BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
     {
         if (expression.Constant is { } literal)
-            return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter, literal.Value is DBNull);
+            return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter && expression.Target == null, literal.Value is DBNull && expression.Target == null);
         if (expression.Field is { } reference)
         {
             int index = plan?.Key(reference) ?? Resolve(fields, reference);
@@ -222,12 +258,12 @@ internal sealed partial class Statement
         {
             var types = operands.Where(o => !o.NullLiteral).Select(o => o.Column).ToArray();
             if (types.Length == 0) return new(new("", CeType.Int, 4, 0, true), _ => DBNull.Value);
-            if (types.Any(c => c.Type != types[0].Type)) throw Syntax();
-            var result = new Column("", types[0].Code, types.Max(c => c.Size), 0, true, types[0].Precision, types[0].Scale);
+            var result = types.Aggregate(UnionColumn) with { Name = "", Nullable = true, Identity = null, Default = null };
             return new(result, row =>
             {
                 foreach (var operand in operands)
-                    if (operand.Read(row) is not DBNull and var value) return value;
+                    if (operand.Read(row) is not DBNull and var value)
+                        return operand.Column.Type == result.Type ? value : CastValue(value, operand.Column, result, 0);
                 return DBNull.Value;
             });
         }

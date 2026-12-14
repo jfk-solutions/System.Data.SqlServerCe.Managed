@@ -382,6 +382,36 @@ public static class ScalarTests
         }
     }
 
+    static void ProviderExpressions(SqlCeCommand q)
+    {
+        q.Parameters.Add("@n", System.Data.SqlDbType.BigInt).Value = long.MaxValue;
+        Row(q, "SELECT @n, @n + 0", long.MaxValue, long.MaxValue);
+        q.Parameters.Clear();
+        q.Parameters.AddWithValue("@n", 12);
+        Row(q, "SELECT @n + 0", 12d);
+        q.Parameters.Clear();
+
+        q.CommandText = "CREATE TABLE TextValues (Id int NOT NULL CONSTRAINT PK_Text PRIMARY KEY, Payload ntext)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO TextValues SELECT 1, NULL";
+        try { q.ExecuteNonQuery(); throw new Exception("Accepted untyped NULL as NTEXT."); }
+        catch (SqlCeException e) { Check(e.NativeError == 25947, "Unexpected NTEXT error."); }
+        q.CommandText = "INSERT INTO TextValues VALUES (1,@p)";
+        string text = new string('x', 5000);
+        q.Parameters.Add("@p", System.Data.SqlDbType.NVarChar).Value = text;
+        try { q.ExecuteNonQuery(); throw new Exception("Oversized NVARCHAR accepted."); }
+        catch (InvalidOperationException e) { Check(e.Message.Contains("4000"), "Unexpected length limit."); }
+        q.Parameters.Clear();
+        q.CommandText = "INSERT INTO TextValues(Id,Payload) VALUES (1,@p)";
+        q.Parameters.Add("@p", System.Data.SqlDbType.NText, text.Length).Value = text;
+        q.ExecuteNonQuery();
+        q.Parameters.Clear();
+        Row(q, "SELECT a.Id FROM TextValues a WITH (INDEX(PK_Text), NOLOCK) CROSS JOIN TextValues b", 1);
+        q.CommandText = "SELECT Id FROM TextValues WITH (NOLOCK, PAGLOCK)";
+        try { q.ExecuteScalar(); throw new Exception("Conflicting hints accepted."); }
+        catch (SqlCeException e) { Check(e.NativeError == 25578, "Unexpected lock hint error."); }
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -391,6 +421,7 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                ProviderExpressions(q);
                 BinaryLiterals(q);
                 BinaryConversions(q);
                 Conversions(q);

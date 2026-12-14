@@ -55,9 +55,47 @@ internal sealed partial class Statement
         if (Take("AS")) return Identifier();
         if (position == tokens.Count) return null;
         string token = tokens[position];
-        if (token.ToUpperInvariant() is "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
+        if (token.ToUpperInvariant() is "WITH" or "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
             or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "OFFSET" or "FETCH") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
+    }
+
+    string? ReadHints(string table)
+    {
+        string? index = null;
+        if (position == tokens.Count || !Same(tokens[position], "WITH"))
+        {
+            if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
+            return null;
+        }
+        HashSet<string> hints = new(StringComparer.OrdinalIgnoreCase);
+        if (Take("WITH"))
+        {
+            Require("(");
+            do
+            {
+                if (Take("INDEX"))
+                {
+                    if (index != null) throw Syntax();
+                    Require("(");
+                    index = Identifier();
+                    Require(")");
+                    continue;
+                }
+                string hint = Next().ToUpperInvariant();
+                if (hint is not ("HOLDLOCK" or "NOLOCK" or "PAGLOCK" or "ROWLOCK" or "TABLOCK" or "UPDLOCK" or "XLOCK"))
+                    throw Syntax();
+                hints.Add(hint);
+            } while (Take(","));
+            Require(")");
+            if (hints.Contains("NOLOCK") && hints.Count > 1 ||
+                hints.Contains("UPDLOCK") && hints.Contains("XLOCK") ||
+                hints.Count(h => h is "PAGLOCK" or "ROWLOCK" or "TABLOCK") > 1)
+                throw new SqlCeException(new SqlCeError(25578, -2147467259, "Conflicting locking hints specified.", ["", "", ""]));
+        }
+        if (!command.ExecutionConnection.ProtectRead(table, hints.Contains("HOLDLOCK"), hints.Contains("UPDLOCK"), hints.Contains("XLOCK")))
+            throw new RefreshQueryException();
+        return index;
     }
 
     sealed class RefreshQueryException : Exception { }
@@ -72,9 +110,16 @@ internal sealed partial class Statement
             var (columns, rows) = db.SchemaView(view);
             return new(Fields(Alias() ?? view, columns), rows.Select(r => new Row(r, -1)), null, IsSchema: true);
         }
-        if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
         string alias = Alias() ?? table;
+        string? hint = ReadHints(table);
+        if (hint != null)
+        {
+            var target = db.Table(table, false, indexOnly: !forResultSet);
+            var cursor = db.OpenIndex(target, hint, null);
+            var rows = db.ScanIndex(target, cursor, forResultSet).Select(r => new Row(r.Values, r.Index, null, r.Record));
+            return new(Fields(alias, target.Columns, db, table), rows, forResultSet ? target : null);
+        }
         // Wait for binding before loading records. A point lookup or a scalar
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
@@ -231,6 +276,11 @@ internal sealed partial class Statement
         while (true)
         {
             bool comma = Take(",");
+            if (!comma && Take("CROSS"))
+            {
+                Require("JOIN");
+                comma = true;
+            }
             bool left = Take("LEFT");
             if (left)
             {
@@ -402,6 +452,14 @@ internal sealed partial class Statement
         // original null state of each nullable concurrency column.
         if (position < tokens.Count && tokens[position].StartsWith('@') && !HasArithmetic)
         {
+            if (position + 1 < tokens.Count && Same(tokens[position + 1], "IS"))
+            {
+                bool missing = ParameterValue(Next()) is DBNull;
+                Require("IS");
+                bool negated = Take("NOT");
+                Require("NULL");
+                return _ => missing != negated;
+            }
             var integer = new Column("", CeType.Int, 4, 0, false);
             var left = Value(integer);
             Require("=");

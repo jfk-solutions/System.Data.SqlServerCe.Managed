@@ -45,7 +45,7 @@ internal sealed partial class Statement
                 if (!Take(")")) throw TokenError(position);
                 return nested;
             }
-            if (++count > 64) throw Syntax();
+            if (++count > 1024) throw Syntax();
             IEnumerable<object[]> rows = [];
             var schema = SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, level, query,
                 insertSource, derivedAlias, values => rows = values);
@@ -108,7 +108,9 @@ internal sealed partial class Statement
             throw new SqlCeException(error);
         }
         var merged = types.Zip(other, UnionColumn).ToArray();
-        var rows = ConvertUnion(left.Rows, types, merged).Concat(ConvertUnion(right.Rows, other, merged));
+        // Avoid nesting one converting iterator per SELECT in a bulk insert.
+        var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged);
+        var rows = prefix.Concat(ConvertUnion(right.Rows, other, merged));
         if (!all)
         {
             rows = rows.Distinct(new ValueComparer(latin)).OrderBy(row => row,
