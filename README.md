@@ -450,3 +450,17 @@ The [migration tests](docs/storage.md#legacy-upgrade) cover unencrypted CE 3.5 s
 Run `dotnet run --project tests -- --contract` to print the differences against [the reference contract](tests/SqlCe4.contract). A minus sign indicates a missing declaration and a plus sign indicates an extra declaration. The normal interoperability run fails on missing or extra entries. The Windows comparison also checks parameter names, interfaces and modifiers directly against the supplied CE 4 assembly.
 
 The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/System.Data.SqlServerCe.dll` in Windows PowerShell against the Microsoft 4.0.8876.1 package. It includes 58 exported types with base classes, declared public methods (including property and event accessors), constructors, fields and constant values. The report is informational. Matching entries do not establish matching behavior, interface lists, attributes, assembly identity, parameter names or default values.
+
+## LINQ to DB compatibility
+
+The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.
+
+For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, an x64 .NET 10 host and the Microsoft 4.0.8876.1 provider with its native dependencies.
+
+```powershell
+./tests/CompareLinqToDB.ps1 -Provider C:\SqlCe\System.Data.SqlServerCe.dll -Focused
+```
+
+Omit `-Focused` for the full suite. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
+
+Lock hints use the managed provider’s table-level transaction locks. Row and page granularity are unavailable. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.

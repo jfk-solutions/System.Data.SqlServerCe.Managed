@@ -1,0 +1,40 @@
+name: LINQ to DB comparison
+on:
+  workflow_dispatch:
+    inputs:
+      focused:
+        description: Run only schema setup and the SQL CE fixtures
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Compare test outcomes
+        shell: pwsh
+        env:
+          FOCUSED: ${{ inputs.focused }}
+        run: |
+          nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
+          Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" "$package/NativeBinaries/"
+          ./tests/CompareLinqToDB.ps1 -Provider "$package/NativeBinaries/System.Data.SqlServerCe.dll" `
+            -Focused:($env:FOCUSED -eq 'true') -OutputDirectory "$env:RUNNER_TEMP/ce"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linq2db-comparison
+          path: ${{ runner.temp }}/ce/comparison.csv
+          if-no-files-found: warn
