@@ -435,17 +435,19 @@ public sealed partial class SqlCeConnection : DbConnection
         if (shared.Faulted || shared.Version != database!.Version)
             throw new DBConcurrencyException("Database changed during write.");
 
+        bool shadow = moved != null && settings.FileMode == "Exclusive" &&
+            AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) && enabled;
         Exception? retry = null;
         if (mode == CommitMode.Deferred && shared.FlushSeconds != 0)
         {
             if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
-            shared.PendingFlush ??= new DeferredFlush(shared, this);
+            if (shared.PendingFlush == null)
+                shared.PendingFlush = new DeferredFlush(shared, this, shadow ? moved : null);
+            else shared.PendingFlush.RequireFullImage();
             shared.Version = next.Version;
         }
-        else if (mode == CommitMode.Immediate && moved != null && shared.PendingFlush == null &&
-            settings.FileMode == "Exclusive" && AppContext.TryGetSwitch(
-                "System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) && enabled &&
-            TryPublishShadow(shared, next.Version, moved))
+        else if (shadow && shared.PendingFlush == null &&
+            TryPublishShadow(target, shared, shared.Version, next.Version, moved!))
             shared.Version = next.Version;
         else retry = PersistLocked(shared, next.Version, target, settings.FileMode, settings.FileAccessRetryTimeout);
         database = next;

@@ -13,10 +13,13 @@ public sealed partial class SqlCeConnection
         readonly WeakReference<SqlCeConnection> owner;
         internal readonly FileVersion Original;
 
-        internal DeferredFlush(SharedFile shared, SqlCeConnection writer)
+        Dictionary<int, int>? moved;
+
+        internal DeferredFlush(SharedFile shared, SqlCeConnection writer, Dictionary<int, int>? moved)
         {
             this.shared = shared;
             Original = shared.Version;
+            this.moved = moved;
             target = writer.target;
             mode = writer.settings.FileMode;
             timeout = writer.settings.FileAccessRetryTimeout;
@@ -29,11 +32,21 @@ public sealed partial class SqlCeConnection
             timer = new Timer(static state => ((DeferredFlush)state!).Tick(), this, interval, Timeout.Infinite);
         }
 
+        // The second generation can reuse pages still live under the on-disk
+        // root. Its relocation list is only valid against the first generation.
+        internal void RequireFullImage() => moved = null;
+
         internal void Cancel() => timer.Dispose();
 
         internal Exception? Flush()
         {
             if (shared.Faulted) throw new DBConcurrencyException("Database must be reopened.");
+            if (moved != null && TryPublishShadow(target, shared, Original, shared.Version, moved))
+            {
+                Cancel();
+                shared.PendingFlush = null;
+                return null;
+            }
             return PersistLocked(shared, shared.Version, target, mode, timeout);
         }
 

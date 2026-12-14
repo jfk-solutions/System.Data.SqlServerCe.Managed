@@ -239,6 +239,107 @@ internal static class ShadowCommitTests
         finally { File.Delete(path); }
     }
 
+    sealed class CountWrites(string path)
+        : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+    {
+        internal long Bytes;
+        internal volatile int Flushes;
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            base.Write(buffer);
+            Bytes += buffer.Length;
+        }
+
+        public override void Flush(bool flushToDisk)
+        {
+            base.Flush(flushToDisk);
+            if (flushToDisk) Flushes++;
+        }
+    }
+
+    static void CheckDeferred(string seed, string mode, bool multiple, bool timer)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + ";Mode=Exclusive;Flush Interval=" + (timer ? 1 : 60) + mode;
+        File.Copy(seed, path);
+        try
+        {
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            var stream = Inject(db, () => new CountWrites(path));
+            using var q = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db);
+            if (q.ExecuteNonQuery() != 1) throw new Exception("Deferred update failed.");
+            if (multiple)
+            {
+                q.CommandText = "DELETE FROM Items WHERE Id=8";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Deferred delete failed.");
+            }
+            if (timer)
+            {
+                if (!SpinWait.SpinUntil(() => stream.Flushes == 2, 10000))
+                    throw new Exception("No deferred shadow flush.");
+            }
+            else if (stream.Bytes != 0) throw new Exception("Published before close.");
+            db.Close();
+            if (multiple ? stream.Bytes != 0 : stream.Flushes != 2 || stream.Bytes <= 512 || stream.Bytes >= new FileInfo(seed).Length)
+                throw new Exception("Unexpected deferred publication path.");
+            if (!multiple)
+            {
+                string staged = path + ".staged.sdf";
+                try
+                {
+                    File.Copy(seed, staged);
+                    AppContext.SetSwitch(Switch, false);
+                    using (var control = new SqlCeConnection("Data Source=" + staged + ";Mode=Exclusive" + mode))
+                    {
+                        control.Open();
+                        using var update = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", control);
+                        update.ExecuteNonQuery();
+                    }
+                    if (!File.ReadAllBytes(staged).AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+                        throw new Exception("Deferred shadow publication changed the file layout.");
+                }
+                finally
+                {
+                    AppContext.SetSwitch(Switch, true);
+                    File.Delete(staged);
+                }
+            }
+            using var engine = new SqlCeEngine(cs);
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid deferred image.");
+            db.Open();
+            q.CommandText = "SELECT SUM(V) FROM Items";
+            if (q.ExecuteScalar() is not 12) throw new Exception("Missing deferred update.");
+            q.CommandText = "SELECT COUNT(*) FROM Items";
+            if (!Equals(q.ExecuteScalar(), multiple ? 255 : 256)) throw new Exception("Incorrect deferred count.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void CheckDeferredFault(string seed, string mode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + ";Mode=Exclusive;Flush Interval=60" + mode;
+        File.Copy(seed, path);
+        try
+        {
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                var stream = Inject(db, () => new DamagedWrite(path, header: false));
+                using var q = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db);
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Missing deferred row.");
+                try { db.Close(); throw new Exception("Deferred readback failure went unnoticed."); }
+                catch (IOException e) when (stream.Injected && e.Message.Contains("readback")) { }
+            }
+            using var check = new SqlCeConnection(cs);
+            check.Open();
+            using var read = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", check);
+            if (read.ExecuteScalar() is not 0) throw new Exception("Published a damaged deferred write.");
+        }
+        finally { File.Delete(path); }
+    }
+
     internal static void CheckNative(string prefix)
     {
         foreach (var mode in Modes)
@@ -297,6 +398,10 @@ internal static class ShadowCommitTests
                         Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);
                     CheckReadback(path, mode, true);
+                    CheckDeferred(path, mode, multiple: false, timer: false);
+                    CheckDeferred(path, mode, multiple: true, timer: false);
+                    CheckDeferred(path, mode, multiple: false, timer: true);
+                    CheckDeferredFault(path, mode);
                     File.Copy(path, control);
                     foreach (bool fast in new[] { false, true })
                     {

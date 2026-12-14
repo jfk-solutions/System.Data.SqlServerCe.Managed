@@ -103,7 +103,7 @@ cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
 
-The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. A pending deferred flush, growth or a full rewrite uses staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
+The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. The option applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Growth and full rewrites also use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 
 1. Compare file length and the current header with the committed snapshot.
 2. Write data and maps to inactive pages, call `Flush(true)` and read each changed page back. A mismatch stops the commit while the old header still selects the previous generation.
