@@ -25,6 +25,16 @@ Each timer starts after opening and includes cursor disposal and closing the las
 
 This is a local diagnostic. Runtime, architecture, emulation, caching, storage and default durability all affect results. It does not establish a hardware-independent performance ratio.
 
+## Immediate commit costs
+
+Run this managed-only diagnostic with .NET 10. The final directory argument selects a scratch directory for the seed and its copies.
+
+```sh
+dotnet run -c Release --project benchmarks/Providers -- Managed 1000000 ./benchmarks/Providers/bin/scratch --commits
+```
+
+One warm-up and nine measured iterations each start from a fresh copy of the same indexed database. Each iteration updates one row and then deletes another on the same connection. The CSV reports elapsed milliseconds and bytes allocated on the calling thread from transaction start through immediate commit and disposal. The second measurement includes refreshing the connection after the first commit. Copying, opening, closing and verifying both changes and the row count after reopen are outside the timed regions.
+
 ## Storage design comparisons
 
 [SQLite's page cache](https://www.sqlite.org/arch.html) separates index operations from page access and transaction handling. For SDF, useful measurements include how many pages an insert changes, how many unchanged pages it revisits and how often the provider has to repack a table. Compare narrow inserts that fit in a page with wide inserts that require a new page. Check peer visibility and reopen the database in both cases.

@@ -7,7 +7,7 @@ using System.Globalization;
 using System.IO;
 
 // The same source also compiles with the .NET Framework compiler for CE 4.
-public static class Program
+public static partial class Program
 {
     static string provider;
     static int rows, run;
@@ -102,7 +102,7 @@ public static class Program
         Check(n == count);
     }
 
-    static void Run(string path)
+    static void Run(string path, bool seedOnly = false)
     {
         if (Ce)
             using (var e = new SqlCeEngine(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString))
@@ -121,6 +121,7 @@ public static class Program
             using (var q = Query(db, "CREATE TABLE Entries (Id " + (Ce ? "int" : "INTEGER") +
                 " NOT NULL PRIMARY KEY, Payload nvarchar(16) NOT NULL)")) q.ExecuteNonQuery();
             Measure("Insert", delegate { Insert(db); });
+            if (seedOnly) return;
             Measure("Open", db.Open);
             Measure("Scan", delegate { Read(db, 0, rows, false); });
             Measure("Range", delegate { Read(db, rows / 2, 1000, true); });
@@ -173,6 +174,15 @@ public static class Program
     {
         provider = args[0];
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
+#if !NATIVE
+        if (args.Length == 4 && args[3] == "--commits")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (provider != "Managed" || rows < 9) throw new ArgumentException("Expected Managed and at least nine rows.");
+            MeasureCommits(args[2]);
+            return;
+        }
+#endif
         for (run = 0; run <= 3; run++)
         {
             rows = run == 0 ? 5000 : int.Parse(args[1], CultureInfo.InvariantCulture);
