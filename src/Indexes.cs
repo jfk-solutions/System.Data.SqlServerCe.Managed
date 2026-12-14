@@ -187,45 +187,36 @@ internal sealed partial class Sdf
         return new IndexCursor(name, ReadParts(row, heap.Columns), heap.Columns, range);
     }
 
-    internal IEnumerable<(int Index, object[] Values, byte[] Key)> ScanIndex(Heap heap, IndexCursor cursor)
+    internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record)> ScanIndex(Heap heap, IndexCursor cursor, bool bookmarks)
     {
-        if (heap.Pointers == null)
+        if (heap.IndexOwner is not int owner)
         {
             // Unflushed transaction rows have no physical pointer yet.
             var pending = heap.Rows.Select((bytes, i) => (Index: i, Values: heap.Decode(bytes)))
                 .Select(r => (r.Index, r.Values, Key: cursor.Key(r.Values)))
                 .Where(r => cursor.Includes(r.Key, r.Values))
                 .OrderBy(r => r.Key, Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)));
-            foreach (var item in pending) yield return item;
+            foreach (var item in pending) yield return (item.Index, item.Values, item.Key, heap.Rows[item.Index]);
             yield break;
         }
 
         var descriptor = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) &&
             Same(Name(r, 1), cursor.Name)) ?? throw new DBConcurrencyException("Index no longer exists.");
         var root = pages[Int(descriptor, 55)];
-        var offsets = new Dictionary<int, int>(heap.Pointers.Count);
-        for (int i = 0; i < heap.Pointers.Count; i++) offsets.Add(heap.Pointers[i], i);
-        var separators = new List<byte[]>();
-        var leaves = IndexLeaves(root, separators);
-        int start = 0;
-        // A partial bound can match identical prefixes on adjacent leaves.
-        // Skip a leaf only when the following separator is strictly below it.
-        if (leaves.Count > 1)
-            foreach (var separator in separators)
-            {
-                if (cursor.RangePosition(separator) >= 0) break;
-                start++;
-            }
-        for (int i = start; i < leaves.Count; i++)
-        foreach (var entry in IndexEntries(leaves[i]))
+        var starts = bookmarks ? PageOrdinals(owner) : null;
+        var seen = new HashSet<int>();
+        foreach (var leaf in IndexLeaves(root, range: cursor))
+        foreach (var entry in IndexEntries(leaf))
         {
             int position = cursor.RangePosition(entry.Key);
             if (position < 0) continue;
             if (position > 0) yield break;
-            if (!offsets.Remove(entry.Pointer, out int index))
-                throw new InvalidDataException("Invalid or duplicate index pointer.");
-            var values = heap.Decode(heap.Rows[index]);
-            if (cursor.Includes(entry.Key, values)) yield return (index, values, entry.Key);
+            if (!seen.Add(entry.Pointer)) throw new InvalidDataException("Duplicate index pointer.");
+            var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer));
+            var values = heap.Decode(record);
+            if (!cursor.Includes(entry.Key, values)) continue;
+            int index = starts == null ? -1 : RecordOrdinal(starts, entry.Pointer);
+            yield return (index, values, entry.Key, record);
         }
     }
 
@@ -361,11 +352,12 @@ internal sealed partial class Sdf
 
     // Each branch contributes one separator between adjacent child subtrees.
     // In-order traversal therefore gives exactly one boundary per pair of leaves.
-    List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null)
+    List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null, IndexCursor? range = null)
     {
         var leaves = new List<byte[]>();
         var seen = new HashSet<int> { Int(root, 4) & Mask };
         int leafDepth = -1;
+        bool skippedLeft = false, skippedRight = false;
         void Child(int id, int depth)
         {
             if (depth > 32 || id < 1029 || !seen.Add(id) || !pages.TryGetValue(id, out var page) ||
@@ -384,19 +376,26 @@ internal sealed partial class Sdf
                 return;
             }
             if (page != root) branches?.Add(page);
-            Child(first, depth + 1);
-            int i = 0;
+            int i = 0, child = first;
             foreach (var entry in IndexEntries(page, branch: true))
             {
-                int offset = 32 + (Short(page, Size - 2 - 2 * i++) >> 4);
+                // Equality can span adjacent children. Only prune a subtree
+                // when its entire interval falls outside the requested range.
+                int side = range?.RangePosition(entry.Key) ?? 0;
+                if (side < 0) skippedLeft = true;
+                else Child(child, depth + 1);
+                if (side > 0) { skippedRight = true; return; }
                 separators?.Add(entry.Key);
-                Child(Int(page, offset + 8), depth + 1);
+                int offset = 32 + (Short(page, Size - 2 - 2 * i++) >> 4);
+                child = Int(page, offset + 8);
             }
+            Child(child, depth + 1);
         }
         Visit(root, 0);
         int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
         for (int i = 0; i < leaves.Count; i++)
-            if (Int(leaves[i], 24) >>> 12 != Id(i - 1) || Int(leaves[i], 20) >>> 12 != Id(i + 1))
+            if ((!skippedLeft || i > 0) && Int(leaves[i], 24) >>> 12 != Id(i - 1) ||
+                (!skippedRight || i < leaves.Count - 1) && Int(leaves[i], 20) >>> 12 != Id(i + 1))
                 throw new InvalidDataException("Inconsistent index leaf links.");
         return leaves;
     }

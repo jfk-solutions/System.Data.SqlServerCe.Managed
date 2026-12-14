@@ -81,7 +81,7 @@ internal sealed class Heap
 {
     internal Sdf.LargeValues? LongValues { get; init; }
     internal string? Name { get; init; }
-    internal List<int>? Pointers { get; init; }
+    internal int? IndexOwner { get; init; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
     internal readonly List<byte[]> Rows;
@@ -110,25 +110,27 @@ internal sealed class Heap
     // CE can append nullable fields (including tracking columns) without
     // rewriting older records. Their two bitmaps and variable directory still
     // describe the original prefix, even when a later field was indexed.
+    Dictionary<int, Heap>? layouts;
+
     internal void ExpandOlderRows()
     {
-        Dictionary<int, Heap>? layouts = null;
-        for (int i = 0; i < Rows.Count; i++)
+        for (int i = 0; i < Rows.Count; i++) Rows[i] = ExpandOlderRow(Rows[i]);
+    }
+
+    internal byte[] ExpandOlderRow(byte[] row)
+    {
+        if (row.Length < 8) return row;
+        int count = ReadInt32LittleEndian(row.AsSpan(4));
+        if (count <= 0 || count >= Columns.Length) return row;
+        layouts ??= new();
+        if (!layouts.TryGetValue(count, out var source))
         {
-            var row = Rows[i];
-            if (row.Length < 8) continue;
-            int count = ReadInt32LittleEndian(row.AsSpan(4));
-            if (count <= 0 || count >= Columns.Length) continue;
-            layouts ??= new();
-            if (!layouts.TryGetValue(count, out var source))
-            {
-                if (Columns.Skip(count).Any(c => !c.Nullable || c.Default != null || c.RowGuid))
-                    continue;
-                source = new Heap(Columns[..count], [], null);
-                layouts.Add(count, source);
-            }
-            Rows[i] = Expand(source, row);
+            if (Columns.Skip(count).Any(c => !c.Nullable || c.Default != null || c.RowGuid))
+                return row;
+            source = new Heap(Columns[..count], [], null);
+            layouts.Add(count, source);
         }
+        return Expand(source, row);
     }
 
     // The eight-byte record header precedes the 8,060-byte row budget.

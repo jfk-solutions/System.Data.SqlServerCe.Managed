@@ -15,7 +15,7 @@ public partial class SqlCeResultSet
             var db = connection.Snapshot(transaction, false);
             if (binding.Revision == db.Revision) return;
             var slots = binding.Slots(db, table.TableName);
-            var heap = db.Table(table.TableName, false, Index == null ? null : new List<int>());
+            var heap = db.Table(table.TableName, false, indexOnly: Index != null);
             if (!heap.Columns.SequenceEqual(binding.Columns)) throw new DBConcurrencyException("Table schema changed.");
 
             // Scrollable SQL queries retain their original keyset even when an
@@ -29,8 +29,8 @@ public partial class SqlCeResultSet
                 : previous.Select(row => slots.Find(row.Id, heap.Rows.Count)).Where(i => i >= 0);
             IEnumerable<(SourceRow Source, object[] Values, byte[]? Key)> rows;
             if (Index is { } cursor)
-                rows = db.ScanIndex(heap, cursor).Select(entry =>
-                    (new SourceRow(slots.Id(entry.Index), heap.Rows[entry.Index]), entry.Values, (byte[]?)entry.Key));
+                rows = db.ScanIndex(heap, cursor, bookmarks: true).Select(entry =>
+                    (new SourceRow(slots.Id(entry.Index), entry.Record), entry.Values, (byte[]?)entry.Key));
             else
                 rows = indices.Select(i => (Source: new SourceRow(slots.Id(i), heap.Rows[i]),
                         Values: heap.Decode(heap.Rows[i])))

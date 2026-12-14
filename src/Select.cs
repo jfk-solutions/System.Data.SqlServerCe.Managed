@@ -6,7 +6,7 @@ internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null);
     readonly record struct Reference(string? Source, string Name);
-    readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null);
+    readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false);
 
     static Field[] Fields(string source, Column[] columns) =>
@@ -72,7 +72,7 @@ internal sealed partial class Statement
         }
         if (!command.ExecutionConnection.ProtectRead(table)) throw new RefreshQueryException();
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
-        var heap = db.Table(table, false, indexed ? new List<int>() : null);
+        var heap = db.Table(table, false, indexOnly: indexed);
         return new(Fields(Alias() ?? table, heap.Columns),
             heap.Rows.Select((bytes, i) => new Row(heap.Decode(bytes), i)), heap);
     }
@@ -470,7 +470,7 @@ internal sealed partial class Statement
         {
             var cursor = db.OpenIndex(source.Heap!, command.IndexName, command.Range);
             result.ExtendedProperties["Index"] = cursor;
-            rows = db.ScanIndex(source.Heap!, cursor).Select(entry => new Row(entry.Values, entry.Index, entry.Key));
+            rows = db.ScanIndex(source.Heap!, cursor, forResultSet).Select(entry => new Row(entry.Values, entry.Index, entry.Key, entry.Record));
         }
         else if (command.Range != null) throw IndexCursor.MissingIndex();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
@@ -637,7 +637,7 @@ internal sealed partial class Statement
             var values = readers.Select(read => read(row.Values)).ToArray();
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }
-            binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), source.Heap!.Rows[row.Index]));
+            binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), row.Record ?? source.Heap!.Rows[row.Index]));
             var added = result.Rows.Add(values);
             if (row.IndexKey != null) ((IndexCursor)result.ExtendedProperties["Index"]!).Remember(added, row.IndexKey);
             if (result.Rows.Count == limit) break;

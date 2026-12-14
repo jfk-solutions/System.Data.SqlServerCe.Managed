@@ -19,7 +19,11 @@ Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 FileAccessTests.Run();
-if (args is not ["--after-native", _]) PublicationTests.Run();
+if (args is not ["--after-native", _])
+{
+    PublicationTests.Run();
+    IndexAllocationTests.Run();
+}
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
 SharedFileTests.Run();
@@ -932,6 +936,18 @@ try
     query.CommandText = "INSERT INTO Items VALUES(2, @wide, 42, 'tail')";
     query.Parameters.AddWithValue("@wide", new string('界', 3500));
     Check(query.ExecuteNonQuery() == 1, "Write spanning row.");
+    query.Parameters.Clear();
+    query.CommandText = "CREATE INDEX IXWide ON Items(Id)";
+    query.ExecuteNonQuery();
+    using (var indexedWide = new SqlCeCommand("Items", wideDb) { CommandType = CommandType.TableDirect, IndexName = "IXWide" })
+    {
+        indexedWide.SetRange(DbRangeOptions.Match, [2], null);
+        using var cursor = indexedWide.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable);
+        Check(cursor.Read() && cursor.GetString(1) == new string('界', 3500), "Indexed fragment chain.");
+        cursor.SetInt32(2, 77);
+        cursor.Update();
+        Check(cursor.ReadFirst() && cursor.GetInt32(2) == 77 && !cursor.Read(), "Indexed spanning row bookmark.");
+    }
     wideDb.Close();
     wideDb.Open();
     query.CommandText = "SELECT Name, Extra FROM Items WHERE Id = 2";

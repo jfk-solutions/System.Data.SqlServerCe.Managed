@@ -24,7 +24,9 @@ When an inline directory fills, the table root switches to a type 8 bitmap page.
 
 ## Wide records
 
-Wide.sdf uses the Items schema with Name widened to nvarchar(3500). The native fixture has two rows with Id 1, Name consisting of 3,000 copies of U+6771, Qty 10 and Extra NULL. The managed test inserts 3,500 copies of U+754C and a trailing string into a new row. The original provider checks both fields, the original row count and database integrity.
+Wide.sdf uses the Items schema with Name widened to nvarchar(3500). The native fixture has two rows with Id 1, Name consisting of 3,000 copies of U+6771, Qty 10 and Extra NULL. The managed test inserts 3,500 copies of U+754C and a trailing string into a new row. A bounded indexed cursor reads this row and updates Qty to 77. The original provider checks the text fields, updated quantity, original row count and database integrity.
+
+Table-direct range scans check each selected pointer against the page type, owner, slot count, bounds and head flags. Continuation slots must belong to the same table and use fragment flags. Each chain is checked for cycles and excessive length. Scrollable and updatable result sets count record heads per page to translate physical pointers to the same bookmark ordinals as a full scan. An ordinary reader skips this step. Range scans do not validate unrelated subtrees or unselected records. Use enhanced verification to check the full table.
 
 When a record exceeds one page, the writer puts its continuation at slot zero of the next data page. Only the head carries the start flag. Each chunk has its own four-byte pointer. The final pointer is zero. This encoding handles inline variable-length values, including wide nvarchar columns. IMAGE and NTEXT use the separate storage described below.
 
