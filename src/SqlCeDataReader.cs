@@ -126,12 +126,12 @@ public class SqlCeDataReader : DbDataReader
             };
             object precision = c.Code switch { CeType.Numeric => c.Precision, CeType.Money => 19, _ => DBNull.Value };
             object scale = c.Code switch { CeType.Numeric => c.Scale, CeType.Money => 4, _ => DBNull.Value };
-            bool expression = table.TableName.Length == 0;
+            bool expression = table.TableName.Length == 0 || table.Columns[i].ExtendedProperties["Expression"] is true;
             string label = GetName(i);
             var properties = table.Columns[i].ExtendedProperties;
             schema.Rows.Add(label, i, size, precision, scale, properties["IsUnique"] ?? DBNull.Value,
                 properties["IsKey"] ?? DBNull.Value, c.Name,
-                table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, c.Identity != null,
+                expression ? "" : table.TableName, c.Type, c.Nullable, new SqlCeType(c.Code), label != c.Name, expression, c.Identity != null,
                 c.Identity != null, false, c.Long, expression || c.Identity != null || c.SystemColumn);
         }
         schema.AcceptChanges();

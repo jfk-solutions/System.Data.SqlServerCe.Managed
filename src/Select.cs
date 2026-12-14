@@ -216,17 +216,18 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(int index, bool negate, bool latin)
+        internal Test Membership(Func<object[], object> read, bool negate, bool latin)
         {
             if (!correlated) Choices = Choices.ToArray();
             return row =>
             {
                 current = row;
+                object value = read(row);
                 bool? result = negate;
                 foreach (object choice in Choices)
                 {
-                    if (row[index] is DBNull || choice is DBNull) result = null;
-                    else if (Compare(row[index], choice, latin) == 0) return !negate;
+                    if (value is DBNull || choice is DBNull) result = null;
+                    else if (Compare(value, choice, latin) == 0) return !negate;
                 }
                 return result;
             };
@@ -265,6 +266,8 @@ internal sealed partial class Statement
         }
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
+        if (position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
+            return ReadScalar()(fields).Read;
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
@@ -329,19 +332,30 @@ internal sealed partial class Statement
             var right = Value(integer);
             return _ => left is DBNull || right is DBNull ? null : Equals(left, right);
         }
-        int i;
+        Func<object[], object> read;
         Column column;
-        if (plan != null && IsAggregate) (i, column) = plan.Bind(ReadProjection(false));
+        if (IsScalar && tokens[position] != "?")
+        {
+            var bound = ReadScalar()(fields);
+            read = bound.Read;
+            column = bound.Column with { LatinSort = db.LatinSort };
+        }
         else
         {
-            i = Resolve(fields, ReadReference());
-            column = fields[i].Column;
+            int i;
+            if (plan != null && IsAggregate) (i, column) = plan.Bind(ReadProjection(false));
+            else
+            {
+                i = Resolve(fields, ReadReference());
+                column = fields[i].Column;
+            }
+            read = row => row[i];
         }
         if (Take("IS"))
         {
             bool invert = Take("NOT");
             Require("NULL");
-            return row => (row[i] is DBNull) != invert;
+            return row => (read(row) is DBNull) != invert;
         }
         bool negate = Take("NOT");
         if (Take("BETWEEN"))
@@ -351,10 +365,11 @@ internal sealed partial class Statement
             var upper = Operand(fields, column, plan);
             return row =>
             {
-                if (row[i] is DBNull) return null;
+                object value = read(row);
+                if (value is DBNull) return null;
                 object low = lower(row), high = upper(row);
-                bool? above = low is DBNull ? null : Compare(row[i], low, column.LatinSort) >= 0;
-                bool? below = high is DBNull ? null : Compare(row[i], high, column.LatinSort) <= 0;
+                bool? above = low is DBNull ? null : Compare(value, low, column.LatinSort) >= 0;
+                bool? below = high is DBNull ? null : Compare(value, high, column.LatinSort) <= 0;
                 return (above & below) ^ negate;
             };
         }
@@ -363,7 +378,7 @@ internal sealed partial class Statement
             var text = new Column("", CeType.NVarChar, 4000, 0, true);
             var pattern = Operand(fields, text, plan);
             var escape = Take("ESCAPE") ? Operand(fields, text, plan) : null;
-            return row => Like(row[i], pattern(row), escape?.Invoke(row)) ^ negate;
+            return row => Like(read(row), pattern(row), escape?.Invoke(row)) ^ negate;
         }
         if (Take("IN"))
         {
@@ -381,7 +396,7 @@ internal sealed partial class Statement
                 query.Choices = choices;
             }
             Require(")");
-            return query.Membership(i, negate, db.LatinSort);
+            return query.Membership(read, negate, db.LatinSort);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -390,9 +405,9 @@ internal sealed partial class Statement
         var operand = Operand(fields, column, plan);
         return row =>
         {
-            object right = operand(row);
-            if (row[i] is DBNull || right is DBNull) return null;
-            int cmp = Compare(row[i], right, column.LatinSort);
+            object value = read(row), right = operand(row);
+            if (value is DBNull || right is DBNull) return null;
+            int cmp = Compare(value, right, column.LatinSort);
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
@@ -409,8 +424,7 @@ internal sealed partial class Statement
         int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
         var projection = new List<Projection>();
         do projection.Add(ReadProjection(true)); while (Take(","));
-        Require("FROM");
-        var source = From(db, depth);
+        var source = Take("FROM") ? From(db, depth) : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
@@ -430,6 +444,8 @@ internal sealed partial class Statement
         else if (command.Range != null) throw IndexCursor.MissingIndex();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         var indices = new List<int>();
+        var computed = new Dictionary<int, Func<object[], object>>();
+        Func<object[], object> Reader(int index) => index < 0 ? computed[index] : row => row[index];
         void Add(int index, Column c, string? alias)
         {
             result.Columns.Add(alias ?? c.Name, c.Type).ExtendedProperties["Column"] = c;
@@ -443,6 +459,7 @@ internal sealed partial class Statement
         }
         if (keys.Count > 0 || projection.Any(p => p.Function != null))
         {
+            if (projection.Any(p => p.Compute != null)) throw Syntax();
             var plan = new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort);
             foreach (var item in projection)
             {
@@ -458,9 +475,17 @@ internal sealed partial class Statement
             source = new(plan.Keys, rows, null);
             if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
-        else foreach (var (item, alias, _, _) in projection)
+        else foreach (var (item, alias, _, _, compute) in projection)
         {
-            if (item.Name != "*")
+            if (compute != null)
+            {
+                var bound = compute(source.Fields);
+                int slot = -1 - computed.Count;
+                computed.Add(slot, bound.Read);
+                Add(slot, bound.Column, alias);
+                result.Columns[indices.Count - 1].ExtendedProperties["Expression"] = true;
+            }
+            else if (item.Name != "*")
             {
                 int index = Resolve(source.Fields, item);
                 Add(index, source.Fields[index].Column, alias);
@@ -486,15 +511,20 @@ internal sealed partial class Statement
                         "ORDER BY <column number> not supported.", ["", "", ""]));
                 if (IsAggregate) throw new SqlCeException(new SqlCeError(25520, -2147217900,
                     "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
-                var item = ReadReference();
-                int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
-                int index = alias < 0 ? Resolve(source.Fields, item) : indices[alias];
+                Func<object[], object> read;
+                if (IsScalar) read = ReadScalar()(source.Fields).Read;
+                else
+                {
+                    var item = ReadReference();
+                    int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
+                    read = Reader(alias < 0 ? Resolve(source.Fields, item) : indices[alias]);
+                }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
                 bool latin = db.LatinSort;
                 var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, latin) : Compare(a, b, latin));
-                sorted = sorted == null ? rows.OrderBy(r => r.Values[index], comparer)
-                    : sorted.ThenBy(r => r.Values[index], comparer);
+                sorted = sorted == null ? rows.OrderBy(r => read(r.Values), comparer)
+                    : sorted.ThenBy(r => read(r.Values), comparer);
             } while (Take(","));
             rows = sorted;
         }
@@ -522,10 +552,11 @@ internal sealed partial class Statement
                 db.DescribeKeys(source.Heap, result, indices);
         }
         if (schemaOnly) return result;
+        var readers = indices.Select(Reader).ToArray();
         if (query != null)
         {
             if (indices.Count != 1) throw Syntax();
-            var projected = rows.Select(row => new[] { row.Values[indices[0]] });
+            var projected = rows.Select(row => new[] { readers[0](row.Values) });
             if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
             query.Choices = projected.Skip(offset).Take(limit).Select(values => values[0]);
             return result;
@@ -533,11 +564,13 @@ internal sealed partial class Statement
         RowBinding? binding = null;
         if (forResultSet && distinct && source.Heap != null)
             result.ExtendedProperties["CursorShape"] = CursorShape.Distinct;
-        else if (forResultSet && source.IsSchema)
+        else if (forResultSet && (source.IsSchema || computed.Count == indices.Count))
             result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
-        if (forResultSet && source.Heap != null && (!distinct || db.ProjectsUniqueIndex(source.Heap, indices)))
+        if (forResultSet && computed.Count < indices.Count && source.Heap != null &&
+            (!distinct || computed.Count == 0 && db.ProjectsUniqueIndex(source.Heap, indices)))
         {
             binding = new(indices.ToArray(), source.Heap.Columns, db.Bookmarks(result.TableName).Generation);
+            if (computed.Count != 0) binding.Readers = readers;
             binding.Revision = db.Revision;
             if (!ordered && !distinct && limit == int.MaxValue)
                 binding.Scan = predicate ?? (_ => true);
@@ -548,7 +581,7 @@ internal sealed partial class Statement
         if (limit == 0) return result;
         foreach (var row in rows)
         {
-            var values = indices.Select(i => row.Values[i]).ToArray();
+            var values = readers.Select(read => read(row.Values)).ToArray();
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }
             binding?.Rows.Add(new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), source.Heap!.Rows[row.Index]));

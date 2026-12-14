@@ -6,7 +6,7 @@ namespace System.Data.SqlServerCe;
 internal sealed partial class Statement
 {
     sealed record Literal(Column Type, object Value);
-    readonly record struct Projection(Reference Ref, string? Alias, string? Function, Literal? Constant);
+    readonly record struct Projection(Reference Ref, string? Alias, string? Function, Literal? Constant, Scalar? Compute = null);
 
     Literal? AggregateLiteral()
     {
@@ -38,6 +38,11 @@ internal sealed partial class Statement
 
     Projection ReadProjection(bool allowAlias)
     {
+        if (IsScalar)
+        {
+            var expression = ReadScalar();
+            return new(default, allowAlias ? Alias() : null, null, null, expression);
+        }
         string? function = IsAggregate ? Next().ToUpperInvariant() : null;
         if (function != null) Require("(");
         var constant = function == null ? null : AggregateLiteral();

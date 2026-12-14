@@ -24,6 +24,10 @@ internal sealed class RowBinding(int[] ordinals, Column[] columns, int generatio
     internal Func<object[], bool>? Scan;
     internal readonly List<SourceRow> Rows = [];
     internal int[] Ordinals => ordinals;
+    internal Func<object[], object>[]? Readers;
+    internal object[] Project(object[] row) => Readers == null
+        ? ordinals.Select(i => row[i]).ToArray()
+        : Readers.Select(read => read(row)).ToArray();
     internal Column[] Columns => columns;
     internal RowSlots Slots(Sdf db, string name)
     {
@@ -343,7 +347,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         db.Stamp(heap, values, true);
         var bytes = heap.Encode(values);
         var stored = heap.Decode(bytes);
-        object[] projected = binding.Ordinals.Select(i => stored[i]).ToArray();
+        object[] projected = binding.Project(stored);
         int target = Index?.InsertionPoint(table, projected) ?? table.Rows.Count;
         bool select = options == DbInsertOptions.PositionOnInsertedRow;
         if (target < 0 && select)
@@ -377,7 +381,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     object[] Project(Heap heap, byte[] bytes)
     {
         var stored = heap.Decode(bytes);
-        return binding.Ordinals.Select(i => stored[i]).ToArray();
+        return binding.Project(stored);
     }
 
     void CopyFields(SqlCeUpdatableRecord row, object[] values)
@@ -385,6 +389,17 @@ public partial class SqlCeResultSet : SqlCeDataReader
         for (int i = 0; i < FieldCount; i++)
         {
             int ordinal = binding.Ordinals[i];
+            if (ordinal < 0)
+            {
+                object? supplied = row.GetValue(i);
+                if (supplied != null && (row != edit || !Equals(row.Stored(i), table.Rows[position][i])))
+                {
+                    string name = table.Columns[i].ColumnName;
+                    throw new SqlCeException(new SqlCeError(25588, -2147467259,
+                        $"Column is not updatable. [ Name of column = {name} ]", [name, "", ""]));
+                }
+                continue;
+            }
             values[ordinal] = row.IsSetAsDefault(i) || row.GetValue(i) == null
                 ? Statement.DefaultValue(binding.Columns[ordinal]) : row.Stored(i);
         }
@@ -417,6 +432,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             for (int i = 0; i < FieldCount; i++)
             {
                 int ordinal = binding.Ordinals[i];
+                if (ordinal < 0) continue;
                 if ((heap.Columns[ordinal].Identity != null || heap.Columns[ordinal].SystemColumn) &&
                     !Equals(edit!.Stored(i), values[ordinal]))
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);

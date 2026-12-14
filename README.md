@@ -114,6 +114,17 @@ Use named parameters such as `@id` or positional `?` markers in a single command
 
 GETDATE() supplies a statement-local timestamp for datetime inserts, updates and filters. Variable columns can declare a combined maximum above the row limit. The writer compresses Latin-1 NVARCHAR values and enforces the 8,060-byte budget on the stored row.
 
+Scalar projections support literals, nested functions and queries without FROM. For example, this query normalizes labels for display and filters on their trimmed length.
+
+```sql
+SELECT Id, UPPER(LTRIM(RTRIM(Name))) AS Caption, DATALENGTH(Name) AS Bytes
+FROM Items
+WHERE LEN(LTRIM(Name)) BETWEEN 1 AND 20
+ORDER BY Caption
+```
+
+Other supported functions include LOWER, SUBSTRING, CHARINDEX, REPLACE, REPLICATE, GETDATE and NEWID. SQL CE uses the single-argument ISNULL(value) to test for null. Use COALESCE for a fallback of the same type. A writable single-table cursor can update projected base columns and recompute derived values. Directly changing a derived value fails with error 25588.
+
 Use an ordered query with a unique tie breaker to read a page. Bind `@skip` to a nonnegative integer and `@size` to a positive integer.
 
 ```sql

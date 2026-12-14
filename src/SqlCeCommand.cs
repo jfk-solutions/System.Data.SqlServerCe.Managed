@@ -167,6 +167,18 @@ internal sealed partial class Statement
         return names;
     }
 
+    object ParameterValue(string token)
+    {
+        if (command.Parameters.Count == 0)
+        {
+            var error = new SqlCeError(25950, -2147217904,
+                "A parameter is missing. [ Parameter ordinal = 1 ]", ["", "", ""]);
+            error.NumericErrorParameters[0] = 1;
+            throw new SqlCeException(error);
+        }
+        return (token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token]).Bind();
+    }
+
     object Value(Column column)
     {
         if (Take("NULL")) return DBNull.Value;
@@ -186,17 +198,7 @@ internal sealed partial class Statement
         }
         string token = Next();
         object value;
-        if (token[0] is '@' or '?')
-        {
-            if (command.Parameters.Count == 0)
-            {
-                var error = new SqlCeError(25950, -2147217904,
-                    "A parameter is missing. [ Parameter ordinal = 1 ]", ["", "", ""]);
-                error.NumericErrorParameters[0] = 1;
-                throw new SqlCeException(error);
-            }
-            value = (token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token]).Bind();
-        }
+        if (token[0] is '@' or '?') value = ParameterValue(token);
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
         else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
         else throw Syntax();

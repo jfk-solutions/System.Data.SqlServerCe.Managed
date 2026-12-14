@@ -34,7 +34,7 @@ public partial class SqlCeResultSet
                 rows = indices.Select(i => (Source: new SourceRow(slots.Id(i), heap.Rows[i]),
                         Values: heap.Decode(heap.Rows[i])))
                     .Where(row => !dynamicScan || binding.Scan == null || binding.Scan(row.Values))
-                    .Select(row => (row.Source, binding.Ordinals.Select(i => row.Values[i]).ToArray(), (byte[]?)null));
+                    .Select(row => (row.Source, binding.Project(row.Values), (byte[]?)null));
             var refreshed = rows.ToArray();
             var positions = new Dictionary<long, int>(refreshed.Length);
             for (int i = 0; i < refreshed.Length; i++) positions.Add(refreshed[i].Source.Id, i);
