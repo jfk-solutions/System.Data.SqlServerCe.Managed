@@ -1,0 +1,118 @@
+using System.Data;
+using System.Data.SqlServerCe;
+
+static class HeapReaderTests
+{
+    static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+    }
+
+    static void CheckNative(string fixture, string table, string options = "")
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        var original = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture));
+        File.WriteAllBytes(path, original);
+        try
+        {
+            using (var db = new SqlCeConnection("Data Source=" + path + options))
+            using (var q = db.CreateCommand())
+            {
+                db.Open();
+                q.CommandText = "SELECT Id FROM " + table;
+                var ids = new List<int>();
+                using (var reader = q.ExecuteReader())
+                    while (reader.Read()) ids.Add(reader.GetInt32(0));
+                Check(ids.Count > 0, "Empty native fixture.");
+                q.CommandText = "SELECT COUNT(*), MIN(Id), MAX(Id) FROM " + table;
+                using (var reader = q.ExecuteReader())
+                    Check(reader.Read() && reader.GetInt32(0) == ids.Count && reader.GetInt32(1) == ids.Min() &&
+                        reader.GetInt32(2) == ids.Max(), "Native aggregates.");
+                q.CommandText = "SELECT Id FROM " + table + " WHERE Id BETWEEN -10 AND 42";
+                using var range = q.ExecuteReader();
+                foreach (var id in ids.Where(id => id >= -10 && id <= 42))
+                    Check(range.Read() && range.GetInt32(0) == id, "Range order.");
+                Check(!range.Read(), "Unexpected range row.");
+            }
+            Check(original.AsSpan().SequenceEqual(File.ReadAllBytes(path)), fixture + " changed after reading.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    internal static void Run()
+    {
+        CheckNative("Indexed.sdf", "T");
+        CheckNative("Chained.sdf", "Items");
+        CheckNative("Protected.sdf", "Items", ";Password=RoundTrip123");
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path;
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Payload nvarchar(600), B varbinary(8))";
+            q.ExecuteNonQuery();
+            q.CommandText = "SELECT Id FROM Entries";
+            using (var empty = q.ExecuteReader())
+                Check(!empty.HasRows && !empty.Read(), "Empty scan.");
+            const int count = 1000;
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.CommandText = "INSERT INTO Entries VALUES(@i,@p,@b)";
+                var id = q.Parameters.AddWithValue("@i", 0);
+                var payload = q.Parameters.AddWithValue("@p", new string('界', 500));
+                var bytes = q.Parameters.AddWithValue("@b", new byte[4]);
+                for (int i = 0; i < count; i++)
+                {
+                    id.Value = i;
+                    bytes.Value = BitConverter.GetBytes(i);
+                    if (i == count - 1) payload.Value = DBNull.Value;
+                    q.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            q.Transaction = null;
+            q.Parameters.Clear();
+            q.CommandText = "SELECT Id AS K FROM Entries";
+            using (var first = q.ExecuteReader(CommandBehavior.SingleRow | CommandBehavior.KeyInfo))
+            {
+                Check(first.HasRows && first.GetName(0) == "K" && (bool)first.GetSchemaTable().Rows[0]["IsKey"],
+                    "Projected key metadata.");
+                Check(first.Read() && (int)first["K"] == first.GetInt32(0) && !first.Read(), "SingleRow scan.");
+            }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            int seen = 0;
+            using (var ids = q.ExecuteReader())
+                while (ids.Read()) seen += ids.GetInt32(0);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Check(seen == count * (count - 1) / 2 && allocated < 256 * 1024, "Projection allocated " + allocated);
+
+            q.CommandText = "SELECT Payload, B, Id FROM Entries";
+            using var reader = q.ExecuteReader(CommandBehavior.SequentialAccess);
+            using (var change = new SqlCeCommand("DELETE FROM Entries WHERE Id=500", db))
+                Check(change.ExecuteNonQuery() == 1, "Delete while reading.");
+            var keys = new HashSet<int>();
+            var buffer = new byte[4];
+            var values = new object[3];
+            while (reader.Read())
+            {
+                Check(reader.GetValues(values) == 3 && reader.GetBytes(1, 0, buffer, 0, 4) == 4, "Partial read.");
+                int key = reader.GetInt32(2);
+                Check(keys.Add(key) && BitConverter.ToInt32(buffer) == key && (int)values[2] == key, "Reused row buffer.");
+                Check(key == count - 1 ? reader.IsDBNull(0) : reader.GetString(0).Length == 500, "Projected text.");
+            }
+            Check(keys.Count == count && !reader.Read() && !reader.NextResult(), "Snapshot changed during scan.");
+            reader.Close();
+            q.CommandText = "SELECT TOP (3) Id FROM Entries";
+            using var top = q.ExecuteReader(CommandBehavior.CloseConnection);
+            Check(top.Read() && top.Read() && top.Read() && !top.Read(), "TOP scan.");
+            top.Close();
+            Check(db.State == ConnectionState.Closed, "CloseConnection after scan.");
+        }
+        finally { File.Delete(path); }
+    }
+}

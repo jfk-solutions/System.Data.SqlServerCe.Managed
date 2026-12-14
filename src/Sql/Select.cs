@@ -62,7 +62,7 @@ internal sealed partial class Statement
 
     sealed class RefreshQueryException : Exception { }
 
-    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool aggregate = false)
+    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false)
     {
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet);
         string table = Identifier();
@@ -77,7 +77,7 @@ internal sealed partial class Statement
         string alias = Alias() ?? table;
         // Wait for binding before loading records. A point lookup or a scalar
         // aggregate may need only the table root and one path through an index.
-        bool deferred = deferFilter && (aggregate || position < tokens.Count && Same(tokens[position], "WHERE"));
+        bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
         IEnumerable<Row> Scan()
         {
@@ -225,9 +225,9 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool aggregate)
+    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool deferScan)
     {
-        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, aggregate);
+        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan);
         while (true)
         {
             bool comma = Take(",");
@@ -523,8 +523,11 @@ internal sealed partial class Statement
         // projections still establish a group, including on an empty input.
         if (query?.Existence == true && !aggregated) projection.Clear();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
+        bool standalone = !forResultSet && query == null && !insertSource;
+        bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
+            derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null);
         var source = Take("FROM")
-            ? From(db, depth, schemaOnly, forResultSet, !forResultSet && query == null && !insertSource, aggregated)
+            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
@@ -711,6 +714,12 @@ internal sealed partial class Statement
             }
             result.ExtendedProperties["IndexReader"] = new Sdf.IndexReader(db, indexed, indexCursor,
                 behavior.HasFlag(CommandBehavior.SingleRow), command.EffectiveTransaction);
+            return result;
+        }
+        if (stream && !ordered && predicate == null && source.Heap is { IndexOwner: not null } scan)
+        {
+            if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
+            result.ExtendedProperties["HeapReader"] = new Sdf.HeapReader(db, scan, indices.ToArray(), limit);
             return result;
         }
         var readers = indices.Select(Reader).ToArray();

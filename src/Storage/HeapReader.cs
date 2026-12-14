@@ -1,0 +1,51 @@
+using static System.Buffers.Binary.BinaryPrimitives;
+
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Sdf
+{
+    // A forward reader holds its committed snapshot. Writers publish a new image,
+    // so the current page and the remaining slot directory stay valid.
+    internal sealed class HeapReader(Sdf db, Heap heap, int[] projection, int limit) : IDisposable
+    {
+        readonly IEnumerator<byte[]> leaves = db.pages.Leaves(heap.IndexOwner!.Value, readOnly: true).GetEnumerator();
+        readonly object[] values = new object[projection.Length];
+        internal bool HasRows { get; } = limit > 0 && db.RowCount(heap) > 0;
+        int remaining = limit;
+        int slot, count;
+
+        internal object[]? Read()
+        {
+            if (remaining <= 0) return null;
+            while (true)
+            {
+                if (slot == count)
+                {
+                    if (!leaves.MoveNext()) return null;
+                    count = SlotCount(leaves.Current);
+                    slot = 0;
+                    if (count == 0) continue;
+                }
+                var page = leaves.Current;
+                int index = slot++;
+                int entry = Int(page, Size - 4 * (index + 1));
+                int flags = entry >>> 24;
+                if ((flags & 1) != 0 || flags == 0) continue;
+                if (flags != 2) throw new NotSupportedException("Unsupported record flags.");
+                int start = 24 + (entry & 4095), length = (entry >> 12) & 4095;
+                if (length < 4 || start + length > Size - count * 4)
+                    throw new InvalidDataException("Invalid record bounds.");
+                ReadOnlySpan<byte> row = page.AsSpan(start, length);
+                if (ReadInt32LittleEndian(row) != 0)
+                    row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
+                if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)
+                    row = heap.ExpandOlderRow(row.ToArray());
+                heap.Project(row, projection, values);
+                remaining--;
+                return values;
+            }
+        }
+
+        public void Dispose() => leaves.Dispose();
+    }
+}

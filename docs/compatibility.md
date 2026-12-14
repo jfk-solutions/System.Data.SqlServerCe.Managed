@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Simple forward SELECT readers over a committed base table decode projected columns directly from the current page. They retain the committed snapshot while later writers publish changes. TOP, SingleRow, KeyInfo and partial binary reads are covered. Predicates, ordered queries, computations, explicit transactions and updatable result sets can still materialize rows. A malformed record can now fail on Read instead of ExecuteReader. Opening a database still loads its file image.
+
+Tests compare all bytes of three native files before opening and after closing. These cover an integer primary key, records spanning pages and an encrypted file. The tests compare the results of range queries and aggregates against the streamed keys. They exercise reads only. Physical comparisons for writes have separate coverage and exclusions.
+
 A SELECT can narrow a heap scan using an integer or GUID at the start of an index. Eligible predicates start with a comparison to a constant or parameter, two adjacent bounds on the same column, or BETWEEN. The reader locates the range in the index, returns candidate records in heap order and checks the full predicate. A disjunction outside the bounds, pending inserts or a wide range can cause a scan. UPDATE and DELETE still require a unique equality predicate for point writes.
 
 Unfiltered scalar aggregates can use a table's row count for COUNT(*) and COUNT of a required column. MIN and MAX can follow the first or last index path when the leading field is an integer, money, datetime or uniqueidentifier. A pending insert batch uses its current in-memory rows. A null boundary, a computed argument or an unsupported aggregate in the same group can require a scan. These shortcuts do not validate unrelated records. Use SqlCeEngine.Verify for integrity checks.

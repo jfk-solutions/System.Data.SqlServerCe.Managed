@@ -194,7 +194,7 @@ public sealed class SqlCeCommand : DbCommand
         var connection = ExecutionConnection;
         lock (connection.TransactionGate)
         {
-            var (result, affected) = new Statement(this).Run(behavior);
+            var (result, affected) = new Statement(this, forwardReader: true).Run(behavior);
             var reader = new SqlCeDataReader(result, affected,
                 behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
             reader.Attach(connection, this);
@@ -213,8 +213,10 @@ internal sealed partial class Statement
     int position, parameterIndex;
     DateTime? timestamp;
 
-    internal Statement(SqlCeCommand command)
+    readonly bool forwardReader;
+    internal Statement(SqlCeCommand command, bool forwardReader = false)
     {
+        this.forwardReader = forwardReader;
         this.command = command;
         tokens = command.Tokens();
     }

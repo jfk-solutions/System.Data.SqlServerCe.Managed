@@ -182,17 +182,17 @@ internal sealed class Heap
         return i >= 0 ? i : throw new IndexOutOfRangeException(name);
     }
 
-    ReadOnlySpan<byte> VariableData(byte[] row, Column c, out bool compressed)
+    ReadOnlySpan<byte> VariableData(ReadOnlySpan<byte> row, Column c, out bool compressed)
     {
         if (row.Length < payload) throw new InvalidDataException("Missing variable column directory.");
         int offset = directory + c.Position * 2;
-        int entry = ReadUInt16LittleEndian(row.AsSpan(offset));
+        int entry = ReadUInt16LittleEndian(row.Slice(offset));
         int start = payload + (entry & 32767);
         int end = offset + 2 == payload ? row.Length :
-            payload + (ReadUInt16LittleEndian(row.AsSpan(offset + 2)) & 32767);
+            payload + (ReadUInt16LittleEndian(row.Slice(offset + 2)) & 32767);
         if (start > end || end > row.Length) throw new InvalidDataException("Invalid variable column bounds.");
         compressed = entry >= 32768;
-        return row.AsSpan(start, end - start);
+        return row.Slice(start, end - start);
     }
 
     internal HashSet<int> ReferencedPages()
@@ -205,9 +205,9 @@ internal sealed class Heap
         return ids;
     }
 
-    void CheckLayout(byte[] row)
+    void CheckLayout(ReadOnlySpan<byte> row)
     {
-        if (row.Length < directory || ReadInt32LittleEndian(row.AsSpan(4)) != Columns.Length)
+        if (row.Length < directory || ReadInt32LittleEndian(row.Slice(4)) != Columns.Length)
             throw new InvalidDataException("Unexpected row layout.");
     }
 
@@ -217,16 +217,22 @@ internal sealed class Heap
         return ReadColumn(row, ordinal);
     }
 
-    object ReadColumn(byte[] row, int i)
+    object ReadColumn(ReadOnlySpan<byte> row, int i)
     {
         var c = Columns[i];
         if ((row[8 + i / 8] & (1 << (i % 8))) != 0) return DBNull.Value;
         if (c.Bit) return (row[bitStart + c.Position / 8] & (1 << (c.Position % 8))) != 0;
-        if (!c.Variable) return c.Decode(row.AsSpan(fixedStart + c.Position, c.Size), false);
+        if (!c.Variable) return c.Decode(row.Slice(fixedStart + c.Position, c.Size), false);
         var data = VariableData(row, c, out bool compressed);
         if (!c.Long) return c.Decode(data, compressed);
         byte[] bytes = LongValues!.Read(data);
         return c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
+    }
+
+    internal void Project(ReadOnlySpan<byte> row, int[] projection, object[] values)
+    {
+        CheckLayout(row);
+        for (int i = 0; i < projection.Length; i++) values[i] = ReadColumn(row, projection[i]);
     }
 
     internal object[] Decode(byte[] row)

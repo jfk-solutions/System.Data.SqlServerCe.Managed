@@ -33,10 +33,13 @@ public class SqlCeDataReader : DbDataReader
     }
 
     Sdf.IndexReader? stream;
+    Sdf.HeapReader? scan;
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
     {
         this.table = table;
+        scan = table.ExtendedProperties["HeapReader"] as Sdf.HeapReader;
+        if (scan != null) table.ExtendedProperties.Remove("HeapReader");
         stream = table.ExtendedProperties["IndexReader"] as Sdf.IndexReader;
         if (stream != null) table.ExtendedProperties.Remove("IndexReader");
         reader = table.CreateDataReader();
@@ -50,13 +53,31 @@ public class SqlCeDataReader : DbDataReader
     public override int RecordsAffected { get; }
     public override int Depth => reader.Depth;
     public override int FieldCount => reader.FieldCount;
-    public override bool HasRows => stream?.HasRows ?? reader.HasRows;
+    public override bool HasRows => scan?.HasRows ?? stream?.HasRows ?? reader.HasRows;
     public override bool IsClosed => reader.IsClosed;
-    DataTableReader Current => stream?.Deleted == true
-        ? throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]))
-        : reader;
-    public override object this[int ordinal] => Current[ordinal];
-    public override object this[string name] => Current[name];
+    object[]? streamed;
+    bool buffered;
+    DataTableReader Current
+    {
+        get
+        {
+            if (stream?.Deleted == true)
+                throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]));
+            // Keep DataTableReader's buffer and offset semantics for partial
+            // reads. Scalar getters can consume the projected row directly.
+            if (streamed != null && !buffered)
+            {
+                if (table.Rows.Count == 0) table.Rows.Add(streamed);
+                else table.Rows[0].ItemArray = streamed;
+                if (!streamPositioned) streamPositioned = reader.Read();
+                buffered = true;
+            }
+            return reader;
+        }
+    }
+
+    public override object this[int ordinal] => GetValue(ordinal);
+    public override object this[string name] => streamed == null ? Current[name] : streamed[GetOrdinal(name)];
     bool streamPositioned;
     int pendingSeek = -1;
     public bool Seek(DbSeekOptions options, params object[] index)
@@ -96,6 +117,7 @@ public class SqlCeDataReader : DbDataReader
         reader.Close();
         reader = table.CreateDataReader();
         pendingSeek = -1;
+        streamed = null;
         streamPositioned = false;
         OnReset();
     }
@@ -108,24 +130,23 @@ public class SqlCeDataReader : DbDataReader
     public override bool Read()
     {
         BeforeMove();
-        if (stream != null)
+        if (scan != null || stream != null)
         {
-            object[]? values;
-            lock (stream.Gate)
+            buffered = false;
+            streamed = null;
+            if (scan != null) streamed = scan.Read();
+            else
             {
-                stream = stream.Refresh(seeking: false);
-                values = stream.Read();
+                lock (stream!.Gate)
+                {
+                    stream = stream.Refresh(seeking: false);
+                    streamed = stream.Read();
+                }
+                if (stream.Deleted) return true;
             }
-            if (stream.Deleted) return true;
-            if (values == null)
-            {
-                reader.Read();
-                return false;
-            }
-            if (table.Rows.Count == 0) table.Rows.Add(values);
-            else table.Rows[0].ItemArray = values;
-            if (!streamPositioned) streamPositioned = reader.Read();
-            return streamPositioned;
+            if (streamed != null) return true;
+            reader.Read();
+            return false;
         }
         if (pendingSeek < 0) RefreshRows(1);
         return Advance();
@@ -145,6 +166,9 @@ public class SqlCeDataReader : DbDataReader
     public override bool NextResult()
     {
         BeforeMove();
+        streamed = null;
+        scan?.Dispose();
+        scan = null;
         stream = null;
         return reader.NextResult();
     }
@@ -160,6 +184,9 @@ public class SqlCeDataReader : DbDataReader
     // through CommandBehavior.CloseConnection while tearing down its cursors.
     internal void CloseFromConnection()
     {
+        streamed = null;
+        scan?.Dispose();
+        scan = null;
         stream = null;
         reader.Close();
         session?.Cursors.Remove(this);
@@ -246,26 +273,33 @@ public class SqlCeDataReader : DbDataReader
     public virtual SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])GetValue(ordinal));
 
     public override int GetOrdinal(string name) => reader.GetOrdinal(name);
-    public override int GetValues(object[] values) => Current.GetValues(values);
+    public override int GetValues(object[] values)
+    {
+        if (streamed == null) return Current.GetValues(values);
+        ArgumentNullException.ThrowIfNull(values);
+        int count = Math.Min(values.Length, streamed.Length);
+        Array.Copy(streamed, values, count);
+        return count;
+    }
     public override long GetBytes(int ordinal, long offset, byte[]? buffer, int index, int length) =>
         Current.GetBytes(ordinal, offset, buffer, index, length);
     public override long GetChars(int ordinal, long offset, char[]? buffer, int index, int length) =>
         Current.GetChars(ordinal, offset, buffer, index, length);
-    public override bool IsDBNull(int ordinal) => Current.IsDBNull(ordinal);
-    public override object GetValue(int ordinal) => Current.GetValue(ordinal);
+    public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
+    public override object GetValue(int ordinal) => streamed?[ordinal] ?? Current.GetValue(ordinal);
     public override string GetName(int ordinal) => reader.GetName(ordinal);
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
     public override string GetDataTypeName(int ordinal) => Metadata(ordinal).Code.ToString();
-    public override bool GetBoolean(int ordinal) => Current.GetBoolean(ordinal);
-    public override byte GetByte(int ordinal) => Current.GetByte(ordinal);
-    public override char GetChar(int ordinal) => Current.GetChar(ordinal);
-    public override DateTime GetDateTime(int ordinal) => Current.GetDateTime(ordinal);
-    public override decimal GetDecimal(int ordinal) => Current.GetDecimal(ordinal);
-    public override double GetDouble(int ordinal) => Current.GetDouble(ordinal);
-    public override float GetFloat(int ordinal) => Current.GetFloat(ordinal);
-    public override Guid GetGuid(int ordinal) => Current.GetGuid(ordinal);
-    public override short GetInt16(int ordinal) => Current.GetInt16(ordinal);
-    public override int GetInt32(int ordinal) => Current.GetInt32(ordinal);
-    public override long GetInt64(int ordinal) => Current.GetInt64(ordinal);
-    public override string GetString(int ordinal) => Current.GetString(ordinal);
+    public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)streamed[ordinal];
+    public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)streamed[ordinal];
+    public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)streamed[ordinal];
+    public override DateTime GetDateTime(int ordinal) => streamed == null ? Current.GetDateTime(ordinal) : (DateTime)streamed[ordinal];
+    public override decimal GetDecimal(int ordinal) => streamed == null ? Current.GetDecimal(ordinal) : (decimal)streamed[ordinal];
+    public override double GetDouble(int ordinal) => streamed == null ? Current.GetDouble(ordinal) : (double)streamed[ordinal];
+    public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)streamed[ordinal];
+    public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)streamed[ordinal];
+    public override short GetInt16(int ordinal) => streamed == null ? Current.GetInt16(ordinal) : (short)streamed[ordinal];
+    public override int GetInt32(int ordinal) => streamed == null ? Current.GetInt32(ordinal) : (int)streamed[ordinal];
+    public override long GetInt64(int ordinal) => streamed == null ? Current.GetInt64(ordinal) : (long)streamed[ordinal];
+    public override string GetString(int ordinal) => streamed == null ? Current.GetString(ordinal) : (string)streamed[ordinal];
 }
