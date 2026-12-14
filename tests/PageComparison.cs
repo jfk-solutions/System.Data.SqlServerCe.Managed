@@ -176,7 +176,9 @@ internal static class PageComparison
             ComparePhysical(expected, actual, operation.ToString());
             CheckChanges(before, actual, operation switch
             {
-                MapOperation.Middle => 1,
+                MapOperation.Middle or MapOperation.BelowLimit => 1,
+                MapOperation.AtLimit => 2,
+                MapOperation.SplitDelete => 5,
                 MapOperation.Append or MapOperation.Delete => 4,
                 _ => 3
             });
@@ -201,10 +203,15 @@ internal static class PageComparison
         int count = MapParityTests.Rows + (operation == MapOperation.Append ? 1 : 0);
         for (int id = 1; id <= count; id++)
         {
+            if (id == 6300 && operation == MapOperation.SplitDelete) continue;
             if (id == 6299 && operation == MapOperation.Delete) continue;
             string label = id switch
             {
                 4 when multiple => new string('\u754e', 980),
+                3399 when operation == MapOperation.BelowLimit => new string('\u754e', 949),
+                3399 when operation == MapOperation.AtLimit => new string('\u754e', 948),
+                3400 when operation == MapOperation.TailShrink => new string('\u754e', 850),
+                3400 when operation == MapOperation.Collapse => "abc",
                 3399 when multiple || operation == MapOperation.Middle => new string('\u754f', 980),
                 6299 when multiple => new string(operation == MapOperation.Revisit ? '\u7550' : '\u754d', 980),
                 6401 => "new",

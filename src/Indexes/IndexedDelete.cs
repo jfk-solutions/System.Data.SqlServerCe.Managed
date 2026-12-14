@@ -49,8 +49,8 @@ internal sealed partial class Sdf
         long revision = ReadInt64LittleEndian(root.AsSpan(8));
         foreach (var change in changes) change();
         RememberPoint(page);
-        if (fragments != null) foreach (var change in fragments) change();
         if (revision == ReadInt64LittleEndian(root.AsSpan(8))) RememberPoint(root);
+        if (fragments != null) foreach (var change in fragments) change();
         Store(root);
         string name = heap.Name!;
         slots = slots.SetItem(name, Bookmarks(name).Without(rows, [ordinal]));
@@ -59,17 +59,18 @@ internal sealed partial class Sdf
 
     // CE keeps candidate heap pages in ascending logical ID order.
     // Repeated deletes on a listed page leave the directory unchanged.
-    static void RememberFreeSpace(byte[] root, int id)
+    static bool RememberFreeSpace(byte[] root, int id)
     {
         int count = Int(root, 112);
-        if ((uint)count >= 32) return;
+        if ((uint)count >= 32) return false;
         int at = 0;
         while (at < count && Address(root, 39 + at) < id) at++;
-        if (at < count && Address(root, 39 + at) == id) return;
+        if (at < count && Address(root, 39 + at) == id) return false;
         for (int i = count; i > at; i--) SetAddress(root, 39 + i, Address(root, 38 + i));
         SetAddress(root, 39 + at, id);
         WriteInt32LittleEndian(root.AsSpan(112), count + 1);
         AdvancePage(root);
+        return true;
     }
 
     bool PlanIndexDelete(byte[] root, TableIndex ix, int pointer, byte[] key, List<Action> changes)

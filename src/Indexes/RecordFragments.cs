@@ -4,6 +4,18 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
+    // CE lists a previously full page after a shrink accumulates 64 free
+    // bytes. Multiple fragments can register pages in the same statement.
+    void RegisterFreedSpace(byte[] root, byte[] page)
+    {
+        int free = Size - 24 - 4 * SlotCount(page) - (Int(page, 20) >>> 12) + (Int(page, 16) >>> 20);
+        if (free < 64 || !RememberFreeSpace(root, Int(page, 4) & Mask)) return;
+        SavePreviousCounts(root);
+        int rootId = Int(root, 4) & Mask;
+        if (pointOrder.IndexOf(rootId, 0, statementPages) < 0) RememberPoint(root);
+        Store(root);
+    }
+
     void ReleaseSlot(byte[] page, int index, int length)
     {
         int count = SlotCount(page);
@@ -62,6 +74,7 @@ internal sealed partial class Sdf
                 {
                     ReleaseSlot(page, slot & 4095, length);
                     RememberPoint(page);
+                    RegisterFreedSpace(root, page);
                 });
             }
             head = false;

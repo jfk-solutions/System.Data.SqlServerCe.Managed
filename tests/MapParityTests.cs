@@ -7,7 +7,7 @@ public static class MapParityTests
 {
     public const int Rows = 6400;
     public static readonly string Original = new string('\u754c', 980);
-    public enum Operation { Middle, Reverse, Deferred, Revisit, Delete, Append }
+    public enum Operation { Middle, Reverse, Deferred, Revisit, Delete, Append, BelowLimit, AtLimit, TailShrink, Collapse, SplitDelete }
 
     public static string Connection(string path, bool encrypted)
     {
@@ -56,7 +56,18 @@ public static class MapParityTests
             using (var tx = db.BeginTransaction())
             using (var q = new SqlCeCommand("", db, tx))
             {
-                if (operation == Operation.Delete) q.CommandText = "DELETE FROM Entries WHERE Id=6299";
+                if (operation == Operation.BelowLimit || operation == Operation.AtLimit)
+                {
+                    q.CommandText = "UPDATE Entries SET Label='" + new string('\u754d', 965) + "' WHERE Id=3399";
+                    if (q.ExecuteNonQuery() != 1) throw new Exception("Missing first shrink.");
+                    int width = operation == Operation.AtLimit ? 948 : 949;
+                    q.CommandText = "UPDATE Entries SET Label='" + new string('\u754e', width) + "' WHERE Id=3399";
+                }
+                else if (operation == Operation.TailShrink)
+                    q.CommandText = "UPDATE Entries SET Label='" + new string('\u754e', 850) + "' WHERE Id=3400";
+                else if (operation == Operation.Collapse) q.CommandText = "UPDATE Entries SET Label='abc' WHERE Id=3400";
+                else if (operation == Operation.SplitDelete) q.CommandText = "DELETE FROM Entries WHERE Id=6300";
+                else if (operation == Operation.Delete) q.CommandText = "DELETE FROM Entries WHERE Id=6299";
                 else if (operation == Operation.Append) q.CommandText = "INSERT INTO Entries VALUES (6401,'new')";
                 else
                 {

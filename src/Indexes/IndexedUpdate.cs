@@ -125,6 +125,10 @@ internal sealed partial class Sdf
         RememberPoint(page);
         AdvancePage(page);
         Store(page);
+        // Pages already above the threshold keep their prior directory
+        // membership even if they were absent from the free-space list.
+        if (length < oldLength && limit - used + released - (oldLength - length) < 64)
+            RegisterFreedSpace(root, page);
         if (allowSplit && continuation != 0)
         {
             RememberPoint(root);
