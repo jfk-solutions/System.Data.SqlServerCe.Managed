@@ -12,6 +12,7 @@ static class BatchKeyTests
             engine.CreateDatabase();
             using var db = new SqlCeConnection(cs);
             db.Open();
+            IntegerRanges(db);
             using var cmd = db.CreateCommand();
             cmd.CommandText = "CREATE TABLE Nodes(Id int PRIMARY KEY, Code int UNIQUE, Parent int, " +
                 "Label nvarchar(32), CONSTRAINT FK_Node FOREIGN KEY(Parent) REFERENCES Nodes(Id))";
@@ -60,5 +61,54 @@ static class BatchKeyTests
             if (rows.Read()) throw new Exception("Failed statement persisted.");
         }
         finally { File.Delete(path); }
+    }
+
+    static void IntegerRanges(SqlCeConnection db)
+    {
+        using var q = db.CreateCommand();
+        q.CommandText = "CREATE TABLE Ranges(Id bigint PRIMARY KEY, Parent bigint, " +
+            "CONSTRAINT FK_Ranges FOREIGN KEY(Parent) REFERENCES Ranges(Id))";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE TABLE Links(Id int PRIMARY KEY, Target bigint, " +
+            "CONSTRAINT FK_Links FOREIGN KEY(Target) REFERENCES Ranges(Id))";
+        q.ExecuteNonQuery();
+        using var tx = db.BeginTransaction();
+        q.Transaction = tx;
+        var id = q.Parameters.AddWithValue("@id", 0L);
+        var parent = q.Parameters.AddWithValue("@parent", 0L);
+        void Insert(long key, long target, int error = 0)
+        {
+            id.Value = key;
+            parent.Value = target;
+            try
+            {
+                if (q.ExecuteNonQuery() != 1 || error != 0) throw new Exception("Unexpected range insert.");
+            }
+            catch (SqlCeException e) when (error != 0 && e.NativeError == error) { }
+        }
+        q.CommandText = "INSERT INTO Ranges VALUES(@id,@parent)";
+        Insert(0, 0);
+        Insert(-1, 0);
+        Insert(1, -1);
+        Insert(0, 0, 25016);
+        Insert(3, 2, 25026);
+        Insert(3, 3);
+        Insert(3, 3, 25016);
+        Insert(long.MinValue, 3);
+        Insert(long.MaxValue, long.MinValue);
+        Insert(long.MaxValue, 0, 25016);
+        Insert(2, 1);
+        q.CommandText = "INSERT INTO Links VALUES(@id,@parent)";
+        Insert(1, 4, 25026);
+        Insert(1, long.MaxValue);
+        Insert(2, -1);
+        Insert(1, 0, 25016);
+        tx.Commit(CommitMode.Immediate);
+        using var next = db.BeginTransaction();
+        q.Transaction = next;
+        q.CommandText = "INSERT INTO Ranges VALUES(@id,@parent)";
+        Insert(2, 1, 25016);
+        Insert(4, long.MinValue);
+        next.Rollback();
     }
 }

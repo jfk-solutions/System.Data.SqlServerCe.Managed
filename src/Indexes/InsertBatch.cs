@@ -21,10 +21,35 @@ internal sealed partial class Sdf
         }
     }
 
+    // Integer equality is independent of index direction. Keep the first
+    // dense run inline. Once a gap appears the interval stays frozen, so
+    // duplicate checks never need to migrate or rescan earlier keys.
+    sealed class IntegerKeys(int ordinal)
+    {
+        internal readonly int Ordinal = ordinal;
+        long first = 1, last;
+        HashSet<long>? sparse;
+
+        internal bool Contains(long key) =>
+            key >= first && key <= last || sparse?.Contains(key) == true;
+
+        internal bool Add(long key)
+        {
+            if (first > last) first = last = key;
+            else if (key >= first && key <= last) return false;
+            else if (sparse != null) return sparse.Add(key);
+            else if (last != long.MaxValue && key == last + 1) last = key;
+            else if (first != long.MinValue && key == first - 1) first = key;
+            else sparse = [key];
+            return true;
+        }
+    }
+
     sealed class InsertBatch
     {
         internal readonly Heap Heap;
         internal readonly int OriginalCount;
+        internal readonly IntegerKeys? Integers;
         internal readonly Dictionary<string, HashSet<byte[]>> Keys = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, byte[]> Pending = new(StringComparer.OrdinalIgnoreCase);
         internal readonly List<Reference> References = [];
@@ -43,6 +68,13 @@ internal sealed partial class Sdf
         {
             Heap = heap;
             OriginalCount = heap.Rows.Count;
+            if (heap.Indexes is [{ Unique: true, Parts: [var part] }] &&
+                heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt })
+            {
+                Integers = new(part.Ordinal);
+                foreach (var row in heap.Rows) Integers.Add(heap.IntegerKey(row, part.Ordinal));
+                return;
+            }
             var unique = heap.Indexes.Where(ix => ix.Unique).ToArray();
             foreach (var ix in unique)
                 Keys.Add(ix.Name, new(OriginalCount, KeyBytes.Instance));
@@ -93,16 +125,23 @@ internal sealed partial class Sdf
     internal void StageInsert(Heap heap, byte[] row, object[]? values = null)
     {
         var batch = batches[heap.Name!];
-        values ??= batch.ReadKeys(row);
-        // A single index with no foreign keys has no later constraint
-        // that could reject the row. Check and reserve in a single lookup.
-        if (heap.Indexes is [{ Unique: true } ix] && batch.References.Count == 0)
+        if (batch.Integers is { } integers)
         {
-            if (!batch.Keys[ix.Name].Add(IndexBytes(ix, heap.Columns, values)))
+            long key = heap.IntegerKey(row, integers.Ordinal);
+            if (batch.References.Count != 0)
+            {
+                if (integers.Contains(key)) throw SqlCeException.Duplicate(heap.Name!, heap.Indexes[0].Name);
+                CheckInsertReferences(batch, heap, values ?? batch.ReadKeys(row), key);
+            }
+            if (!integers.Add(key)) throw SqlCeException.Duplicate(heap.Name!, heap.Indexes[0].Name);
+        }
+        else if (heap.Indexes is [{ Unique: true } ix] && batch.References.Count == 0)
+        {
+            if (!batch.Keys[ix.Name].Add(IndexBytes(ix, heap.Columns, values ?? batch.ReadKeys(row))))
                 throw SqlCeException.Duplicate(ix.Table, ix.Name);
         }
         else if (heap.Indexes.Length != 0 || batch.References.Count != 0)
-            CheckInsertKeys(batch, heap, values);
+            CheckInsertKeys(batch, heap, values ?? batch.ReadKeys(row));
         heap.Rows.Add(row);
         Revision = new object();
         batch.Dirty = true;
@@ -119,17 +158,28 @@ internal sealed partial class Sdf
             if (batch.Keys[ix.Name].Contains(key)) throw SqlCeException.Duplicate(ix.Table, ix.Name);
             keys.Add(ix.Name, key);
         }
+        CheckInsertReferences(batch, heap, values, null);
+        // Failed statements must not reserve unique keys.
+        foreach (var pair in keys) batch.Keys[pair.Key].Add(pair.Value);
+    }
+
+    static void CheckInsertReferences(InsertBatch batch, Heap heap, object[] values, long? pendingInteger)
+    {
         foreach (var fk in batch.References)
         {
             if (fk.Columns.Any(i => values[i] is DBNull)) continue;
+            if (fk.Parent.Integers is { } integers)
+            {
+                long parent = Convert.ToInt64(values[fk.Columns[0]]);
+                if (!integers.Contains(parent) && !(fk.Parent == batch && pendingInteger == parent))
+                    throw ReferenceError(fk.Name, false);
+                continue;
+            }
             var key = IndexBytes(fk.Index, heap.Columns, values, fk.Columns);
             if (!fk.Parent.Keys[fk.Index.Name].Contains(key) &&
-                !(fk.Parent == batch && keys[fk.Index.Name].AsSpan().SequenceEqual(key)))
+                !(fk.Parent == batch && batch.Pending[fk.Index.Name].AsSpan().SequenceEqual(key)))
                 throw ReferenceError(fk.Name, false);
         }
-
-        // Failed statements must not reserve unique keys.
-        foreach (var pair in keys) batch.Keys[pair.Key].Add(pair.Value);
     }
 
     internal void FlushInserts()

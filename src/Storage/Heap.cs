@@ -220,6 +220,16 @@ internal sealed class Heap
             throw new InvalidDataException("Unexpected row layout.");
     }
 
+    internal long IntegerKey(byte[] row, int ordinal)
+    {
+        CheckLayout(row);
+        if ((row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
+            throw new InvalidDataException("Null in a required integer key.");
+        var column = Columns[ordinal];
+        var bytes = row.AsSpan(fixedStart + column.Position, column.Size);
+        return column.Code == CeType.Int ? ReadInt32LittleEndian(bytes) : ReadInt64LittleEndian(bytes);
+    }
+
     internal object DecodeColumn(byte[] row, int ordinal)
     {
         CheckLayout(row);
