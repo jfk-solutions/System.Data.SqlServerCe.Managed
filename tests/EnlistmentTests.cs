@@ -86,7 +86,11 @@ static class EnlistmentTests
                 db.EnlistTransaction(explicitTx);
                 insert.ExecuteNonQuery();
                 Check(Count() == 3, "Explicit enlistment committed early.");
+                using var pendingQuery = new SqlCeCommand("SELECT * FROM Entries", db);
+                using var pendingReader = pendingQuery.ExecuteReader();
+                Check(pendingReader.Read(), "Missing row before coordinator rollback.");
                 await Task.Run(explicitTx.Rollback);
+                Check(pendingReader.IsClosed, "Coordinator rollback retained a reader on another thread.");
             }
             Check(Count() == 3, "Explicit rollback failed.");
             using (var local = db.BeginTransaction())

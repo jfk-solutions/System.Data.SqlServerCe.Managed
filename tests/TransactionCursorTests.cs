@@ -69,6 +69,80 @@ public static class TransactionCursorTests
         }
     }
 
+    static void CheckEnlistment(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT * FROM Sample", db))
+        using (var scope = new System.Transactions.CommittableTransaction())
+        {
+            using (var prior = q.ExecuteReader())
+            {
+                try { db.EnlistTransaction(scope); throw new Exception("Enlisted over a pending cursor."); }
+                catch (InvalidOperationException) { }
+                Check(!prior.IsClosed && prior.Read(), "Rejected enlistment damaged the previous reader.");
+            }
+            db.EnlistTransaction(scope);
+            using (var reader = q.ExecuteReader())
+            {
+                scope.Rollback();
+                Check(reader.IsClosed && db.State == ConnectionState.Open, "Explicit enlistment retained a cursor.");
+            }
+        }
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand("SELECT * FROM Sample", db))
+        {
+            using (var r = q.ExecuteReader())
+            {
+                q.Transaction = null;
+                try { q.Transaction = tx; throw new Exception("Moved active reader into transaction."); }
+                catch (InvalidOperationException) { }
+                Check(q.Transaction == null && r.Read(), "Failed transaction change moved the cursor.");
+            }
+            q.Transaction = tx;
+            using (var r = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+            {
+                q.Transaction = tx;
+                try { q.Transaction = null; throw new Exception("Detached active result set."); }
+                catch (InvalidOperationException) { }
+                Check(q.Transaction == tx && r.Read(), "Failed transaction change detached the result set.");
+            }
+            tx.Rollback();
+        }
+    }
+
+    static void CheckScopes(SqlCeConnection db, int expected)
+    {
+        foreach (bool complete in new[] { false, true })
+        foreach (bool close in new[] { false, true })
+        {
+            db.Close();
+            using (var q = db.CreateCommand())
+            {
+                SqlCeDataReader reader;
+                SqlCeResultSet cursor;
+                using (var scope = new System.Transactions.TransactionScope())
+                {
+                    db.Open();
+                    q.CommandText = "UPDATE Sample SET Val=Val+1";
+                    q.ExecuteNonQuery();
+                    q.CommandText = "SELECT Val FROM Sample";
+                    reader = q.ExecuteReader(close ? CommandBehavior.CloseConnection : CommandBehavior.Default);
+                    cursor = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable);
+                    Check(reader.Read() && reader.GetInt32(0) == expected + 1 && cursor.Read(), "Missing scoped write.");
+                    if (complete) scope.Complete();
+                }
+                using (reader)
+                using (cursor)
+                {
+                    Check(reader.IsClosed && cursor.IsClosed, "Scope completion retained a cursor.");
+                    Check(db.State == (close ? ConnectionState.Closed : ConnectionState.Open), "Incorrect connection state.");
+                    if (close) db.Open();
+                    if (complete) expected++;
+                    Check(object.Equals(q.ExecuteScalar(), expected), "Incorrect scoped transaction outcome.");
+                }
+            }
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -110,6 +184,8 @@ public static class TransactionCursorTests
                 }
                 db.Open();
                 Check(object.Equals(q.ExecuteScalar(), expected), "Connection close did not roll back.");
+                CheckEnlistment(db);
+                CheckScopes(db, expected);
                 using (var one = q.ExecuteReader())
                 using (var two = q.ExecuteReader(CommandBehavior.CloseConnection))
                 {

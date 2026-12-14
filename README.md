@@ -176,11 +176,13 @@ BeginTransaction defaults to ReadCommitted. Unspecified also reads the latest co
 
 ### Closing an explicit transaction
 
-Close or dispose every reader and result set opened on the transaction before calling Commit, Rollback or Dispose. Reading the last row, calling NextResult or disposing the command leaves the cursor open. An InvalidOperationException in this case leaves the transaction active. Close the remaining cursors and retry the operation. Closing the connection itself closes its readers and rolls back active explicit transactions.
+Close or dispose every reader and result set opened on the transaction before calling Commit, Rollback or Dispose. Reading the last row, calling NextResult or disposing the command leaves the cursor open. An InvalidOperationException in this case leaves the transaction active. Close the remaining cursors and retry the operation. Closing the connection itself closes its readers and rolls back active explicit transactions. Changing a command's Transaction property to another transaction or clearing it while its own cursor is open raises InvalidOperationException. Assigning the same transaction is allowed.
 
 ### TransactionScope
 
-Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection call EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
+On commit or rollback, the coordinator closes the enlisted readers and result sets automatically. The connection stays open unless a reader requested CommandBehavior.CloseConnection. A command can be used again after the scope ends.
+
+Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection, close its readers and result sets before calling EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
 
 A connection can have several explicit local transactions. Assign the intended transaction to each command. A command without one uses the committed view unless the connection is enlisted in an ambient scope. Committing or rolling back clears the transaction from its commands. Closing the connection rolls back all outstanding local transactions. Local transactions have independent read locks and private changes, but only one writer at a time can hold the database image.
 

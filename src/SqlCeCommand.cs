@@ -25,11 +25,17 @@ public sealed class SqlCeCommand : DbCommand
     public override UpdateRowSource UpdatedRowSource { get; set; } = UpdateRowSource.Both;
     public new SqlCeConnection? Connection { get; set; }
     SqlCeTransaction? transaction;
+    internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<SqlCeDataReader, object> Cursors = new();
+    internal static InvalidOperationException PendingCursors() =>
+        new("The transaction context of this command can not be changed because there are pending cursors created on this command. " +
+            "Make sure all data readers / result sets are explicitly closed before changing the Transaction property.");
+
     public new SqlCeTransaction? Transaction
     {
         get => transaction?.ActiveSession == null ? null : transaction;
         set
         {
+            if (value != Transaction && Cursors.Any()) throw PendingCursors();
             value?.EnsureActive();
             transaction = value;
         }
@@ -86,7 +92,7 @@ public sealed class SqlCeCommand : DbCommand
             var result = new Statement(this).Run(forResultSet: true);
             if (resultSet == null) resultSet = new SqlCeResultSet(this, result.Result, options);
             else resultSet.Rebind(this, result.Result, options);
-            resultSet.Attach(connection);
+            resultSet.Attach(connection, this);
             return resultSet;
         }
     }
@@ -103,7 +109,7 @@ public sealed class SqlCeCommand : DbCommand
             var (result, affected) = new Statement(this).Run(behavior);
             var reader = new SqlCeDataReader(result, affected,
                 behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
-            reader.Attach(connection);
+            reader.Attach(connection, this);
             return reader;
         }
     }

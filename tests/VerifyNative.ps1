@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
 Add-Type -Path "$PSScriptRoot/TransactionCursorTests.cs" -ReferencedAssemblies @(
-    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+    'System.Transactions.dll', 'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [TransactionCursorTests]::Run("$Database.cursors.sdf")
 Write-Output 'Native transaction completion and cursor lifetime passed.'
 Add-Type -Path "$PSScriptRoot/NullRangeTests.cs" -ReferencedAssemblies @(

@@ -135,12 +135,23 @@ public sealed partial class SqlCeConnection : DbConnection
         lock (TransactionGate) CloseSession();
     }
 
+    bool CloseCursors()
+    {
+        bool closeConnection = false;
+        foreach (var cursor in Cursors)
+        {
+            closeConnection |= cursor.Key.ClosesConnection;
+            cursor.Key.CloseFromConnection();
+        }
+        return closeConnection;
+    }
+
     void CloseSession()
     {
         if (file == null) return;
         try
         {
-            foreach (var cursor in Cursors) cursor.Key.CloseFromConnection();
+            CloseCursors();
             if (!locals.IsEmpty)
             {
                 Exception? failure = null;

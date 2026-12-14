@@ -18,9 +18,15 @@ public class SqlCeDataReader : DbDataReader
     readonly SqlCeConnection? close;
     SqlCeConnection? session;
 
-    internal void Attach(SqlCeConnection owner)
+    SqlCeCommand? command;
+    internal bool ClosesConnection => close != null;
+
+    internal void Attach(SqlCeConnection owner, SqlCeCommand source)
     {
-        if (session == owner) return;
+        if (session == owner && command == source) return;
+        command?.Cursors.Remove(this);
+        source.Cursors.Add(this, source);
+        command = source;
         session?.Cursors.Remove(this);
         owner.Cursors.Add(this, owner);
         session = owner;
@@ -158,6 +164,8 @@ public class SqlCeDataReader : DbDataReader
         reader.Close();
         session?.Cursors.Remove(this);
         session = null;
+        command?.Cursors.Remove(this);
+        command = null;
     }
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, false);
     Column Metadata(int ordinal) => (Column)table.Columns[ordinal].ExtendedProperties["Column"]!;

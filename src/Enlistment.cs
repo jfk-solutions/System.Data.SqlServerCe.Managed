@@ -25,6 +25,7 @@ public sealed partial class SqlCeConnection
             }
             if (this.transaction != null || !locals.IsEmpty)
                 throw new InvalidOperationException("Cannot enlist while a local transaction is in progress.");
+            if (Cursors.Any()) throw SqlCeCommand.PendingCursors();
             var level = transaction.IsolationLevel switch
             {
                 Transactions.IsolationLevel.Serializable => IsolationLevel.Serializable,
@@ -90,31 +91,44 @@ public sealed partial class SqlCeConnection
         {
             Exception? failure = null;
             bool uncertain = false;
-            lock (gate)
+            try
             {
-                var local = owner.transaction!;
-                try
+                lock (gate)
                 {
-                    if (commit) local.Commit();
-                    else local.Rollback();
-                }
-                catch (Exception error)
-                {
-                    failure = error;
-                    uncertain = owner.file?.Shared.Faulted == true;
-                    local.Detach();
-                    owner.ResetTransaction();
-                }
-                finally
-                {
-                    owner.enlistment = null;
-                    if (detached) owner.Dispose();
+                    // The coordinator owns completion. CE closes every enlisted
+                    // cursor first, then honors CloseConnection after the outcome.
+                    bool closeConnection = false;
+                    var local = owner.transaction!;
+                    try
+                    {
+                        closeConnection = owner.CloseCursors();
+                        if (commit) local.Commit();
+                        else local.Rollback();
+                    }
+                    catch (Exception error)
+                    {
+                        failure = error;
+                        uncertain = owner.file?.Shared.Faulted == true;
+                        local.Detach();
+                        owner.ResetTransaction();
+                    }
+                    finally
+                    {
+                        owner.enlistment = null;
+                        if (detached) owner.Dispose();
+                        else if (closeConnection) owner.CloseSession();
+                    }
                 }
             }
-            if (uncertain) notification.InDoubt(failure);
-            else if (failure != null) notification.Aborted(failure);
-            else if (commit) notification.Committed();
-            else notification.Aborted();
+            finally
+            {
+                // A user StateChange handler can throw during CloseConnection.
+                // Always report the actual database outcome to the coordinator.
+                if (uncertain) notification.InDoubt(failure);
+                else if (failure != null) notification.Aborted(failure);
+                else if (commit) notification.Committed();
+                else notification.Aborted();
+            }
         }
     }
 }
