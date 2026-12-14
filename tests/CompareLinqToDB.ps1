@@ -126,8 +126,9 @@ function Read-Outcomes([string]$Name, [string]$Path) {
     }
     finally { $xml.Dispose() }
     Write-Host "$Name summary=$summary total=$total results=$($results.Count) discovered=$($expected[$Name])"
-    if (!$total -or $total -ne $results.Count -or $summary -notin 'Completed','Failed' -or
-        ($expected.ContainsKey($Name) -and $expected[$Name] -ne $total)) { $issues.Add("Incomplete $Name run") }
+    if (!$total -or $total -ne $results.Count -or $summary -notin 'Completed','Failed') {
+        $issues.Add("Incomplete $Name run")
+    }
     $outcomes = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $setup = $false
     foreach ($row in $results) {
@@ -139,7 +140,21 @@ function Read-Outcomes([string]$Name, [string]$Path) {
         $outcomes[$key].Add($row[2])
     }
     if (!$setup) { $issues.Add("$Name database setup missing or failed") }
-    Write-Host "$Name ran $total cases"
+    if ($expected.ContainsKey($Name)) {
+        # The full NUnit run reports the pinned mapper benchmark as skipped
+        # in TRX even though non-explicit discovery excludes it. Keep it in
+        # the comparison, and require every discovered case in addition.
+        $discovered = $total
+        $benchmark = 'Tests.Tools.Mapper.MapperTests.PerfTest PerfTest'
+        if ($Suite -eq 'Full' -and $outcomes.ContainsKey($benchmark)) {
+            if ($outcomes[$benchmark].Count -ne 1 -or $outcomes[$benchmark][0] -cne 'NotExecuted') {
+                $issues.Add("Unexpected $Name explicit mapper benchmark result")
+            }
+            $discovered--
+        }
+        if ($expected[$Name] -ne $discovered) { $issues.Add("Incomplete $Name run") }
+    }
+    Write-Host "$Name reported $total cases"
     return $outcomes
 }
 
