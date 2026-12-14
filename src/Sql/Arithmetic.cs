@@ -32,6 +32,33 @@ internal sealed partial class Statement
         catch (OverflowException) { throw ArithmeticError(-2147217900); }
     }
 
+    static SqlCeException InvalidArithmeticType(CeType code)
+    {
+        string name = code.ToString().ToLowerInvariant();
+        return new(new SqlCeError(25918, -2147467259,
+            $"The data type is not valid for the arithmetic operation. [ Data type (if known) = {name} ]",
+            [name, "", ""]));
+    }
+
+    static BoundScalar Complement(BoundScalar input)
+    {
+        var type = input.NullLiteral ? new Column("", CeType.Int, 4, 0, true) : input.Column with { Name = "" };
+        if (input.Parameter && !input.NullLiteral)
+            return new(new("", CeType.BigInt, 8, 0, true), row => ~Convert.ToInt64(input.Read(row), CultureInfo.InvariantCulture));
+        if (type.Code is not (CeType.Bit or CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt))
+            throw InvalidArithmeticType(type.Code);
+        return new(type, row => input.Read(row) switch
+        {
+            DBNull => DBNull.Value,
+            bool b => !b,
+            byte n => unchecked((byte)~n),
+            short n => unchecked((short)~n),
+            int n => ~n,
+            long n => ~n,
+            _ => throw Syntax()
+        });
+    }
+
     static BoundScalar Unary(string op, BoundScalar input)
     {
         if (op == "+") return input;
@@ -55,10 +82,7 @@ internal sealed partial class Statement
             if (!binary.Long && other.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt
                 or CeType.Money or CeType.Numeric)
                 return new("", other.Code, other.Size, 0, true, other.Precision, other.Scale);
-            string invalid = binary.Code.ToString().ToLowerInvariant();
-            throw new SqlCeException(new SqlCeError(25918, -2147467259,
-                $"The data type is not valid for the arithmetic operation. [ Data type (if known) = {invalid} ]",
-                [invalid, "", ""]));
+            throw InvalidArithmeticType(binary.Code);
         }
         if (op == "+" && left.Type == typeof(string) && right.Type == typeof(string))
             return new("", CeType.NVarChar, checked(left.Size + right.Size), 0, true);
@@ -71,6 +95,17 @@ internal sealed partial class Statement
             _ => throw Syntax()
         };
         Column type = Rank(left.Code) >= Rank(right.Code) ? left : right;
+        if (op is "&" or "|" or "^")
+        {
+            if (type.Code == CeType.Bit && right.Code == CeType.TinyInt) type = right;
+            if (Rank(type.Code) >= 5)
+            {
+                string name = type.Code.ToString().ToLowerInvariant();
+                throw new SqlCeException(new SqlCeError(25917, -2147467259,
+                    $"Bit operators (&,|,^,~) are not supported on real, float, money, and numeric data types. [ Data type = {name} ]",
+                    [name, "", ""]));
+            }
+        }
         if (op == "%" && Rank(type.Code) >= 5)
         {
             string name = type.Code.ToString().ToLowerInvariant();
@@ -104,7 +139,8 @@ internal sealed partial class Statement
     {
         // CE infers floating point parameters in arithmetic, even for an Int32 value.
         bool concatenate = op == "+" && left.Column.Type == typeof(string) && right.Column.Type == typeof(string);
-        Column TypeOf(BoundScalar value) => value.Parameter && !concatenate ? new("", CeType.Float, 8, 0, true) : value.Column;
+        var inferred = op is "&" or "|" or "^" ? CeType.BigInt : CeType.Float;
+        Column TypeOf(BoundScalar value) => value.Parameter && !concatenate ? new("", inferred, 8, 0, true) : value.Column;
         var result = left.NullLiteral || right.NullLiteral ? new Column("", CeType.Int, 4, 0, true)
             : ArithmeticType(op, TypeOf(left), TypeOf(right));
         object Evaluate(object[] row)
@@ -140,6 +176,7 @@ internal sealed partial class Statement
                 long value = checked(op switch
                 {
                     "+" => first + second, "-" => first - second, "*" => first * second,
+                    "&" => first & second, "|" => first | second, "^" => first ^ second,
                     "/" => first / second, _ => first % second
                 });
                 return Convert.ChangeType(value, result.Type, culture);

@@ -32,13 +32,14 @@ internal sealed partial class Statement
     sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false, bool NullLiteral = false, int Ordinal = -1);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
-        IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
+        IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '~' or '@' or '?' ||
         tokens[position] == "(" || HasArithmetic || Same(tokens[position], "CASE") || Same(tokens[position], "NULL") ||
         position + 1 < tokens.Count && tokens[position + 1] == "(");
 
     static int Priority(string token) => token switch
     {
         "*" or "/" or "%" => 2,
+        "&" or "|" or "^" => 1,
         _ when token[0] is '+' or '-' => 1,
         _ => 0
     };
@@ -62,7 +63,7 @@ internal sealed partial class Statement
             expression = ReadScalar(depth + 1);
             Require(")");
         }
-        else if (tokens[position] is "+" or "-")
+        else if (tokens[position] is "+" or "-" or "~")
         {
             string sign = Next();
             var argument = ReadScalar(depth + 1, 2);
@@ -245,6 +246,7 @@ internal sealed partial class Statement
             return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input));
         }
         BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false);
+        if (op == "~") return Complement(Bind(args[0]));
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
         var operands = args.Select(Bind).ToArray();
