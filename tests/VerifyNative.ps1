@@ -54,6 +54,10 @@ $windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
 try {
     $windowDb.Open()
     $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = 'INSERT INTO Renamed(K) VALUES(2)'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert after rename failed' }
+    $windowQuery.CommandText = 'SELECT NewAmount FROM Renamed WHERE K=2'
+    if ($windowQuery.ExecuteScalar() -ne 13) { throw 'Default lost after rename' }
     $windowQuery.CommandText = 'SELECT Seq FROM Ranked WHERE Id=2'
     if ($windowQuery.ExecuteScalar() -ne 3) { throw 'Incorrect window result' }
     $windowQuery.CommandText = 'UPDATE Ranked SET Seq=9 WHERE Id=2'

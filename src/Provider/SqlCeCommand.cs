@@ -442,6 +442,20 @@ internal sealed partial class Statement
     {
         Require("TABLE");
         string table = Identifier();
+        if (alter && Take("RENAME"))
+        {
+            Require("COLUMN");
+            string oldName = Identifier();
+            Require("TO");
+            string replacement = Identifier();
+            Take(";");
+            if (position != tokens.Count) throw Syntax();
+            using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
+            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            snapshot.RenameColumn(table, oldName, replacement);
+            connection.Apply(snapshot);
+            return;
+        }
         if (alter && Take("ALTER"))
         {
             Require("COLUMN");
@@ -692,8 +706,6 @@ internal sealed partial class Statement
                 throw Syntax();
         }
         string tableName = Identifier();
-        using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
-            insert: verb == "INSERT", delete: verb == "DELETE");
         if (verb == "UPDATE" && Take("WITH"))
         {
             Require("(");
@@ -702,11 +714,16 @@ internal sealed partial class Statement
         }
         if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
         bool copy = verb == "INSERT" && StartsQuery();
+        bool conflict = false;
+        bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
+        using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
+            insert: verb == "INSERT" && !conflict, delete: verb == "DELETE");
         // A multi-row insert must be discardable independently of earlier transaction writes.
-        bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
+        bool batch = verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
         scalarDatabase = db;
-        var heap = batch || copy ? db.InsertTable(tableName) : db.Table(tableName, true, pointWrite: true);
+        var heap = batch || copy || extended && !conflict ? db.InsertTable(tableName) :
+            db.Table(tableName, true, pointWrite: !conflict);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -734,32 +751,39 @@ internal sealed partial class Statement
             }
             if (Take("DEFAULT")) throw TokenError(position - 1);
             Require("VALUES");
-            Require("(");
-            foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
+            List<Dictionary<int, object?>>? tuples = extended ? [] : null;
+            do
             {
-                if (changes.Count > 0 && !Take(","))
+                if (tuples is { Count: > 0 }) changes = [];
+                Require("(");
+                foreach (int i in names?.Select(TargetColumn) ?? Enumerable.Range(0, heap.Columns.Length))
                 {
-                    if (Take(")")) throw InsertCount(names != null, names?.Count ?? heap.Columns.Length, changes.Count);
-                    throw Syntax();
+                    if (changes.Count > 0 && !Take(","))
+                    {
+                        if (Take(")")) throw InsertCount(names != null, names?.Count ?? heap.Columns.Length, changes.Count);
+                        throw Syntax();
+                    }
+                    if (Take("DEFAULT")) changes.Add(i, null);
+                    else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
+                             tokens[position][0] is '@' or '?')
+                        changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
+                    else changes.Add(i, AssignmentValue(BindScalar(ReadScalar(1), []).Read([]), heap.Columns[i]));
                 }
-                if (Take("DEFAULT")) changes.Add(i, null);
-                else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
-                         tokens[position][0] is '@' or '?')
-                    changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
-                else changes.Add(i, AssignmentValue(BindScalar(ReadScalar(1), []).Read([]), heap.Columns[i]));
-            }
-            if (Take(","))
-            {
-                int count = changes.Count;
-                do
+                if (Take(","))
                 {
-                    if (!Take("DEFAULT")) ReadScalar(1);
-                    count++;
-                } while (Take(","));
+                    int count = changes.Count;
+                    do
+                    {
+                        if (!Take("DEFAULT")) ReadScalar(1);
+                        count++;
+                    } while (Take(","));
+                    Require(")");
+                    throw InsertCount(names != null, changes.Count, count);
+                }
                 Require(")");
-                throw InsertCount(names != null, changes.Count, count);
-            }
-            Require(")");
+                tuples?.Add(changes);
+            } while (tuples != null && Take(","));
+            if (tuples != null) return InsertRows(connection, db, heap, tuples);
         }
         bool[]? required = verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)
@@ -798,6 +822,7 @@ internal sealed partial class Statement
         if (verb != "INSERT" && Take("WHERE"))
             matches = Predicate(db, ChangeFields(db), lookup: heap.IndexOwner == null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
+        var output = verb == "INSERT" ? null : Returning(heap, required);
         Take(";");
         if (position != tokens.Count) throw Syntax();
 
@@ -832,11 +857,20 @@ internal sealed partial class Statement
             if (lookup != null)
             {
                 var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
-                if (hit.Values == null || !matches(hit.Values)) return (new DataTable(), 0);
-                if (verb == "DELETE") db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
-                else db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values, hit.Record));
+                if (hit.Values == null || !matches(hit.Values)) return (output?.Result ?? new DataTable(), 0);
+                if (verb == "DELETE")
+                {
+                    output?.Add(hit.Values);
+                    db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
+                }
+                else
+                {
+                    var updated = Update(hit.Values, hit.Record);
+                    output?.Add(heap.Decode(updated));
+                    db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, updated);
+                }
                 connection.Apply(db);
-                return (new DataTable(), 1);
+                return (output?.Result ?? new DataTable(), 1);
             }
             if (heap.IndexOwner != null) heap = db.Table(tableName, true);
             var removed = new HashSet<int>();
@@ -846,6 +880,7 @@ internal sealed partial class Statement
                 if (!matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
                 else heap.Rows[i] = Update(row, heap.Rows[i]);
+                output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]));
                 affected++;
             }
             db.DeleteRows(heap, removed);
@@ -855,6 +890,6 @@ internal sealed partial class Statement
             db.Save(heap, verb == "DELETE", updating: verb == "UPDATE");
             connection.Apply(db);
         }
-        return (new DataTable(), affected);
+        return (output?.Result ?? new DataTable(), affected);
     }
 }

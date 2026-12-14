@@ -1,0 +1,153 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    // Discover the extended INSERT shape before selecting a writable snapshot.
+    // The usual single tuple still uses the transaction's append batch.
+    bool ExtendedInsert(out bool conflict)
+    {
+        conflict = false;
+        bool multiple = false;
+        int depth = 0;
+        for (int i = position; i < tokens.Count; i++)
+        {
+            string token = tokens[i];
+            if (token == "(") depth++;
+            else if (token == ")") depth--;
+            else if (depth == 0)
+            {
+                if (token == ",") multiple = true;
+                if (Same(token, "ON")) return conflict = true;
+                if (Same(token, "RETURNING")) return true;
+            }
+        }
+        return multiple;
+    }
+
+    sealed class OutputRows(Column[] columns, int[] ordinals)
+    {
+        internal readonly DataTable Result = new();
+        internal void Describe()
+        {
+            foreach (int i in ordinals)
+            {
+                var field = Result.Columns.Add(columns[i].Name, columns[i].Type);
+                field.ExtendedProperties["Column"] = columns[i];
+            }
+        }
+
+        internal void Add(object[] values) => Result.Rows.Add(ordinals.Select(i => values[i]).ToArray());
+    }
+
+    OutputRows? Returning(Heap heap, bool[]? required = null)
+    {
+        if (!Take("RETURNING")) return null;
+        int[] columns = Take("*")
+            ? Enumerable.Range(0, heap.Columns.Length).Where(i => !heap.Columns[i].SystemColumn).ToArray()
+            : Names().Select(heap.Index).ToArray();
+        if (required != null)
+            foreach (int i in columns) required[i] = true;
+        var output = new OutputRows(heap.Columns, columns);
+        output.Describe();
+        return output;
+    }
+
+    (DataTable Result, int Affected) InsertRows(SqlCeConnection connection, Sdf db, Heap heap,
+        List<Dictionary<int, object?>> rows)
+    {
+        TableIndex? index = null;
+        Dictionary<int, BoundScalar>? assignments = null;
+        if (Take("ON"))
+        {
+            Require("CONFLICT");
+            Require("(");
+            var target = Names().Select(heap.Index).ToArray();
+            Require(")");
+            index = heap.Indexes.FirstOrDefault(ix => ix.Unique && ix.Parts.Select(p => p.Ordinal).SequenceEqual(target))
+                ?? throw new InvalidOperationException("The conflict target must match a unique index.");
+            Require("DO");
+            if (!Take("NOTHING"))
+            {
+                Require("UPDATE");
+                Require("SET");
+                assignments = [];
+                var fields = Fields(heap.Name!, heap.Columns).Concat(Fields("excluded", heap.Columns)
+                    .Select(f => f with { Scope = 1 })).ToArray();
+                do
+                {
+                    int i = heap.Index(Identifier());
+                    var c = heap.Columns[i];
+                    if (c.Identity != null || c.SystemColumn || i == heap.RowVersionOrdinal)
+                        throw Identity.ReadOnly(c, true);
+                    Require("=");
+                    assignments.Add(i, BindScalar(ReadScalar(1), fields));
+                } while (Take(","));
+            }
+        }
+        var output = Returning(heap);
+        Take(";");
+        if (position != tokens.Count) throw Syntax();
+        int affected = 0;
+        SqlCeConnection.Reservation? last = null;
+        try
+        {
+            foreach (var changes in rows)
+            {
+                var values = new object[heap.Columns.Length];
+                for (int i = 0; i < values.Length; i++)
+                    values[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
+                var reservation = connection.GenerateIdentity(db, heap, values);
+                last?.Accept();
+                last?.Dispose();
+                last = reservation;
+                if (last != null)
+                    foreach (int i in changes.Keys)
+                        if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
+                int match = index == null ? -1 : Sdf.ConflictRow(heap, index, values);
+                if (match >= 0)
+                {
+                    if (assignments == null) continue;
+                    var old = heap.DecodeStorage(heap.Rows[match]);
+                    object[] input = [.. old, .. values];
+                    values = (object[])old.Clone();
+                    foreach (var (i, expression) in assignments)
+                        values[i] = AssignmentValue(expression.Read(input), heap.Columns[i]);
+                    db.Stamp(heap, values, false);
+                    heap.Rows[match] = heap.Encode(values, heap.Rows[match], old);
+                    output?.Add(heap.Decode(heap.Rows[match]));
+                    db.Save(heap, updating: true);
+                }
+                else
+                {
+                    db.Stamp(heap, values, true);
+                    var record = heap.Encode(values);
+                    output?.Add(heap.Decode(record));
+                    if (index == null) db.StageInsert(heap, record);
+                    else
+                    {
+                        heap.Rows.Add(record);
+                        db.Save(heap);
+                    }
+                    db.AcceptTrackedInsert(heap);
+                }
+                affected++;
+            }
+            db.FlushInserts();
+            if (affected != 0 || last != null) connection.Apply(db);
+            last?.Accept();
+            return (output?.Result ?? new DataTable(), affected);
+        }
+        finally { last?.Dispose(); }
+    }
+}
+
+internal sealed partial class Sdf
+{
+    internal static int ConflictRow(Heap heap, TableIndex index, object[] values)
+    {
+        var key = IndexBytes(index, heap.Columns, values);
+        int[] ordinals = index.Parts.Select(p => p.Ordinal).ToArray();
+        return heap.Rows.FindIndex(row => key.AsSpan().SequenceEqual(
+            IndexBytes(index, heap.Columns, heap.DecodeKeys(row, ordinals))));
+    }
+}

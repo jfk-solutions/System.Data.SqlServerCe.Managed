@@ -79,6 +79,27 @@ static class WindowTests
             Check("WITH RECURSIVE seq(x) AS (SELECT 1 UNION SELECT x FROM seq) SELECT COUNT(*) FROM seq", 1);
             Check("SELECT JSON_EXTRACT('{\"a\":[1,{\"x\":\"hello\"}]}','$.a[1].x'),JSON_EXTRACT('{}','$.absent')," +
                 "JSON_EXTRACT('[null]','$[0]'),JSON_EXTRACT('{\"v\":7}','$.v')", "hello",DBNull.Value,DBNull.Value,"7");
+            Execute("CREATE TABLE Changes (Id int PRIMARY KEY, V int)");
+            Check("INSERT INTO Changes VALUES(1,2),(2,3) RETURNING Id,V", 1,2,2,3);
+            Check("INSERT INTO Changes VALUES(1,7),(3,4) ON CONFLICT(Id) DO UPDATE SET V=excluded.V RETURNING V", 7,4);
+            Check("INSERT INTO Changes VALUES(1,9) ON CONFLICT(Id) DO NOTHING RETURNING V");
+            Check("UPDATE Changes SET V=V+2 WHERE Id=2 RETURNING V", 5);
+            Check("DELETE FROM Changes WHERE Id=3 RETURNING *", 3,4);
+            try { Execute("INSERT INTO Changes VALUES(3,1),(2,1)"); throw new Exception("Duplicate accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25016) { }
+            Check("SELECT COUNT(*) FROM Changes", 2);
+            Execute("CREATE TABLE Renamed (K int PRIMARY KEY, OldValue int DEFAULT 13)");
+            Execute("CREATE INDEX IX_Value ON Renamed(OldValue)");
+            Execute("ALTER TABLE Renamed RENAME COLUMN OldValue TO NewAmount");
+            Execute("INSERT INTO Renamed(K) VALUES(1)");
+            Check("SELECT NewAmount FROM Renamed", 13);
+            using (var tx = db.BeginTransaction())
+            {
+                using var rename = new SqlCeCommand("ALTER TABLE Renamed RENAME COLUMN NewAmount TO Z", db, tx);
+                rename.ExecuteNonQuery();
+                tx.Rollback();
+            }
+            Check("SELECT NewAmount FROM Renamed", 13);
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +

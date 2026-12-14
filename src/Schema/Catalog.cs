@@ -325,6 +325,45 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(record.AsSpan(i), checked((ushort)(record.Length - 93)));
     }
 
+    internal void RenameColumn(string table, string column, string replacement)
+    {
+        var (heap, ordinal) = ColumnForAlter(table, column);
+        if (replacement.Length is 0 or > 128 || replacement.StartsWith("__", StringComparison.Ordinal) ||
+            heap.Columns.Where((_, i) => i != ordinal).Any(c => Same(c.Name, replacement)))
+            throw new ArgumentException("Invalid or duplicate column name.");
+        CatalogSortKey(replacement);
+        // Index and foreign key components refer to ordinals. Only the column
+        // descriptor and its default constraint contain the actual name.
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            var record = catalog[i];
+            if (!Same(Name(record, 0), table)) continue;
+            if (Short(record, 15) == 4 && Short(record, 25) == ordinal)
+            {
+                int start = 93 + (Short(record, 75) & 32767);
+                int end = 93 + (Short(record, 77) & 32767);
+                var updated = record[..start];
+                AppendCatalogText(ref updated, 1, replacement);
+                int delta = updated.Length - end;
+                for (int slot = 77; slot <= 91; slot += 2)
+                {
+                    int old = Short(record, slot);
+                    int offset = checked((old & 32767) + delta);
+                    if (offset is < 0 or > 32767) throw new InvalidDataException("Invalid catalog field offset.");
+                    WriteUInt16LittleEndian(updated.AsSpan(slot), (ushort)(offset | (old & 32768)));
+                }
+                catalog[i] = [.. updated, .. record.AsSpan(end)];
+            }
+            else if (Short(record, 15) == 8 && Int(record, 61) == 3 && Same(Name(record, 9), column))
+            {
+                var updated = record[..(93 + (Short(record, 91) & 32767))];
+                AppendCatalogText(ref updated, 9, replacement);
+                catalog[i] = updated;
+            }
+        }
+        SaveCatalog(Int(pages[0], 24));
+    }
+
     byte[] CatalogSortKey(string name) =>
         TextKey(name, LatinSort) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
 
