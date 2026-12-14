@@ -71,21 +71,29 @@ internal sealed class DatabaseImageFile : IDisposable
         // On Windows keep the verified file open without write sharing through
         // the rename. Unix file sharing remains advisory.
         using var check = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (new FileInfo(temp).LinkTarget != null || !SqlCeConnection.MatchesImage(check, expected))
-            throw new DBConcurrencyException("Staged database changed before publication.");
-        // Windows requires closing the destination before replacing it.
-        // Keep this check last to minimize the gap before the rename.
+        void VerifyStage()
+        {
+            if (new FileInfo(temp).LinkTarget != null || !SqlCeConnection.MatchesImage(check, expected))
+                throw new DBConcurrencyException("Staged database changed before publication.");
+        }
+
+        // Both Windows handles deny writes. Hold them together while checking
+        // independent immutable images. Unix sharing is advisory, so check the
+        // destination last there. Repeat both checks on every rename attempt.
+        bool overlap = OperatingSystem.IsWindows() && original != null && Environment.ProcessorCount > 1 &&
+            expected.Base.Length >= 4 * 1024 * 1024;
+        if (!overlap) VerifyStage();
         if (original != null)
         {
-            // Request delete access before checking bytes and permissions. A reader
-            // that blocks replacement must also block this validation attempt.
-            // Otherwise a delayed rename could use a check made before that
-            // reader released the file and a competing writer changed it.
             using var current = OperatingSystem.IsWindows()
                 ? new FileInfo(target).Create(FileMode.Open, FileSystemRights.Read | FileSystemRights.Delete,
                     FileShare.Read, 4096, FileOptions.None, null)
                 : new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (new FileInfo(target).LinkTarget != null || !SameAccess(current) || !SqlCeConnection.MatchesImage(current, original))
+            var stage = overlap ? Task.Run(VerifyStage) : null;
+            bool matches;
+            try { matches = SqlCeConnection.MatchesImage(current, original); }
+            finally { stage?.GetAwaiter().GetResult(); }
+            if (!matches || new FileInfo(target).LinkTarget != null || !SameAccess(current))
                 throw new DBConcurrencyException("Database changed during replacement.");
         }
         File.Move(temp, target, original != null);

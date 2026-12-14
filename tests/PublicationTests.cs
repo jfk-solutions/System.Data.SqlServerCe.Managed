@@ -172,7 +172,7 @@ internal static class PublicationTests
             // Distinct nonzero inactive extents force multiple batches through
             // the spill file. The middle and final bytes must both be checked.
             const int extent = 65536;
-            byte[] tail = new byte[40 * extent];
+            byte[] tail = new byte[68 * extent];
             new Random(41).NextBytes(tail);
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
             {
@@ -184,7 +184,7 @@ internal static class PublicationTests
             if (OperatingSystem.IsWindows())
             {
                 ChangedImage(path, 24 * extent + 123);
-                ChangedImage(path, 43 * extent - 1);
+                ChangedImage(path, 71 * extent - 1);
                 Interrupt(path, commit: true, block: true);
             }
             Interrupt(path, commit: true, block: false);
