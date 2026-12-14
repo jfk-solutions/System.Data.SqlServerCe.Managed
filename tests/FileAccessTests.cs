@@ -59,7 +59,7 @@ static class FileAccessTests
             if (!before.SequenceEqual(File.ReadAllBytes(file))) throw new Exception("Locked database changed.");
             if (Directory.EnumerateFiles(Path.GetDirectoryName(file)!, Path.GetFileName(file) + ".*.tmp").Any())
                 throw new Exception("Failed replacement left a temporary file.");
-            using var writer = new SqlCeConnection(cs + ";File Access Retry Timeout=2");
+            using var writer = new SqlCeConnection(cs);
             writer.Open();
             File.Copy(file, copy);
             if (!before.SequenceEqual(File.ReadAllBytes(copy))) throw new Exception("Open database copy mismatch.");
@@ -74,7 +74,7 @@ static class FileAccessTests
                 warnings++;
             };
             using var blockingCopy = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var release = Task.Run(async () => { await Task.Delay(300); blockingCopy.Dispose(); });
+            var release = Task.Run(async () => { await Task.Delay(850); blockingCopy.Dispose(); });
             using var update = new SqlCeCommand("UPDATE Items SET Qty = 71 WHERE Id = 42", writer);
             if (update.ExecuteNonQuery() != 1) throw new Exception("Update after reader release.");
             release.GetAwaiter().GetResult();
@@ -86,11 +86,48 @@ static class FileAccessTests
             check.Open();
             using var verify = new SqlCeCommand("SELECT Qty FROM Items WHERE Id = 42", check);
             if ((int)verify.ExecuteScalar()! != 71) throw new Exception("Copied commit missing.");
+            check.Close();
+            CheckConcurrentChange(copy, before);
         }
         finally
         {
             File.Delete(copy);
             File.Delete(file);
         }
+    }
+
+    static void CheckConcurrentChange(string path, byte[] otherImage)
+    {
+        using var writer = new SqlCeConnection("Data Source=" + path + ";File Access Retry Timeout=3");
+        writer.Open();
+        // Keep the rename blocked until the provider has released its writer.
+        using var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var update = new SqlCeCommand("UPDATE Items SET Qty = 99 WHERE Id = 42", writer);
+        var attempt = Task.Run(() => update.ExecuteNonQuery());
+        try
+        {
+            long until = Environment.TickCount64 + 5000;
+            while (true)
+            {
+                FileStream competitor;
+                try { competitor = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); }
+                catch (IOException e) when ((e.HResult & 0xffff) == 32 && !attempt.IsCompleted && Environment.TickCount64 < until)
+                {
+                    Thread.Sleep(5);
+                    continue;
+                }
+                using (competitor)
+                {
+                    competitor.Write(otherImage);
+                    competitor.SetLength(otherImage.Length);
+                    competitor.Flush(true);
+                }
+                break;
+            }
+        }
+        finally { reader.Dispose(); }
+        try { attempt.GetAwaiter().GetResult(); throw new Exception("Overwrote concurrent update."); }
+        catch (System.Data.DBConcurrencyException) { }
+        if (!otherImage.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Lost concurrent image.");
     }
 }

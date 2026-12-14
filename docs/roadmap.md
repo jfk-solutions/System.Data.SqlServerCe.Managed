@@ -104,4 +104,5 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [ ] Qualify the package on all target platforms, review remaining compatibility limitations and ship the release.
 
 ## Open reliability issues
+- [x] Exercise a Windows reader blocking replacement for 850 ms and a competing writer changing the source during retry. Check the on-disk contents after both outcomes.
 - [ ] Stress-test file replacement under contention. Windows access denied retries now check the file contents before retrying. The close/rename/reopen sequence still has a race window.

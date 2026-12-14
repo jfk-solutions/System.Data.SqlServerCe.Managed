@@ -310,7 +310,9 @@ public sealed partial class SqlCeConnection : DbConnection
     internal static Exception? ReplaceFile(string temp, string target, byte[] expected, int timeoutSeconds)
     {
         Exception? retry = null;
-        long deadline = Environment.TickCount64 + Math.Max(500, timeoutSeconds * 1000L);
+        // The default connection timeout is zero. File publication still needs a
+        // bounded grace period for Windows readers that do not share delete access.
+        long deadline = Environment.TickCount64 + (timeoutSeconds == 0 ? 2000L : timeoutSeconds * 1000L);
         for (int attempt = 0; ; attempt++)
         {
             try
