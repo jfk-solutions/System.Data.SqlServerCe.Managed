@@ -77,6 +77,12 @@ static class HeapReaderTests
             }
             q.Transaction = null;
             q.Parameters.Clear();
+            db.Close();
+            long length = new FileInfo(path).Length;
+            long opening = GC.GetAllocatedBytesForCurrentThread();
+            db.Open();
+            opening = GC.GetAllocatedBytesForCurrentThread() - opening;
+            Check(opening < length + 384 * 1024, $"Open allocated {opening} bytes for a {length}-byte file.");
             q.CommandText = "SELECT Id AS K FROM Entries";
             using (var first = q.ExecuteReader(CommandBehavior.SingleRow | CommandBehavior.KeyInfo))
             {
@@ -93,6 +99,16 @@ static class HeapReaderTests
 
             q.CommandText = "SELECT Payload, B, Id FROM Entries";
             using var reader = q.ExecuteReader(CommandBehavior.SequentialAccess);
+            using (var tx = db.BeginTransaction())
+            {
+                using var change = new SqlCeCommand("UPDATE Entries SET Payload='local' WHERE Id=5", db, tx);
+                Check(change.ExecuteNonQuery() == 1, "Update on a private page.");
+                change.CommandText = "SELECT Payload FROM Entries WHERE Id=5";
+                Check((string?)change.ExecuteScalar() == "local", "Private page is not visible in transaction.");
+                tx.Rollback();
+            }
+            using (var lookup = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id=5", db))
+                Check(((string)lookup.ExecuteScalar()!).Length == 500, "Rollback modified the shared page.");
             using (var change = new SqlCeCommand("DELETE FROM Entries WHERE Id=500", db))
                 Check(change.ExecuteNonQuery() == 1, "Delete while reading.");
             var keys = new HashSet<int>();

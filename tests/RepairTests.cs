@@ -95,6 +95,11 @@ static class RepairTests
             catch (InvalidDataException) { }
             Check(broken.SequenceEqual(File.ReadAllBytes(source)), "Damaged header changed during repair.");
             broken = Damage(leaf);
+            using (var damaged = new SqlCeConnection(cs))
+            {
+                try { damaged.Open(); throw new Exception("Open accepted a corrupt heap page."); }
+                catch (InvalidDataException) { }
+            }
             foreach (var target in new string?[] { null, destination })
             {
                 try { engine.Repair(target, RepairOption.RecoverAllOrFail); throw new Exception("Strict recovery lost rows."); }

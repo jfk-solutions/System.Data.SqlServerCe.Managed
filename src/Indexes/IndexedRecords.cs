@@ -13,8 +13,9 @@ internal sealed partial class Sdf
     {
         var starts = new Dictionary<int, PageStart>();
         int ordinal = 0;
-        foreach (var page in pages.Leaves(owner, readOnly: true))
+        foreach (var memory in pages.ReadLeaves(owner))
         {
+            var page = memory.Span;
             int first = ordinal;
             int count = SlotCount(page);
             for (int i = 0; i < count; i++)
@@ -29,14 +30,14 @@ internal sealed partial class Sdf
         int id = pointer >>> 12, index = pointer & 4095;
         var start = starts[id];
         if (start.Dense) return start.Ordinal + index;
-        var page = pages[id];
+        var page = pages.Read(id);
         int ordinal = start.Ordinal;
         for (int i = 0; i < index; i++)
             if (page[Size - 1 - 4 * i] == 2) ordinal++;
         return ordinal;
     }
 
-    static int SlotCount(byte[] page)
+    static int SlotCount(ReadOnlySpan<byte> page)
     {
         int count = Int(page, 20) & 4095;
         if (Size - count * 4 < 24) throw new InvalidDataException("Invalid slot count.");
@@ -46,7 +47,8 @@ internal sealed partial class Sdf
     ReadOnlySpan<byte> RecordPart(int owner, int pointer, bool head)
     {
         int id = pointer >>> 12, index = pointer & 4095;
-        if (!pages.TryGetValue(id, out var page) || Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner)
+        var page = pages.Read(id);
+        if (page.IsEmpty || Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner)
             throw new InvalidDataException("Invalid record page or owner.");
         int count = SlotCount(page);
         if (index >= count) throw new InvalidDataException("Invalid record slot.");
@@ -54,7 +56,7 @@ internal sealed partial class Sdf
         int start = 24 + (slot & 4095), length = (slot >> 12) & 4095;
         if ((slot >>> 24) != (head ? 2 : 0) || length < 4 || start + length > Size - count * 4)
             throw new InvalidDataException("Invalid record bounds or flags.");
-        return page.AsSpan(start, length);
+        return page.Slice(start, length);
     }
 
     byte[] IndexedRecord(int owner, int pointer)

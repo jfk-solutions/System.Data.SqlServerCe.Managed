@@ -8,7 +8,7 @@ internal sealed partial class Sdf
     // so the current page and the remaining slot directory stay valid.
     internal sealed class HeapReader(Sdf db, Heap heap, int[] projection, int limit) : IDisposable
     {
-        readonly IEnumerator<byte[]> leaves = db.pages.Leaves(heap.IndexOwner!.Value, readOnly: true).GetEnumerator();
+        readonly IEnumerator<ReadOnlyMemory<byte>> leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value).GetEnumerator();
         readonly object[] values = new object[projection.Length];
         internal bool HasRows { get; } = limit > 0 && db.RowCount(heap) > 0;
         int remaining = limit;
@@ -22,11 +22,11 @@ internal sealed partial class Sdf
                 if (slot == count)
                 {
                     if (!leaves.MoveNext()) return null;
-                    count = SlotCount(leaves.Current);
+                    count = SlotCount(leaves.Current.Span);
                     slot = 0;
                     if (count == 0) continue;
                 }
-                var page = leaves.Current;
+                var page = leaves.Current.Span;
                 int index = slot++;
                 int entry = Int(page, Size - 4 * (index + 1));
                 int flags = entry >>> 24;
@@ -35,7 +35,7 @@ internal sealed partial class Sdf
                 int start = 24 + (entry & 4095), length = (entry >> 12) & 4095;
                 if (length < 4 || start + length > Size - count * 4)
                     throw new InvalidDataException("Invalid record bounds.");
-                ReadOnlySpan<byte> row = page.AsSpan(start, length);
+                ReadOnlySpan<byte> row = page.Slice(start, length);
                 if (ReadInt32LittleEndian(row) != 0)
                     row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
                 if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)

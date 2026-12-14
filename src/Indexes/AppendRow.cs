@@ -29,9 +29,10 @@ internal sealed partial class Sdf
         var root = heap.Root!;
         int owner = Int(root, 4) & Mask;
         int id = Address(root, 39);
-        if (id == 0 && Int(root, 112) == 0 && Int(root, 16) != 0 &&
-            pages.Leaves(owner, readOnly: true).LastOrDefault() is { } last)
-            id = Int(last, 4) & Mask;
+        var last = pages.ReadLeaves(owner).LastOrDefault();
+        if (last.IsEmpty) return false;
+        int lastId = Int(last.Span, 4) & Mask;
+        if (id == 0 && Int(root, 112) == 0 && Int(root, 16) != 0) id = lastId;
         if (id == 0 || !pages.TryGetValue(id, out var tail) || Int(tail, 4) >> 20 != 4 ||
             (Int(tail, 16) & Mask) != owner) return false;
         int slots = SlotCount(tail), used = Int(tail, 20) >>> 12;
@@ -41,7 +42,7 @@ internal sealed partial class Sdf
 
         // A table reopened from disk may have gaps, a chain or a tail that
         // is not the final page in scan order. Keep the bookmark ordinal valid.
-        if (pages.Leaves(owner, readOnly: true).LastOrDefault() != tail ||
+        if (lastId != id ||
             LiveSlots(tail, stackalloc int[slots]) != slots) return false;
 
         Action? extend = null;
@@ -186,7 +187,7 @@ internal sealed partial class Sdf
     {
         tail = [];
         if (Int(root, 112) is < 0 or > 1) return null;
-        var leaves = pages.Leaves(owner, readOnly: true).ToList();
+        var leaves = pages.ReadLeaves(owner).Select(p => Int(p.Span, 4) & Mask).ToHashSet();
         var bitmap = DirectoryBitmap(root, leaves);
         if (bitmap == null && leaves.Count >= 32) return null;
         var allocate = ReservePointPage(new(this), 4, owner, out tail);

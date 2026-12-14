@@ -112,6 +112,13 @@ internal sealed partial class Sdf
                     Encoded(offset).SequenceEqual(previous.Encoded(offset)) &&
                     pages.Reuse(id, previous.pages))
                     offsets.Add(id, offset);
+                else if (committed != null && cipher == null && Int(image, offset + 4) >> 20 == 4 &&
+                    !committed.Pages.ContainsKey(offset))
+                {
+                    ValidatePage(image.AsSpan(offset, Size), id, physical, 4);
+                    offsets.Add(id, offset);
+                    pages.AddView(id, image, offset);
+                }
                 else Load(id, physical);
             }
         }
@@ -155,6 +162,13 @@ internal sealed partial class Sdf
         byte[] page = Encoded(offset).ToArray();
         int tag = Int(page, 4);
         if (tag >> 20 > 2) cipher?.Page(Encoded(offset), page, false);
+        ValidatePage(page, id, physical, type);
+        return page;
+    }
+
+    void ValidatePage(ReadOnlySpan<byte> page, int id, int physical, int? type)
+    {
+        int tag = Int(page, 4);
         int kind = tag >> 20;
         if ((tag & Mask) != id || (type.HasValue && kind != type))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
@@ -166,10 +180,9 @@ internal sealed partial class Sdf
                 throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
             damaged.Add(id);
         }
-        return page;
     }
 
-    static uint Checksum(byte[] page) => ComputeChecksum(page.AsSpan(4));
+    static uint Checksum(ReadOnlySpan<byte> page) => ComputeChecksum(page[4..]);
 
     static readonly Vector<uint> LaneWeights = new(
         Enumerable.Range(1, Vector<uint>.Count).Reverse().Select(i => (uint)i).ToArray());
@@ -215,7 +228,7 @@ internal sealed partial class Sdf
         return (uint)((first % 65535) * 65535 + second % 65535);
     }
 
-    static int Int(byte[] b, int i) => ReadInt32LittleEndian(b.AsSpan(i));
+    static int Int(ReadOnlySpan<byte> b, int i) => ReadInt32LittleEndian(b[i..]);
     static int Short(byte[] b, int i) => ReadUInt16LittleEndian(b.AsSpan(i));
 
     IEnumerable<byte[]> Leaves(int owner) =>
@@ -227,8 +240,9 @@ internal sealed partial class Sdf
         bool salvage = owner != 1027 && PartialRecovery;
         var heads = new List<byte[]>();
         var fragments = new Dictionary<int, byte[]>();
-        foreach (var page in pages.Leaves(owner, readOnly: true))
+        foreach (var memory in pages.ReadLeaves(owner))
         {
+            var page = memory.Span;
             if (salvage && DiscardPage(Int(page, 4) & Mask)) continue;
             int count = Int(page, 20) & 4095;
             int limit = Size - count * 4;
@@ -249,7 +263,7 @@ internal sealed partial class Sdf
                     if (salvage) continue;
                     throw new InvalidDataException("Invalid record bounds.");
                 }
-                byte[] chunk = page[start..(start + length)];
+                byte[] chunk = page.Slice(start, length).ToArray();
                 if (flags == 2)
                 {
                     heads.Add(chunk);
@@ -428,15 +442,17 @@ internal sealed partial class Sdf
         allocationHint = Math.Min(allocationHint, id - 1027);
     }
 
-    byte[]? DirectoryBitmap(byte[] root, List<byte[]> leaves)
+    byte[]? DirectoryBitmap(byte[] root, List<byte[]> leaves) =>
+        DirectoryBitmap(root, leaves.Select(p => Int(p, 4) & Mask).ToHashSet());
+
+    byte[]? DirectoryBitmap(byte[] root, HashSet<int> ids)
     {
-        if (Int(root, 16) != leaves.Count)
+        if (Int(root, 16) != ids.Count)
             throw new InvalidDataException("Heap directory count mismatch.");
-        var ids = leaves.Select(p => Int(p, 4) & Mask).ToHashSet();
         if (Int(root, 20) == 0)
         {
-            if (leaves.Count > 33 || !ids.SetEquals(
-                Enumerable.Range(0, leaves.Count).Select(i => Address(root, 3 + i))))
+            if (ids.Count > 33 || !ids.SetEquals(
+                Enumerable.Range(0, ids.Count).Select(i => Address(root, 3 + i))))
                 throw new InvalidDataException("Invalid inline heap directory.");
             return null;
         }

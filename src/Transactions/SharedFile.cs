@@ -133,7 +133,7 @@ public sealed partial class SqlCeConnection
                     {
                         shared.Stream = OpenFile(target);
                         CheckSize(shared.Stream.Length);
-                        var bytes = new byte[checked((int)shared.Stream.Length)];
+                        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)shared.Stream.Length));
                         shared.Stream.ReadExactly(bytes);
                         shared.Version = new(bytes);
                         // CE binds the schedule to the first open, including
