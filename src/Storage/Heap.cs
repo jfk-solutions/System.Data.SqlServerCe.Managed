@@ -280,10 +280,16 @@ internal sealed class Heap
     internal object[] DecodeKeys(byte[] row, int[] ordinals)
     {
         if (ordinals.Length == 0) return [];
-        CheckLayout(row);
         var values = new object[Columns.Length];
-        foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
+        DecodeKeys(row, ordinals, values);
         return values;
+    }
+
+    // Only the requested slots are valid. Reuse within a fixed projection.
+    internal void DecodeKeys(byte[] row, int[] ordinals, object[] values)
+    {
+        CheckLayout(row);
+        foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
     }
 
     object[] Decode(byte[] row, bool storage)

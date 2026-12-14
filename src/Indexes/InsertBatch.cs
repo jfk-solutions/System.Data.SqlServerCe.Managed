@@ -56,12 +56,15 @@ internal sealed partial class Sdf
         internal bool Dirty;
         internal bool Bound;
         int[]? keyColumns;
+        object[]? keyValues;
 
         internal object[] ReadKeys(byte[] row)
         {
             keyColumns ??= Heap.Indexes.SelectMany(ix => ix.Parts.Select(p => p.Ordinal))
                 .Concat(References.SelectMany(fk => fk.Columns)).Distinct().ToArray();
-            return Heap.DecodeKeys(row, keyColumns);
+            keyValues ??= new object[Heap.Columns.Length];
+            Heap.DecodeKeys(row, keyColumns, keyValues);
+            return keyValues;
         }
 
         internal InsertBatch(Heap heap)
@@ -80,9 +83,10 @@ internal sealed partial class Sdf
                 Keys.Add(ix.Name, new(OriginalCount, KeyBytes.Instance));
             if (Keys.Count == 0) return;
             var columns = unique.SelectMany(ix => ix.Parts.Select(p => p.Ordinal)).Distinct().ToArray();
+            var values = new object[heap.Columns.Length];
             foreach (var row in heap.Rows)
             {
-                var values = heap.DecodeKeys(row, columns);
+                heap.DecodeKeys(row, columns, values);
                 foreach (var ix in unique)
                     Keys[ix.Name].Add(IndexBytes(ix, heap.Columns, values));
             }
