@@ -421,6 +421,27 @@ internal static class ShadowCommitTests
                         }
                         Change("UPDATE Items SET V=99 WHERE Id=2", rollback: true);
                         for (int i = 0; i < 6; i++) Change("UPDATE Items SET V=V+1 WHERE Id=7");
+                        var handle = Handle(db);
+                        using (var tx = db.BeginTransaction())
+                        {
+                            void Run(string sql)
+                            {
+                                using var cmd = new SqlCeCommand(sql, db, tx);
+                                cmd.ExecuteNonQuery();
+                            }
+                            Run("UPDATE Items SET V=41 WHERE Id=7");
+                            Run("SAVEPOINT first");
+                            Run("UPDATE Items SET V=99 WHERE Id=7");
+                            Run("DELETE FROM Items WHERE Id=240");
+                            Run("ROLLBACK TO first");
+                            Run("UPDATE Items SET V=V-35 WHERE Id=7");
+                            Run("UPDATE Items SET V=1 WHERE Id=240");
+                            Run("UPDATE Items SET V=V-1 WHERE Id=240");
+                            using var readBack = new SqlCeCommand("SELECT SUM(V) FROM Items", db, tx);
+                            if (Convert.ToInt32(readBack.ExecuteScalar()) != 6) throw new Exception("Savepoint changed.");
+                            tx.Commit(CommitMode.Immediate);
+                        }
+                        if (ReferenceEquals(handle, Handle(db)) != fast) throw new Exception("Unexpected batch path.");
                         Change("DELETE FROM Items WHERE Id=8");
                         using var prior = new SqlCeCommand("UPDATE Items SET V=11 WHERE Id=3", db);
                         prior.ExecuteNonQuery();

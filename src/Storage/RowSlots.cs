@@ -133,16 +133,35 @@ internal sealed partial class Sdf
         committed != null && committed.Pages.TryGetValue(offset, out var page)
             ? page : image.ReadPage(offset);
 
-    // Clone validated metadata from this connection only. A transaction
-    // snapshot can contain unencoded changes and must use the normal loader.
+    // Retain the immutable directory, never a chain of statement snapshots.
+    readonly SnapshotPages? cleanPages;
+
     Sdf(Sdf source)
     {
-        origin = source.committed!;
+        origin = source.committed ?? source.origin!;
         image = origin.Base;
-        changes = new();
+        changes = source.committed != null ? new() : new(source.changes!);
         slots = source.slots;
         cipher = source.cipher;
-        pages = new SnapshotPages(source.pages, writable: true);
+        cleanPages = source.committed != null ? source.pages : source.cleanPages!;
+        var baseline = cleanPages;
+        if (changes.Count != 0)
+        {
+            // Store always replaces encoded arrays. Borrow them through an
+            // immutable directory so only pages touched again need detaching.
+            baseline = new SnapshotPages(cleanPages, writable: false);
+            foreach (var encoded in changes.Values)
+            {
+                var page = encoded;
+                if (cipher != null)
+                {
+                    page = (byte[])encoded.Clone();
+                    cipher.Page(encoded, page, false);
+                }
+                baseline.Install(Int(page, 4) & Mask, page);
+            }
+        }
+        pages = new SnapshotPages(baseline, writable: true);
         physicalPages = new(source.physicalPages);
         foreach (var row in source.catalog) catalog.Add((byte[])row.Clone());
         catalogPointers.AddRange(source.catalogPointers);
@@ -154,9 +173,25 @@ internal sealed partial class Sdf
     internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options, Sdf? previous = null, bool writable = false) :
         this(version.Base, options, previous: previous, writable: writable, version: writable ? null : version) => slots = version.Slots;
 
+    bool CanReplayPoints()
+    {
+        if (origin == null || pointOrder.Count == 0 || changes!.Count != pointOrder.Count) return false;
+        foreach (int id in pointOrder)
+        {
+            // A changed allocation map, catalog or non-point write needs the loader.
+            if (id < 1029 || !physicalPages.TryGetValue(id, out int offset) ||
+                !changes.TryGetValue(offset, out var bytes) || (Int(bytes, 4) & Mask) != id ||
+                Int(bytes, 4) >> 20 is not (3 or 4 or 6)) return false;
+            if (Int(bytes, 4) >> 20 == 4 && (Int(pages.Read(id), 16) & Mask) == 1027) return false;
+        }
+        return true;
+    }
+
     internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options)
     {
         if (committed != null) return new Sdf(this);
+        if (CanReplayPoints())
+            return new Sdf(this) { statisticsSaved = new(statisticsSaved), pointOrder = new(pointOrder) };
         // Keep earlier statements from leaving untracked dirty blocks in
         // every later fork of a large transaction.
         Image.Seal();

@@ -103,6 +103,8 @@ cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
 
+Several indexed updates or deletes in one explicit transaction can share the same committed page directory. Each statement starts from the original directory plus the encoded pages saved by earlier statements. Writes detach borrowed buffers, so rolling back to a savepoint restores its own version. Changes to allocation maps or the catalog use the full loader. A single commit can still require a staged replacement when the file has too few inactive pages for the changed rows, indexes and maps.
+
 The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. The option applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Growth and full rewrites also use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 
 1. Compare file length and the current header with the committed snapshot.
