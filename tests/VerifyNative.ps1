@@ -60,6 +60,14 @@ Add-Type -Path "$PSScriptRoot/DataDirectoryTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/RemoteAccessTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [RemoteAccessTests]::Run()
+Add-Type -Path "$PSScriptRoot/AlterColumnTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[AlterColumnTests]::Verify("$Database.alter.sdf")
+[AlterColumnTests]::Change("$Database.alter-ms.sdf")
+[AlterColumnTests]::Create("$Database.alter-native.sdf")
+Copy-Item -LiteralPath "$Database.alter-native.sdf" -Destination "$Database.alter-managed.sdf"
+[AlterColumnTests]::Change("$Database.alter-native.sdf")
+Write-Output 'Native column type changes and defaults, dependency checks and rollback passed.'
 Add-Type -Path "$PSScriptRoot/DropColumnTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [DropColumnTests]::Verify("$Database.drop.sdf")

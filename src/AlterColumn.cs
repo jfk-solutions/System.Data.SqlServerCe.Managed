@@ -1,0 +1,143 @@
+using static System.Buffers.Binary.BinaryPrimitives;
+
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    internal static Func<object[], object> ColumnConversion(Column source, Column target, int ordinal) =>
+        BindConversion(target, [new(source, row => row[ordinal])], altering: true).Read;
+
+    static SqlCeException TruncatedColumn() => new(new SqlCeError(25920, -2147467259,
+        "The data was truncated while converting from one data type to another.", ["", "", ""]));
+
+    static SqlCeException InvalidColumnValue()
+    {
+        var error = new SqlCeError(26306, -2147217900, "Data conversion failed. [ OLE DB status value = 2 ]", ["", "", ""]);
+        error.NumericErrorParameters[0] = 2;
+        return new(error);
+    }
+}
+
+internal sealed partial class Sdf
+{
+    static SqlCeException AlterError(int code, string message, string first = "", string second = "") =>
+        new(new SqlCeError(code, -2147467259, message, [first, second, ""]));
+
+    internal void AlterColumn(string table, string name, Column? type, bool? nullable, string? expression)
+    {
+        var (old, ordinal) = ColumnForAlter(table, name);
+        var source = old.Columns[ordinal];
+        var fields = catalog.Where(r => Short(r, 15) == 4 && Same(Name(r, 0), table))
+            .OrderBy(r => Short(r, 25)).ToArray();
+        table = Name(fields[ordinal], 0);
+        name = source.Name;
+        if (type == null)
+        {
+            AlterDefault(table, source, fields[ordinal], expression);
+            return;
+        }
+
+        if (source.Long) throw AlterError(25594, "Cannot alter an NTEXT or IMAGE column.", name);
+        if (source.Identity != null)
+        {
+            if (type.Code is not (CeType.Int or CeType.BigInt))
+                throw AlterError(25551, "An identity column must use int or bigint.");
+            if (nullable == true) throw AlterError(25075, "Nullable columns cannot be identity columns.");
+        }
+        var target = type with
+        {
+            Name = name, Nullable = nullable ?? (source.Identity == null),
+            Identity = source.Identity, Default = source.Default, LatinSort = source.LatinSort,
+            RowGuid = source.RowGuid && type.Code == CeType.UniqueIdentifier
+        };
+        bool change = source.Code != type.Code || source.Size != type.Size ||
+            source.Precision != type.Precision || source.Scale != type.Scale;
+        var index = old.Indexes.FirstOrDefault(ix => ix.Parts.Any(p => p.Ordinal == ordinal));
+        if (change)
+        {
+            string? dependent = index?.Name ?? ReferencingKey(table, ordinal);
+            if (dependent != null)
+                throw AlterError(25119, "Cannot alter a column that is part of a key or an index.", dependent, name);
+            if (source.Default != null && source.Code != type.Code &&
+                !(source.Code is CeType.NVarChar or CeType.NChar && type.Code is CeType.NVarChar or CeType.NChar))
+                throw AlterError(25954, "Cannot alter column because it has a default value.", name);
+        }
+        if (target.Nullable && old.Indexes.FirstOrDefault(ix => ix.Primary && ix.Parts.Any(p => p.Ordinal == ordinal)) is { } primary)
+            throw AlterError(25584, "A primary key column cannot be nullable.", name, primary.Name);
+
+        var columns = (Column[])old.Columns.Clone();
+        columns[ordinal] = target;
+        if (change) Heap.Layout(columns, ordinal);
+        else columns[ordinal] = target with { Position = source.Position };
+        SetColumnType(fields[ordinal], columns[ordinal]);
+        for (int i = 0; i < columns.Length; i++)
+            WriteUInt16LittleEndian(fields[i].AsSpan(53), checked((ushort)columns[i].Position));
+        Heap.ValidateLayout(columns.ToList());
+        var root = old.Root!;
+        if (change && source.Identity != null)
+        {
+            long next = Identity.Next(root);
+            source.Identity.Initialize(root, target.Code);
+            Identity.SetNext(root, next);
+        }
+        var altered = new Heap(columns, [], root)
+        {
+            Name = table, Indexes = old.Indexes,
+            LongValues = old.LongValues ?? (target.Long ? new LargeValues(this, root) : null)
+        };
+        var convert = change ? Statement.ColumnConversion(source, target, ordinal) : null;
+        foreach (var row in old.Rows)
+        {
+            if (!target.Nullable && (row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
+                throw AlterError(25005, "The column cannot contain null values.", name, table);
+            if (convert == null) continue;
+            var values = old.Decode(row);
+            values[ordinal] = convert(values);
+            altered.Rows.Add(altered.Encode(values));
+        }
+        if (change) Save(altered);
+        SaveCatalog(Int(pages[0], 24));
+    }
+
+    string? ReferencingKey(string table, int ordinal)
+    {
+        foreach (var fk in catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2 && Same(Name(r, 0), table)))
+        {
+            int start = 93 + (Short(fk, 89) & 32767);
+            if (start >= fk.Length || (fk.Length - start) % 20 != 0)
+                throw new InvalidDataException("Invalid foreign key descriptor.");
+            for (int pos = start; pos < fk.Length; pos += 20)
+                if ((Int(fk, pos) & 4095) == ordinal) return Name(fk, 1);
+        }
+        return null;
+    }
+
+    void AlterDefault(string table, Column column, byte[] descriptor, string? expression)
+    {
+        int objectId = Int(pages[0], 24);
+        int position = catalog.IndexOf(descriptor);
+        if (expression != null)
+        {
+            if (column.Identity != null)
+                throw AlterError(25554, "Defaults cannot be created on identity columns.", table, column.Name);
+            if (column.Default != null) throw AlterError(25158, "This column already had a default.");
+            AddDefault(table, column with { Default = expression }, ref descriptor, ref objectId, validate: false);
+            catalog[position] = descriptor;
+        }
+        else
+        {
+            if (column.Default == null) return;
+            int start = Short(descriptor, 77) & 32767;
+            if (93 + (Short(descriptor, 79) & 32767) != descriptor.Length)
+                throw new NotSupportedException("Unsupported default descriptor layout.");
+            Array.Resize(ref descriptor, 93 + start);
+            for (int slot = 77; slot <= 91; slot += 2)
+                WriteUInt16LittleEndian(descriptor.AsSpan(slot), (ushort)start);
+            descriptor[10] |= 64;
+            catalog[position] = descriptor;
+            catalog.RemoveAll(r => Short(r, 15) == 8 && Int(r, 61) == 3 &&
+                Same(Name(r, 0), table) && Same(Name(r, 9), column.Name));
+        }
+        SaveCatalog(objectId);
+    }
+}

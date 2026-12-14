@@ -76,6 +76,10 @@ if (args is ["--after-native", var nativePath])
     DeepIndexTests.Collapse(nativePath + ".deep.sdf");
     DeepIndexTests.Change(nativePath + ".deep-native.sdf");
     CatalogPrefixTests.Verify(nativePath + ".prefix.sdf");
+    AlterColumnTests.Verify(nativePath + ".alter-ms.sdf");
+    AlterColumnTests.Verify(nativePath + ".alter-native.sdf");
+    AlterColumnTests.Change(nativePath + ".alter-managed.sdf");
+    AlterColumnTests.Verify(nativePath + ".alter-managed.sdf");
     DropColumnTests.Verify(nativePath + ".drop-ms.sdf");
     DropColumnTests.Verify(nativePath + ".drop-native.sdf");
     DropColumnTests.Change(nativePath + ".drop-managed.sdf");
@@ -246,6 +250,16 @@ finally { if (args.Length == 0) File.Delete(deepPath); }
 string prefixPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".prefix.sdf";
 try { CatalogPrefixTests.Create(prefixPath); }
 finally { if (args.Length == 0) File.Delete(prefixPath); }
+
+string alterPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".alter.sdf";
+try
+{
+    AlterColumnTests.Create(alterPath);
+    if (args.Length != 0) File.Copy(alterPath, args[0] + ".alter-ms.sdf");
+    AlterColumnTests.Change(alterPath);
+    if (args.Length == 0) AlterColumnTests.Verify(alterPath);
+}
+finally { if (args.Length == 0) File.Delete(alterPath); }
 
 string dropPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".drop.sdf";
 try

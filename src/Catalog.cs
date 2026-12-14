@@ -118,38 +118,44 @@ internal sealed partial class Sdf
             r[9] = 0x1f;
             r[10] = 0x40;
             r[11] = r[12] = 0xff;
-            r[13] = (byte)(0x20 | (c.Nullable ? 16 : 0) | (c.Variable ? 0 : 8));
+            r[13] = 0x20;
             if (system || c.SystemColumn) r[13] |= 1;
             r[15] = 4;
             WriteInt64BigEndian(r.AsSpan(17), checked(objectId + 1));
             objectId = checked(objectId + 2);
             WriteUInt16LittleEndian(r.AsSpan(25), (ushort)i);
-            r[27] = c.Code switch
-            {
-                CeType.SmallInt or CeType.TinyInt => 2,
-                CeType.Int or CeType.Money => 3,
-                CeType.Real or CeType.Float or CeType.Numeric => 5,
-                CeType.Bit => 11,
-                CeType.NChar or CeType.NVarChar => 31,
-                CeType.DateTime => 64,
-                CeType.Binary or CeType.VarBinary => 65,
-                CeType.Image or CeType.NText => 100,
-                CeType.UniqueIdentifier => 101,
-                CeType.BigInt => 104,
-                _ => throw new NotSupportedException()
-            };
             do { columnId++; } while (ids.Contains(columnId));
             WriteUInt16LittleEndian(r.AsSpan(29), checked((ushort)columnId));
-            r[45] = (byte)c.Code;
-            WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
-            r[49] = c.Precision;
-            r[50] = c.Scale;
-            if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), c.RowGuid ? (ushort)1 : (ushort)1000);
-            else r[13] = 8;
-            WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
+            SetColumnType(r, c);
             if (c.Default != null) AddDefault(name, c, ref r, ref objectId);
             catalog.Add(r);
         }
+    }
+
+    static void SetColumnType(byte[] r, Column c)
+    {
+        r[13] = (byte)((r[13] & ~24) | (c.Nullable ? 16 : 0) | (c.Variable ? 0 : 8));
+        r[27] = c.Code switch
+        {
+            CeType.SmallInt or CeType.TinyInt => 2,
+            CeType.Int or CeType.Money => 3,
+            CeType.Real or CeType.Float or CeType.Numeric => 5,
+            CeType.Bit => 11,
+            CeType.NChar or CeType.NVarChar => 31,
+            CeType.DateTime => 64,
+            CeType.Binary or CeType.VarBinary => 65,
+            CeType.Image or CeType.NText => 100,
+            CeType.UniqueIdentifier => 101,
+            CeType.BigInt => 104,
+            _ => throw new NotSupportedException()
+        };
+        r[45] = (byte)c.Code;
+        WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
+        r[49] = c.Precision;
+        r[50] = c.Scale;
+        if (c.Identity == null) WriteUInt16LittleEndian(r.AsSpan(51), c.RowGuid ? (ushort)1 : (ushort)1000);
+        else r[13] = 8;
+        WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)c.Position));
     }
 
     internal void DropTable(string name)

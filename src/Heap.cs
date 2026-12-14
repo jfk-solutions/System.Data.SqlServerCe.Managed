@@ -87,6 +87,20 @@ internal sealed class Heap
     internal readonly List<byte[]> Rows;
     internal readonly byte[]? Root;
     readonly int bitStart, fixedStart, directory, payload;
+    readonly int[]? storageOrder;
+
+    // ALTER COLUMN moves a converted field to the end of its section.
+    // The logical ordinal still selects its NULL bit and public value.
+    internal static void Layout(Column[] columns, int moved = -1)
+    {
+        int bits = 0, variables = 0, bytes = 0;
+        foreach (int i in Enumerable.Range(0, columns.Length).OrderBy(i => i == moved ? int.MaxValue : columns[i].Position))
+        {
+            var c = columns[i];
+            columns[i] = c with { Position = c.Bit ? bits++ : c.Variable ? variables++ : bytes };
+            if (!c.Bit && !c.Variable) bytes += c.Size;
+        }
+    }
 
     internal Heap(Column[] columns, List<byte[]> rows, byte[]? root)
     {
@@ -95,16 +109,26 @@ internal sealed class Heap
         Root = root;
         bitStart = 8 + (columns.Length + 7) / 8;
         fixedStart = bitStart + (columns.Count(c => c.Bit) + 7) / 8;
-        directory = fixedStart;
-        int variables = 0, bits = 0;
-        foreach (var c in columns)
+        for (;;)
         {
-            _ = c.Type;
-            if (c.Position != (c.Bit ? bits++ : c.Variable ? variables++ : directory - fixedStart))
-                throw new NotSupportedException("Unsupported column layout.");
-            if (!c.Variable && !c.Bit) directory += c.Size;
+            int variables = 0, bits = 0, bytes = 0;
+            bool valid = true;
+            for (int j = 0; j < columns.Length; j++)
+            {
+                var c = columns[storageOrder == null ? j : storageOrder[j]];
+                _ = c.Type;
+                if (c.Position != (c.Bit ? bits++ : c.Variable ? variables++ : bytes)) { valid = false; break; }
+                if (!c.Variable && !c.Bit) bytes += c.Size;
+            }
+            if (valid)
+            {
+                directory = fixedStart + bytes;
+                payload = directory + 2 * variables;
+                break;
+            }
+            if (storageOrder != null) throw new NotSupportedException("Unsupported column layout.");
+            storageOrder = Enumerable.Range(0, columns.Length).OrderBy(i => columns[i].Position).ToArray();
         }
-        payload = directory + 2 * variables;
     }
 
     // CE can append nullable fields (including tracking columns) without
@@ -247,8 +271,9 @@ internal sealed class Heap
         WriteInt32LittleEndian(result.AsSpan(4), Columns.Length);
         result.AsSpan(8, bitStart - 8).Fill(255);
         int end = omitted ? directory : payload;
-        for (int i = 0; i < Columns.Length; i++)
+        for (int slot = 0; slot < Columns.Length; slot++)
         {
+            int i = storageOrder == null ? slot : storageOrder[slot];
             int j = i < first ? i : i + count;
             var old = source.Columns[j];
             var c = Columns[i];
@@ -280,8 +305,9 @@ internal sealed class Heap
         WriteInt32LittleEndian(row.AsSpan(4), Columns.Length);
         row.AsSpan(8, bitStart - 8).Fill(255);
         int end = payload;
-        for (int i = 0; i < values.Length; i++)
+        for (int slot = 0; slot < values.Length; slot++)
         {
+            int i = storageOrder == null ? slot : storageOrder[slot];
             var c = Columns[i];
             object value = values[i];
             if (c.Variable)

@@ -396,6 +396,33 @@ internal sealed partial class Statement
     {
         Require("TABLE");
         string table = Identifier();
+        if (alter && Take("ALTER"))
+        {
+            Require("COLUMN");
+            string target = Identifier();
+            Column? type = null;
+            bool? nullable = null;
+            string? expression = null;
+            bool set = Take("SET");
+            if (set || Take("DROP"))
+            {
+                Require("DEFAULT");
+                if (set) expression = DefaultExpression();
+            }
+            else
+            {
+                type = ReadSqlType(conversion: false);
+                if (Take("NOT")) { Require("NULL"); nullable = false; }
+                else if (Take("NULL")) nullable = true;
+            }
+            Take(";");
+            if (position != tokens.Count) throw Syntax();
+            using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
+            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            snapshot.AlterColumn(table, target, type, nullable, expression);
+            connection.Apply(snapshot);
+            return;
+        }
         if (alter && Take("DROP"))
         {
             bool column = Take("COLUMN");

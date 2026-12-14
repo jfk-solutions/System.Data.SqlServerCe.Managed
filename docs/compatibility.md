@@ -12,7 +12,9 @@ ALTER TABLE supports ADD CONSTRAINT and DROP CONSTRAINT for primary, unique and 
 
 ALTER TABLE DROP COLUMN removes a single column and its default. Index and foreign key dependencies prevent removal. The writer preserves column IDs, shifts subsequent key ordinals and copies the surviving fields and large-value descriptors into the new row layout. File exchange tests cover both providers creating and modifying populated tables, rollback, immediate commit, adding a new column under the old name, identity generation and foreign key enforcement. The tests verify schema and data across providers. They do not establish identical physical layouts for DDL.
 
-CE 4 also accepts ALTER COLUMN in ALTER TABLE statements. This operation remains unsupported by the managed parser. The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
+ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP DEFAULT. The cross-provider test changes text to integers, widens text and an identity column, converts bit to int and nvarchar to ntext, and replaces a default. It checks rollback, immediate commit, subsequent inserts and column removal. Tested errors include truncation, overflow, invalid numeric input, nulls in a required column, indexed and foreign key columns, an existing default and identity restrictions. Changing the type of an existing ntext or image column is rejected. This is a tested subset of conversions. Edge cases involving decimal precision, binary narrowing and identity limits still need comparison.
+
+The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
 
 Parentheses group UNION operations at the start of a statement, between branches and inside IN or EXISTS. The managed parser limits nesting to 64 levels. Trailing ordering and paging apply to the complete expression. Tests check the placement of duplicate removal and reject an ORDER BY inside a grouped branch.
 

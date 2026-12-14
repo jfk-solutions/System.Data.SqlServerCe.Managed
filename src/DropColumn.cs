@@ -4,7 +4,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    internal void DropColumn(string name, string column)
+    (Heap Table, int Ordinal) ColumnForAlter(string name, string column)
     {
         ValidateCatalog();
         var old = Table(name, true);
@@ -14,6 +14,12 @@ internal sealed partial class Sdf
         int ordinal = Array.FindIndex(old.Columns, c => Same(c.Name, column));
         if (ordinal < 0)
             throw new SqlCeException(new SqlCeError(0, -2147217903, $"Invalid column ID. [ {column} ]", ["", column, ""]));
+        return (old, ordinal);
+    }
+
+    internal void DropColumn(string name, string column)
+    {
+        var (old, ordinal) = ColumnForAlter(name, column);
         if (old.Columns.Length == 1)
             throw new SqlCeException(new SqlCeError(25073, -2147467259,
                 "Tables must contain at least one column.", ["", "", ""]));
@@ -24,14 +30,8 @@ internal sealed partial class Sdf
     // and offsets in the three independent row sections must move together.
     void RemoveColumns(string name, Heap old, int first, int count)
     {
-        int bits = 0, variables = 0, bytes = 0;
-        var columns = new Column[old.Columns.Length - count];
-        for (int i = 0; i < columns.Length; i++)
-        {
-            var c = old.Columns[i < first ? i : i + count];
-            columns[i] = c with { Position = c.Bit ? bits++ : c.Variable ? variables++ : bytes };
-            if (!c.Bit && !c.Variable) bytes += c.Size;
-        }
+        Column[] columns = [.. old.Columns[..first], .. old.Columns[(first + count)..]];
+        Heap.Layout(columns);
         var objects = catalog.Where(r => Short(r, 15) != 1 && Same(Name(r, 0), name)).ToArray();
         foreach (var r in objects)
         {
@@ -39,10 +39,10 @@ internal sealed partial class Sdf
             if (kind == 4)
             {
                 int ordinal = Short(r, 25);
-                if (ordinal < first) continue;
-                if (ordinal < first + count) { catalog.Remove(r); continue; }
-                WriteUInt16LittleEndian(r.AsSpan(25), checked((ushort)(ordinal - count)));
-                WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)columns[ordinal - count].Position));
+                if (ordinal >= first && ordinal < first + count) { catalog.Remove(r); continue; }
+                int next = ordinal < first ? ordinal : ordinal - count;
+                WriteUInt16LittleEndian(r.AsSpan(25), checked((ushort)next));
+                WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)columns[next].Position));
             }
             else if (kind == 8 && Int(r, 61) == 3)
             {

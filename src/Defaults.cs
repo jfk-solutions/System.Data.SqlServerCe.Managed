@@ -33,7 +33,10 @@ internal sealed partial class Statement
         var expression = new Statement(command);
         while (expression.Take("(")) { }
         int depth = expression.position;
-        object value = expression.Value(column);
+        object value;
+        try { value = expression.Value(column); }
+        catch (FormatException) { throw InvalidColumnValue(); }
+        catch (OverflowException) { throw ArithmeticError(-2147217900); }
         while (depth-- > 0) expression.Require(")");
         if (expression.position != expression.tokens.Count) throw Syntax();
         return value;
@@ -52,13 +55,12 @@ internal sealed partial class Sdf
 {
     static string? ReadDefault(byte[] column) => (column[10] & 64) == 0 ? Name(column, 2) : null;
 
-    void AddDefault(string table, Column column, ref byte[] descriptor, ref int objectId)
+    void AddDefault(string table, Column column, ref byte[] descriptor, ref int objectId, bool validate = true)
     {
         string expression = column.Default!;
         if (column.Identity != null || expression.Contains('\0') || expression.Length > 4000)
             throw new ArgumentException("Invalid default expression.");
-        object value = Statement.DefaultValue(column);
-        if (value is string text && !column.Long && text.Length > column.Size / 2)
+        if (validate && Statement.DefaultValue(column) is string text && !column.Long && text.Length > column.Size / 2)
             throw new ArgumentException("Default value exceeds column size.");
 
         AppendCatalogText(ref descriptor, 2, expression);

@@ -7,7 +7,7 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    static byte[] CastBytes(object value, Column source, Column target)
+    static byte[] CastBytes(object value, Column source, Column target, bool altering)
     {
         byte[] data;
         bool leftAligned = value is string or byte[];
@@ -30,6 +30,7 @@ internal sealed partial class Statement
         if (target.Long) return data;
         if (data.Length > target.Size)
         {
+            if (altering) throw TruncatedColumn();
             if (value is string) return data[..(target.Size & ~1)];
             return leftAligned || source.Code == CeType.Numeric ? data[..target.Size] : data[^target.Size..];
         }

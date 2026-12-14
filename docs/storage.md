@@ -46,6 +46,10 @@ For the observed heap layout, the low 12 bits at offset 20 hold the slot count. 
 
 The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. The provider rebuilds supported indexes and serializes writers in the same process. Crash recovery remains unverified. All tests must work on copies.
 
+## Column order after schema changes
+
+Column ordinals select values and NULL bits. Fixed fields, bit fields and variable-length fields have separate physical offsets. CE 4 can move a converted column to the end of its section while preserving its ordinal. The reader validates that each section is contiguous. The writer emits variable fields in directory order, including when a later DROP COLUMN shifts the offsets of an earlier logical column.
+
 ## Multi-page tests
 
 Chained.sdf contains the same Items schema with 160 copies of (1, REPLICATE('a',60), 10, NULL) inserted by the original provider. It includes records split across pages. Each chunk begins with a 32-bit pointer to the next chunk. The high 20 bits select the logical page and the low 12 bits select the slot. The reader rejects missing, reused and cyclic links.

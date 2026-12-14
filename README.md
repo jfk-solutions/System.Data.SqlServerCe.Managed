@@ -210,6 +210,15 @@ The [relationship query](tests/Relationships.sql) demonstrates discovery through
 
 CREATE TABLE currently supports simple column declarations with explicit nullability, printable ASCII identifiers, supported Latin identifiers for German and US English databases, and multi-page catalogs. The writer compresses common key prefixes on catalog and user index pages. For encoded keys of 512 bytes or more, CE stores 508 bytes and a checksum. Distinct long values can therefore compare equal in an index, including for uniqueness and foreign key checks. See [storage notes](docs/storage.md). Inline and table-level PRIMARY KEY and UNIQUE constraints support integer, GUID, binary, floating-point, money, datetime, numeric, bit and supported text keys in multi-level trees. Standalone indexes support the same key types and per-column ASC and DESC ordering. Use `CREATE INDEX IX_Order ON Items (Qty DESC, Id ASC)`, `CREATE UNIQUE INDEX UX_Id ON Items (Id)` or `DROP INDEX Items.IX_Order`. Compact preserves supported standalone indexes. Table-level foreign keys support NO ACTION, CASCADE, SET NULL and SET DEFAULT for both ON UPDATE and ON DELETE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Adding a required column to a populated table requires a non-null default. Self references support NO ACTION. CE rejects cascading self references and multiple cascade paths.
 
+You can change a column's type, width or nullability, set or remove its default and drop an unused column. Specify `NOT NULL` explicitly when changing a required ordinary column. Omitting it allows nulls. Changing a default affects future writes. Existing values must fit the new type. Remove dependent indexes and keys before changing the type or dropping a column. Each example is a separate command.
+
+```sql
+ALTER TABLE Items ALTER COLUMN Label nvarchar(120) NOT NULL
+ALTER TABLE Items ALTER COLUMN Qty DROP DEFAULT
+ALTER TABLE Items ALTER COLUMN Qty SET DEFAULT 1
+ALTER TABLE Items DROP COLUMN Extra
+```
+
 Use ALTER TABLE to add a primary, unique or foreign key to an existing table. Every column in a new primary key must already be declared NOT NULL. The engine checks existing rows before applying the statement. Drop referencing foreign keys before removing a referenced key.
 
 ```sql

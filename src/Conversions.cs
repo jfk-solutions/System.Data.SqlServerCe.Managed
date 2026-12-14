@@ -67,7 +67,7 @@ internal sealed partial class Statement
         return new("", code, size, 0, true, precision, scale);
     }
 
-    static BoundScalar BindConversion(Column target, BoundScalar[] operands)
+    static BoundScalar BindConversion(Column target, BoundScalar[] operands, bool altering = false)
     {
         var input = operands[0];
         var source = input.Column;
@@ -86,7 +86,7 @@ internal sealed partial class Statement
         if (!allowed && !input.Parameter && !input.NullLiteral)
         {
             string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
-            throw new SqlCeException(new SqlCeError(25947, -2147217900,
+            throw new SqlCeException(new SqlCeError(25947, altering ? -2147467259 : -2147217900,
                 $"The conversion is not supported. [ Type to convert from (if known) = {from}, Type to convert to (if known) = {to} ]",
                 [from, to, ""]));
         }
@@ -107,28 +107,30 @@ internal sealed partial class Statement
             object style = operands.Length > 1 ? operands[1].Read(row) : 0;
             try
             {
-                return CastValue(value, source, target, style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture));
+                return CastValue(value, source, target,
+                    style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture), altering);
             }
             catch (Exception e) when (e is ArithmeticException or SqlTypeException or ArgumentOutOfRangeException)
             {
-                throw ArithmeticError();
+                throw ArithmeticError(altering ? -2147217900 : -2147467259);
             }
+            catch (FormatException) when (altering) { throw InvalidColumnValue(); }
             catch (FormatException) { throw ConversionError(target.Code == CeType.Money ? 25906 : 26306); }
         }
         return new(target, Evaluate);
     }
 
-    static object CastValue(object value, Column source, Column target, int style)
+    static object CastValue(object value, Column source, Column target, int style, bool altering = false)
     {
         var culture = CultureInfo.InvariantCulture;
-        if (target.Type == typeof(byte[])) return CastBytes(value, source, target);
+        if (target.Type == typeof(byte[])) return CastBytes(value, source, target, altering);
         if (value is byte[] bytes) value = FromBytes(bytes, target);
         if (target.Type == typeof(string))
         {
             string output = value switch
             {
                 DateTime date => FormatDate(date, style),
-                Guid id => target.Size < 72 ? "" : id.ToString("D").ToUpperInvariant(),
+                Guid id => !altering && target.Size < 72 ? "" : id.ToString("D").ToUpperInvariant(),
                 bool bit => bit ? "1" : "0",
                 decimal n when source.Code == CeType.Money =>
                     n.ToString(style switch { 0 => "F2", 2 => "F4", _ => "N2" }, culture),
@@ -138,6 +140,7 @@ internal sealed partial class Statement
             };
             if (target.Long) return output;
             int length = target.Size / 2;
+            if (altering && output.Length > length) throw TruncatedColumn();
             if (output.Length > length) return output[..length];
             return target.Code == CeType.NChar ? output.PadRight(length) : output;
         }
