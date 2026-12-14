@@ -11,13 +11,19 @@ public static partial class Program
 {
     static string provider;
     static int rows, run;
+    static int? bufferKiB;
     static bool Ce { get { return provider == "Managed" || provider == "CE4"; } }
     static string Value(int i) { return "Item" + i.ToString("D6", CultureInfo.InvariantCulture); }
     static void Check(bool ok) { if (!ok) throw new InvalidDataException("Unexpected query result."); }
 
     static DbConnection Connect(string path)
     {
-        if (Ce) return new SqlCeConnection(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString);
+        if (Ce)
+        {
+            var options = new SqlCeConnectionStringBuilder { DataSource = path };
+            if (bufferKiB.HasValue) options.MaxBufferSize = bufferKiB.Value;
+            return new SqlCeConnection(options.ConnectionString);
+        }
 #if !NATIVE
         if (provider == "Microsoft.Data.Sqlite")
             return new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder {
@@ -186,6 +192,13 @@ public static partial class Program
             return;
         }
 #endif
+        if (args.Length != 3)
+        {
+            if (provider != "Managed" || args.Length != 5 || args[3] != "--buffer-kib")
+                throw new ArgumentException("Expected Managed, row count, directory and --buffer-kib <size>.");
+            bufferKiB = int.Parse(args[4], CultureInfo.InvariantCulture);
+            Console.Error.WriteLine("Max Buffer Size = {0} KiB", bufferKiB);
+        }
         for (run = 0; run <= 3; run++)
         {
             rows = run == 0 ? 5000 : int.Parse(args[1], CultureInfo.InvariantCulture);

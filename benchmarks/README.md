@@ -60,6 +60,31 @@ The same C# source runs in separate x86 processes. The original SQL CE 4 provide
 - Update changes key 7 and delete removes key 8 in separate committed transactions. A final untimed reopen verifies both changes and the remaining row count.
 - Database layout, transaction implementations, runtime, emulation, caching and storage all affect timings. Results describe this workload and do not predict performance on other machines.
 
+### Snapshot cache comparison
+
+To measure the effect of `Max Buffer Size` on the same managed workload, run these commands in PowerShell 7. The final argument is in KiB. Each invocation writes 27 CSV rows without a header.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-x86
+foreach ($size in 65536, 4096) {
+    ./benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe Managed 1000000 $env:TEMP --buffer-kib $size |
+        Set-Content -Encoding utf8 "managed-$size.csv"
+}
+```
+
+These [separate measurements](../docs/cache-x86.csv) used provider revision `beed354` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
+
+| One million rows | 4 MiB (default) | 64 MiB |
+| --- | ---: | ---: |
+| Insert and close | 5,403 ms | 4,188 ms |
+| Open | 179 ms | 67 ms |
+| Scan | 287 ms | 143 ms |
+| 100 primary key queries | 35.3 ms | 7.31 ms |
+| Update and commit | 659 ms | 80 ms |
+| Delete and commit | 771 ms | 79 ms |
+
+The larger cache can hold the encoded snapshot for this table. With a smaller budget, staging and checking a complete file can reload the same extents from temporary storage several times. The trade-off is additional memory per open database. A larger table can exceed either budget. Neither setting changes the SDF format or skips commit checks.
+
 ## Four-provider feature checks
 
 Use the same Windows prerequisites and original DLL directory as the SQL comparison. Run the following in PowerShell 7.
