@@ -40,6 +40,31 @@ dotnet run -c Release --project benchmarks/Providers -- Managed 1000000 ./benchm
 
 One warm-up and nine measured iterations each start from a fresh copy of the same indexed database. Each iteration measures opening, updating one row and deleting another on the same connection. The CSV reports elapsed milliseconds and bytes allocated on the calling thread. Both writes include the transaction through immediate commit and disposal. Delete includes refreshing the connection after the update. Copying, closing and verifying both changes and the row count after reopen are outside the timed regions.
 
+### Opening and committing on a fresh copy
+
+The [one-million-row comparison](commits-1000000-x86.csv) used `c35b515` on Windows ARM64 with all four clients running as x86 processes. Each provider creates its own seed. After a warm-up, each of nine iterations starts with a file copy. The OS cache remains active. Values are median milliseconds.
+
+| Provider | Open | First update + commit | Following delete + commit |
+| --- | ---: | ---: | ---: |
+| SQL CE Managed | 30.12 | 57.16 | 55.04 |
+| Microsoft SQL CE 4 | 30.08 | 558.30 | 1.65 |
+| Microsoft.Data.Sqlite | 1.28 | 7.66 | 1.84 |
+| System.Data.SQLite | 0.84 | 7.76 | 1.71 |
+| [Managed exclusive shadow](commits-shadow-x86.csv) | 30.81 | 14.66 | 2.65 |
+
+The update is the first SQL operation. In the main chart it follows a scan and several queries. Microsoft CE took 547 to 635 ms for this first update on copies. The experiment does not isolate the cause. The last row uses a separate invocation with `--commits --shadow` and has [different recovery risks](../docs/storage.md#exclusive-shadow-commits).
+
+### Effect of concurrent checks
+
+[Four series per provider build](parallel-checks-x86.csv) used the same managed diagnostic executable with the earlier and later provider assemblies in separate processes. Series ran in B A A B A B B A order. Each series has a new seed, one warm-up and nine measured copies with one million rows. All 36 samples per build and operation are included, including the 1,059 ms update outlier. Values are median milliseconds on Windows ARM64 under x86 emulation.
+
+| Build | Open | Update + commit | Delete + commit |
+| --- | ---: | ---: | ---: |
+| A · `49a46fb` | 34.96 | 48.76 | 48.78 |
+| B · `d4330ee` | 28.73 | 43.82 | 42.45 |
+
+The unencrypted loader checks mapped chunks in parallel. Staged and original file checks overlap on Windows. The default commit still writes and verifies the entire replacement. CPU load, scheduling and storage delays vary between runs. The caller allocation column excludes worker threads.
+
 ## Storage design comparisons
 
 [SQLite's page cache](https://www.sqlite.org/arch.html) separates index operations from page access and transaction handling. For SDF, useful measurements include how many pages an insert changes, how many unchanged pages it revisits and how often the provider has to repack a table. Compare narrow inserts that fit in a page with wide inserts that require a new page. Check peer visibility and reopen the database in both cases.
@@ -105,7 +130,7 @@ $exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
 
 ### Publication with a spilled snapshot
 
-The [before and after measurements](publication-x86.csv) repeat the 4096 KiB command above at `7ee6a24` and with batched [publication reads](../docs/storage.md#snapshot-cache). Both used the same Windows ARM64 host, x86 .NET 10.0.15 and one million rows. The median for a single update including commit fell from 659 to 243 ms. A single delete including commit fell from 812 to 369 ms. Each median covers three timed runs after warm-up. The four-provider charts use the earlier revision shown in their test setup.
+The [before and after measurements](publication-x86.csv) repeat the 4096 KiB command above at `7ee6a24` and with batched [publication reads](../docs/storage.md#snapshot-cache). Both used the same Windows ARM64 host, x86 .NET 10.0.15 and one million rows. The median for a single update including commit fell from 659 to 243 ms. A single delete including commit fell from 812 to 369 ms. Each median covers three timed runs after warm-up. The four-provider charts identify their measured revision in the test setup.
 
 The cost still depends on the entire file size. Processing several checksums concurrently trades CPU capacity for lower elapsed time. Results may differ on single-core or heavily loaded systems.
 
