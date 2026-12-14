@@ -30,10 +30,14 @@ public static class PageParityTests
             }
         }
         File.Copy(path, path + ".copy.sdf");
-        Delete(path, encrypted);
+        File.Copy(path, path + ".deferred.sdf");
+        File.Copy(path, path + ".update.sdf");
+        Write(path, encrypted, CommitMode.Immediate, false);
+        Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, false);
+        Write(path + ".update.sdf", encrypted, CommitMode.Immediate, true);
     }
 
-    public static void Delete(string path, bool encrypted)
+    public static void Write(string path, bool encrypted, CommitMode mode, bool update)
     {
         using (var db = new SqlCeConnection(Connection(path, encrypted)))
         {
@@ -41,10 +45,17 @@ public static class PageParityTests
             using (var tx = db.BeginTransaction())
             using (var command = new SqlCeCommand("DELETE FROM Entries WHERE Id=3", db, tx))
             {
+                if (update)
+                {
+                    command.CommandText = "UPDATE Entries SET Label='DEF' WHERE Id=5";
+                    if (command.ExecuteNonQuery() != 1) throw new Exception("Missing update.");
+                    tx.Commit(mode);
+                    return;
+                }
                 if (command.ExecuteNonQuery() != 1) throw new Exception("Missing duplicate.");
                 command.CommandText = "DELETE FROM Entries WHERE Id=4";
                 if (command.ExecuteNonQuery() != 1) throw new Exception("Missing distinct value.");
-                tx.Commit(CommitMode.Immediate);
+                tx.Commit(mode);
             }
         }
     }

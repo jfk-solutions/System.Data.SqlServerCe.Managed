@@ -47,7 +47,10 @@ internal sealed partial class Sdf
         AdvancePage(page);
         AdvancePage(root);
         Store(page);
+        long revision = ReadInt64LittleEndian(root.AsSpan(8));
         foreach (var change in changes) change();
+        RememberPoint(page);
+        if (revision == ReadInt64LittleEndian(root.AsSpan(8))) RememberPoint(root);
         Store(root);
         string name = heap.Name!;
         slots = slots.SetItem(name, Bookmarks(name).Without(rows, [ordinal]));
@@ -78,6 +81,7 @@ internal sealed partial class Sdf
             changes.Add(() =>
             {
                 WriteInt32LittleEndian(branch.AsSpan(countOffset), subtree - 1);
+                RememberPoint(branch);
                 AdvancePage(branch);
                 Store(branch);
             });
@@ -107,6 +111,7 @@ internal sealed partial class Sdf
                 changes.Add(() =>
                 {
                     WriteInt32LittleEndian(root.AsSpan(offset), Int(root, offset) - 1);
+                    RememberPoint(root);
                     AdvancePage(root);
                 });
             }
@@ -116,6 +121,7 @@ internal sealed partial class Sdf
         {
             if (shift) RemoveIndexSlot(leaf, at, count);
             else PackIndex(leaf, entries, Int(leaf, 24) >>> 12, Int(leaf, 20) >>> 12);
+            RememberPoint(leaf);
             AdvancePage(leaf);
             Store(leaf);
         });

@@ -321,7 +321,7 @@ public sealed partial class SqlCeConnection : DbConnection
         else pending = next;
     }
 
-    internal void Finish(SqlCeTransaction tx, bool commit)
+    internal void Finish(SqlCeTransaction tx, bool commit, CommitMode mode)
     {
         if (transaction != tx) throw new InvalidOperationException();
         if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
@@ -329,7 +329,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             pending.FlushInserts();
             CheckSize(pending.Image.Length);
-            Publish(pending.CommitImage(settings));
+            Publish(pending.CommitImage(settings), mode);
         }
         if (!commit && reserved.Count != 0 && file != null)
         {
@@ -401,10 +401,11 @@ public sealed partial class SqlCeConnection : DbConnection
         }
     }
 
-    void Publish(Sdf next)
+    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred)
     {
         CheckSize(next.Image.Length);
-        next = new Sdf(next.Version, settings, database);
+        var version = next.PublicationVersion(database!, mode, settings.MaxDatabaseSize * 1024L * 1024);
+        next = new Sdf(version, settings, database);
         var session = file!;
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;
@@ -498,10 +499,10 @@ public sealed class SqlCeTransaction : DbTransaction
     public void Commit(CommitMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        Finish(true);
+        Finish(true, mode);
     }
     public override void Rollback() => Finish(false);
-    void Finish(bool commit)
+    void Finish(bool commit, CommitMode mode = CommitMode.Deferred)
     {
         var session = owner;
         EnsureActive();
@@ -515,7 +516,7 @@ public sealed class SqlCeTransaction : DbTransaction
                 throw new InvalidOperationException($"The transaction can not be {action} if there are any opened cursors " +
                     $"in the scope of this transaction. Make sure all data readers / result sets are explicitly closed before {operation} the change. ");
             }
-            session.Finish(this, commit);
+            session.Finish(this, commit, mode);
             owner = null;
         }
     }

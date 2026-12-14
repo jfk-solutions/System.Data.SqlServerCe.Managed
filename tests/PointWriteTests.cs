@@ -77,11 +77,7 @@ internal static class PointWriteTests
         }
 
         byte[] current = File.ReadAllBytes(path);
-        int changed = 0;
-        for (int i = 0; i < original.Length; i += 4096)
-            if (!original.AsSpan(i, 4096).SequenceEqual(current.AsSpan(i, 4096))) changed++;
-        if (original.Length != current.Length || changed != 1)
-            throw new Exception($"Expected exactly one changed heap page, got {changed}.");
+        PageComparison.CheckChanges(original, current, 1);
         IndexedUpdateTests.Check(path, encrypted, false);
     }
 }

@@ -63,6 +63,7 @@ internal sealed partial class Sdf
             }
         }
         replacement.CopyTo(page, 24 + start);
+        RememberPoint(page);
         AdvancePage(page);
         Store(page);
         return true;

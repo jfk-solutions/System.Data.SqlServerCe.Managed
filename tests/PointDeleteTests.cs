@@ -63,10 +63,7 @@ internal static class PointDeleteTests
         }
 
         byte[] current = File.ReadAllBytes(path);
-        int changed = 0;
-        for (int i = 0; i < original.Length; i += 4096)
-            if (!original.AsSpan(i, 4096).SequenceEqual(current.AsSpan(i, 4096))) changed++;
-        if (original.Length != current.Length || changed != 6) throw new Exception($"Delete changed {changed} pages.");
+        PageComparison.CheckChanges(original, current, 6);
         IndexedUpdateTests.CheckRows(path, encrypted, false, false);
     }
 }
