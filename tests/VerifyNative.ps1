@@ -10,6 +10,10 @@ Add-Type -Path "$PSScriptRoot/PageParityTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [PageParityTests]::Prepare("$Database.pages.sdf", $false)
 [PageParityTests]::Prepare("$Database.pages-encrypted.sdf", $true)
+Add-Type -Path "$PSScriptRoot/DdlTransactionTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[DdlTransactionTests]::Run("$Database.ddl.sdf")
+Write-Output 'Native DDL rollback, disposal and commit passed.'
 Add-Type -Path "$PSScriptRoot/UnionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [UnionTests]::Run("$Database.union.sdf")

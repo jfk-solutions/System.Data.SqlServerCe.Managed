@@ -44,6 +44,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Apply literal, GETDATE() and NEWID() defaults in SQL, cursor writes and added columns. Verify CE 3.5 upgrade and CE 4 compaction with native inserts.
 - [x] Support SET IDENTITY_INSERT for one table per session or explicit transaction. Verify native generation after explicit inserts.
 - [x] Verify composite ON UPDATE and ON DELETE actions, downstream lock conflicts, rollback, compaction and native rejection of cascading self references and duplicate paths.
+- [x] Compare mixed schema and data changes under ReadCommitted with explicit rollback, disposal and immediate commit on CE 4. Check the original rows and catalog after reopen.
+- [ ] Implement ALTER TABLE DROP COLUMN, ALTER COLUMN and ADD CONSTRAINT for primary and unique keys and verify rollback on populated tables.
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.

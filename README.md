@@ -210,6 +210,19 @@ The [relationship query](tests/Relationships.sql) demonstrates discovery through
 
 CREATE TABLE currently supports simple column declarations with explicit nullability, printable ASCII identifiers, supported Latin identifiers for German and US English databases, and multi-page catalogs. The writer compresses common key prefixes on catalog and user index pages. For encoded keys of 512 bytes or more, CE stores 508 bytes and a checksum. Distinct long values can therefore compare equal in an index, including for uniqueness and foreign key checks. See [storage notes](docs/storage.md). Inline and table-level PRIMARY KEY and UNIQUE constraints support integer, GUID, binary, floating-point, money, datetime, numeric, bit and supported text keys in multi-level trees. Standalone indexes support the same key types and per-column ASC and DESC ordering. Use `CREATE INDEX IX_Order ON Items (Qty DESC, Id ASC)`, `CREATE UNIQUE INDEX UX_Id ON Items (Id)` or `DROP INDEX Items.IX_Order`. Compact preserves supported standalone indexes. Table-level foreign keys support NO ACTION, CASCADE, SET NULL and SET DEFAULT for both ON UPDATE and ON DELETE with supported unique target keys. ALTER TABLE ADD can append multiple nullable columns to a populated table. Adding a required column to a populated table requires a non-null default. Self references support NO ACTION. CE rejects cascading self references and multiple cascade paths.
 
+Schema changes participate in explicit transactions. Assign the transaction to every command. This example discards both the new column and its index.
+
+```csharp
+using var tx = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+using var ddl = new SqlCeCommand("ALTER TABLE Entries ADD Extra int DEFAULT 42", connection, tx);
+ddl.ExecuteNonQuery();
+ddl.CommandText = "CREATE INDEX IX_Extra ON Entries(Extra)";
+ddl.ExecuteNonQuery();
+tx.Rollback();
+```
+
+Disposing an unfinished transaction also rolls back the changes. A successful commit ends the transaction. To reverse a committed change, apply a compensating migration or restore a backup. Recreating a dropped table alone cannot recover its data.
+
 Column defaults support numeric and string literals, NULL, GETDATE() and NEWID(). SQL INSERT uses defaults for omitted columns. Use DEFAULT in a VALUES list or an UPDATE assignment to request the declared value. Explicit NULL remains NULL. ALTER TABLE ADD applies the declared default to existing rows. Arbitrary SQL expressions are unsupported.
 
 Use `Id int IDENTITY(1,1) PRIMARY KEY` or `bigint IDENTITY` with an optional seed and nonzero increment. Omit the identity column from the INSERT column list. `SELECT @@IDENTITY` returns the last generated value in the current transaction or session as a decimal. Rolled back inserts consume numbers. Use `SET IDENTITY_INSERT Tickets ON` to supply explicit values in SQL INSERT and `SET IDENTITY_INSERT Tickets OFF` to resume generation. Explicit values leave the counter and @@IDENTITY unchanged. Adding an identity to an existing table is unsupported.

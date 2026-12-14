@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+A shared ReadCommitted transaction test creates and drops tables, adds a column with a default, drops an index, creates ordinary and unique indexes, inserts rows and updates an existing row. Both providers expose the changes inside the transaction. Explicit rollback and disposal of an unfinished transaction restore the original catalog and data, including the contents of the dropped table. Immediate commit preserves the changed state. Tests check all three outcomes both before and after reopening the file.
+
+CE 4 also accepts DROP COLUMN, ALTER COLUMN and ADD CONSTRAINT for primary and unique keys in ALTER TABLE statements. These operations remain unsupported by the managed parser. The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
+
 Parentheses group UNION operations at the start of a statement, between branches and inside IN or EXISTS. The managed parser limits nesting to 64 levels. Trailing ordering and paging apply to the complete expression. Tests check the placement of duplicate removal and reject an ORDER BY inside a grouped branch.
 
 Derived tables support nested SELECT, JOIN, GROUP BY, TOP, paging and UNION. The shared tests check missing and duplicate column names, required aliases, base column metadata, an update through reordered columns and a parameterized delete followed by rollback. The managed provider materializes each derived table. Writable joins, more complex cursor shapes and metadata across multiple base tables remain open.
