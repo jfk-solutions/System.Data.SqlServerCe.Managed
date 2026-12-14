@@ -1,5 +1,3 @@
-using static System.Buffers.Binary.BinaryPrimitives;
-
 namespace System.Data.SqlServerCe;
 
 public sealed partial class SqlCeChangeTracking
@@ -113,54 +111,7 @@ internal sealed partial class Sdf
                 !old.Columns.Skip(first).Take(3).All(c => c.SystemColumn && !c.Variable && !c.Bit))
                 throw new NotSupportedException("Unsupported change tracking layout.");
 
-            // Removing the three fixed fields shifts later fixed offsets. Bit
-            // and variable columns use independent positions in their sections.
-            int bytes = old.Columns.Skip(first).Take(3).Sum(c => c.Size);
-            var columns = old.Columns[..first].Concat(old.Columns.Skip(first + 3).Select(c =>
-                c.Variable || c.Bit ? c : c with { Position = c.Position - bytes })).ToArray();
-            var objects = catalog.Where(r => Short(r, 15) != 1 && Same(Name(r, 0), name)).ToArray();
-            foreach (var r in objects)
-            {
-                int kind = Short(r, 15);
-                if (kind == 4)
-                {
-                    int ordinal = Short(r, 25);
-                    if (ordinal < first) continue;
-                    if (ordinal < first + 3) { catalog.Remove(r); continue; }
-                    WriteUInt16LittleEndian(r.AsSpan(25), checked((ushort)(ordinal - 3)));
-                    WriteUInt16LittleEndian(r.AsSpan(53), checked((ushort)columns[ordinal - 3].Position));
-                    continue;
-                }
-                if (kind == 2 || kind == 8 && Int(r, 61) == 2)
-                {
-                    int offset = kind == 2 ? 79 : 89;
-                    int start = 93 + (Short(r, offset) & 32767);
-                    int end = 93 + (Short(r, offset + 2) & 32767);
-                    if (end > r.Length || start >= end || (end - start) % 20 != 0)
-                        throw new InvalidDataException("Invalid key descriptor.");
-                    for (int i = start; i < end; i += 20)
-                    {
-                        int descriptor = Int(r, i);
-                        int ordinal = descriptor & 4095;
-                        if (ordinal < first) continue;
-                        if (ordinal < first + 3 || ordinal >= old.Columns.Length)
-                            throw new NotSupportedException("Cannot remove a tracking field used by a key.");
-                        WriteInt32LittleEndian(r.AsSpan(i), descriptor - 3);
-                    }
-                }
-            }
-            var reduced = new Heap(columns, [], old.Root)
-            {
-                Name = name, LongValues = old.LongValues,
-                Indexes = objects.Where(r => Short(r, 15) == 2).Select(r => ReadIndex(r, columns)).ToArray()
-            };
-            foreach (var row in old.Rows)
-            {
-                var values = old.Decode(row);
-                reduced.Rows.Add(reduced.Encode([.. values[..first], .. values[(first + 3)..]]));
-            }
-            Save(reduced);
-            SaveCatalog(Int(pages[0], 24));
+            RemoveColumns(name, old, first, 3);
         }
         ClearTracking(name);
     }

@@ -10,7 +10,9 @@ A shared ReadCommitted transaction test creates and drops tables, adds a column 
 
 ALTER TABLE supports ADD CONSTRAINT and DROP CONSTRAINT for primary, unique and foreign keys. A cross-provider test adds a primary key, a composite unique key and a cascading foreign key to populated tables. Each provider creates a file and the other verifies the indexes, rejects duplicate and orphan rows, rolls back cascaded deletes and constraint removal, then drops the constraints and writes previously excluded rows. A separate index survives the change. The tests check native error codes and HRESULTs for selected DDL failures, including a nullable primary key column, an existing primary key, duplicate values, a missing candidate key and removal of a referenced key.
 
-CE 4 also accepts DROP COLUMN and ALTER COLUMN in ALTER TABLE statements. These operations remain unsupported by the managed parser. The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
+ALTER TABLE DROP COLUMN removes a single column and its default. Index and foreign key dependencies prevent removal. The writer preserves column IDs, shifts subsequent key ordinals and copies the surviving fields and large-value descriptors into the new row layout. File exchange tests cover both providers creating and modifying populated tables, rollback, immediate commit, adding a new column under the old name, identity generation and foreign key enforcement. The tests verify schema and data across providers. They do not establish identical physical layouts for DDL.
+
+CE 4 also accepts ALTER COLUMN in ALTER TABLE statements. This operation remains unsupported by the managed parser. The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
 
 Parentheses group UNION operations at the start of a statement, between branches and inside IN or EXISTS. The managed parser limits nesting to 64 levels. Trailing ordering and paging apply to the complete expression. Tests check the placement of duplicate removal and reject an ORDER BY inside a grouped branch.
 

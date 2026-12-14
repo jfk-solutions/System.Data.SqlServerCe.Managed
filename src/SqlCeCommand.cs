@@ -398,13 +398,15 @@ internal sealed partial class Statement
         string table = Identifier();
         if (alter && Take("DROP"))
         {
-            Require("CONSTRAINT");
-            string constraint = Identifier();
+            bool column = Take("COLUMN");
+            if (!column) Take("CONSTRAINT");
+            string target = Identifier();
             Take(";");
             if (position != tokens.Count) throw Syntax();
             using var drop = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
-            snapshot.DropConstraint(table, constraint);
+            if (column) snapshot.DropColumn(table, target);
+            else snapshot.DropConstraint(table, target);
             connection.Apply(snapshot);
             return;
         }

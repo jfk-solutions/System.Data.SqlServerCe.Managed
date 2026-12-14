@@ -236,6 +236,44 @@ internal sealed class Heap
         return result;
     }
 
+    // Copy surviving fields without decoding numeric values, recompressing
+    // strings or allocating new long-value pages. Save releases orphaned pages.
+    internal byte[] RemoveFields(Heap source, byte[] row, int first, int count)
+    {
+        if (row.Length < source.directory || ReadInt32LittleEndian(row.AsSpan(4)) != source.Columns.Length)
+            throw new InvalidDataException("Unexpected row layout.");
+        bool omitted = row.Length == source.directory;
+        var result = new byte[row.Length];
+        WriteInt32LittleEndian(result.AsSpan(4), Columns.Length);
+        result.AsSpan(8, bitStart - 8).Fill(255);
+        int end = omitted ? directory : payload;
+        for (int i = 0; i < Columns.Length; i++)
+        {
+            int j = i < first ? i : i + count;
+            var old = source.Columns[j];
+            var c = Columns[i];
+            bool absent = (row[8 + j / 8] & (1 << (j % 8))) != 0;
+            if (!absent) result[8 + i / 8] &= (byte)~(1 << (i % 8));
+            if (c.Variable)
+            {
+                if (omitted && absent) continue;
+                var data = source.VariableData(row, old, out bool compressed);
+                WriteUInt16LittleEndian(result.AsSpan(directory + 2 * c.Position),
+                    (ushort)((end - payload) | (compressed ? 32768 : 0)));
+                data.CopyTo(result.AsSpan(end));
+                end += data.Length;
+            }
+            else if (c.Bit)
+            {
+                if ((row[source.bitStart + old.Position / 8] & (1 << (old.Position % 8))) != 0)
+                    result[bitStart + c.Position / 8] |= (byte)(1 << (c.Position % 8));
+            }
+            else row.AsSpan(source.fixedStart + old.Position, old.Size).CopyTo(result.AsSpan(fixedStart + c.Position));
+        }
+        Array.Resize(ref result, end);
+        return result;
+    }
+
     internal byte[] Encode(object[] values, byte[]? previous = null)
     {
         var row = new byte[payload + Math.Min(32767, Columns.Where(c => c.Variable).Sum(c => c.Long ? 256 : c.Size))];

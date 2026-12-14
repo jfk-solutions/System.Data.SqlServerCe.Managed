@@ -106,6 +106,10 @@ internal sealed partial class Sdf
 
     void AddColumns(string name, List<Column> columns, int start, ref int objectId, bool system)
     {
+        // Column IDs survive ordinal changes. Reuse holes left by DROP COLUMN.
+        var ids = catalog.Where(r => Short(r, 15) == 4 && Same(Name(r, 0), name))
+            .Select(r => Short(r, 29)).ToHashSet();
+        int columnId = 0;
         for (int i = start; i < columns.Count; i++)
         {
             var c = columns[i];
@@ -134,7 +138,8 @@ internal sealed partial class Sdf
                 CeType.BigInt => 104,
                 _ => throw new NotSupportedException()
             };
-            WriteUInt16LittleEndian(r.AsSpan(29), (ushort)(i + 1));
+            do { columnId++; } while (ids.Contains(columnId));
+            WriteUInt16LittleEndian(r.AsSpan(29), checked((ushort)columnId));
             r[45] = (byte)c.Code;
             WriteUInt16LittleEndian(r.AsSpan(47), (ushort)c.Size);
             r[49] = c.Precision;
