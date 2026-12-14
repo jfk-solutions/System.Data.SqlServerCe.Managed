@@ -9,7 +9,7 @@ public static class FlushIntervalTests
 
     static long Fingerprint(string path)
     {
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var hash = System.Security.Cryptography.SHA256.Create())
             return BitConverter.ToInt64(hash.ComputeHash(stream), 0);
     }

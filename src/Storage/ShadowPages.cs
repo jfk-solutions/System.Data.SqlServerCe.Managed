@@ -41,19 +41,19 @@ internal sealed partial class Sdf
         catalog = previous.catalog;
         catalogPointers = previous.catalogPointers;
         pages = new SnapshotPages(previous.pages, writable: false);
-        offsets = new(previous.offsets);
+        physicalPages = new(previous.physicalPages);
         foreach (var (id, physical) in moved)
         {
             // Store and Place have already sealed these private patches with
             // checksums. Plain pages are immutable in both the file version
             // and the committed snapshot. Writers detach them before editing.
-            var page = version.Pages[physical * Size];
+            var page = version.Pages[physical];
             int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : Int(page, 4) >> 20;
             if (Int(page, 4) != (kind << 20 | id))
                 throw new InvalidDataException("Relocated page tag mismatch.");
             if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
             pages.Install(id, page);
-            offsets[id] = physical * Size;
+            physicalPages[id] = physical;
         }
         foreach (var (id, physical) in moved)
         {
@@ -79,26 +79,26 @@ internal sealed partial class Sdf
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
-        var occupied = new HashSet<int>(committed.offsets.Values);
+        var occupied = new HashSet<int>(committed.physicalPages.Values);
         int mapOffset = -1;
         int[]? added = null;
-        if (offsets.Count != committed.offsets.Count)
+        if (physicalPages.Count != committed.physicalPages.Count)
         {
-            int delta = offsets.Count - committed.offsets.Count;
+            int delta = physicalPages.Count - committed.physicalPages.Count;
             if (delta < 1 || delta > pointOrder.Count) return Version;
-            added = pointOrder.Where(id => !committed.offsets.ContainsKey(id)).ToArray();
+            added = pointOrder.Where(id => !committed.physicalPages.ContainsKey(id)).ToArray();
             if (added.Length != delta || added[0] < 1029) return Version;
             int mapId = 2 + (added[0] - 1027) / 1527;
-            if (!committed.offsets.TryGetValue(mapId, out mapOffset) || offsets[mapId] != mapOffset) return Version;
+            if (!committed.physicalPages.TryGetValue(mapId, out mapOffset) || physicalPages[mapId] != mapOffset) return Version;
             var expected = (byte[])committed.pages[mapId].Clone();
             foreach (int id in added)
             {
                 if (id < 1029 || 2 + (id - 1027) / 1527 != mapId ||
-                    !offsets.TryGetValue(id, out int address) || occupied.Contains(address) ||
+                    !physicalPages.TryGetValue(id, out int address) || occupied.Contains(address) ||
                     Int(pages[id], 4) >> 20 is not (4 or 6)) return Version;
                 int slot = (id - 1027) % 1527;
                 if (Address(expected, slot) != 0) return Version;
-                SetAddress(expected, slot, address / Size);
+                SetAddress(expected, slot, address);
             }
             WriteInt32LittleEndian(expected.AsSpan(4088), Int(expected, 4088) + delta);
             WriteUInt32LittleEndian(expected, Checksum(expected));
@@ -106,17 +106,17 @@ internal sealed partial class Sdf
         }
         // Store allocates a fresh encoded buffer on every write. Relocation
         // reads these buffers without modifying the pending transaction, so
-        // even an explicit commit can retry from the same original offsets.
+        // even an explicit commit can retry from the same original addresses.
         bool sparse = origin != null && origin == committed.Version;
-        IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, Length / Size).Select(i => i * Size);
+        IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, (int)(Length / Size));
         foreach (int offset in candidates)
         {
-            var bytes = sparse ? changes![offset].AsSpan() : Image.AsSpan(offset, Size);
+            var bytes = sparse ? changes![offset].AsSpan() : Image.ReadPage(offset);
             if (offset == mapOffset || bytes.SequenceEqual(committed.Encoded(offset))) continue;
             int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
-                added?.Contains(id) != true && (!committed.offsets.TryGetValue(id, out int old) || old != offset) ||
-                !offsets.TryGetValue(id, out int current) || current != offset) return Version;
+                added?.Contains(id) != true && (!committed.physicalPages.TryGetValue(id, out int old) || old != offset) ||
+                !physicalPages.TryGetValue(id, out int current) || current != offset) return Version;
         }
         if (dirty.Count != 0) return Version;
 
@@ -126,24 +126,24 @@ internal sealed partial class Sdf
         var maps = sequence.GroupBy(id => 2 + (id - 1027) / 1527).Reverse().ToArray();
         int required = occupied.Count + pointOrder.Count + maps.Length + 1;
         long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
-        if (length > capacity || length > Array.MaxLength) return Version;
+        if (length > capacity) return Version;
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
         bool reuse = added == null && !sparse && consume && Length == length && Image != committed.Image;
         var patches = sparse && length == Length ? new Dictionary<int, byte[]>() : null;
-        byte[] image = patches != null ? [] : reuse ? Image : new byte[(int)length];
-        if (patches == null && !reuse) committed.Image.CopyTo(image, 0);
+        var image = patches != null ? null : reuse ? Image : committed.Image.Fork();
+        image?.Grow(length);
         int next = 1;
         int Reserve()
         {
-            while (occupied.Contains(next * Size)) next++;
+            while (occupied.Contains(next)) next++;
             return next++;
         }
         void Place(byte[] page, int physical)
         {
             WriteUInt32LittleEndian(page, Checksum(page));
-            if (patches != null) patches.Add(physical * Size, page);
-            else page.CopyTo(image, physical * Size);
+            if (patches != null) patches.Add(physical, page);
+            else page.CopyTo(image!.WritePage(physical));
         }
 
         var locations = new Dictionary<int, int>();
@@ -152,12 +152,12 @@ internal sealed partial class Sdf
             int target = Reserve();
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
-            int source = offsets[id];
-            if (patches != null) patches.Add(target * Size, changes![source]);
-            else Image.AsSpan(source, Size).CopyTo(image.AsSpan(target * Size));
+            int source = physicalPages[id];
+            if (patches != null) patches.Add(target, changes![source]);
+            else Image.ReadPage(source).CopyTo(image!.WritePage(target));
             // Targets are disjoint from every old active address. Restore
             // the old generation after moving each modified page out of it.
-            if (reuse) committed.Image.AsSpan(source, Size).CopyTo(image.AsSpan(source));
+            if (reuse) committed.Image.ReadPage(source).CopyTo(image!.WritePage(source));
         }
         var root = pages.Copy(1);
         foreach (var group in maps)
@@ -177,7 +177,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(header.AsSpan(44), (Int(header, 44) & ~Mask) | rootAddress);
         AdvancePage(header);
         Place(header, 0);
-        if (patches == null) return new FileVersion(image, slots);
+        if (patches == null) return new FileVersion(image!, slots);
         static bool CatalogLeaf(byte[] page) => Int(page, 4) >> 20 == 4 && (Int(page, 16) & Mask) == 1027;
         if (header.AsSpan(76, 136).SequenceEqual(committed.Encoded(0).Slice(76, 136)) &&
             !pointOrder.Any(id => CatalogLeaf(pages[id]) ||

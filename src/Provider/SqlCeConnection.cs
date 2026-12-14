@@ -362,7 +362,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (stream.Length != image.Base.Length) return false;
         // A commit checks the staged, original and reopened files. Read
         // multiple pages per request and return no database bytes to the pool.
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(image.Base.Length, 128 * 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(image.Base.Length, 128 * 1024));
         try
         {
             foreach (var segment in image.Segments())

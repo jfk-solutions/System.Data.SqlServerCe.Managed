@@ -29,7 +29,7 @@ public sealed partial class SqlCeConnection
         internal readonly string Identifier = Guid.NewGuid().ToString();
         internal readonly TableLocks Locks = new();
         internal FileStream? Stream;
-        internal volatile FileVersion Version = new(Array.Empty<byte>());
+        internal volatile FileVersion Version = new(new PageImage(0));
         internal int Users, Writers, SessionNumber;
         internal long LastBsn;
         internal string? WriterMode;
@@ -135,9 +135,7 @@ public sealed partial class SqlCeConnection
                     {
                         shared.Stream = OpenFile(target);
                         CheckSize(shared.Stream.Length);
-                        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)shared.Stream.Length));
-                        shared.Stream.ReadExactly(bytes);
-                        shared.Version = new(bytes);
+                        shared.Version = new(PageImage.Read(shared.Stream));
                         // CE binds the schedule to the first open, including
                         // writes made later by another session on this file.
                         bool synchronous = AppContext.TryGetSwitch(

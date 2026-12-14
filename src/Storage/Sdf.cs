@@ -10,21 +10,21 @@ internal sealed partial class Sdf
     const int Size = 4096;
     const int Mask = 0xfffff;
     readonly SnapshotPages pages;
-    readonly Dictionary<int, int> offsets = new();
+    readonly Dictionary<int, int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
     internal bool LatinSort => pages.Locale is 1031 or 1033;
-    byte[] image;
-    internal byte[] Image
+    PageImage image;
+    internal PageImage Image
     {
         get
         {
             if (committed != null) return committed.Image;
-            // Allocation changes and full rewrites require a private contiguous image.
+            // Allocation changes and full rewrites require a private page image.
             if (origin != null)
             {
-                image = (byte[])origin.Image.Clone();
-                foreach (var (offset, page) in changes!) page.CopyTo(image, offset);
+                image = origin.Image.Fork();
+                foreach (var (offset, page) in changes!) page.CopyTo(image.WritePage(offset));
                 origin = null;
                 changes = null;
             }
@@ -39,10 +39,10 @@ internal sealed partial class Sdf
     bool PartialRecovery => repair is RepairOption.RecoverAllPossibleRows or RepairOption.DeleteCorruptedRows;
     bool DiscardPage(int id) => repair == RepairOption.DeleteCorruptedRows && damaged.Contains(id);
 
-    internal static byte[] Empty(int locale, SqlCeConnectionStringBuilder options)
+    internal static PageImage Empty(int locale, SqlCeConnectionStringBuilder options)
     {
         // CE 4 starts with one 64 KiB extent. Pages 5 through 15 are free.
-        var image = new byte[16 * Size];
+        var image = new PageImage(16 * Size);
         var cipher = options.Password.Length == 0 ? null :
             new PageCipher(options.Password, options.EncryptionMode == "Engine Default");
         void Initialize(int physical, int logical, int kind, params (int Offset, int Value)[] fields)
@@ -53,8 +53,8 @@ internal sealed partial class Sdf
                 WriteInt32LittleEndian(page.AsSpan(offset), value);
             if (kind == 0) cipher?.Initialize(page);
             WriteUInt32LittleEndian(page, Checksum(page));
-            page.CopyTo(image, physical * Size);
-            if (kind > 2) cipher?.Page(page, image.AsSpan(physical * Size, Size), true);
+            page.CopyTo(image.WritePage(physical));
+            if (kind > 2) cipher?.Page(page, image.WritePage(physical), true);
         }
 
         // Format version, initial counters, locale, root address and CE 4 defaults.
@@ -69,7 +69,7 @@ internal sealed partial class Sdf
         return image;
     }
 
-    internal Sdf(byte[] image, SqlCeConnectionStringBuilder options, bool upgrade = false,
+    internal Sdf(PageImage image, SqlCeConnectionStringBuilder options, bool upgrade = false,
         RepairOption? repair = null, Sdf? previous = null, bool writable = false, FileVersion? version = null)
     {
         pages = new SnapshotPages(writable);
@@ -108,17 +108,16 @@ internal sealed partial class Sdf
                 if (physical == 0) continue;
                 int id = 1027 + i * 1527 + j;
                 if (physical >= Length / Size) throw new InvalidDataException("Page outside file.");
-                int offset = physical * Size;
-                if (previous != null && previous.offsets.TryGetValue(id, out int old) && old == offset &&
-                    Encoded(offset).SequenceEqual(previous.Encoded(offset)) &&
+                if (previous != null && previous.physicalPages.TryGetValue(id, out int old) && old == physical &&
+                    Encoded(physical).SequenceEqual(previous.Encoded(physical)) &&
                     pages.Reuse(id, previous.pages))
-                    offsets.Add(id, offset);
-                else if (committed != null && cipher == null && Int(image, offset + 4) >> 20 == 4 &&
-                    !committed.Pages.ContainsKey(offset))
+                    physicalPages.Add(id, physical);
+                else if (committed != null && cipher == null && !committed.Pages.ContainsKey(physical) &&
+                    Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9)
                 {
-                    ValidatePage(image.AsSpan(offset, Size), id, physical, 4);
-                    offsets.Add(id, offset);
-                    pages.AddView(id, image, offset);
+                    ValidatePage(image.ReadPage(physical), id, physical, null);
+                    physicalPages.Add(id, physical);
+                    pages.AddView(id, image.Block(physical), PageImage.Within(physical));
                 }
                 else Load(id, physical);
             }
@@ -144,13 +143,13 @@ internal sealed partial class Sdf
         }
     }
 
-    static int Address(byte[] map, int slot) =>
-        (int)(ReadUInt64LittleEndian(map.AsSpan(16 + slot / 3 * 8)) >> (slot % 3 * 20)) & Mask;
+    static int Address(ReadOnlySpan<byte> map, int slot) =>
+        (int)(ReadUInt64LittleEndian(map[(16 + slot / 3 * 8)..]) >> (slot % 3 * 20)) & Mask;
 
     byte[] Load(int id, int physical, int? type = null)
     {
         var page = DecodePage(id, physical, type);
-        offsets.Add(id, physical * Size);
+        physicalPages.Add(id, physical);
         pages.Add(id, page);
         return page;
     }
@@ -159,10 +158,9 @@ internal sealed partial class Sdf
     {
         if (physical >= Length / Size)
             throw new InvalidDataException("Page outside file.");
-        int offset = physical * Size;
-        byte[] page = Encoded(offset).ToArray();
+        byte[] page = Encoded(physical).ToArray();
         int tag = Int(page, 4);
-        if (tag >> 20 > 2) cipher?.Page(Encoded(offset), page, false);
+        if (tag >> 20 > 2) cipher?.Page(Encoded(physical), page, false);
         ValidatePage(page, id, physical, type);
         return page;
     }
@@ -369,8 +367,8 @@ internal sealed partial class Sdf
     void Store(byte[] page)
     {
         WriteUInt32LittleEndian(page, Checksum(page));
-        int offset = offsets[Int(page, 4) & Mask];
-        Span<byte> target = changes == null ? Image.AsSpan(offset, Size) : changes[offset] = new byte[Size];
+        int offset = physicalPages[Int(page, 4) & Mask];
+        Span<byte> target = changes == null ? Image.WritePage(offset) : changes[offset] = new byte[Size];
         page.CopyTo(target);
         if (Int(page, 4) >> 20 > 2) cipher?.Page(page, target, true);
     }
@@ -381,12 +379,9 @@ internal sealed partial class Sdf
 
     void ReservePages(int count)
     {
-        if (nextPhysical == 0) nextPhysical = offsets.Values.Max() / Size + 1;
+        if (nextPhysical == 0) nextPhysical = physicalPages.Values.Max() + 1;
         int required = checked(nextPhysical + Math.Max(0, count - released.Count));
-        if (required <= Image.Length / Size) return;
-        var larger = Image;
-        Array.Resize(ref larger, checked(((required + 15) / 16) * 16 * Size));
-        Image = larger;
+        Image.Grow(((required + 15L) / 16) * 16 * Size);
     }
 
     byte[] NewPage(int logical, int kind, int owner)
@@ -398,7 +393,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
         WriteInt32LittleEndian(page.AsSpan(16), owner);
         pages.Add(logical, page);
-        offsets.Add(logical, physical * Size);
+        physicalPages.Add(logical, physical);
         return page;
     }
 
@@ -413,12 +408,12 @@ internal sealed partial class Sdf
             {
                 map = NewPage(group + 2, 2, 0);
                 var root = pages[1];
-                SetAddress(root, group, offsets[group + 2] / Size);
+                SetAddress(root, group, physicalPages[group + 2]);
                 Store(root);
             }
             if (Address(map, slot) != 0) continue;
             var page = NewPage(logical, kind, owner);
-            SetAddress(map, slot, offsets[logical] / Size);
+            SetAddress(map, slot, physicalPages[logical]);
             WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
             Store(map);
             return page;
@@ -428,19 +423,19 @@ internal sealed partial class Sdf
 
     void ReleasePage(int id)
     {
-        if (nextPhysical == 0) nextPhysical = offsets.Values.Max() / Size + 1;
+        if (nextPhysical == 0) nextPhysical = physicalPages.Values.Max() + 1;
         if (id < 1029) throw new InvalidDataException("Invalid page release.");
         var map = pages[2 + (id - 1027) / 1527];
         int slot = (id - 1027) % 1527;
-        if (Address(map, slot) == 0 || !offsets.Remove(id, out int offset))
+        if (Address(map, slot) == 0 || !physicalPages.Remove(id, out int offset))
             throw new InvalidDataException("Page is already free.");
         SetAddress(map, slot, 0);
         WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) - 1);
         Store(map);
-        Array.Clear(Image, offset, Size);
+        Image.WritePage(offset).Clear();
         pages.Remove(id);
         statisticsSaved.Remove(id);
-        released.Enqueue(offset / Size);
+        released.Enqueue(offset);
         allocationHint = Math.Min(allocationHint, id - 1027);
     }
 

@@ -6,7 +6,7 @@ internal static class ChecksumTests
     delegate uint Checksum(ReadOnlySpan<byte> bytes);
 
     // Independent weighted sum, including an odd final byte as a zero-extended word.
-    static uint Reference(ReadOnlySpan<byte> bytes)
+    internal static uint Reference(ReadOnlySpan<byte> bytes)
     {
         ulong sum = 0, weighted = 0;
         for (int i = 0; i < bytes.Length; i += 2)

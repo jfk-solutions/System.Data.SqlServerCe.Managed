@@ -68,24 +68,24 @@ internal sealed class RowSlots((int Ordinal, long Missing)[] gaps, int generatio
     }
 }
 
-// Keep at most one replacement per physical offset, independent of the
+// Keep at most one replacement per physical page, independent of the
 // number of commits. Readers may still hold earlier immutable versions.
-internal sealed class FileVersion(byte[] original, ImmutableDictionary<string, RowSlots> slots,
+internal sealed class FileVersion(PageImage original, ImmutableDictionary<string, RowSlots> slots,
     ImmutableDictionary<int, byte[]>? replacements = null)
 {
     internal readonly ImmutableDictionary<string, RowSlots> Slots = slots;
-    internal readonly byte[] Base = original;
+    internal readonly PageImage Base = original;
     internal readonly ImmutableDictionary<int, byte[]> Pages = replacements ?? ImmutableDictionary<int, byte[]>.Empty;
-    byte[]? materialized;
+    PageImage? materialized;
 
-    internal byte[] Image
+    internal PageImage Image
     {
         get
         {
             if (Pages.IsEmpty) return Base;
             if (Volatile.Read(ref materialized) is { } cached) return cached;
-            var bytes = (byte[])Base.Clone();
-            foreach (var (offset, page) in Pages) page.CopyTo(bytes, offset);
+            var bytes = Base.Fork();
+            foreach (var (offset, page) in Pages) page.CopyTo(bytes.WritePage(offset));
             return Interlocked.CompareExchange(ref materialized, bytes, null) ?? bytes;
         }
     }
@@ -96,17 +96,17 @@ internal sealed class FileVersion(byte[] original, ImmutableDictionary<string, R
     {
         if (Pages.Count is 0 or > 64 || Volatile.Read(ref materialized) != null)
         {
-            yield return Image;
+            foreach (var segment in Image.Segments(0, (int)(Base.Length / 4096))) yield return segment;
             yield break;
         }
         int start = 0;
         foreach (var (offset, page) in Pages.OrderBy(pair => pair.Key))
         {
-            if (offset > start) yield return Base.AsMemory(start, offset - start);
+            foreach (var segment in Base.Segments(start, offset)) yield return segment;
             yield return page;
-            start = offset + page.Length;
+            start = offset + 1;
         }
-        if (start < Base.Length) yield return Base.AsMemory(start);
+        foreach (var segment in Base.Segments(start, (int)(Base.Length / 4096))) yield return segment;
     }
 
     internal FileVersion Replace(ImmutableDictionary<string, RowSlots> bookmarks, Dictionary<int, byte[]> pages) =>
@@ -114,7 +114,7 @@ internal sealed class FileVersion(byte[] original, ImmutableDictionary<string, R
             ? new(bytes, bookmarks, pages.ToImmutableDictionary())
             : new(Base, bookmarks, Pages.SetItems(pages));
 
-    internal FileVersion(byte[] bytes) : this(bytes,
+    internal FileVersion(PageImage bytes) : this(bytes,
         ImmutableDictionary.Create<string, RowSlots>(StringComparer.OrdinalIgnoreCase)) { }
 }
 
@@ -125,10 +125,10 @@ internal sealed partial class Sdf
     FileVersion? origin;
     Dictionary<int, byte[]>? changes;
     internal FileVersion Version => committed ?? new(Image, slots);
-    internal int Length => image.Length;
+    internal long Length => image.Length;
     ReadOnlySpan<byte> Encoded(int offset) =>
         committed != null && committed.Pages.TryGetValue(offset, out var page)
-            ? page : image.AsSpan(offset, Size);
+            ? page : image.ReadPage(offset);
 
     // Clone validated metadata from this connection only. A transaction
     // snapshot can contain unencoded changes and must use the normal loader.
@@ -140,7 +140,7 @@ internal sealed partial class Sdf
         slots = source.slots;
         cipher = source.cipher;
         pages = new SnapshotPages(source.pages, writable: true);
-        offsets = new(source.offsets);
+        physicalPages = new(source.physicalPages);
         foreach (var row in source.catalog) catalog.Add((byte[])row.Clone());
         catalogPointers.AddRange(source.catalogPointers);
     }
@@ -153,7 +153,7 @@ internal sealed partial class Sdf
 
     internal Sdf CopyForWrite(SqlCeConnectionStringBuilder options) =>
         committed != null ? new Sdf(this) :
-        new(new FileVersion((byte[])Image.Clone(), slots), options, this, writable: true)
+        new(new FileVersion(Image.Fork(), slots), options, this, writable: true)
         {
             statisticsSaved = new(statisticsSaved),
             pointOrder = new(pointOrder)

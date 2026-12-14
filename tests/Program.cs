@@ -12,6 +12,12 @@ if (args is ["--publication-worker", var workerPath])
     return;
 }
 
+if (args is ["--large-address", var largePath])
+{
+    LargeAddressTests.Run(largePath);
+    return;
+}
+
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 

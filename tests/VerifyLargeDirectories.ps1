@@ -81,7 +81,16 @@ try {
 
 $c = [System.Data.SqlServerCe.SqlCeConnection]::new($cs)
 try {
+    if ($Mode -eq 'Managed') { $before = [GC]::GetAllocatedBytesForCurrentThread() }
     $c.Open()
+    if ($Mode -eq 'Managed') {
+        $allocated = [GC]::GetAllocatedBytesForCurrentThread() - $before
+        $length = (Get-Item -LiteralPath $Database).Length
+        Write-Output "Opening $length bytes allocated $allocated bytes."
+        # The file already contains 135 MiB of payloads. Allocating a second
+        # buffer for every image page would exceed this metadata allowance.
+        if ($allocated -gt $length + 64MB) { throw 'Excessive allocations opening large values.' }
+    }
     $q = $c.CreateCommand()
     # The first directory spans two ranges. The next starts in range two.
     foreach ($table in 'Payloads','LaterValues','WideRows') {

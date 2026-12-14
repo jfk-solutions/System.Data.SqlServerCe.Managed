@@ -58,14 +58,14 @@ internal sealed partial class Sdf
 
     // Only the header and map pages contain physical addresses. Preserve logical
     // IDs so row pointers, indexes and large value references stay intact.
-    internal byte[] PackPages()
+    internal PageImage PackPages()
     {
-        int count = Math.Min(Image.Length / Size, (pages.Count + 15) / 16 * 16);
-        Image = new byte[checked(count * Size)];
+        int count = Math.Min((int)(Image.Length / Size), (pages.Count + 15) / 16 * 16);
+        Image = new PageImage((long)count * Size);
         int physical = 0;
         foreach (int id in pages.Keys.Order())
         {
-            offsets[id] = physical * Size;
+            physicalPages[id] = physical;
             if (id == 1)
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pages[0].AsSpan(44),
                     (Int(pages[0], 44) & ~Mask) | physical);
@@ -81,7 +81,7 @@ internal sealed partial class Sdf
 
     // Reconstruct supported tables in dependency order. Never silently omit an
     // index, generated column or constraint from the destination.
-    internal byte[] Rebuild(SqlCeConnectionStringBuilder options)
+    internal PageImage Rebuild(SqlCeConnectionStringBuilder options)
     {
         if (catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
             throw new NotSupportedException("Unsupported catalog object.");

@@ -22,18 +22,19 @@ internal sealed partial class Sdf
     // Only explicit salvage may select a generation after a torn header.
     // Require two consecutive, independently readable maps and an intact
     // CE 4 format descriptor. Never repair the source buffer in place.
-    internal static Sdf OpenForRepair(byte[] bytes, SqlCeConnectionStringBuilder options, RepairOption policy)
+    internal static Sdf OpenForRepair(PageImage bytes, SqlCeConnectionStringBuilder options, RepairOption policy)
     {
-        if (policy == RepairOption.RecoverAllOrFail || bytes.Length < Size || bytes.Length % Size != 0 ||
-            Int(bytes, 4) != 0 || Int(bytes, 16) != 4_000_000 || Int(bytes, 48) != 4 ||
-            ReadUInt32LittleEndian(bytes) == Checksum(bytes.AsSpan(0, Size)))
+        var first = bytes.Length < Size ? default : bytes.ReadPage(0);
+        if (policy == RepairOption.RecoverAllOrFail || first.IsEmpty ||
+            Int(first, 4) != 0 || Int(first, 16) != 4_000_000 || Int(first, 48) != 4 ||
+            ReadUInt32LittleEndian(first) == Checksum(first))
             return new Sdf(bytes, options, repair: policy);
 
         int newest = 0, prior = 0;
         long revision = -1, previous = -1;
         for (int physical = 1; physical < bytes.Length / Size; physical++)
         {
-            var page = bytes.AsSpan(physical * Size, Size);
+            var page = bytes.ReadPage(physical);
             if (Int(page, 4) != (1 << 20 | 1)) continue;
             long number = ReadInt64LittleEndian(page[8..]);
             if (number < 0 || ReadUInt32LittleEndian(page) != Checksum(page))
@@ -51,16 +52,16 @@ internal sealed partial class Sdf
             }
         }
 
-        long counter = ReadInt64LittleEndian(bytes.AsSpan(8));
-        int address = Int(bytes, 44) & Mask;
+        long counter = ReadInt64LittleEndian(first[8..]);
+        int address = Int(first, 44) & Mask;
         if (prior == 0 || revision - previous != 1 ||
             (address != newest && address != prior) || (counter != revision && counter != previous))
             throw new InvalidDataException("No matching pair of recovery roots.");
 
-        var candidate = (byte[])bytes.Clone();
+        var candidate = bytes.Fork();
         Sdf ReadGeneration(int root, long version)
         {
-            var header = candidate.AsSpan(0, Size);
+            var header = candidate.WritePage(0);
             WriteInt64LittleEndian(header[8..], version);
             WriteInt32LittleEndian(header[44..], (Int(header, 44) & ~Mask) | root);
             WriteUInt32LittleEndian(header, Checksum(header));

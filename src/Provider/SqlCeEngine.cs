@@ -106,10 +106,9 @@ public sealed class SqlCeEngine : IDisposable
         using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);
         if (input.Length > source.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
-        byte[] bytes = new byte[checked((int)input.Length)];
-        input.ReadExactly(bytes);
+        var bytes = PageImage.Read(input);
         var old = repair is { } policy ? Sdf.OpenForRepair(bytes, source, policy) : new Sdf(bytes, source, upgrade);
-        byte[] image = shrink ? old.PackPages() : old.Rebuild(destination);
+        var image = shrink ? old.PackPages() : old.Rebuild(destination);
         if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
         var validated = new Sdf(image, destination);
@@ -131,7 +130,8 @@ public sealed class SqlCeEngine : IDisposable
         var options = Options();
         try
         {
-            var database = new Sdf(File.ReadAllBytes(options.DataSource), options);
+            using var stream = File.OpenRead(options.DataSource);
+            var database = new Sdf(PageImage.Read(stream), options);
             if (option == VerifyOption.Enhanced) database.VerifyRows();
             return true;
         }

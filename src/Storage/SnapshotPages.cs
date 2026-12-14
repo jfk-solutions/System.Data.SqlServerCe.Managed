@@ -8,7 +8,7 @@ internal sealed partial class Sdf
     // pages, but must detach a buffer before exposing it to any mutable code.
     sealed class SnapshotPages(bool writable)
     {
-        // An unencrypted heap page can be a view into an immutable file image.
+        // An unencrypted heap or large value page can be a view into an immutable file image.
         // Never expose the backing file as a writable page.
         readonly record struct Buffer(byte[] Bytes, int Offset = 0)
         {
@@ -103,7 +103,7 @@ internal sealed partial class Sdf
             // encoded image yet. Only pass on its still-immutable buffers.
             if (!source.buffers.TryGetValue(id, out var page)) return false;
             // Bind views to the current file when reloading a committed image.
-            // Retaining a slice could otherwise keep the entire old image alive.
+            // Retaining a slice could otherwise keep an old extent alive.
             if (!writable && page.IsView) return false;
             if (source.Writable && !source.IsBorrowed(id, page)) return false;
             buffers.Add(id, page);
