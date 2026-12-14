@@ -8,6 +8,8 @@ static class FileAccessTests
     internal static void Run()
     {
         CheckPermissions();
+        const string synchronous = "System.Data.SqlServerCe.Managed.SynchronousWrites";
+        AppContext.TryGetSwitch(synchronous, out bool original);
         string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string copy = file + ".copy";
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"), file);
@@ -38,6 +40,7 @@ static class FileAccessTests
             if (!OperatingSystem.IsWindows()) return;
             CheckFlushRetry(file);
             CheckBackgroundRetry(file);
+            AppContext.SetSwitch(synchronous, true);
             using (var blocked = new SqlCeConnection(cs))
             {
                 blocked.Open();
@@ -98,6 +101,7 @@ static class FileAccessTests
         }
         finally
         {
+            AppContext.SetSwitch(synchronous, original);
             File.Delete(copy);
             File.Delete(file);
         }

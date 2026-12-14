@@ -51,7 +51,7 @@ public class Workload
         Console.WriteLine("{0},{1},{2}", name, count, clock.Elapsed.TotalMilliseconds.ToString("F4", CultureInfo.InvariantCulture));
     }
 
-    static void MeasureClose(string seed, bool interval)
+    static void MeasureClose(string seed, bool interval, bool synchronous = false)
     {
         string path = seed + "." + Guid.NewGuid() + ".sdf";
         File.Copy(seed, path);
@@ -60,7 +60,7 @@ public class Workload
         using (var db = new SqlCeConnection(cs.ConnectionString))
         {
             db.Open();
-            Measure(interval ? "InsertIntervalAndClose" : "InsertDefaultAndClose", 20, delegate {
+            Measure(synchronous ? "InsertSyncAndClose" : interval ? "InsertIntervalAndClose" : "InsertDefaultAndClose", 20, delegate {
                 Insert(db, Rows, 20, false);
                 db.Close();
             });
@@ -160,6 +160,13 @@ public class Workload
             Run(new SqlCeConnectionStringBuilder { DataSource = copy }.ConnectionString, args[0] == "managed");
             MeasureClose(path, i % 2 == 0);
             MeasureClose(path, i % 2 != 0);
+            if (args[0] == "managed")
+            {
+                const string sync = "System.Data.SqlServerCe.Managed.SynchronousWrites";
+                AppContext.SetSwitch(sync, true);
+                try { MeasureClose(path, false, true); }
+                finally { AppContext.SetSwitch(sync, false); }
+            }
         }
     }
 }

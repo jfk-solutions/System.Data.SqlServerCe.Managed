@@ -88,7 +88,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare hexadecimal literals, reverse binary conversions, substring, concatenation, defaults, writes and trailing-zero comparisons with CE 4.
 - [x] Support explicit Flush Interval, peer visibility, timed publication, immediate writes and final-close retries.
 - [x] Measure CE 4 mixed intervals and scheduling, verify background retries with a later peer write and terminate a managed writer after a deferred commit.
-- [ ] Compare native delayed failure events and process termination. Resolve the default durability difference when Flush Interval is omitted.
+- [x] Match deferred publication when Flush Interval is omitted and retain a synchronous option for applications that copy open files.
+- [ ] Compare native delayed failure events and process termination.
 - [x] Reuse verified decoded pages in private write snapshots and compare complete publication images in larger blocks.
 - [x] Delete single rows through unique indexes, preserve neighboring slots and verify reinsertion with CE 4.
 - [x] Compare complete active table and index pages after two indexed deletes from identical plain and encrypted CE 4 files.

@@ -254,7 +254,8 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             image.FlushInserts();
             CheckSize(image.Image.Length);
-            Publish(image.CommitImage(settings));
+            // The opt-in cursor batch promises disk publication at its boundary.
+            Publish(image.CommitImage(settings), CommitMode.Immediate);
         }
         finally { file?.Release(); }
     }

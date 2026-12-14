@@ -13,6 +13,16 @@ internal static class AppendRowTests
 
     internal static void Run()
     {
+        // Both files must be durable after each insert to compare physical bytes.
+        const string synchronous = "System.Data.SqlServerCe.Managed.SynchronousWrites";
+        AppContext.TryGetSwitch(synchronous, out bool previous);
+        AppContext.SetSwitch(synchronous, true);
+        try { Compare(); }
+        finally { AppContext.SetSwitch(synchronous, previous); }
+    }
+
+    static void Compare()
+    {
         foreach (bool encrypted in new[] { false, true })
         {
             string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");

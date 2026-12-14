@@ -40,8 +40,14 @@ static class DeferredInsertTests
             using (var normal = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {
                 Add(normal, 0);
-                DiskCount(1);
+                using var peer = new SqlCeConnection("Data Source=" + db.DataSource + ";Password=RoundTrip123");
+                peer.Open();
+                using var visible = new SqlCeCommand(count.CommandText, peer);
+                if (visible.ExecuteScalar() is not 1) throw new Exception("Peer missed an ordinary insert.");
             }
+            db.Close();
+            db.Open();
+            DiskCount(1);
             AppContext.SetSwitch(Switch, true);
             using (var cursor = q.ExecuteResultSet(ResultSetOptions.Updatable))
             {

@@ -138,7 +138,9 @@ public sealed partial class SqlCeConnection
                         shared.Version = new(bytes);
                         // CE binds the schedule to the first open, including
                         // writes made later by another session on this file.
-                        shared.FlushSeconds = settings.ShouldSerialize("Flush Interval") ? settings.FlushInterval : 0;
+                        bool synchronous = AppContext.TryGetSwitch(
+                            "System.Data.SqlServerCe.Managed.SynchronousWrites", out bool enabled) && enabled;
+                        shared.FlushSeconds = synchronous ? 0 : settings.FlushInterval;
                     }
                     CheckSize(shared.Image.Length);
                     var snapshot = new Sdf(shared.Version, settings);
