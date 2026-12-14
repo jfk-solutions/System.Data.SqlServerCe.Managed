@@ -10,7 +10,7 @@ internal sealed partial class Sdf
     const int Size = 4096;
     const int Mask = 0xfffff;
     readonly SnapshotPages pages;
-    readonly Dictionary<int, int> physicalPages = new();
+    readonly PageDirectory<int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
     internal bool LatinSort => pages.Locale is 1031 or 1033;

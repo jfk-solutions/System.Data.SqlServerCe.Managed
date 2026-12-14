@@ -29,11 +29,11 @@ internal sealed partial class Sdf
         }
 
         View? view;
-        readonly Dictionary<int, Buffer> buffers = new();
+        readonly PageDirectory<Buffer> buffers = new();
         // A whole-snapshot copy can compare references against the immutable
         // source dictionary. Only the loader mixes new pages with individually
         // borrowed buffers and needs a separate set of their IDs.
-        readonly Dictionary<int, Buffer>? inherited;
+        readonly PageDirectory<Buffer>? inherited;
         HashSet<int>? borrowed;
 
         internal SnapshotPages(SnapshotPages committed, bool writable) : this(writable)
@@ -92,7 +92,7 @@ internal sealed partial class Sdf
         internal void Remove(int id)
         {
             borrowed?.Remove(id);
-            buffers.Remove(id);
+            buffers.Remove(id, out _);
         }
 
         internal byte[] this[int id] => Detach(id, buffers[id]);

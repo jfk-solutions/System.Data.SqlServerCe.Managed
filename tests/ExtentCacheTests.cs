@@ -165,6 +165,7 @@ internal static class ExtentCacheTests
                 if (change.ExecuteNonQuery() != 1) throw new Exception("Mapped point update failed.");
                 tx.Commit(CommitMode.Immediate);
             }
+            VerifyPageDirectory(db);
             db.Close();
             var data = File.ReadAllBytes(path);
             var damaged = (byte[])data.Clone();
@@ -204,5 +205,48 @@ internal static class ExtentCacheTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void VerifyPageDirectory(SqlCeConnection db)
+    {
+        // Each original payload occupies its own page. Keep a streaming
+        // reader over the old directory while edits cross the overlay limit.
+        using var scan = new SqlCeCommand("SELECT Id, Payload FROM T", db);
+        using var reader = scan.ExecuteReader();
+        Check(reader.Read(), "Empty snapshot.");
+        using var change = new SqlCeCommand("UPDATE T SET Payload=@p WHERE Id=@id", db);
+        change.Parameters.AddWithValue("@p", new byte[] { 42 });
+        var id = change.Parameters.AddWithValue("@id", 1);
+        for (int i = 301; i <= 570; i++)
+        {
+            using var tx = db.BeginTransaction();
+            change.Transaction = tx;
+            id.Value = i;
+            Check(change.ExecuteNonQuery() == 1, "Missing page during rollover.");
+            if (i == 569) tx.Rollback();
+            else tx.Commit(i == 570 ? CommitMode.Immediate : CommitMode.Deferred);
+        }
+        int seen = 0;
+        while (reader.Read())
+        {
+            if (reader.GetInt32(0) is < 301 or > 570) continue;
+            Check(((byte[])reader[1]).Length == 3200, "Previous generation was modified.");
+            seen++;
+        }
+        Check(seen == 270, "Incomplete original snapshot.");
+        reader.Close();
+        db.Close();
+        db.Open();
+        using var read = scan.ExecuteReader();
+        seen = 0;
+        while (read.Read())
+        {
+            int key = read.GetInt32(0);
+            if (key is < 301 or > 570) continue;
+            var bytes = (byte[])read[1];
+            Check(key == 569 ? bytes.Length == 3200 : bytes is [42], "Incorrect page after rollover.");
+            seen++;
+        }
+        Check(seen == 270, "Incomplete new snapshot.");
     }
 }

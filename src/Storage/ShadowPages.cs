@@ -10,6 +10,24 @@ internal sealed partial class Sdf
     List<int> pointOrder = [];
     int statementPages;
 
+    // Immutable once published. Large snapshots carry the occupancy of
+    // their active addresses so the next point write can skip a full walk.
+    uint[]? activeAddresses;
+
+    void MarkActive(Span<uint> bits)
+    {
+        foreach (int physical in physicalPages.Values)
+            bits[physical >> 5] |= 1U << (physical & 31);
+    }
+
+    uint[] ActiveAddresses(int words)
+    {
+        if (Volatile.Read(ref activeAddresses) is { } current) return current;
+        var bits = new uint[words];
+        MarkActive(bits);
+        return Interlocked.CompareExchange(ref activeAddresses, bits, null) ?? bits;
+    }
+
     void RememberPoint(byte[] page)
     {
         int id = Int(page, 4) & Mask;
@@ -50,6 +68,8 @@ internal sealed partial class Sdf
         catalogPointers = previous.catalogPointers;
         pages = new SnapshotPages(previous.pages, writable: false);
         physicalPages = new(previous.physicalPages);
+        if (previous.activeAddresses is { } oldAddresses)
+            activeAddresses = (uint[])oldAddresses.Clone();
         foreach (var (id, physical) in moved)
         {
             // Store and Place have already sealed these private patches with
@@ -61,6 +81,14 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Relocated page tag mismatch.");
             if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
             pages.Install(id, page);
+            if (activeAddresses != null)
+            {
+                // Relocation destinations are disjoint from old active pages
+                // except for the header, which stays at address zero.
+                if (previous.physicalPages.TryGetValue(id, out int priorAddress))
+                    activeAddresses[priorAddress >> 5] &= ~(1U << (priorAddress & 31));
+                activeAddresses[physical >> 5] |= 1U << (physical & 31);
+            }
             physicalPages[id] = physical;
         }
         foreach (var (id, physical) in moved)
@@ -87,13 +115,16 @@ internal sealed partial class Sdf
         // Include inactive space in the comparison so mixed statements never
         // discard a change made by the regular writer.
         var dirty = new HashSet<int>(pointOrder);
-        // One bit per physical page. Small and medium files need only
+        // One bit per physical page. Files up to 4 MiB need only
         // stack space. The 20-bit page limit bounds the bitmap at 128 KiB.
         int words = ((int)(committed.Length / Size) + 31) / 32;
-        Span<uint> occupied = words <= 512 ? stackalloc uint[words] : new uint[words];
-        occupied.Clear();
-        foreach (int physical in committed.physicalPages.Values)
-            occupied[physical >> 5] |= 1U << (physical & 31);
+        Span<uint> local = words <= 32 ? stackalloc uint[words] : default;
+        if (!local.IsEmpty)
+        {
+            local.Clear();
+            committed.MarkActive(local);
+        }
+        ReadOnlySpan<uint> occupied = local.IsEmpty ? committed.ActiveAddresses(words) : local;
         int mapOffset = -1;
         int[]? added = null;
         if (physicalPages.Count != committed.physicalPages.Count)
