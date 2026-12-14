@@ -10,6 +10,23 @@ Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 Add-Type -Path "$PSScriptRoot/RowVersionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+$windowConnection = "Data Source=$Database.windows.sdf"
+$engine = New-Object System.Data.SqlServerCe.SqlCeEngine $windowConnection
+try {
+    if (!$engine.Verify([System.Data.SqlServerCe.VerifyOption]::Enhanced)) { throw 'Invalid window result file' }
+}
+finally { $engine.Dispose() }
+$windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
+try {
+    $windowDb.Open()
+    $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = 'SELECT Seq FROM Ranked WHERE Id=2'
+    if ($windowQuery.ExecuteScalar() -ne 3) { throw 'Incorrect window result' }
+    $windowQuery.CommandText = 'UPDATE Ranked SET Seq=9 WHERE Id=2'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of window result failed' }
+}
+finally { $windowDb.Dispose() }
+Write-Output 'Native verification, read and write of managed window results passed.'
 [RowVersionTests]::Change("$Database.rv.sdf")
 [RowVersionTests]::Create("$Database.rv-native.sdf")
 [ApiMetadata]::Export("$Database.api.txt")

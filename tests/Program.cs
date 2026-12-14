@@ -28,6 +28,7 @@ ParameterTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
+    WindowTests.Run(args.Length == 0 ? null : args[0] + ".windows.sdf");
     string versions = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".rv.sdf";
     try
     {

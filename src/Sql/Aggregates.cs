@@ -6,7 +6,7 @@ namespace System.Data.SqlServerCe;
 internal sealed partial class Statement
 {
     sealed record Literal(Column Type, object Value);
-    readonly record struct Projection(Reference Ref, string? Alias, Scalar? Compute);
+    readonly record struct Projection(Reference Ref, string? Alias, Scalar? Compute, WindowSpec? Window = null);
 
     static bool IsNumericToken(string token) => char.IsDigit(token[0]) ||
         token.Length > 1 && token[0] is '+' or '-' or '.';
@@ -68,6 +68,11 @@ internal sealed partial class Statement
 
     Projection ReadProjection()
     {
+        if (StartsWindow())
+        {
+            var window = ReadWindow();
+            return new(default, Alias(), null, window);
+        }
         if (IsScalar)
         {
             var expression = ReadScalar();

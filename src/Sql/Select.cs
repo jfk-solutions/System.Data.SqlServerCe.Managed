@@ -693,7 +693,7 @@ internal sealed partial class Statement
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         bool standalone = !forResultSet && query == null && !insertSource;
         bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
-            derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null);
+            derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null && p.Window == null);
         var source = Take("FROM")
             ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream, query)
             : new Source([], [new Row([], 0)], null);
@@ -772,9 +772,20 @@ internal sealed partial class Statement
             do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
         plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
-        foreach (var (item, alias, compute) in projection)
+        var windows = new List<WindowPlan>();
+        foreach (var (item, alias, compute, window) in projection)
         {
-            if (compute != null)
+            if (window != null)
+            {
+                var bound = BindWindow(window, plan?.Keys ?? source.Fields, plan);
+                int offsetInWindow = windows.Count;
+                windows.Add(bound);
+                int slot = -1 - computed.Count;
+                computed.Add(slot, row => row[row.Length - windows.Count + offsetInWindow]);
+                Add(slot, bound.Type, alias);
+                result.Columns[indices.Count - 1].ExtendedProperties["Expression"] = true;
+            }
+            else if (compute != null)
             {
                 var bound = BindScalar(compute, plan?.Keys ?? source.Fields, plan);
                 int slot = -1 - computed.Count;
@@ -819,6 +830,14 @@ internal sealed partial class Statement
         else if (Take("HAVING"))
             throw new SqlCeException(new SqlCeError(25524, -2147217900,
                 "A HAVING clause must have a GROUP BY clause (implicit or explicit).", ["", "", ""]));
+        if (windows.Count != 0)
+        {
+            rows = EvaluateWindows(rows, windows, db.LatinSort);
+            // Ranking is a property of the complete row set. It cannot be
+            // recomputed from one bookmark after an updatable cursor edit.
+            source = new(source.Fields, rows, null);
+            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
+        }
         bool ordered = collect == null && Take("ORDER");
         if (ordered)
         {

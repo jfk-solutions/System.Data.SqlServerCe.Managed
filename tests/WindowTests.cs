@@ -1,0 +1,66 @@
+using System.Data;
+using System.Data.SqlServerCe;
+
+static class WindowTests
+{
+    internal static void Run(string? output)
+    {
+        string path = output ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            string cs = "Data Source=" + path;
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            void Execute(string sql)
+            {
+                q.CommandText = sql;
+                q.ExecuteNonQuery();
+            }
+            void Check(string sql, params object[] expected)
+            {
+                q.CommandText = sql;
+                using var reader = q.ExecuteReader();
+                int n = 0;
+                while (reader.Read())
+                    for (int i = 0; i < reader.FieldCount; i++, n++)
+                        if (n >= expected.Length || !Equals(reader[i], expected[n]))
+                            throw new Exception($"{sql} at {n} returned {reader[i]} ({reader.GetFieldType(i)})");
+                if (n != expected.Length) throw new Exception("Wrong result size for " + sql);
+            }
+            Execute("CREATE TABLE Scores (Id int PRIMARY KEY, Team nvarchar(10), V int)");
+            Execute("INSERT INTO Scores VALUES(1,'A',10)");
+            Execute("INSERT INTO Scores VALUES(2,'a',20)");
+            Execute("INSERT INTO Scores VALUES(3,'A',10)");
+            Execute("INSERT INTO Scores VALUES(4,'B',NULL)");
+            Execute("INSERT INTO Scores VALUES(5,'B',5)");
+            const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
+            const string peers = " OVER (PARTITION BY Team ORDER BY V)";
+            Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +
+                ",NTILE(2)" + order + " FROM Scores ORDER BY Id",
+                1L,1L,1L,1L, 3L,3L,2L,2L, 2L,1L,1L,1L, 1L,1L,1L,1L, 2L,2L,2L,2L);
+            Check("SELECT LAG(V,1,-1)" + order + ",LEAD(V)" + order + " FROM Scores ORDER BY Id",
+                -1,10, 10,DBNull.Value, 10,20, -1,5, DBNull.Value,DBNull.Value);
+            Check("SELECT SUM(V)" + peers + ",COUNT(V)" + peers + ",COUNT(*)" + peers +
+                " FROM Scores ORDER BY Id", 20,2,2, 40,3,3, 20,2,2, DBNull.Value,0,1, 5,1,2);
+            const string frame = " OVER (ORDER BY Id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)";
+            Check("SELECT MIN(V)" + frame + ",MAX(V)" + frame + ",AVG(V)" + frame +
+                " FROM Scores ORDER BY Id", 10,10,10, 10,20,15, 10,20,15, 10,10,10, 5,5,5);
+            Check("SELECT TOP (2) Id,ROW_NUMBER() OVER (ORDER BY Id DESC) AS Seq FROM Scores " +
+                "WHERE Id<>5 ORDER BY Seq DESC", 1,4L, 2,3L);
+            Check("SELECT d.Id FROM (SELECT Id, ROW_NUMBER()" + order +
+                " AS Seq FROM Scores) d WHERE d.Seq=1 ORDER BY d.Id", 1,4);
+            Check("SELECT SUM(V), RANK() OVER (ORDER BY SUM(V) DESC) AS Seq FROM Scores " +
+                "GROUP BY Team ORDER BY Seq", 40,1L, 5,2L);
+            Check("SELECT ROW_NUMBER() OVER () FROM Scores WHERE Id=99");
+            q.CommandText = "SELECT ROW_NUMBER() OVER (ORDER BY Id) FROM Scores";
+            using (var schema = q.ExecuteReader(CommandBehavior.SchemaOnly))
+                if (schema.Read() || schema.GetFieldType(0) != typeof(long)) throw new Exception("Window metadata");
+            Execute("CREATE TABLE Ranked (Id int PRIMARY KEY, Seq bigint NOT NULL)");
+            Execute("INSERT INTO Ranked SELECT Id, ROW_NUMBER()" + order + " FROM Scores");
+            Check("SELECT Seq FROM Ranked WHERE Id=2", 3L);
+        }
+        finally { if (output == null) File.Delete(path); }
+    }
+}
