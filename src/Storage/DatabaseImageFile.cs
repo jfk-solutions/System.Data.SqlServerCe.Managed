@@ -77,7 +77,14 @@ internal sealed class DatabaseImageFile : IDisposable
         // Keep this check last to minimize the gap before the rename.
         if (original != null)
         {
-            using var current = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Request delete access before checking bytes and permissions. A reader
+            // that blocks replacement must also block this validation attempt.
+            // Otherwise a delayed rename could use a check made before that
+            // reader released the file and a competing writer changed it.
+            using var current = OperatingSystem.IsWindows()
+                ? new FileInfo(target).Create(FileMode.Open, FileSystemRights.Read | FileSystemRights.Delete,
+                    FileShare.Read, 4096, FileOptions.None, null)
+                : new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (new FileInfo(target).LinkTarget != null || !SameAccess(current) || !SqlCeConnection.MatchesImage(current, original))
                 throw new DBConcurrencyException("Database changed during replacement.");
         }
