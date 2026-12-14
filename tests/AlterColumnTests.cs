@@ -15,6 +15,15 @@ public static class AlterColumnTests
         if (!Equals(expected, q.ExecuteScalar())) throw new Exception(sql);
     }
 
+    static void CheckBytes(SqlCeCommand q, string column, string expected)
+    {
+        q.CommandText = "SELECT " + column + " FROM Widths";
+        var bytes = q.ExecuteScalar() as byte[];
+        if (bytes == null) throw new Exception(column + " is not binary.");
+        var value = BitConverter.ToString(bytes);
+        if (value != expected) throw new Exception(column + " returned " + value);
+    }
+
     static void Reject(SqlCeCommand q, string sql, int code, int result = -2147467259)
     {
         try { Execute(q, sql); }
@@ -85,6 +94,10 @@ public static class AlterColumnTests
             Execute(q, "INSERT INTO NarrowId(V) VALUES(1)");
             Execute(q, "INSERT INTO HugeId(V) VALUES(1)");
             Execute(q, "INSERT INTO TinyId(V) VALUES(1)");
+            Execute(q, "CREATE TABLE Widths (A binary(6), B varbinary(8), I int, T nchar(8), " +
+                "V nvarchar(10), G uniqueidentifier, D numeric(6,1))");
+            Execute(q, "INSERT INTO Widths VALUES(0x1234,0x120000,305419896,'ab','abc  '," +
+                "'11223344-5566-7788-9900-aabbccddeeff',123.4)");
         }
     }
 
@@ -114,6 +127,18 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            Reject(q, "ALTER TABLE Widths ALTER COLUMN T binary(32)", 25947);
+            Reject(q, "ALTER TABLE Widths ALTER COLUMN V varbinary(32)", 25947);
+            Reject(q, "ALTER TABLE Widths ALTER COLUMN V nvarchar(2)", 25920);
+            Reject(q, "ALTER TABLE Widths ALTER COLUMN A binary(1)", 25920);
+            CheckBytes(q, "A", "12-34-00-00-00-00");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN A binary(3)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN B varbinary(2)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN I varbinary(2)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN T nvarchar(3)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN V nchar(3)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN G varbinary(3)");
+            Execute(q, "ALTER TABLE Widths ALTER COLUMN D binary(6)");
             Next(q, "UpperId", -2147483646);
             Next(q, "LowerId", 2147483646);
             Check(q, "SELECT COUNT(*) FROM LowerId", 0);
@@ -165,6 +190,15 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckBytes(q, "A", "12-34-00");
+            CheckBytes(q, "B", "12-00");
+            CheckBytes(q, "I", "56-78");
+            CheckBytes(q, "G", "DD-EE-FF");
+            CheckBytes(q, "D", "06-01-00-01-D2-04");
+            Check(q, "SELECT T FROM Widths", "ab ");
+            Check(q, "SELECT V FROM Widths", "abc");
+            Reject(q, "ALTER TABLE Widths ALTER COLUMN I varbinary(1)", 25920);
+            CheckBytes(q, "I", "56-78");
             Next(q, "NarrowId", 2147483650L);
             Exhausted(q, "NarrowId", -2147483646);
             Reject(q, "ALTER TABLE Entries ALTER COLUMN Body nvarchar(20)", 25594);

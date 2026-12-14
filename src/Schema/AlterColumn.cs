@@ -8,7 +8,7 @@ internal sealed partial class Statement
         BindConversion(target, [new(source, row => row[ordinal])], altering: true).Read;
 
     static SqlCeException TruncatedColumn() => new(new SqlCeError(25920, -2147467259,
-        "The data was truncated while converting from one data type to another.", ["", "", ""]));
+        "The data was truncated while converting from one data type to another. [ Name of function(if known) =  ]", ["", "", ""]));
 
     static SqlCeException InvalidColumnValue()
     {

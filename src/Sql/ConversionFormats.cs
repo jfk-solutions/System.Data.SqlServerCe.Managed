@@ -30,7 +30,10 @@ internal sealed partial class Statement
         if (target.Long) return data;
         if (data.Length > target.Size)
         {
-            if (altering) throw TruncatedColumn();
+            // Narrowing binary columns may remove trailing zero bytes.
+            // Nonbinary values follow the same byte selection as CAST.
+            if (altering && value is byte[] && data.AsSpan(target.Size).ContainsAnyExcept((byte)0))
+                throw TruncatedColumn();
             if (value is string) return data[..(target.Size & ~1)];
             return leftAligned || source.Code == CeType.Numeric ? data[..target.Size] : data[^target.Size..];
         }

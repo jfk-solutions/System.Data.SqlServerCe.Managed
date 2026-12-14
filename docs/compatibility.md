@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Identity columns now retain exhaustion across failed inserts, rollback, reopen and compact. Changing an exhausted int column to bigint can resume generation. Invalid definitions and out-of-range inserts report provider errors.
+
+ALTER COLUMN permits dropping trailing spaces from character data and trailing zero bytes from binary data. Removing other content from these columns raises error 25920. Changing a character column directly to binary or varbinary raises 25947. Scalar CAST and CONVERT retain their own truncation rules.
+
 Simple forward SELECT readers over a committed base table decode projected columns directly from the current page. They retain the committed snapshot while later writers publish changes. TOP, SingleRow, KeyInfo and partial binary reads are covered. Predicates, ordered queries, computations, explicit transactions and updatable result sets can still materialize rows. A malformed record can now fail on Read instead of ExecuteReader. Opening a database still loads its file image. Committed reads of unencrypted heap pages now share that image after checksum verification. Writers copy shared pages before modification.
 
 Tests compare all bytes of three native files before opening and after closing. These cover an integer primary key, records spanning pages and an encrypted file. The tests compare the results of range queries and aggregates against the streamed keys. They exercise reads only. Physical comparisons for writes have separate coverage and exclusions.

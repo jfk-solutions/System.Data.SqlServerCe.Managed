@@ -78,7 +78,7 @@ internal sealed partial class Statement
             CeType.NText => text || source.Code == CeType.NText,
             CeType.Image => binary || source.Code == CeType.Image,
             CeType.NChar or CeType.NVarChar => source.Code != CeType.Image,
-            CeType.Binary or CeType.VarBinary => source.Code != CeType.NText,
+            CeType.Binary or CeType.VarBinary => source.Code != CeType.NText && (!altering || !text),
             CeType.UniqueIdentifier => text || binary || source.Code == CeType.UniqueIdentifier,
             CeType.Real or CeType.Float when binary => false,
             _ => !source.Long && source.Code != CeType.UniqueIdentifier
@@ -140,7 +140,8 @@ internal sealed partial class Statement
             };
             if (target.Long) return output;
             int length = target.Size / 2;
-            if (altering && output.Length > length) throw TruncatedColumn();
+            if (altering && output.Length > length && output.AsSpan(length).ContainsAnyExcept(' '))
+                throw TruncatedColumn();
             if (output.Length > length) return output[..length];
             return target.Code == CeType.NChar ? output.PadRight(length) : output;
         }
