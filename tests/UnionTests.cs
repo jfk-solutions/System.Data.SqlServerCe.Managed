@@ -47,6 +47,31 @@ public static class UnionTests
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Entries VALUES(2, 1)";
                 q.ExecuteNonQuery();
+                Rows(q, "SELECT a.Id,b.Id FROM Entries a RIGHT OUTER JOIN Entries b ON a.Qty=b.Id ORDER BY b.Id",
+                    2, 1, DBNull.Value, 2);
+                Rows(q, "SELECT a.Id,b.Id,c.Id FROM Entries a JOIN Entries b " +
+                    "LEFT JOIN Entries c ON b.Qty=c.Id ON a.Id=b.Id ORDER BY a.Id", 1, 1, DBNull.Value, 2, 2, 1);
+                q.CommandText = "SELECT Id,Id,1 FROM Entries UNION ALL SELECT Id,Qty,2 FROM Entries";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.GetName(0) == "Id" && r.GetName(1) == "Id" && r.GetName(2) == "Column1",
+                        "Repeated field names in UNION");
+                    Check(r.GetOrdinal("Id") == 0, "First matching field");
+                }
+                Reject(q, "SELECT Id AS n,Qty AS n FROM Entries", 25523);
+                Rows(q, "SELECT a.Id,x.Id FROM Entries a CROSS APPLY " +
+                    "(SELECT b.Id FROM (SELECT 1 AS n) d LEFT JOIN Entries b ON b.Id=a.Qty) x ORDER BY a.Id",
+                    1, DBNull.Value, 2, 1);
+                Rows(q, "SELECT a.Id,x.Id FROM Entries a OUTER APPLY " +
+                    "(SELECT d.Id FROM (SELECT TOP(1) b.Id FROM Entries b WHERE b.Id=a.Qty ORDER BY b.Id) d " +
+                    "JOIN Entries c ON d.Id=c.Id) x ORDER BY a.Id", 1, DBNull.Value, 2, 1);
+                Rows(q, "SELECT 5 & 3, 5 | 2, 5 ^ 3, ~5, ~CAST(1 AS tinyint), 2 & 1+1, 1 | 2 & 4, NULL & 1",
+                    1, 7, 6, -6, (byte)254, 1, 0, DBNull.Value);
+                Reject(q, "SELECT 1.2 & 1", 25917);
+                Reject(q, "SELECT ~1.0", 25918);
+                q.Parameters.AddWithValue("@mask", 5);
+                Rows(q, "SELECT @mask & 3, ~@mask", 1L, -6L);
+                q.Parameters.Clear();
                 Rows(q, "SELECT 3 UNION ALL (SELECT 1 UNION SELECT 3)", 3, 1, 3);
                 Rows(q, "((SELECT 2 AS x) UNION SELECT 3) ORDER BY x DESC", 3, 2);
                 Rows(q, "SELECT 2 UNION ((SELECT 4) UNION ALL (SELECT 2))", 2, 4);

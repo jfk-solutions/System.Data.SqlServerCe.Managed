@@ -73,6 +73,7 @@ internal sealed partial class Statement
         for (int i = 0; i < types.Length; i++)
         {
             var column = result.Columns.Add(first.Columns[i].ColumnName, types[i].Type);
+            column.Caption = first.Columns[i].Caption;
             column.ExtendedProperties["Column"] = types[i];
             if (first.Columns[i].ExtendedProperties["Expression"] is true)
                 column.ExtendedProperties["Expression"] = true;

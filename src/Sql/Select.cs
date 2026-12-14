@@ -100,9 +100,9 @@ internal sealed partial class Statement
 
     sealed class RefreshQueryException : Exception { }
 
-    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false)
+    Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
-        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet);
+        if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope);
         string table = Identifier();
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
@@ -133,21 +133,26 @@ internal sealed partial class Statement
         return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
     }
 
-    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad)
+    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad, bool reverse)
     {
+        // Preserve the projection order even when the right side drives the join.
+        if (reverse) (left, right) = (right, left);
         var inner = right.ToArray();
         foreach (var a in left)
         {
             bool matched = false;
             foreach (var b in inner)
             {
-                object[] values = [.. a.Values, .. b.Values];
+                object[] values = reverse ? [.. b.Values, .. a.Values] : [.. a.Values, .. b.Values];
                 if (!on(values)) continue;
                 matched = true;
                 yield return new(values, -1);
             }
             if (!matched && pad.HasValue)
-                yield return new([.. a.Values, .. Enumerable.Repeat<object>(DBNull.Value, pad.Value)], -1);
+            {
+                var missing = Enumerable.Repeat<object>(DBNull.Value, pad.Value);
+                yield return new(reverse ? [.. missing, .. a.Values] : [.. a.Values, .. missing], -1);
+            }
         }
     }
 
@@ -270,9 +275,10 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool deferScan)
+    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool deferScan, Subquery? scope, int nesting = 0)
     {
-        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan);
+        if (nesting > 64) throw Syntax();
+        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan, scope);
         while (true)
         {
             bool outer = Take("OUTER");
@@ -281,16 +287,18 @@ internal sealed partial class Statement
             {
                 Require("APPLY");
                 Require("(");
-                var lateral = new Subquery(source.Fields, apply: true);
+                var input = scope?.Bind(source) ?? source;
+                var lateral = new Subquery(input.Fields, apply: true);
                 var derived = DerivedTable(db, depth + 1, schemaOnly, false, lateral);
                 var columns = outer ? derived.Fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : derived.Fields;
-                source = new([.. source.Fields, .. columns], lateral.Apply(source.Rows, outer ? derived.Fields.Length : 0), null);
+                source = new([.. source.Fields, .. columns], lateral.Apply(input.Rows, source.Fields.Length, outer ? derived.Fields.Length : 0), null);
                 continue;
             }
             if (cross) Require("JOIN");
-            bool comma = cross || Take(",");
+            bool comma = cross || nesting == 0 && Take(",");
             bool left = Take("LEFT");
-            if (left)
+            bool reverse = !left && Take("RIGHT");
+            if (left || reverse)
             {
                 if (comma) throw Syntax();
                 Take("OUTER");
@@ -301,11 +309,26 @@ internal sealed partial class Statement
                 if (Take("INNER")) Require("JOIN");
                 else if (!Take("JOIN")) break;
             }
-            var right = ReadSource(db, depth, schemaOnly, forResultSet);
-            Field[] fields = [.. source.Fields, .. right.Fields];
+            // An ON closes the most recent unfinished qualified join.
+            var right = comma ? ReadSource(db, depth, schemaOnly, forResultSet, scope: scope)
+                : From(db, depth, schemaOnly, forResultSet, false, false, scope, nesting + 1);
+            static IEnumerable<Field> Side(Field[] fields, bool nullable) => nullable
+                ? fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : fields;
+            Field[] fields = [.. Side(source.Fields, reverse), .. Side(right.Fields, left)];
             Func<object[], bool> on = _ => true;
-            if (!comma) { Require("ON"); on = Predicate(db, fields, depth); }
-            source = new(fields, Join(source.Rows, right.Rows, on, left ? right.Fields.Length : null), null);
+            if (!comma)
+            {
+                Require("ON");
+                if (scope == null) on = Predicate(db, fields, depth);
+                else
+                {
+                    var binding = scope.BindFields(fields);
+                    var predicate = Predicate(db, binding.Fields, depth);
+                    on = values => predicate(binding.Expand(values));
+                }
+            }
+            int? pad = left ? right.Fields.Length : reverse ? source.Fields.Length : null;
+            source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse), null);
         }
         return source;
     }
@@ -319,28 +342,29 @@ internal sealed partial class Statement
         internal readonly bool Existence = existence;
         internal readonly bool IsApply = apply;
 
-        internal IEnumerable<Row> Apply(IEnumerable<Row> left, int pad)
+        internal IEnumerable<Row> Apply(IEnumerable<Row> left, int localCount, int pad)
         {
             foreach (var row in left)
             {
                 current = row.Values;
+                var local = current.Length == localCount ? current : current[..localCount];
                 bool matched = false;
                 foreach (object[] values in Choices)
                 {
                     matched = true;
-                    yield return new([.. current, .. values], -1);
+                    yield return new([.. local, .. values], -1);
                 }
                 if (!matched && pad != 0)
-                    yield return new([.. current, .. Enumerable.Repeat(DBNull.Value, pad)], -1);
+                    yield return new([.. local, .. Enumerable.Repeat(DBNull.Value, pad)], -1);
             }
         }
 
         internal IEnumerable<object> Choices = [];
 
-        internal Source Bind(Source source)
+        internal (Field[] Fields, Func<object[], object[]> Expand) BindFields(Field[] localFields)
         {
             var positions = Enumerable.Range(0, outer.Length)
-                .Where(i => !source.Fields.Any(local => Same(outer[i].Source, local.Source))).ToArray();
+                .Where(i => !localFields.Any(local => Same(outer[i].Source, local.Source))).ToArray();
             var fields = positions.Select(i => outer[i] with
             {
                 Scope = outer[i].Scope + 1,
@@ -350,21 +374,25 @@ internal sealed partial class Statement
                     outer[i].OnResolve?.Invoke();
                 }
             });
-            // Freeze the source before a surrounding UPDATE or DELETE changes it.
-            var snapshot = source.Rows.ToArray();
-            IEnumerable<Row> Rows()
+            object[] Expand(object[] row)
             {
-                foreach (var row in snapshot)
-                {
-                    if (!correlated) { yield return row; continue; }
-                    var values = new object[source.Fields.Length + positions.Length];
-                    row.Values.CopyTo(values, 0);
-                    for (int i = 0; i < positions.Length; i++)
-                        values[source.Fields.Length + i] = current[positions[i]];
-                    yield return new(values, row.Index);
-                }
+                if (!correlated || positions.Length == 0) return row;
+                var values = new object[row.Length + positions.Length];
+                row.CopyTo(values, 0);
+                for (int i = 0; i < positions.Length; i++)
+                    values[row.Length + i] = current[positions[i]];
+                return values;
             }
-            return new([.. source.Fields, .. fields], Rows(), null);
+            return ([.. localFields, .. fields], Expand);
+        }
+
+        internal Source Bind(Source source)
+        {
+            var binding = BindFields(source.Fields);
+            // APPLY must evaluate nested joins against the current outer row.
+            // Freeze ordinary subqueries before an UPDATE or DELETE changes them.
+            var rows = IsApply ? source.Rows : source.Rows.ToArray();
+            return new(binding.Fields, rows.Select(row => new Row(binding.Expand(row.Values), row.Index)), null);
         }
 
         internal Test Exists()
@@ -615,7 +643,7 @@ internal sealed partial class Statement
         bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
             derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null);
         var source = Take("FROM")
-            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream)
+            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream, query?.IsApply == true ? query : null)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
@@ -647,6 +675,7 @@ internal sealed partial class Statement
         var computed = new Dictionary<int, Func<object[], object>>();
         Func<object[], object> Reader(int index) => index < 0 ? computed[index] : row => row[index];
         GroupPlan? plan = null;
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(int index, Column c, string? alias)
         {
             string label = alias ?? c.Name;
@@ -666,9 +695,14 @@ internal sealed partial class Statement
                         [label, derivedAlias, ""]));
                 }
             }
-            // INSERT maps columns by position and allows a repeated source column.
-            if (insertSource && result.Columns.Contains(label)) label = "";
-            var column = result.Columns.Add(label, c.Type);
+            if (alias != null && !aliases.Add(alias))
+                throw new SqlCeException(new SqlCeError(25523, -2147217900,
+                    $"The column aliases must be unique. [ Name of duplicate alias = {label} ]", [label, "", ""]));
+            // DataTable requires unique keys. CE returns repeated field names
+            // by ordinal and resolves a name to its first occurrence.
+            bool repeated = result.Columns.Contains(label);
+            var column = result.Columns.Add(repeated ? $"\0{indices.Count}" : label, c.Type);
+            if (repeated) column.Caption = label;
             if (source.Derived != null && plan == null && index >= 0 && index < localCount)
             {
                 var origin = source.Derived.Columns[index].ExtendedProperties;

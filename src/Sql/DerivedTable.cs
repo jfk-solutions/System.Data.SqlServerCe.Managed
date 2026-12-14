@@ -47,6 +47,9 @@ internal sealed partial class Statement
         position = after;
         var fields = table.Columns.Cast<DataColumn>().Select(c =>
             new Field(alias, ((Column)c.ExtendedProperties["Column"]!) with { Name = c.ColumnName })).ToArray();
-        return new(fields, table.Rows.Cast<DataRow>().Select((r, i) => new Row(r.ItemArray!, i)), null, Derived: table);
+        // Capture the inner projection before the enclosing SELECT binds its own.
+        var rows = lateral == null ? table.Rows.Cast<DataRow>().Select(r => r.ItemArray!)
+            : lateral.Choices.Cast<object[]>();
+        return new(fields, rows.Select((values, i) => new Row(values!, i)), null, Derived: table);
     }
 }

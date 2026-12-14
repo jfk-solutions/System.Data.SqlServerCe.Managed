@@ -306,7 +306,11 @@ public class SqlCeDataReader : DbDataReader
     public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
     public override object GetValue(int ordinal) => streamed?[ordinal] is SqlDecimal number
         ? number.Value : streamed?[ordinal] ?? Current.GetValue(ordinal);
-    public override string GetName(int index) => reader.GetName(index);
+    public override string GetName(int index)
+    {
+        string name = reader.GetName(index);
+        return name.StartsWith('\0') ? table.Columns[index].Caption : name;
+    }
     public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
     public override string GetDataTypeName(int index) => Metadata(index).Code.ToString();
     public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)streamed[ordinal];
