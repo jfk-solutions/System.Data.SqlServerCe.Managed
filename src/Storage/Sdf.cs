@@ -78,7 +78,7 @@ internal sealed partial class Sdf
         committed = version;
         if (image.Length < Size || image.Length % Size != 0)
             throw new InvalidDataException("Invalid SDF length.");
-        var header = Load(0, 0, 0);
+        var header = LoadMetadata(0, 0, 0, options.DataSource);
         bool legacy = Int(header, 16) == 3_505_053 && Int(header, 48) == 0x50003;
         if (legacy && !upgrade)
             throw SqlCeException.FromError(new SqlCeError(25138, -2147467259,
@@ -96,12 +96,12 @@ internal sealed partial class Sdf
         // Never reuse decoded bytes across a change of encryption parameters.
         if (previous != null && !header.AsSpan(76, 136).SequenceEqual(previous.Encoded(0).Slice(76, 136)))
             previous = null;
-        var root = Load(1, Int(header, 44) & Mask, 1);
+        var root = LoadMetadata(1, Int(header, 44) & Mask, 1, options.DataSource);
         for (int i = 0; i < 1025; i++)
         {
             int address = Address(root, i);
             if (address == 0) continue;
-            var map = Load(i + 2, address, 2);
+            var map = LoadMetadata(i + 2, address, 2, options.DataSource);
             for (int j = 0; j < 1527; j++)
             {
                 int physical = Address(map, j);

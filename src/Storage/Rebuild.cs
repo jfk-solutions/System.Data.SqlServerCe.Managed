@@ -2,13 +2,15 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    internal void VerifyRows()
+    internal void VerifyRows(bool checkCounts = false)
     {
         foreach (var descriptor in catalog.Where(r => Short(r, 15) == 1))
         {
             string name = Name(descriptor, 1);
             var pointers = new List<int>();
             var heap = Table(name, false, pointers);
+            if (checkCounts && heap.Rows.Count != Int(pages[Int(descriptor, 31)], 388))
+                throw new InvalidDataException("Recovery row count mismatch.");
             var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), name))
                 .Select(r => ReadIndex(r, heap.Columns)).ToArray();
             var expected = indexes.Select(_ => new Dictionary<int, byte[]?>()).ToArray();

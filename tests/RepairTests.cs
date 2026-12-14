@@ -57,10 +57,60 @@ static class RepairTests
         return (int)cmd.ExecuteScalar()!;
     }
 
+    static void CheckInterruptedUpdate(string source)
+    {
+        string cs = "Data Source=" + source;
+        using var engine = new SqlCeEngine(cs);
+        engine.CreateDatabase();
+        using (var db = new SqlCeConnection(cs))
+        using (var cmd = db.CreateCommand())
+        {
+            db.Open();
+            foreach (string sql in new[] {
+                "CREATE TABLE Entries (Id int PRIMARY KEY, Label nvarchar(10))",
+                "INSERT INTO Entries VALUES(5,'ABC')",
+                "UPDATE Entries SET Label='DEF' WHERE Id=5" })
+            {
+                using var tx = db.BeginTransaction();
+                cmd.Transaction = tx;
+                cmd.CommandText = sql;
+                cmd.ExecuteNonQuery();
+                tx.Commit(CommitMode.Immediate);
+            }
+        }
+        var torn = File.ReadAllBytes(source);
+        int root = ReadInt32LittleEndian(torn.AsSpan(44)) & 0xfffff;
+        int map = ReadInt32LittleEndian(torn.AsSpan(root * 4096 + 16)) & 0xfffff;
+        torn[0] ^= 1;
+        void Reject(byte[] damaged)
+        {
+            File.WriteAllBytes(source, damaged);
+            try { engine.Repair(null, RepairOption.RecoverAllPossibleRows); throw new Exception("Unsafe recovery accepted."); }
+            catch (InvalidDataException) { }
+            Check(damaged.SequenceEqual(File.ReadAllBytes(source)), "Failed recovery changed the source.");
+        }
+        byte[] duplicate = new byte[torn.Length + 4096];
+        torn.CopyTo(duplicate, 0);
+        Array.Copy(torn, root * 4096, duplicate, torn.Length, 4096);
+        Reject(duplicate);
+        byte[] badMap = torn.ToArray();
+        badMap[map * 4096] ^= 1;
+        Reject(badMap);
+        File.WriteAllBytes(source, torn);
+        engine.Repair(null, RepairOption.RecoverAllPossibleRows);
+        Check(engine.Verify(VerifyOption.Enhanced), "Repaired generation failed verification.");
+        using var reopened = new SqlCeConnection(cs);
+        reopened.Open();
+        using var query = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", reopened);
+        Check(query.ExecuteScalar() is "DEF", "Recovered a stale generation.");
+    }
+
     internal static void Run(string path, bool cleanup)
     {
         string source = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string cs = "Data Source=" + source;
+        try { CheckInterruptedUpdate(source); }
+        finally { File.Delete(source); }
         string repaired = path + ".repair.sdf";
         string destination = "Data Source=" + repaired + ";Password=RoundTrip123";
         using var engine = new SqlCeEngine(cs);

@@ -109,6 +109,7 @@ internal static class PageComparison
 
     internal static void Check(string path, bool encrypted, bool engineDefault = false)
     {
+        PageParityTests.CheckInterruptedHeader(path, encrypted);
         string copy = path + ".managed.sdf";
         var cases = Enum.GetValues<Operation>().Select(op => (op, CommitMode.Immediate))
             .Append((Operation.Delete, CommitMode.Deferred));

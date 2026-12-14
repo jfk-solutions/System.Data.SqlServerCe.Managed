@@ -430,6 +430,8 @@ engine.Repair("Data Source=recovered.sdf", System.Data.SqlServerCe.RepairOption.
 - RecoverAllPossibleRows attempts to decode individual records on damaged pages. Values that still decode may have changed. Check recovered data against a trusted copy.
 - DeleteCorruptedRows drops records from damaged data pages and records referencing damaged large-value pages.
 
+A failed header checksum raises error 25017 on open. Explicit salvage can recover the newer of two independently verified consecutive generations in [tested interrupted updates](docs/storage.md#interrupted-headers). This can include a change whose commit never completed. Strict repair reports 25142 in these cases.
+
 All modes require readable page maps and a reconstructible catalog. Invalid relationships, unsupported schemas and ambiguous structural damage can prevent recovery. A null destination replaces the input on success using its current settings. An empty destination string replaces it without encryption.
 
 ## Upgrade an older file

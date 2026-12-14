@@ -16,7 +16,21 @@ A write starting from that connection’s committed snapshot clones the catalog 
 
 For eligible inserts, indexed updates and deletes the writer preserves the previous physical pages. It assigns new copies to the lowest free physical addresses, then places the affected secondary maps and finally the root map. The header selects the new root at offset 44. Deferred commits visit modified pages by logical ID. Immediate commits use the last visit order recorded by the point writer. The test cases exercise a single secondary map. The writer can add a heap page or new leaves from multiple indexes after checking the complete secondary map against the previous version with only the planned new entries. Unrecorded changes, other allocation tree changes or insufficient space for the extra copies trigger regular image publication.
 
-A native interruption experiment combined the new data pages for a fixed-length update with different prefixes of the new header and the remaining bytes from the original header. With zero bytes replaced, CE 4 opened the previous row. Prefixes of 4, 44, 48 and 512 bytes failed with native error 25017. With 1024 bytes replaced, the row had its updated value. This experiment used a synthetic file and simulated byte boundaries. It does not establish atomicity for any storage device.
+## Interrupted headers
+
+The shared test takes an immediate fixed-length update made by CE 4 and replaces part of the header with bytes from the preceding generation. Both providers receive identical input copies for plain files and encryption modes 3 and 4.
+
+| New header bytes retained | Open | Default and enhanced verification |
+| --- | --- | --- |
+| 0 | Previous row | Pass |
+| 4, 44, 48 or 512 | Error 25017 | Fail |
+| 1,024 | Updated row | Pass |
+
+A damaged root or secondary map checksum raises error 25156 on open. Neither opening nor verifying attempts recovery. For the four torn prefixes, strict repair reports 25142. Both salvage policies recover all eight rows, including the updated value. The test checks every column and confirms the original file bytes are unchanged when using a separate destination.
+
+On a bad header checksum, explicit salvage checks the CE 4 format fields, rejects invalid or ambiguous root candidates and requires consecutive revisions for the two newest roots. The header address and revision must each match one of these generations. The provider verifies both maps, catalog, row counts and indexes using private header copies before rebuilding from the newer generation. Recovered changes may include a transaction that never finished publishing. Use a separate destination and compare with a trusted backup. These simulated interruptions do not establish atomicity for a storage device. The writer continues to stage a complete file.
+
+## Committed snapshots
 
 For eligible autocommit writes and single-statement transactions the provider stores encoded pages by physical offset over an immutable base image. Each connection can read the latest committed version before the disk flush. Older snapshots keep their own page mappings. Replacing the same offset repeatedly leaves one entry for that offset in the current version. For up to 64 replaced pages, a flush streams the unchanged ranges and encoded replacements in physical order. The staged, original and reopened files are checked against the respective version in the same order. Larger change sets use a contiguous image to bound the number of I/O requests. A later write can use that image as its new base. Allocation changes, capacity checks that require a larger file and full rewrites can still require a private contiguous image. An explicit commit reads the pending encoded pages at their original offsets and places them at new addresses in a separate directory. A failed replacement leaves those original offsets available for retry. An immediate commit still writes and verifies the entire file before returning.
 

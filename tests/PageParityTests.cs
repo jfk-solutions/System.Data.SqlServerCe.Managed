@@ -61,6 +61,99 @@ public static class PageParityTests
         Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, Operation.Delete);
     }
 
+    // Mix a prefix of the committed CE header with the preceding generation.
+    // Always use disposable copies because native opens can update counters.
+    public static void CheckInterruptedHeader(string path, bool encrypted)
+    {
+        byte[] before = File.ReadAllBytes(path);
+        byte[] after = File.ReadAllBytes(path + ".Update.sdf");
+        string input = path + ".torn.sdf";
+        string output = path + ".salvage.sdf";
+        string cs = Connection(input, encrypted);
+        string destination = Connection(output, encrypted);
+        foreach (int prefix in new[] { 0, 4, 44, 48, 512, 1024 })
+        {
+            byte[] mixed = (byte[])after.Clone();
+            Array.Copy(before, prefix, mixed, prefix, 4096 - prefix);
+            File.WriteAllBytes(input, mixed);
+            bool valid = prefix == 0 || prefix == 1024;
+            using (var engine = new SqlCeEngine(cs))
+            {
+                if (engine.Verify() != valid || engine.Verify(VerifyOption.Enhanced) != valid)
+                    throw new Exception("Verification mismatch at header prefix " + prefix);
+                if (valid)
+                {
+                    CheckLabel(cs, prefix == 0 ? "ABC" : "DEF");
+                    continue;
+                }
+                CheckOpenFailure(cs, input, 25017);
+                try
+                {
+                    engine.Repair(destination, RepairOption.RecoverAllOrFail);
+                    throw new Exception("Strict recovery accepted a torn header.");
+                }
+                catch (SqlCeException e) { if (e.NativeError != 25142) throw; }
+                if (File.Exists(output)) throw new Exception("Strict recovery published a file.");
+                foreach (var policy in new[] { RepairOption.DeleteCorruptedRows, RepairOption.RecoverAllPossibleRows })
+                {
+                    try
+                    {
+                        engine.Repair(destination, policy);
+                        CheckLabel(destination, "DEF");
+                    }
+                    finally { File.Delete(output); }
+                }
+                byte[] source = File.ReadAllBytes(input);
+                if (source.Length != mixed.Length) throw new Exception("Source length changed.");
+                for (int i = 0; i < source.Length; i++)
+                    if (source[i] != mixed[i]) throw new Exception("Source changed during recovery.");
+            }
+        }
+        int root = BitConverter.ToInt32(after, 44) & 0xfffff;
+        int map = BitConverter.ToInt32(after, root * 4096 + 16) & 0xfffff;
+        foreach (var address in new[] { root, map })
+        {
+            byte[] invalid = (byte[])after.Clone();
+            invalid[address * 4096] ^= 1;
+            File.WriteAllBytes(input, invalid);
+            CheckOpenFailure(cs, input, 25156);
+        }
+        File.Delete(input);
+    }
+
+    static void CheckLabel(string cs, string expected)
+    {
+        using (var db = new SqlCeConnection(cs))
+        using (var q = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", db))
+        {
+            db.Open();
+            if (!object.Equals(q.ExecuteScalar(), expected)) throw new Exception("Incorrect recovered generation.");
+            q.CommandText = "SELECT Id, Code, Label FROM Entries ORDER BY Id";
+            using (var rows = q.ExecuteReader())
+            {
+                for (int id = 1; id <= 8; id++)
+                    if (!rows.Read() || rows.GetInt32(0) != id || rows.GetInt32(1) != (id == 3 ? 2 : id) ||
+                        rows.GetString(2) != (id == 5 ? expected : "ABC"))
+                        throw new Exception("Incorrect recovered row " + id);
+                if (rows.Read()) throw new Exception("Extra recovered row.");
+            }
+        }
+    }
+
+    static void CheckOpenFailure(string cs, string path, int code)
+    {
+        using (var db = new SqlCeConnection(cs))
+        {
+            try { db.Open(); throw new Exception("Corrupt metadata opened."); }
+            catch (SqlCeException e)
+            {
+                if (e.NativeError != code || e.HResult != -2147467259 ||
+                    e.Errors[0].ErrorParameters[0] != Path.GetFullPath(path) ||
+                    db.State != System.Data.ConnectionState.Closed) throw;
+            }
+        }
+    }
+
     public static string Source(string path, Operation operation)
     {
         if (IsWide(operation)) return path + ".wide";

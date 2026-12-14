@@ -1160,7 +1160,7 @@ try
         corrupt[100] ^= 1;
         File.WriteAllBytes(path, corrupt);
         try { connection.Open(); throw new Exception("Bad checksum accepted."); }
-        catch (InvalidDataException) { }
+        catch (SqlCeException e) when (e.NativeError == 25017) { }
         Check(connection.State == ConnectionState.Closed, "Failed Open left a handle.");
     }
 }

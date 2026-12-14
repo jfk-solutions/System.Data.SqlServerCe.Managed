@@ -108,7 +108,7 @@ public sealed class SqlCeEngine : IDisposable
             throw new InvalidOperationException("Maximum database size exceeded.");
         byte[] bytes = new byte[checked((int)input.Length)];
         input.ReadExactly(bytes);
-        var old = new Sdf(bytes, source, upgrade, repair);
+        var old = repair is { } policy ? Sdf.OpenForRepair(bytes, source, policy) : new Sdf(bytes, source, upgrade);
         byte[] image = shrink ? old.PackPages() : old.Rebuild(destination);
         if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
