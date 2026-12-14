@@ -29,13 +29,16 @@ internal static class IndexAllocationTests
             q.CommandText = "CREATE UNIQUE INDEX IX ON Payloads(Id)";
             q.ExecuteNonQuery();
             using var direct = new SqlCeCommand("Payloads", db) { CommandType = CommandType.TableDirect, IndexName = "IX" };
-            direct.SetRange(DbRangeOptions.Match, [127], null);
+            foreach (bool bounded in new[] { false, true })
             foreach (bool scroll in new[] { false, true })
             {
+                if (scroll && !bounded) continue;
+                if (bounded) direct.SetRange(DbRangeOptions.Match, [127], null);
                 void ReadOne()
                 {
                     using var reader = scroll ? direct.ExecuteResultSet(ResultSetOptions.Scrollable) : direct.ExecuteReader();
-                    if (!reader.Read() || reader.GetInt32(0) != 127 || reader.GetString(1) != label || reader.Read())
+                    if (!bounded && !reader.Seek(DbSeekOptions.FirstEqual, 127)) throw new Exception("Missing indexed key.");
+                    if (!reader.Read() || reader.GetInt32(0) != 127 || reader.GetString(1) != label || bounded && reader.Read())
                         throw new Exception("Wrong indexed payload.");
                 }
                 ReadOne();

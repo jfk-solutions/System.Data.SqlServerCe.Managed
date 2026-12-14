@@ -200,9 +200,7 @@ internal sealed partial class Sdf
             yield break;
         }
 
-        var descriptor = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) &&
-            Same(Name(r, 1), cursor.Name)) ?? throw new DBConcurrencyException("Index no longer exists.");
-        var root = pages[Int(descriptor, 55)];
+        var root = IndexRoot(heap, cursor);
         var starts = bookmarks ? PageOrdinals(owner) : null;
         var seen = new HashSet<int>();
         foreach (var leaf in IndexLeaves(root, range: cursor))
@@ -409,26 +407,32 @@ internal sealed partial class Sdf
         if (count > 677) throw new InvalidDataException("Invalid index count.");
         for (int i = 0; i < count; i++)
         {
-            int slot = Short(page, Size - 2 * (i + 1));
-            int start = 32 + (slot >> 4);
-            int end = 32 + (Short(page, Size - 2 * (i + 2)) >> 4);
-            int keyStart = start + (branch ? 12 : 4);
-            if (end <= keyStart || end > Size - 2 * (count + 1))
-                throw new InvalidDataException("Invalid index slot.");
-            int prefix = (slot & 1) == 0 ? 0 : page[keyStart++];
-            if ((prefix & 128) != 0)
-            {
-                if (keyStart >= end) throw new InvalidDataException("Truncated index prefix.");
-                prefix = ((prefix & 127) << 8) | page[keyStart++];
-            }
+            var (pointer, keyStart, end, prefix) = IndexSlot(page, i, count, branch);
             if (prefix > previous.Length || prefix + end - keyStart > Size)
                 throw new InvalidDataException("Invalid index prefix.");
             byte[] key = new byte[prefix + end - keyStart];
             previous.AsSpan(0, prefix).CopyTo(key);
             page.AsSpan(keyStart, end - keyStart).CopyTo(key.AsSpan(prefix));
-            yield return (Int(page, start), key);
+            yield return (pointer, key);
             previous = key;
         }
+    }
+
+    static (int Pointer, int KeyStart, int End, int Prefix) IndexSlot(byte[] page, int i, int count, bool branch)
+    {
+        int slot = Short(page, Size - 2 * (i + 1));
+        int start = 32 + (slot >> 4);
+        int end = 32 + (Short(page, Size - 2 * (i + 2)) >> 4);
+        int keyStart = start + (branch ? 12 : 4);
+        if (end <= keyStart || end > Size - 2 * (count + 1))
+            throw new InvalidDataException("Invalid index slot.");
+        int prefix = (slot & 1) == 0 ? 0 : page[keyStart++];
+        if ((prefix & 128) != 0)
+        {
+            if (keyStart >= end) throw new InvalidDataException("Truncated index prefix.");
+            prefix = ((prefix & 127) << 8) | page[keyStart++];
+        }
+        return (Int(page, start), keyStart, end, prefix);
     }
 
     void ValidateCatalogIndex(byte[] index, List<(int Pointer, byte[] Key)> expected)

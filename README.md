@@ -90,7 +90,7 @@ while (reader.Read())
 
 ## Editing rows
 
-Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updatable records support inserts and edits within a connection transaction. The current reader materializes rows in memory. Concurrent refresh, all sensitivity semantics and streaming remain pending. SqlCeDataAdapter.Fill can populate a DataTable from a SELECT.
+Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updatable records support inserts and edits within a connection transaction. Result sets materialize their rows in memory. Concurrent refresh, all sensitivity semantics and streaming remain pending. SqlCeDataAdapter.Fill can populate a DataTable from a SELECT.
 
 ## Current limits
 
@@ -242,7 +242,11 @@ if (reader.Seek(DbSeekOptions.FirstEqual, 3) && reader.Read())
     Console.WriteLine(reader.GetString(1));
 ```
 
-Table-direct scans follow stored index entries, including prefix-compressed keys. Bounded scans use branch separators to skip subtrees outside the range and follow matching pointers directly into the table. Use SetRange before execution to limit the rows loaded. The provider still loads the database image and materializes matching rows. Result sets also count row heads on each table page for bookmarks. Seek uses binary search over the stored keys for those rows. Pending insert batches without physical row pointers use an in-memory sort. Stored text keys can contain non-ASCII characters, but text bounds and new keys still require supported sort weights. Reaching the selected position still advances a DataTableReader. Sensitive table-direct cursors reload their index on navigation after a local change. After Update, getters return the edited row even if its key moved outside the range. Relative movement resumes from the original index position. A row moved forward can appear again later in the scan. Use a successful Seek or ReadFirst to navigate in the updated order. A failed Seek preserves the current position. Sorted and filtered SQL projections do not automatically reapply their ordering or predicates after edits.
+For indexed table-direct commands outside transactions, ExecuteReader reads one record at a time unless ExcludeNulls is set. Seek searches the stored keys without loading the preceding rows. This works with or without SetRange. With CommandBehavior.SingleRow, each successful seek allows one read. The reader retains the committed database image and a list of the relevant index pages until closed.
+
+Bounded scans use branch separators to skip subtrees outside the range. ExecuteResultSet, transactional readers and ExcludeNulls scans still materialize the matching rows. Use SetRange before execution to limit those rows. Result sets also count row heads on each table page for bookmarks. Pending insert batches without physical row pointers use an in-memory sort. Stored text keys can contain non-ASCII characters, but text bounds and new keys still require supported sort weights.
+
+Sensitive table-direct cursors reload their index on navigation after a local change. After Update, getters return the edited row even if its key moved outside the range. Relative movement resumes from the original index position. A row moved forward can appear again later in the scan. Use a successful Seek or ReadFirst to navigate in the updated order. A failed Seek preserves the current position. Sorted and filtered SQL projections do not automatically reapply their ordering or predicates after edits.
 
 ## Optional batching for isolated working copies
 

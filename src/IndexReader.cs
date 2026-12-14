@@ -1,0 +1,122 @@
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Sdf
+{
+    byte[] IndexRoot(Heap heap, IndexCursor cursor)
+    {
+        var descriptor = catalog.SingleOrDefault(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name!) &&
+            Same(Name(r, 1), cursor.Name)) ?? throw new DBConcurrencyException("Index no longer exists.");
+        return pages[Int(descriptor, 55)];
+    }
+
+    // The committed image stays valid when subsequent writes publish a new image.
+    // Keep page boundaries and resolve individual keys directly from their slots.
+    internal sealed class IndexReader
+    {
+        readonly Sdf db;
+        readonly Heap heap;
+        readonly IndexCursor cursor;
+        readonly bool single;
+        readonly List<byte[]> leaves;
+        readonly int[] ends;
+        readonly int start, end;
+        int next, cached = -1;
+
+        internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single)
+        {
+            this.db = db;
+            this.heap = heap;
+            this.cursor = cursor;
+            this.single = single;
+            leaves = db.IndexLeaves(db.IndexRoot(heap, cursor), range: cursor);
+            leaves.RemoveAll(p => (Int(p, 24) & 4095) == 0);
+            ends = new int[leaves.Count];
+            for (int i = 0; i < leaves.Count; i++)
+            {
+                int count = Int(leaves[i], 24) & 4095;
+                if (count > 677) throw new InvalidDataException("Invalid index count.");
+                end = checked(end + count);
+                ends[i] = end;
+            }
+            if (cursor.HasBounds)
+            {
+                start = RangeEdge(end, false);
+                end = RangeEdge(end, true);
+            }
+            next = start;
+        }
+
+        int RangeEdge(int count, bool upper)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                int side = cursor.RangePosition(Key(mid));
+                if (side < 0 || upper && side == 0) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        (byte[] Page, int Slot, int Count) Locate(int ordinal)
+        {
+            if (cached < 0 || ordinal >= ends[cached] || cached > 0 && ordinal < ends[cached - 1])
+            {
+                int leaf = Array.BinarySearch(ends, ordinal + 1);
+                cached = leaf < 0 ? ~leaf : leaf;
+            }
+            int first = cached == 0 ? 0 : ends[cached - 1];
+            return (leaves[cached], ordinal - first, ends[cached] - first);
+        }
+
+        // A compressed slot inherits a prefix from its predecessor. Walk
+        // backwards until all bytes needed for this particular key are known.
+        byte[] Key(int ordinal)
+        {
+            var (page, slot, count) = Locate(ordinal);
+            byte[]? key = null;
+            int missing = 0;
+            for (int i = slot; i >= 0; i--)
+            {
+                var (_, offset, limit, prefix) = IndexSlot(page, i, count, false);
+                int length = prefix + limit - offset;
+                if (length > Size || length < missing) throw new InvalidDataException("Invalid index prefix.");
+                if (key == null)
+                {
+                    key = new byte[length];
+                    missing = length;
+                }
+                if (prefix < missing)
+                {
+                    page.AsSpan(offset, missing - prefix).CopyTo(key.AsSpan(prefix));
+                    missing = prefix;
+                }
+                if (missing == 0) return key;
+            }
+            throw new InvalidDataException("Missing index prefix.");
+        }
+
+        internal bool HasRows => start < end;
+
+        internal bool Seek(DbSeekOptions mode, object[] values)
+        {
+            var keys = new IndexKeys(end - start, i => Key(start + i));
+            int found = cursor.Find(keys, mode, values);
+            if (found < 0 || found >= keys.Count) return false;
+            next = start + found;
+            return true;
+        }
+
+        internal object[]? Read()
+        {
+            if (next >= end) return null;
+            var (page, slot, count) = Locate(next);
+            int pointer = IndexSlot(page, slot, count, false).Pointer;
+            var bytes = db.IndexedRecord(heap.IndexOwner!.Value, pointer);
+            var values = heap.Decode(heap.ExpandOlderRow(bytes));
+            next = single ? end : next + 1;
+            return values;
+        }
+    }
+}

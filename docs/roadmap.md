@@ -106,7 +106,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Match CE 4 storage of encoded keys at and above 512 bytes. Test identical prefixes, checksum collisions and maximum-length catalog names.
 - [x] Compare forward, backward and absolute indexed cursor navigation after key changes, deletes and failed seeks against CE 4.
 - [x] Follow stored pointers for table-direct ranges without materializing the full heap. Test allocations and updates spanning multiple pages.
-- [ ] Reduce memory use for unbounded cursors and avoid scanning table slot directories for each result set. Extend navigation coverage to duplicate keys and concurrent changes across connections.
+- [x] Stream committed indexed table-direct readers without ExcludeNulls. Check unbounded Seek allocations and SingleRow after repositioning.
+- [ ] Extend streaming and SingleRow seek behavior to transactions and ExcludeNulls. Reduce memory use for unbounded result sets and avoid scanning table slot directories for each result set. Extend navigation coverage to duplicate keys and concurrent changes across connections.
 - [ ] Implement remaining transactions, result sets and updatable records.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [x] Read native tracking options, transaction sequence and context. Verify composite tombstone key encoding and decoding against CE 4.

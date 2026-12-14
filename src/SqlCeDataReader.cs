@@ -16,10 +16,13 @@ public class SqlCeDataReader : DbDataReader
 {
     private protected DataTableReader reader;
     readonly SqlCeConnection? close;
+    Sdf.IndexReader? stream;
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close)
     {
         this.table = table;
+        stream = table.ExtendedProperties["IndexReader"] as Sdf.IndexReader;
+        if (stream != null) table.ExtendedProperties.Remove("IndexReader");
         reader = table.CreateDataReader();
         RecordsAffected = affected;
         this.close = close;
@@ -31,14 +34,21 @@ public class SqlCeDataReader : DbDataReader
     public override int RecordsAffected { get; }
     public override int Depth => reader.Depth;
     public override int FieldCount => reader.FieldCount;
-    public override bool HasRows => reader.HasRows;
+    public override bool HasRows => stream?.HasRows ?? reader.HasRows;
     public override bool IsClosed => reader.IsClosed;
     public override object this[int ordinal] => reader[ordinal];
     public override object this[string name] => reader[name];
+    bool streamPositioned;
     int pendingSeek = -1;
     public bool Seek(DbSeekOptions options, params object[] index)
     {
         if (IsClosed) throw new InvalidOperationException();
+        if (stream != null)
+        {
+            if (!stream.Seek(options, index)) return false;
+            ResetReader();
+            return true;
+        }
         var cursor = table.ExtendedProperties["Index"] as IndexCursor ?? throw IndexCursor.MissingIndex();
         // A failed seek must preserve both the current record and the old
         // navigation position, even when a refresh would move or hide it.
@@ -62,6 +72,7 @@ public class SqlCeDataReader : DbDataReader
         reader.Close();
         reader = table.CreateDataReader();
         pendingSeek = -1;
+        streamPositioned = false;
         OnReset();
     }
 
@@ -73,6 +84,19 @@ public class SqlCeDataReader : DbDataReader
     public override bool Read()
     {
         BeforeMove();
+        if (stream != null)
+        {
+            var values = stream.Read();
+            if (values == null)
+            {
+                reader.Read();
+                return false;
+            }
+            if (table.Rows.Count == 0) table.Rows.Add(values);
+            else table.Rows[0].ItemArray = values;
+            if (!streamPositioned) streamPositioned = reader.Read();
+            return streamPositioned;
+        }
         if (pendingSeek < 0) RefreshRows(1);
         return Advance();
     }
@@ -91,12 +115,14 @@ public class SqlCeDataReader : DbDataReader
     public override bool NextResult()
     {
         BeforeMove();
+        stream = null;
         return reader.NextResult();
     }
     public override void Close()
     {
         if (reader.IsClosed) return;
         BeforeMove();
+        stream = null;
         reader.Close();
         close?.Close();
     }

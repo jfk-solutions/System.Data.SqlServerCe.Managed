@@ -57,6 +57,14 @@ public static class DeepIndexTests
                     if (!r.Seek(DbSeekOptions.FirstEqual, Key(i)) || !r.Read() || r.GetInt32(0) != i)
                         throw new Exception("Failed deep seek " + i);
             }
+            using (var r = q.ExecuteReader(CommandBehavior.SingleRow))
+            {
+                if (!r.HasRows || !r.Seek(DbSeekOptions.FirstEqual, Key(count - 2)) ||
+                    !r.Read() || r.GetInt32(0) != count - 2 || r.Read())
+                    throw new Exception("SingleRow must apply after the seek.");
+                if (!r.Seek(DbSeekOptions.FirstEqual, Key(0)) || !r.Read() || r.GetInt32(0) != 0 || r.Read())
+                    throw new Exception("SingleRow failed to restart.");
+            }
             if (count < 200) return;
             q.SetRange(DbRangeOptions.Default, new object[] { Key(81) }, new object[] { Key(193) });
             using (var r = q.ExecuteReader())
@@ -64,6 +72,9 @@ public static class DeepIndexTests
                 for (int i = 81; i <= 193; i++)
                     if (!r.Read() || r.GetInt32(0) != i) throw new Exception("Incorrect deep range.");
                 if (r.Read()) throw new Exception("Range exceeded.");
+                if (!r.Seek(DbSeekOptions.FirstEqual, Key(182)) || !r.Read() || r.GetInt32(0) != 182 ||
+                    r.Seek(DbSeekOptions.FirstEqual, Key(400)) || !r.Read() || r.GetInt32(0) != 183)
+                    throw new Exception("A failed seek changed the range position.");
             }
         }
     }

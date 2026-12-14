@@ -96,6 +96,9 @@ internal sealed class IndexCursor
     static int Compare(byte[] key, byte[] bound) =>
         key.AsSpan(0, Math.Min(key.Length, bound.Length)).SequenceCompareTo(bound);
 
+    internal bool HasBounds => start != null || end != null;
+    internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
+
     internal int RangePosition(byte[] key)
     {
         if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0)

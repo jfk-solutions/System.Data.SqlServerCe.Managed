@@ -98,6 +98,8 @@ CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result
 
 ## Catalog compression and text keys
 
+A streaming reader maps row ordinals to leaves using cumulative slot counts. Binary search reconstructs only the keys it compares. Starting at a selected slot, copy its suffix and walk backwards through predecessor slots until the entire inherited prefix is known. A sequential read can use the slot pointer directly. Errors in record payloads can therefore surface during Read rather than ExecuteReader.
+
 The writer computes each leaf entry's size from the previous key on that page. It restarts with a full key when a split moves an entry to a new page. Bit zero of the starting slot marks a compressed key. The encoded prefix length follows the row pointer and, on branch pages, the child count and child page ID. Only the key bytes participate in compression. Equal keys can share all key bytes while retaining separate row pointers.
 
 CE 4 stores a complete encoded key shorter than 512 bytes unchanged. For keys of 512 bytes or more, the stored value is the first 508 bytes followed by a four-byte little-endian checksum over the entire encoded key. Use the same checksum as for page bodies, with a zero high byte on a final odd byte. Apply descending transformations and concatenate all components before computing the checksum. Apply page prefix compression afterwards. The same rule covers catalog keys. A partial composite bound can compare only the first 508 bytes because it omits components needed to calculate the checksum.
