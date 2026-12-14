@@ -118,7 +118,7 @@ public sealed class SqlCeCommand : DbCommand
 internal sealed partial class Statement
 {
     static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?\d+(?:\.\d+)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
+        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%+-])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     readonly List<string> tokens = [];
     readonly SqlCeCommand command;
@@ -213,7 +213,14 @@ internal sealed partial class Statement
         object value;
         if (token[0] is '@' or '?') value = ParameterValue(token);
         else if (token.EndsWith('\'')) value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
-        else if (char.IsDigit(token[0]) || token[0] is '-' or '+') value = token;
+        else if (IsNumericToken(token))
+        {
+            if (token.Contains('E', StringComparison.OrdinalIgnoreCase))
+                return AssignmentValue(FloatLiteral(token), column);
+            if (token.Contains('.') && column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt)
+                return AssignmentValue(decimal.Parse(token, CultureInfo.InvariantCulture), column);
+            value = token;
+        }
         else throw Syntax();
         return ConvertValue(value, column);
     }

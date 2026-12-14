@@ -32,7 +32,7 @@ internal sealed partial class Statement
     sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
-        char.IsDigit(tokens[position][0]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
+        IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
         tokens[position] == "(" || HasArithmetic || Same(tokens[position], "NULL") ||
         position + 1 < tokens.Count && tokens[position + 1] == "(");
 

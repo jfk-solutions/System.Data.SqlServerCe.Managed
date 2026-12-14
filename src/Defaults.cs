@@ -19,7 +19,7 @@ internal sealed partial class Statement
         else if (!Take("NULL"))
         {
             string token = Next();
-            if (!token.EndsWith('\'') && !char.IsDigit(token[0]) && token[0] is not ('-' or '+'))
+            if (!token.EndsWith('\'') && !IsNumericToken(token))
                 throw Syntax();
         }
         while (depth-- > 0) Require(")");

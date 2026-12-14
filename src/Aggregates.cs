@@ -8,6 +8,20 @@ internal sealed partial class Statement
     sealed record Literal(Column Type, object Value);
     readonly record struct Projection(Reference Ref, string? Alias, Scalar? Compute);
 
+    static bool IsNumericToken(string token) => char.IsDigit(token[0]) ||
+        token.Length > 1 && token[0] is '+' or '-' or '.';
+
+    static double FloatLiteral(string token)
+    {
+        // CE treats an empty exponent, including a trailing sign, as zero.
+        string number = token[^1] is 'E' or 'e' or '+' or '-' ? token + "0" : token;
+        if (double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            && double.IsFinite(value)) return value;
+        string magnitude = token.TrimStart('+', '-');
+        throw new SqlCeException(new SqlCeError(25509, -2147217900,
+            $"A conversion from string to float data failed. [ String = {magnitude} ]", [magnitude, "", ""]));
+    }
+
     Literal? ScalarLiteral(bool unsigned = false)
     {
         if (position == tokens.Count) throw Syntax();
@@ -19,15 +33,17 @@ internal sealed partial class Statement
             var value = (string)Value(text);
             return new(text with { Size = value.Length * 2 }, value);
         }
-        if (!char.IsDigit(token[0]) && token[0] is not ('+' or '-')) return null;
+        if (!IsNumericToken(token)) return null;
         Next();
+        if (token.Contains('E', StringComparison.OrdinalIgnoreCase))
+            return new(new("", CeType.Float, 8, 0, false), FloatLiteral(token));
         if (!token.Contains('.') && int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture,
             out int integer) && integer != int.MinValue)
             return new(new("", CeType.Int, 4, 0, false), integer);
         string digits = token.TrimStart('+', '-', '0');
         int point = digits.IndexOf('.');
         int scale = point < 0 ? 0 : digits.Length - point - 1;
-        int precision = digits.Length - (point < 0 ? 0 : 1);
+        int precision = Math.Max(1, digits.Length - (point < 0 ? 0 : 1));
         if (precision > 38) throw Syntax();
         return new(new("", CeType.Numeric, 19, 0, false, (byte)precision, (byte)scale),
             decimal.Parse(token, CultureInfo.InvariantCulture));

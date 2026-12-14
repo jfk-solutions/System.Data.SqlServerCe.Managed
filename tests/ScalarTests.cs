@@ -20,7 +20,7 @@ public static class ScalarTests
         }
     }
 
-    static void DateError(SqlCeCommand command, string expression, int code, int hresult, string detail, int number)
+    static void ScalarError(SqlCeCommand command, string expression, int code, int hresult, string detail, int number)
     {
         command.CommandText = "SELECT " + expression;
         try { command.ExecuteScalar(); throw new Exception("Accepted " + expression); }
@@ -29,6 +29,25 @@ public static class ScalarTests
             Check(e.NativeError == code && e.HResult == hresult && e.Errors[0].ErrorParameters[0] == detail &&
                 e.Errors[0].NumericErrorParameters[0] == number, "Unexpected error for " + expression + " " + e.Message);
         }
+    }
+
+    static void Numbers(SqlCeCommand q)
+    {
+        Row(q, "SELECT 1e2,1.25e-3,-2E+2,1.5E0+1,1E-400,.5e2,3.e2,1e,1e+,1e-,.25,-.5,2.",
+            100d, 0.00125d, -200d, 2.5d, 0d, 50d, 300d, 1d, 1d, 1d, 0.25m, -0.5m, 2m);
+        Row(q, "SELECT 1e2-1e-1,2*1E-2,DATEADD(day,0,-0.25E0),DATALENGTH(1e3)",
+            99.9d, 0.02d, new DateTime(1899,12,31,17,59,59,997), 8);
+        ScalarError(q, "-1e309", 25509, -2147217900, "1e309", 0);
+        q.CommandText = "CREATE TABLE Samples (Id int, V float default 1e-2, A int, B numeric(10,4))";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Samples(Id,A,B) VALUES (1,1.9e0,1.34e-2)";
+        Check(q.ExecuteNonQuery() == 1, "Exponent insert");
+        Row(q, "SELECT V,A,B FROM Samples WHERE V=.1e-1 AND Id IN (1.9e0)", 0.01d, 1, 0.0134m);
+        q.CommandText = "UPDATE Samples SET V=V+2e-2,A=-1.9E+0 WHERE Id=1.9";
+        Check(q.ExecuteNonQuery() == 1, "Exponent update");
+        Row(q, "SELECT V,A FROM Samples WHERE V BETWEEN 1e-2 AND 4e-2", 0.03d, -1);
+        ScalarError(q, "Id FROM Samples ORDER BY Id,-1e2", 25637, -2147217900, "", 2);
+        ScalarError(q, "Id FROM Samples ORDER BY 1", 25547, -2147217900, "", 0);
     }
 
     static void Dates(SqlCeCommand q)
@@ -55,12 +74,12 @@ public static class ScalarTests
         Row(q, "SELECT DATEADD(d,0,-53690.0),DATEADD(d,0,-53688),DATEADD(d,0,2958463),DATEADD(d,0,0.99999999),DATEADD(d,0,0.00000002)",
             new DateTime(1753,1,1), new DateTime(1753,1,3), new DateTime(9999,12,31), new DateTime(1900,1,1,23,59,59,997),
             new DateTime(1900,1,1,0,0,0,3));
-        DateError(q, "DATEPART(year,-657435)", 25901, -2147467259, "", 0);
-        DateError(q, "DATEPART(year,-657434)", 25933, -2147467259, "", 0);
-        DateError(q, "DATEPART(year,-53689)", 25933, -2147467259, "", 0);
-        DateError(q, "DATEPART(year,-53690.1)", 25925, -2147467259, "", 0);
-        DateError(q, "DATEPART(year,2958464.0)", 25925, -2147467259, "", 0);
-        DateError(q, "DATEPART(year,2958464)", 25901, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,-657435)", 25901, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,-657434)", 25933, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,-53689)", 25933, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,-53690.1)", 25925, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,2958464.0)", 25925, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(year,2958464)", 25901, -2147467259, "", 0);
         q.Parameters.AddWithValue("@days", -0.25d);
         q.CommandText = "SELECT DATEADD(day,0,@days)";
         try { q.ExecuteScalar(); throw new Exception("Accepted a numeric datetime parameter"); }
@@ -81,15 +100,15 @@ public static class ScalarTests
             "DATEDIFF(qq,'2023-12-31','2024-01-01')", 0, 1, -1, 2, 1);
         Row(q, "SELECT DATEPART(month,NULL),DATENAME(day,NULL),DATEADD(d,1,NULL),DATEDIFF(day,NULL,0)",
             DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
-        DateError(q, "year(0)", 25921, -2147217900, "year", 0);
-        DateError(q, "DATEPART(year)", 25922, -2147467259, "", 0);
-        DateError(q, "DATEPART(unknown,0)", 25540, -2147217900, "unknown", 0);
-        DateError(q, "DATEADD(day,'2',0)", 25922, -2147217900, "DATEADD", 2);
-        DateError(q, "DATEADD(day,1)", 25946, -2147217900, "DATEADD", 3);
-        DateError(q, "DATEPART(yy,'oops')", 25905, -2147467259, "", 0);
-        DateError(q, "DATEPART(day,'2024-02-30')", 25903, -2147467259, "", 0);
-        DateError(q, "DATEADD(dd,1,'9999-12-31')", 25901, -2147467259, "", 0);
-        DateError(q, "DATEDIFF(ms,'2024-01-01','2024-02-01')", 25901, -2147467259, "", 0);
+        ScalarError(q, "year(0)", 25921, -2147217900, "year", 0);
+        ScalarError(q, "DATEPART(year)", 25922, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(unknown,0)", 25540, -2147217900, "unknown", 0);
+        ScalarError(q, "DATEADD(day,'2',0)", 25922, -2147217900, "DATEADD", 2);
+        ScalarError(q, "DATEADD(day,1)", 25946, -2147217900, "DATEADD", 3);
+        ScalarError(q, "DATEPART(yy,'oops')", 25905, -2147467259, "", 0);
+        ScalarError(q, "DATEPART(day,'2024-02-30')", 25903, -2147467259, "", 0);
+        ScalarError(q, "DATEADD(dd,1,'9999-12-31')", 25901, -2147467259, "", 0);
+        ScalarError(q, "DATEDIFF(ms,'2024-01-01','2024-02-01')", 25901, -2147467259, "", 0);
 
         q.Parameters.AddWithValue("@t", new DateTime(2024,2,29,6,7,8));
         q.Parameters.AddWithValue("@n", 1);
@@ -122,6 +141,7 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                Numbers(q);
                 Dates(q);
                 Row(q, "SELECT 1, LEN(N' abc  '), DATALENGTH('abc'), DATALENGTH(12), ISNULL(NULL), ISNULL(42)",
                     1, 4, 6, 4, true, false);

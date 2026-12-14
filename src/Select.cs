@@ -541,10 +541,12 @@ internal sealed partial class Statement
         if (ordered)
         {
             Require("BY");
+            int orderPosition = 0;
             IOrderedEnumerable<Row>? sorted = null;
             do
             {
-                if (position < tokens.Count && char.IsDigit(tokens[position][0]) && !HasArithmetic)
+                orderPosition++;
+                if (position < tokens.Count && tokens[position].All(char.IsDigit) && !HasArithmetic)
                     throw new SqlCeException(new SqlCeError(25547, -2147217900,
                         "ORDER BY <column number> not supported.", ["", "", ""]));
                 Func<object[], object> read;
@@ -555,6 +557,14 @@ internal sealed partial class Statement
                     if (aggregateCount != before)
                         throw new SqlCeException(new SqlCeError(25520, -2147217900,
                             "Expressions in the ORDER BY list cannot contain aggregate functions.", ["", "", ""]));
+                    if (order.IsConstant)
+                    {
+                        var error = new SqlCeError(25637, -2147217900,
+                            $"A constant expression was encountered in the ORDER BY list. [ {orderPosition},Position =  ]",
+                            ["", "", ""]);
+                        error.NumericErrorParameters[0] = orderPosition;
+                        throw new SqlCeException(error);
+                    }
                     read = BindScalar(order, source.Fields, plan).Read;
                 }
                 else

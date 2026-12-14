@@ -116,7 +116,7 @@ SET Available = Available - 1, Reserved = Reserved + 1
 WHERE Id = @id AND Available > 0
 ```
 
-SQL CE can infer a floating-point type for a parameter used in arithmetic. Integer assignments truncate fractional results toward zero. The provider reports error 25901 on checked arithmetic overflow or division by zero. Decimal intermediates must fit a CLR decimal.
+Scientific notation such as `1.25e-3` produces a SQL float (CLR Double). Literals such as `.5` and `2.` produce decimals. SQL CE can infer a floating-point type for a parameter used in arithmetic. Integer assignments truncate fractional results toward zero. The provider reports error 25901 on checked arithmetic overflow or division by zero. Decimal intermediates must fit a CLR decimal.
 
 WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries), LIKE, IS NULL and grouped NOT, AND and OR with SQL three-valued logic. LIKE accepts % and _ wildcards and a single ESCAPE character. Brackets are literal and trailing spaces count. Matching uses invariant case folding and does not yet reproduce every database collation.
 
