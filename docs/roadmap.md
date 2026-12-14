@@ -211,6 +211,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare ambient transaction completion, CloseConnection, explicit enlistment and command transaction changes with open cursors.
 - [ ] Reduce memory use for unbounded result sets and avoid scanning table slot directories for each result set. Extend navigation coverage to duplicate keys and concurrent changes across connections.
 - [ ] Implement remaining transactions, result sets and updatable records.
+- [x] Compare forward, scrollable and table-direct reader states and verify schema-only DML and DDL leave the database unchanged.
 - [ ] Cover provider factory, adapters, command builder, data binding, schema discovery and provider registration.
 - [x] Read native tracking options, transaction sequence and context. Verify composite tombstone key encoding and decoding against CE 4.
 - [x] Enable and disable primary-key tracking, stamp transaction context, write tombstones and map out-of-order commits. Exercise rollback and native interchange.

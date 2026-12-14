@@ -18,7 +18,7 @@ internal sealed partial class Statement
     int InsertFromQuery(SqlCeConnection connection, Sdf db, Heap heap, List<int> targets, bool named, Sdf.Definition[]? triggers)
     {
         // Freeze the source before appending, including when it reads the target table.
-        using var source = Select(db, CommandBehavior.Default, false, insertSource: true);
+        using var source = Select(db, schemaOnly ? CommandBehavior.SchemaOnly : CommandBehavior.Default, false, insertSource: true);
         Take(";");
         if (position != tokens.Count) throw Syntax();
         if (source.Columns.Count != targets.Count)
@@ -33,6 +33,7 @@ internal sealed partial class Statement
                     "The conversion is not supported. [ Type to convert from (if known) = varbinary, Type to convert to (if known) = ntext ]",
                     ["varbinary", "ntext", ""]));
         }
+        if (schemaOnly) return -1;
         if (source.Rows.Count == 0) return 0;
 
         SqlCeConnection.Reservation? last = null;

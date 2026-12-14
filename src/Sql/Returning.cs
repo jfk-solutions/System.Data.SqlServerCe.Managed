@@ -87,6 +87,7 @@ internal sealed partial class Statement
         var output = Returning(heap);
         Take(";");
         if (position != tokens.Count) throw Syntax();
+        if (schemaOnly) return (output?.Result, -1);
         int affected = 0;
         SqlCeConnection.Reservation? last = null;
         try

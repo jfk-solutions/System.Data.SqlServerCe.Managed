@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`CommandBehavior.SchemaOnly` accepts supported INSERT, UPDATE, DELETE and table or index DDL without applying the operation. For these commands CE 4 returns zero fields, a null schema table and -1 affected rows. DML still resolves table and column references. DDL can describe a statement whose target does not exist. Schema-only predicates can use missing parameter values without changing the parameter collection. The shared tests cover these cases and combinations of known and unknown behavior bits. Managed extensions such as view, trigger and savepoint commands still reject schema-only execution.
+
 [Reader state tests](../tests/ReaderStateTests.cs) compare forward SQL, scrollable and table-direct cursors with CE 4. A forward SQL reader throws `InvalidOperationException` on `HasRows`, even for empty results. Scrollable and table-direct cursors rewind when asked for `HasRows`. `NextResult()` returns false without discarding the current or remaining rows. A `SingleRow` reader retains the first record after subsequent calls to `Read()` return false.
 
 The connection string builder now exposes an expandable type converter and descriptions for its 18 settings. Its complete constructor descriptor captures the connection string at conversion time, including any password. Keep serialized descriptors out of logs. The managed descriptions are in English. `SqlCeParameter.SqlDbType` carries the provider-specific type marker used by component tooling.

@@ -57,6 +57,59 @@ public static class ReaderStateTests
         }
     }
 
+    static void CheckSchemaOnly(SqlCeConnection db)
+    {
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand("", db, tx))
+        {
+            foreach (string text in new[] {
+                "UPDATE Entries SET Id=9 WHERE Id=1",
+                "UPDATE Entries SET Id=@newId WHERE Id=@oldId",
+                "DELETE FROM Entries WHERE Id=?",
+                "DELETE FROM Entries",
+                "INSERT INTO Entries(Id) VALUES (1)",
+                "INSERT INTO Entries(Id) VALUES (1/0)",
+                "INSERT INTO Entries(Id) VALUES (@missing)",
+                "INSERT INTO Entries(Id) SELECT Id FROM Entries",
+                "CREATE TABLE Other (Id int)",
+                "CREATE TABLE Entries (Id int)",
+                "ALTER TABLE Entries ADD Extra int",
+                "CREATE INDEX IX ON Entries (Id)",
+                "DROP INDEX Entries.PK_Entries",
+                "DROP TABLE Entries",
+                "DROP TABLE Absent" })
+            {
+                q.CommandText = text;
+                using (var r = q.ExecuteReader(CommandBehavior.SchemaOnly))
+                    Check(r.FieldCount == 0 && r.RecordsAffected == -1 && r.GetSchemaTable() == null &&
+                        !r.Read() && !r.NextResult(), "SchemaOnly executed " + text);
+            }
+            q.CommandText = "SELECT Id FROM Entries WHERE Id=@missing";
+            using (var r = q.ExecuteReader(CommandBehavior.SchemaOnly))
+                Check(!r.Read() && r.FieldCount == 1 && r.GetName(0) == "Id", "Unbound predicate.");
+            Check(q.Parameters.Count == 0, "SchemaOnly changed command parameters.");
+            q.CommandText = "UPDATE Entries SET Missing=9";
+            try { q.ExecuteReader(CommandBehavior.SchemaOnly).Dispose(); throw new Exception("Invalid column accepted."); }
+            catch (SqlCeException error) { if (error.NativeError != 25503) throw; }
+            q.CommandText = "SELECT * FROM Entries ORDER BY Id";
+            using (var r = q.ExecuteReader())
+                Check(r.FieldCount == 1 && r.Read() && r.GetInt32(0) == 1 && r.Read() &&
+                    r.GetInt32(0) == 2 && !r.Read(), "SchemaOnly changed table contents.");
+            q.CommandText = "CREATE TABLE Other (Id int)";
+            q.ExecuteNonQuery();
+            q.CommandText = "CREATE INDEX IX ON Entries (Id)";
+            q.ExecuteNonQuery();
+            q.CommandText = "UPDATE Entries SET Id=3 WHERE Id=2";
+            using (var r = q.ExecuteReader())
+            {
+                Check(!r.Read() && r.FieldCount == 0 && r.RecordsAffected == 1 &&
+                    r.GetSchemaTable() == null, "DML reader metadata.");
+                Throws<InvalidOperationException>(() => r.GetName(0));
+            }
+            tx.Rollback();
+        }
+    }
+
     public static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -75,6 +128,7 @@ public static class ReaderStateTests
                     q.CommandText = sql;
                     q.ExecuteNonQuery();
                 }
+                CheckSchemaOnly(db);
                 foreach (string text in new[] { "SELECT Id FROM Entries", "SELECT Id FROM Entries ORDER BY Id",
                     "SELECT Id FROM Entries WHERE Id<0", "Entries" })
                 {
@@ -86,9 +140,10 @@ public static class ReaderStateTests
                     {
                         if (index != "") q.IndexName = index;
                         foreach (var mode in new[] { CommandBehavior.Default, CommandBehavior.SchemaOnly,
-                            CommandBehavior.KeyInfo, CommandBehavior.SingleRow, CommandBehavior.SequentialAccess })
-                            Inspect(q.ExecuteReader(mode), direct, empty || mode == CommandBehavior.SchemaOnly,
-                                mode == CommandBehavior.SingleRow);
+                            CommandBehavior.KeyInfo, CommandBehavior.SingleRow, CommandBehavior.SequentialAccess,
+                            (CommandBehavior)64 | CommandBehavior.SingleRow, (CommandBehavior)128 | CommandBehavior.SchemaOnly })
+                            Inspect(q.ExecuteReader(mode), direct, empty || (mode & CommandBehavior.SchemaOnly) != 0,
+                                (mode & CommandBehavior.SingleRow) != 0);
                         Inspect(q.ExecuteResultSet(ResultSetOptions.Scrollable), true, empty, false);
                         Inspect(q.ExecuteResultSet(ResultSetOptions.None), direct, empty, false);
                     }

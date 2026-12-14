@@ -208,8 +208,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
     public new SqlCeDataReader ExecuteReader(CommandBehavior behavior) => (SqlCeDataReader)ExecuteDbDataReader(behavior);
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
-        if ((behavior & ~(CommandBehavior.CloseConnection | CommandBehavior.SingleResult | CommandBehavior.SingleRow | CommandBehavior.KeyInfo | CommandBehavior.SchemaOnly | CommandBehavior.SequentialAccess)) != 0)
-            throw new NotSupportedException();
+        // CE checks the recognized bits independently and ignores unknown flags.
         var connection = ExecutionConnection;
         lock (connection.TransactionGate)
         {
@@ -233,6 +232,7 @@ internal sealed partial class Statement
     DateTime? timestamp;
 
     readonly bool forwardReader;
+    bool schemaOnly;
     internal Statement(SqlCeCommand command, bool forwardReader = false)
     {
         this.forwardReader = forwardReader;
@@ -314,6 +314,11 @@ internal sealed partial class Statement
 
     SqlCeParameter ReadParameter(string token)
     {
+        if (schemaOnly && (token == "?" ? parameterIndex >= command.Parameters.Count : !command.Parameters.Contains(token)))
+        {
+            if (token == "?") parameterIndex++;
+            return new SqlCeParameter(token, DBNull.Value);
+        }
         if (command.Parameters.Count == 0)
         {
             var error = new SqlCeError(25950, -2147217904,
@@ -450,6 +455,7 @@ internal sealed partial class Statement
             string replacement = Identifier();
             Take(";");
             if (position != tokens.Count) throw Syntax();
+            if (schemaOnly) return;
             using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
             snapshot.RenameColumn(table, oldName, replacement);
@@ -481,6 +487,7 @@ internal sealed partial class Statement
             }
             Take(";");
             if (position != tokens.Count) throw Syntax();
+            if (schemaOnly) return;
             using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
             if (identity != null)
@@ -499,6 +506,7 @@ internal sealed partial class Statement
             string target = Identifier();
             Take(";");
             if (position != tokens.Count) throw Syntax();
+            if (schemaOnly) return;
             using var drop = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
             if (column) snapshot.DropColumn(table, target);
@@ -559,6 +567,7 @@ internal sealed partial class Statement
         if (!alter) Require(")");
         Take(";");
         if (position != tokens.Count) throw Syntax();
+        if (schemaOnly) return;
         using var ddlWrite = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
         var db = connection.Snapshot(command.EffectiveTransaction, true);
         if (alter)
@@ -591,8 +600,15 @@ internal sealed partial class Statement
         if (command.CommandText.Length == 0)
             throw new InvalidOperationException("Prepare: CommandText property has not been initialized");
         string verb = Next().ToUpperInvariant();
-        bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
-        if ((schemaOnly || forResultSet) && verb is not ("SELECT" or "WITH" or "(")) throw new NotSupportedException();
+        schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
+        if (forResultSet && verb is not ("SELECT" or "WITH" or "(")) throw new NotSupportedException();
+        if (schemaOnly && verb is not ("SELECT" or "WITH" or "("))
+        {
+            // Validate connection state even for DDL whose targets CE resolves
+            // only at execution time. Never enter transaction-control commands.
+            connection.Snapshot(command.EffectiveTransaction, false);
+            if (verb is "SAVEPOINT" or "RELEASE" or "ROLLBACK") throw new NotSupportedException();
+        }
         List<string>? names = null;
 
         switch (verb)
@@ -616,9 +632,11 @@ internal sealed partial class Statement
                 if (!enabled) Require("OFF");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
+                if (schemaOnly) return (null, -1);
                 connection.SetIdentityInsert(command.EffectiveTransaction, target, enabled);
                 return (null, -1);
             case "CREATE" or "DROP" when position < tokens.Count && tokens[position].ToUpperInvariant() is "VIEW" or "TRIGGER":
+                if (schemaOnly) throw new NotSupportedException();
                 SqlObject(connection, verb == "CREATE");
                 return (null, -1);
             case "CREATE":
@@ -644,6 +662,7 @@ internal sealed partial class Statement
                 Require(")");
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
+                if (schemaOnly) return (null, -1);
                 using var createWrite = connection.BeginWrite(command.EffectiveTransaction, owner, ddl: true);
                 var indexed = connection.Snapshot(command.EffectiveTransaction, true);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
@@ -666,6 +685,7 @@ internal sealed partial class Statement
                 }
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
+                if (schemaOnly) return (null, -1);
                 using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped, ddl: true);
                 var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
                 if (indexName == null) snapshot.DropTable(dropped);
@@ -724,11 +744,11 @@ internal sealed partial class Statement
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
-        using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
+        using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
             point: verb == "INSERT" ? null : WritePoint(verb == "DELETE"));
         Sdf.Definition[]? triggers = null;
-        if (verb == "INSERT")
+        if (!schemaOnly && verb == "INSERT")
         {
             var current = connection.Snapshot(command.EffectiveTransaction, false);
             if (current.HasTable(Sdf.ObjectTable))
@@ -738,10 +758,11 @@ internal sealed partial class Statement
             }
         }
         // A multi-row insert must be discardable independently of earlier transaction writes.
-        bool batch = verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
-        var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
+        bool batch = !schemaOnly && verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
+        var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, !schemaOnly);
         scalarDatabase = db;
-        var heap = batch || copy || extended && !conflict ? db.InsertTable(tableName) :
+        var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
+            batch || copy || extended && !conflict ? db.InsertTable(tableName) :
             db.Table(tableName, true, pointWrite: !conflict);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -783,6 +804,11 @@ internal sealed partial class Statement
                         throw Syntax();
                     }
                     if (Take("DEFAULT")) changes.Add(i, null);
+                    else if (schemaOnly)
+                    {
+                        BindScalar(ReadScalar(1), []);
+                        changes.Add(i, null);
+                    }
                     else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                              tokens[position][0] is '@' or '?')
                         changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i]));
@@ -845,6 +871,7 @@ internal sealed partial class Statement
         Take(";");
         if (position != tokens.Count) throw Syntax();
 
+        if (schemaOnly) return (output?.Result, -1);
         int affected = 0;
         if (verb == "INSERT")
         {
