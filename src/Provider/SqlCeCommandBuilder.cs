@@ -43,7 +43,13 @@ public sealed class SqlCeCommandBuilder : DbCommandBuilder
     public override ConflictOption ConflictOption
     {
         get => base.ConflictOption;
-        set => base.ConflictOption = value;
+        set
+        {
+            // CE starts in this mode but rejects an explicit assignment.
+            if (value == ConflictOption.CompareAllSearchableValues)
+                throw new NotSupportedException();
+            base.ConflictOption = value;
+        }
     }
 
     [AllowNull]
@@ -60,9 +66,16 @@ public sealed class SqlCeCommandBuilder : DbCommandBuilder
         set => base.QuoteSuffix = value is "]" or "\"" or "" ? value : throw new ArgumentException(nameof(QuoteSuffix));
     }
 
+    void ValidateQuotes()
+    {
+        if ((QuotePrefix == "[" && QuoteSuffix != "]") || (QuotePrefix == "\"" && QuoteSuffix != "\""))
+            throw new ArgumentException("Quote prefix and suffix do not match.");
+    }
+
     public override string QuoteIdentifier(string unquotedIdentifier)
     {
         ArgumentNullException.ThrowIfNull(unquotedIdentifier);
+        ValidateQuotes();
         if (QuoteSuffix.Length == 0) return unquotedIdentifier;
         return QuotePrefix + unquotedIdentifier.Replace(QuoteSuffix, QuoteSuffix + QuoteSuffix) + QuoteSuffix;
     }
@@ -70,6 +83,7 @@ public sealed class SqlCeCommandBuilder : DbCommandBuilder
     public override string UnquoteIdentifier(string quotedIdentifier)
     {
         ArgumentNullException.ThrowIfNull(quotedIdentifier);
+        ValidateQuotes();
         if (QuoteSuffix.Length == 0 || quotedIdentifier.Length < QuotePrefix.Length + QuoteSuffix.Length ||
             !quotedIdentifier.StartsWith(QuotePrefix, StringComparison.Ordinal) ||
             !quotedIdentifier.EndsWith(QuoteSuffix, StringComparison.Ordinal)) return quotedIdentifier;
@@ -89,6 +103,7 @@ public sealed class SqlCeCommandBuilder : DbCommandBuilder
         bool whereClause)
     {
         var p = (SqlCeParameter)parameter;
+        p.IsNullable = (bool)row["AllowDBNull"];
         p.SqlDbType = ((SqlCeType)row["ProviderType"]).SqlDbType;
         if (row["NumericPrecision"] is short precision) p.Precision = checked((byte)precision);
         if (row["NumericScale"] is short scale) p.Scale = checked((byte)scale);

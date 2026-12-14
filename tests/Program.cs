@@ -88,6 +88,7 @@ if (args is not ["--after-native", _])
         if (args.Length == 0) RowVersionTests.Change(versions);
     }
     finally { if (args.Length == 0) File.Delete(versions); }
+    BuilderTests.Run();
     SchemaMetadataTests.Run();
     HyphenOrderTests.Run();
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
@@ -136,6 +137,7 @@ if (args is ["--after-native", var nativePath])
 {
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
     ApiMetadata.Compare(nativePath + ".api.txt");
+    BuilderTests.Compare(nativePath + ".builder.txt");
     SchemaMetadataTests.Compare(nativePath + ".schema.txt");
     EncryptionModeTests.Verify(nativePath + ".engine.sdf");
     EncryptionModeTests.Change(nativePath + ".engine-native.sdf");

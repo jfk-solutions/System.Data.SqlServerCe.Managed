@@ -351,6 +351,8 @@ Use `reader.GetSchemaTable()` to inspect the columns returned by a query. Reques
 
 For single-table queries with a primary key, SqlCeCommandBuilder can generate commands for SqlCeDataAdapter.Update. The [adapter tests](tests/AdapterTests.cs) cover original NULL values, typed row events and detection of a conflicting update.
 
+Leave ConflictOption unset for the default comparison of searchable values. CE 4 rejects assigning CompareAllSearchableValues explicitly. To detect edits to columns outside the projection, include the primary key and a rowversion column in the SELECT and set builder.ConflictOption to ConflictOption.CompareRowVersion before generating commands. Refresh the row after a write to obtain its new version.
+
 ```csharp
 using var adapter = new SqlCeDataAdapter("SELECT * FROM Products", db);
 using var builder = new SqlCeCommandBuilder(adapter);
