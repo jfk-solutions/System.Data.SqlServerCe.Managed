@@ -201,6 +201,58 @@ public static class TrackingTests
         }
     }
 
+    public static void ChangeSchema(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var tracker = new SqlCeChangeTracking(c))
+            using (var q = c.CreateCommand())
+            {
+                q.CommandText = "CREATE TABLE History (Id int PRIMARY KEY, Title nvarchar(20))";
+                q.ExecuteNonQuery();
+                tracker.EnableTracking("History", TrackingKeyType.PrimaryKey, TrackingOptions.All);
+                foreach (string sql in new[] {
+                    "ALTER TABLE History ADD Priority int",
+                    "ALTER TABLE History ADD Label nvarchar(20)",
+                    "ALTER TABLE History ADD Ready bit",
+                    "INSERT INTO History(Id,Title,Priority,Label,Ready) VALUES(1,'first',123,'kept',1)",
+                    "CREATE INDEX IX_Priority ON History(Priority)" })
+                {
+                    q.CommandText = sql;
+                    q.ExecuteNonQuery();
+                }
+                tracker.DisableTracking("History");
+                q.CommandText = "ALTER TABLE History ADD Extra bigint";
+                q.ExecuteNonQuery();
+            }
+        }
+    }
+
+    public static void CheckSchema(string cs)
+    {
+        using (var engine = new SqlCeEngine(cs)) Check(engine.Verify(), "Schema change verification.");
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = c.CreateCommand())
+            {
+                q.CommandText = "SELECT * FROM History WHERE Priority=123 ORDER BY Priority";
+                using (var r = q.ExecuteReader())
+                    Check(r.FieldCount == 6 && r.Read() && r.GetInt32(2) == 123 && r.GetString(3) == "kept" &&
+                        r.GetBoolean(4) && r.IsDBNull(5), "Lost appended columns.");
+                q.CommandText = "SELECT ORDINAL_POSITION FROM INFORMATION_SCHEMA.COLUMNS " +
+                    "WHERE TABLE_NAME='History' AND COLUMN_NAME='Priority'";
+                Check(object.Equals(q.ExecuteScalar(), 3), "Column ordinal after disable.");
+                q.CommandText = "UPDATE History SET Priority=124,Extra=9 WHERE Id=1";
+                Check(q.ExecuteNonQuery() == 1, "Update after disable.");
+                q.CommandText = "SELECT Extra FROM History WHERE Priority=124 ORDER BY Priority";
+                Check(object.Equals(q.ExecuteScalar(), 9L), "Index after disable.");
+            }
+        }
+    }
+
     public static void CheckOverlap(string cs)
     {
         using (var c = new SqlCeConnection(cs))

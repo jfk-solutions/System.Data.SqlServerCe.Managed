@@ -34,6 +34,7 @@ if (args is ["--after-native", var nativePath])
 {
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    TrackingTests.CheckSchema("Data Source=" + nativePath + ".tracking-altered-native.sdf");
     TrackingTests.CheckTracked("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.Write("Data Source=" + nativePath + ".tracking.sdf");
     TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking.sdf");
@@ -114,6 +115,15 @@ try
     if (args.Length == 0) TrackingTests.VerifyChanges(cs);
 }
 finally { if (args.Length == 0) File.Delete(trackingFile); }
+
+string alteredFile = trackingFile + ".altered.sdf";
+try
+{
+    var cs = "Data Source=" + alteredFile;
+    TrackingTests.ChangeSchema(cs);
+    if (args.Length == 0) TrackingTests.CheckSchema(cs);
+}
+finally { if (args.Length == 0) File.Delete(alteredFile); }
 
 string references = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".refs.sdf";
 try

@@ -91,7 +91,8 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Purge tombstones and transaction history by retention period or commit sequence. Test rollback, sequence boundaries and cleanup order.
 - [x] Create and reopen ROWGUIDCOL tables and track GUID deletes. Verify mixed row layouts before and after enabling tracking with the original provider.
 - [x] Compact CE 4 tracked tables and verify system flags, GUID keys, tombstones and out-of-order commit mappings against the original provider.
-- [ ] Cover tracking upgrades and schema changes before disabling tracking.
+- [x] Disable tracking after adding fixed, variable and bit columns. Verify the surviving index and later nullable columns with both providers.
+- [ ] Cover tracking upgrades and keys that reference tracking fields.
 - [ ] Cover replication, remote data access, synchronization, tracking and all remaining exported APIs.
 
 ## 4. Release gates

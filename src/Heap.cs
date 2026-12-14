@@ -106,20 +106,27 @@ internal sealed class Heap
         payload = directory + 2 * variables;
     }
 
-    // CE appends tracking columns without rewriting records that predate tracking.
-    // Normalize those records before reading null bits or long-value pointers.
-    internal void ExpandTrackedRows()
+    // CE can append nullable fields (including tracking columns) without
+    // rewriting older records. Their two bitmaps and variable directory still
+    // describe the original prefix, even when a later field was indexed.
+    internal void ExpandOlderRows()
     {
-        int count = Columns.Length - 3;
-        if (count < 1 || Columns[count].Name != "__sysChangeTxBsn" ||
-            Columns[count + 1].Name != "__sysInsertTxBsn" || Columns[count + 2].Name != "__sysTrackingContext" ||
-            !Columns.Skip(count).All(c => c.SystemColumn && c.Nullable)) return;
-        Heap? original = null;
+        Dictionary<int, Heap>? layouts = null;
         for (int i = 0; i < Rows.Count; i++)
         {
             var row = Rows[i];
-            if (row.Length >= 8 && ReadInt32LittleEndian(row.AsSpan(4)) == count)
-                Rows[i] = Expand(original ??= new Heap(Columns[..count], [], null), row);
+            if (row.Length < 8) continue;
+            int count = ReadInt32LittleEndian(row.AsSpan(4));
+            if (count <= 0 || count >= Columns.Length) continue;
+            layouts ??= new();
+            if (!layouts.TryGetValue(count, out var source))
+            {
+                if (Columns.Skip(count).Any(c => !c.Nullable || c.Default != null || c.RowGuid))
+                    continue;
+                source = new Heap(Columns[..count], [], null);
+                layouts.Add(count, source);
+            }
+            Rows[i] = Expand(source, row);
         }
     }
 

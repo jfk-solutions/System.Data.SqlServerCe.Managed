@@ -58,7 +58,7 @@ internal sealed partial class Sdf
                 continue;
             }
             var objects = catalog.Where(r => Short(r, 15) != 1 && Same(Name(r, 0), name)).ToArray();
-            var fieldsById = objects.Where(r => Short(r, 15) == 4).OrderBy(r => Short(r, 29)).ToArray();
+            var fieldsById = objects.Where(r => Short(r, 15) == 4).OrderBy(r => Short(r, 25)).ToArray();
             if (view == "COLUMNS")
             {
                 foreach (var field in fieldsById) rows.Add(ColumnMetadata(name, field, pages[Int(t, 31)]));
@@ -149,7 +149,7 @@ internal sealed partial class Sdf
         if (identity != null) flags = 18;
         if (IsRowGuid(r)) flags |= 256;
         string? expression = ReadDefault(r);
-        return [n, n, table, Name(r, 1), n, n, (int)Short(r, 29), expression != null, (object?)expression ?? n, flags, nullable ? "YES" : "NO",
+        return [n, n, table, Name(r, 1), n, n, Short(r, 25) + 1, expression != null, (object?)expression ?? n, flags, nullable ? "YES" : "NO",
             type.ToString().ToLowerInvariant(), n, length, bytes, precision, scale, date,
             n, n, n, n, n, n, n, n, n, n,
             identity == null ? n : type == CeType.Int ? int.MinValue : long.MinValue,

@@ -671,6 +671,8 @@ Add-Type -Path "$PSScriptRoot/TrackingTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 $trackingCs = "Data Source=$Database.tracking.sdf"
 [TrackingTests]::Create($trackingCs)
+[TrackingTests]::ChangeSchema("Data Source=$Database.tracking-altered-native.sdf")
+[TrackingTests]::CheckSchema("Data Source=$Database.tracking-managed.sdf.altered.sdf")
 [TrackingTests]::CheckTracked($trackingCs)
 [TrackingTests]::VerifyChanges("Data Source=$Database.tracking-managed.sdf")
 Copy-Item -LiteralPath "$Database.tracking.sdf" -Destination "$Database.tracking-native.sdf"

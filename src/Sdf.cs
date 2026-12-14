@@ -233,7 +233,7 @@ internal sealed partial class Sdf
         if (owner <= 1028 || !pages.TryGetValue(owner, out var root) || Int(root, 4) >> 20 != 3)
             throw new InvalidDataException("Invalid table root.");
         var columns = catalog.Where(r => Short(r, 15) == 4 && Matches(Name(r, 0)))
-            .OrderBy(r => Short(r, 29))
+            .OrderBy(r => Short(r, 25))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
                 (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r))).ToArray();
         var heap = new Heap(columns, Records(owner, pointers), write ? root : null)
@@ -241,7 +241,7 @@ internal sealed partial class Sdf
             Name = name,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
-        heap.ExpandTrackedRows();
+        heap.ExpandOlderRows();
         if (!write) return heap;
         if (repair != null)
         {

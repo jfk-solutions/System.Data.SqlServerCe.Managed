@@ -113,3 +113,9 @@ For the tested CE 4 files, the header at byte 176 contains the next commit seque
 A uniqueidentifier column with ROWGUIDCOL has a 16-bit special column code of 1 at catalog offset 51. The column flags in INFORMATION_SCHEMA.COLUMNS include bit 256. The implicit GUID generator does not create a default constraint. A GUID tombstone contains the 16 bytes returned by Guid.ToByteArray() without the count and length prefixes used for primary keys.
 
 Native files can mix row layouts after tracking is enabled. A record whose column count predates the three trailing tracking fields still has its original null bitmap, fixed data and variable directory. The reader expands that layout in memory before decoding values and keeps existing long-value pointers intact.
+
+### Column positions after schema changes
+
+The 16-bit value at catalog offset 25 is the zero-based column position used by index descriptors and row decoding. The value at offset 29 can retain gaps after disabling tracking. In native files a newly appended column can have a smaller value at offset 29 than an earlier column. INFORMATION_SCHEMA.COLUMNS reports the position at offset 25 plus one.
+
+Disabling tracking removes three fixed-width fields. Later fixed offsets decrease by their combined width. Bit and variable positions do not move within their respective sections. Index and foreign key descriptors use the low 12 bits of each part for the column position. These positions change even for variable fields.
