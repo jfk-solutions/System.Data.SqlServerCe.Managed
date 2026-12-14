@@ -31,6 +31,139 @@ public static class ScalarTests
         }
     }
 
+    // Compare each provider to the same explicit byte vectors, independently
+    // of the provider's inverse conversions or the SDF page representation.
+    static void BinaryLayout(SqlCeCommand q, string expression, string hex, string layout)
+    {
+        foreach (string type in new[] { "binary", "varbinary" })
+        {
+            string sql = "SELECT ";
+            for (int size = 1; size <= 24; size++)
+                sql += (size == 1 ? "" : ",") + "CAST(" + expression + " AS " + type + "(" + size + "))";
+            q.CommandText = sql;
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Read(), expression);
+                for (int size = 1; size <= 24; size++)
+                {
+                    int digits = size * 2;
+                    string expected = hex;
+                    if (hex.Length > digits)
+                    {
+                        if (layout == "unicode") digits -= digits % 4;
+                        expected = layout == "right" || layout == "guid" ? hex.Substring(hex.Length - digits) : hex.Substring(0, digits);
+                    }
+                    else if (type == "binary")
+                        expected = layout == "right" || layout == "numeric" ? hex.PadLeft(digits, '0') : hex.PadRight(digits, '0');
+                    string actual = BitConverter.ToString((byte[])r.GetValue(size - 1)).Replace("-", "");
+                    Check(actual == expected, expression + " as " + type + "(" + size + ") expected " + expected + " got " + actual);
+                }
+            }
+        }
+    }
+
+    static void BinaryConversions(SqlCeCommand q)
+    {
+        BinaryLayout(q, "CAST(254 AS tinyint)", "FE", "right");
+        BinaryLayout(q, "CAST(-300 AS smallint)", "FED4", "right");
+        BinaryLayout(q, "16909060", "01020304", "right");
+        BinaryLayout(q, "CAST(72623859790382856 AS bigint)", "0102030405060708", "right");
+        BinaryLayout(q, "CAST(1 AS bit)", "01", "right");
+        BinaryLayout(q, "CAST(1.75 AS real)", "3FE00000", "right");
+        BinaryLayout(q, "1.75E0", "3FFC000000000000", "right");
+        BinaryLayout(q, "CAST(-1.25 AS money)", "FFFFFFFFFFFFCF2C", "right");
+        BinaryLayout(q, "CAST(-1234.56 AS numeric(8,2))", "0802000040E201000000000000000000000000", "numeric");
+        BinaryLayout(q, "CAST(1234.56 AS numeric(8,2))", "0802000140E201000000000000000000000000", "numeric");
+        BinaryLayout(q, "CAST('2024-02-03 04:05:06.007' AS datetime)", "0000B10B0043519A", "right");
+        BinaryLayout(q, "CAST('00112233-4455-6677-8899-aabbccddeeff' AS uniqueidentifier)",
+            "33221100554477668899AABBCCDDEEFF", "guid");
+        BinaryLayout(q, "N'A\u03A9\u4E2D'", "4100A9032D4E", "unicode");
+        BinaryLayout(q, "CAST('Ab' AS nchar(3))", "410062002000", "unicode");
+        BinaryLayout(q, "CAST('abc' AS varbinary(8))", "610062006300", "left");
+        BinaryLayout(q, "CAST('abc' AS binary(8))", "6100620063000000", "left");
+        BinaryLayout(q, "CAST(CAST('abc' AS varbinary(8)) AS image)", "610062006300", "left");
+
+        // Supply raw bytes through a column to check decoding independently.
+        q.CommandText = "CREATE TABLE RawBytes (N varbinary(8), Label varbinary(8), Amount varbinary(19))";
+        q.ExecuteNonQuery();
+        q.Parameters.AddWithValue("@n", new byte[] { 1, 2, 3, 4 });
+        q.Parameters.AddWithValue("@text", new byte[] { 65, 0, 169, 3, 45, 78 });
+        q.Parameters.AddWithValue("@amount", new byte[] { 8, 2, 0, 0, 64, 226, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        q.CommandText = "INSERT INTO RawBytes VALUES (@n,@text,@amount)";
+        Check(q.ExecuteNonQuery() == 1, "Raw byte insert");
+        q.Parameters.Clear();
+        Row(q, "SELECT CONVERT(int,N),CAST(Label AS nvarchar(8)),CONVERT(numeric(8,2),Amount) FROM RawBytes",
+            16909060, "A\u03A9\u4E2D", -1234.56m);
+    }
+
+    static void Conversions(SqlCeCommand q)
+    {
+        Row(q, "SELECT CAST('12' AS integer), CONVERT(smallint,-1.99),CAST('9' AS tinyint),CAST(1 AS bigint)," +
+            "CAST(2 AS bit),CAST('false' AS bit),CAST(1 AS real),CAST(3 AS float),CAST(NULL AS uniqueidentifier)",
+            12, (short)-1, (byte)9, 1L, true, false, 1f, 3d, DBNull.Value);
+        Row(q, "SELECT CAST(1.235 AS dec(4,2)),CONVERT(decimal(6,2),-1.235),CAST(1.23456 AS money)," +
+            "CAST(CAST(1.99 AS money) AS int),CAST(CAST(1.99 AS money) AS numeric(6,1)),CAST(-1.9e0 AS int)",
+            1.24m, -1.24m, 1.2346m, 2, 1.9m, -1);
+        Row(q, "SELECT CAST(12345 AS nvarchar(3)),CAST('ab' AS nchar(4)),CONVERT(nvarchar,123.450)," +
+            "CONVERT(nvarchar,CAST(12345.6789 AS money),1),CAST(1.23456789E0 AS nvarchar),CAST(1e-5 AS nvarchar)," +
+            "CONVERT(nvarchar,1.25E0,1),CAST(CAST(1 AS bit) AS nvarchar)", "123", "ab  ", "123.450", "12,345.68",
+            "1.23457", "1e-005", "1.2500000e+000", "1");
+        const string id = "00112233-4455-6677-8899-aabbccddeeff";
+        Row(q, "SELECT CAST('" + id + "' AS uniqueidentifier),CAST(CAST('" + id + "' AS uniqueidentifier) AS nvarchar(36))",
+            new Guid(id), id.ToUpperInvariant());
+        q.CommandText = "SELECT CAST(-2 AS binary(6)),CAST('Ab' AS varbinary(8)),CONVERT(varbinary,1.75E0)," +
+            "CAST(CAST('" + id + "' AS uniqueidentifier) AS binary(16))";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read(), "Binary conversions");
+            var expected = new[] { "00-00-FF-FF-FF-FE", "41-00-62-00", "3F-FC-00-00-00-00-00-00",
+                "33-22-11-00-55-44-77-66-88-99-AA-BB-CC-DD-EE-FF" };
+            for (int i = 0; i < expected.Length; i++)
+                Check(BitConverter.ToString((byte[])r.GetValue(i)) == expected[i], "Binary conversion " + i);
+        }
+        Row(q, "SELECT CAST(CAST(-2 AS binary(4)) AS int),CONVERT(nvarchar,CAST('Ab' AS varbinary(8)))," +
+            "CAST(CAST(1.75 AS varbinary) AS numeric(5,2)),CAST(CAST(-1234.56 AS varbinary) AS numeric(8,2))",
+            -2, "Ab", 1.75m, -1234.56m);
+        const string d = "CAST('2024-02-03 04:05:06.007' AS datetime)";
+        Row(q, "SELECT CAST(" + d + " AS nvarchar), CONVERT(nvarchar," + d + ",103),CONVERT(nvarchar," + d +
+            ",112),CONVERT(nvarchar," + d + ",121),CONVERT(nvarchar," + d + ",126),CONVERT(nvarchar," + d + ",109)",
+            "Feb  3 2024  4:05AM", "03/02/2024", "20240203", "2024-02-03 04:05:06.007",
+            "2024-02-03T04:05:06.007", "Feb  3 2024  4:05:06:007AM");
+        Row(q, "SELECT CONVERT(datetime,'03/02/2024',103),CONVERT(datetime,'31.12.2024',104)," +
+            "CAST(-0.25 AS datetime),CAST(" + d + " AS int)", new DateTime(2024,2,3), new DateTime(2024,12,31),
+            new DateTime(1899,12,31,17,59,59,997), 45323);
+        q.Parameters.AddWithValue("@p", 1.9d);
+        Row(q, "SELECT CAST(@p AS int)", 2);
+        q.Parameters.Clear();
+        q.CommandText = "SELECT CAST(NULL AS numeric(9,3)),CAST(NULL AS nvarchar),CAST(NULL AS binary)," +
+            "CAST(NULL AS nvarchar(11)),CAST(NULL AS decimal)";
+        using (var r = q.ExecuteReader())
+        {
+            var schema = r.GetSchemaTable();
+            Check(Convert.ToInt32(schema.Rows[0]["NumericPrecision"]) == 9 &&
+                Convert.ToInt32(schema.Rows[0]["NumericScale"]) == 3 &&
+                Convert.ToInt32(schema.Rows[4]["NumericPrecision"]) == 18, "Conversion precision");
+            int[] sizes = { 19, 4000, 8000, 11, 19 };
+            for (int i = 0; i < sizes.Length; i++)
+                Check((int)schema.Rows[i]["ColumnSize"] == sizes[i], "Conversion size " + i);
+        }
+        q.CommandText = "CREATE TABLE Converted (Id int, Label nvarchar(8))";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Converted VALUES(CAST('42' AS int),CONVERT(nvarchar(8)," + d + ",112))";
+        Check(q.ExecuteNonQuery() == 1, "Conversion insert");
+        q.CommandText = "UPDATE Converted SET Id=CAST(Label AS int) WHERE CONVERT(int,Id)=42";
+        Check(q.ExecuteNonQuery() == 1, "Conversion update");
+        Row(q, "SELECT CAST(Id AS nvarchar(4)),COUNT(*) FROM Converted GROUP BY CAST(Id AS nvarchar(4))", "2024", 1);
+        ScalarError(q, "CAST(1 AS varchar(5))", 26302, -2147217900, "varchar", 0);
+        ScalarError(q, "CAST(1 AS uniqueidentifier)", 25947, -2147217900, "int", 0);
+        ScalarError(q, "CAST(1 AS nvarchar(4001))", 25922, -2147467259, "", 0);
+        ScalarError(q, "CAST(1 AS numeric(39,0))", 25930, -2147467259, "", 0);
+        ScalarError(q, "CAST(1 AS numeric(3,4))", 25931, -2147467259, "", 0);
+        ScalarError(q, "CAST('abc' AS int)", 26306, -2147467259, "", 0);
+        ScalarError(q, "CAST(256 AS tinyint)", 25901, -2147467259, "", 0);
+        ScalarError(q, "CAST(123.456 AS numeric(4,2))", 25901, -2147467259, "", 0);
+    }
+
     static void Mathematics(SqlCeCommand q)
     {
         Row(q, "SELECT ABS(-9),SIGN(-1.25),CEILING(1.25),FLOOR(-1.25),SQRT(9),POWER(2,-1),POWER(2.0,-2)",
@@ -204,6 +337,8 @@ public static class ScalarTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                BinaryConversions(q);
+                Conversions(q);
                 Mathematics(q);
                 Numbers(q);
                 Dates(q);

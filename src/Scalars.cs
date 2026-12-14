@@ -7,11 +7,11 @@ internal sealed partial class Statement
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
     sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
-        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null)
+        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null)
     {
         internal bool Matches(Scalar other, Field[] input)
         {
-            if (Op != other.Op || Unit != other.Unit || Arguments.Length != other.Arguments.Length) return false;
+            if (Op != other.Op || Target != other.Target || Unit != other.Unit || Arguments.Length != other.Arguments.Length) return false;
             if (Field is { } reference)
                 return other.Field is { } candidate && Resolve(input, reference) == Resolve(input, candidate);
             // Separate occurrences of the same named parameter are distinct in CE grouping expressions.
@@ -114,6 +114,27 @@ internal sealed partial class Statement
         string spelling = Next();
         string name = spelling.ToUpperInvariant();
         Require("(");
+        if (name is "CAST" or "CONVERT")
+        {
+            Column target;
+            Scalar input;
+            Scalar? style = null;
+            if (name == "CAST")
+            {
+                input = ReadScalar(depth + 1);
+                Require("AS");
+                target = ReadSqlType(conversion: true);
+            }
+            else
+            {
+                target = ReadSqlType(conversion: true);
+                Require(",");
+                input = ReadScalar(depth + 1);
+                if (Take(",")) style = ReadScalar(depth + 1);
+            }
+            Require(")");
+            return new("CONVERT", style == null ? [input] : [input, style], Target: target);
+        }
         if (aggregate)
         {
             int current = ++aggregateCount;
@@ -189,6 +210,7 @@ internal sealed partial class Statement
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
         var operands = args.Select(Bind).ToArray();
+        if (expression.Target is { } target) return BindConversion(target, operands);
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
         if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
         return BindFunction(op, operands);

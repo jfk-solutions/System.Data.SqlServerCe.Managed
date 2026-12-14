@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+CAST and CONVERT share target type parsing with table definitions. Both participate in nested expressions, grouping, filters and writes. The shared suite compares integer, real, float, numeric, money, bit, datetime, GUID, Unicode and binary conversions with CE 4. It checks sizes, precision, scale, NULL propagation, rounding, integer truncation, parameter inference, byte order, fixed-width padding and conversion errors. Gregorian date tests include styles 103, 104, 109, 112, 121 and 126.
+
+The binary conversion suite checks 816 exact byte sequences against the same vectors on both providers. It covers 17 input expressions converted to binary and varbinary at every length from 1 through 24. Examples include integer 16909060 (01 02 03 04), Unicode A followed by Greek omega and a CJK character (41 00 A9 03 2D 4E), signed numerics, datetime and GUIDs. An independent test inserts raw bytes through parameters and converts the stored columns to int, nvarchar and numeric. These rules describe SQL expressions. The SDF row format has its own encodings.
+
+Coverage does not extend to every source and target pair. In particular, long values, malformed binary input, culture-dependent parsing, two-digit year cutoffs, non-Gregorian styles, extreme numeric precision and provider-specific parameter types need further comparisons. Unknown datetime output styles currently produce an empty string. Decimal values must fit CLR decimal. Implicit conversions outside CAST and CONVERT follow the rules of the enclosing expression.
+
 The shared math suite checks 22 functions in projections, filters, aggregate arguments and updates. It compares CLR result types, numeric precision and scale, nullable inputs, bigint values beyond exact double precision, integer and decimal powers, rounding and truncation. It also checks conversion, domain, division by zero, overflow and binding errors. SQL CE 4 rejects SQUARE, CEIL and ATAN2. Use POWER, CEILING and ATN2.
 
 Seeded RAND tests compare reference sequences, including zero and negative seeds, with a tolerance of 1e-13. Unseeded RAND uses a managed initial seed and caches each occurrence for the statement. Sequence equality across separate statements, evaluation order in complex queries and bitwise agreement for transcendental functions are unverified. Fixed-point operations remain limited by CLR decimal. Extreme floating-point rounding lengths and conversions near money and bigint limits need further comparisons.

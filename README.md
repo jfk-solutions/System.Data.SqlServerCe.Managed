@@ -144,6 +144,15 @@ ORDER BY Caption
 
 Other supported functions include LOWER, SUBSTRING, CHARINDEX, REPLACE, REPLICATE, GETDATE and NEWID. SQL CE uses the single-argument ISNULL(value) to test for null. Use COALESCE for a fallback of the same type. A writable single-table cursor can update projected base columns and recompute derived values. Directly changing a derived value fails with error 25588.
 
+Use CAST or CONVERT to choose an expression's result type. CONVERT also accepts a style number. For example, style 112 produces an eight-digit date.
+
+```sql
+SELECT CAST('42' AS int) AS Id,
+       CONVERT(nvarchar(8), CAST('2024-02-03' AS datetime), 112) AS DateKey
+```
+
+This returns 42 and `20240203`. Specify the length explicitly when converting to text. A short nvarchar target truncates the result. A longer nchar target pads it with spaces. A direct parameter takes its type from the enclosing conversion, so binding a Double with value 1.9 to `CAST(@p AS int)` returns 2, while `CAST(1.9 AS int)` returns 1.
+
 Math functions include ABS, SIGN, CEILING, FLOOR, ROUND, POWER, SQRT, EXP, LOG, LOG10, PI, DEGREES, RADIANS, SIN, COS, TAN, COT, ASIN, ACOS, ATAN, ATN2 and RAND. Use a negative length to round to the left of the decimal point. A nonzero third argument truncates toward zero.
 
 ```sql

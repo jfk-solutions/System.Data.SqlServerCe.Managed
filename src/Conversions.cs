@@ -1,0 +1,192 @@
+using System.Data.SqlTypes;
+using System.Globalization;
+
+namespace System.Data.SqlServerCe;
+
+internal sealed partial class Statement
+{
+    static SqlCeException ConversionError(int code = 26306) => new(new SqlCeError(code, -2147467259, code switch
+    {
+        25922 => "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
+        25930 => "The operation cannot be performed because the precision of the numeric data types do not match. [ Precision of right data type (if known) = 0, Precision of left data type (if known) = 0 ]",
+        25931 => "The operation cannot be performed because the scale of the numeric data types do not match. [ Scale of right data type (if known) = 0, Scale of left data type (if known) = 0 ]",
+        25906 => "There was a syntax error while converting from one data type to another. [ Expression =  ]",
+        _ => "Data conversion failed. [ OLE DB status value (if known) = 0 ]"
+    }, ["", "", ""]));
+
+    Column ReadSqlType(bool conversion)
+    {
+        string spelling = Next();
+        string type = spelling.ToUpperInvariant() switch
+        {
+            "INTEGER" => "INT", "DECIMAL" or "DEC" => "NUMERIC", _ => spelling
+        };
+        if (!char.IsLetter(type[0]) || !Enum.TryParse<CeType>(type, true, out var code))
+        {
+            if (!conversion) throw Syntax();
+            throw new SqlCeException(new SqlCeError(26302, -2147217900,
+                $"The specified data type is not valid. [ Data type (if known) = {spelling} ]", [spelling, "", ""]));
+        }
+        byte precision = 0, scale = 0;
+        int size;
+        bool specified = Take("(");
+        if (code is CeType.NChar or CeType.NVarChar or CeType.Binary or CeType.VarBinary)
+        {
+            if (!specified && !conversion) throw Syntax();
+            int width = code is CeType.NChar or CeType.NVarChar ? 2 : 1;
+            int length = specified ? Number(int.MaxValue) : 8000 / width;
+            if (length == 0 || length > 8000 / width) throw conversion ? ConversionError(25922) : Syntax();
+            size = length * width;
+        }
+        else if (code == CeType.Numeric)
+        {
+            int p = specified ? Number(int.MaxValue) : 18;
+            if (p > 38) throw conversion ? ConversionError(25930) : Syntax();
+            if (p == 0) throw conversion ? ArithmeticError() : Syntax();
+            int s = specified && Take(",") ? Number(int.MaxValue) : 0;
+            if (s > p) throw conversion ? ConversionError(25931) : Syntax();
+            precision = (byte)p;
+            scale = (byte)s;
+            size = 19;
+        }
+        else
+        {
+            if (specified) throw conversion ? ConversionError(25922) : Syntax();
+            size = code switch
+            {
+                CeType.TinyInt => 1,
+                CeType.SmallInt or CeType.Bit => 2,
+                CeType.Int or CeType.Real => 4,
+                CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime => 8,
+                CeType.UniqueIdentifier => 16,
+                CeType.Image or CeType.NText => 8000,
+                _ => throw Syntax()
+            };
+        }
+        if (specified) Require(")");
+        return new("", code, size, 0, true, precision, scale);
+    }
+
+    static BoundScalar BindConversion(Column target, BoundScalar[] operands)
+    {
+        var input = operands[0];
+        var source = input.Column;
+        bool text = source.Code is CeType.NChar or CeType.NVarChar;
+        bool binary = source.Code is CeType.Binary or CeType.VarBinary;
+        bool allowed = target.Code switch
+        {
+            CeType.NText => text || source.Code == CeType.NText,
+            CeType.Image => binary || source.Code == CeType.Image,
+            CeType.NChar or CeType.NVarChar => source.Code != CeType.Image,
+            CeType.Binary or CeType.VarBinary => source.Code != CeType.NText,
+            CeType.UniqueIdentifier => text || binary || source.Code == CeType.UniqueIdentifier,
+            CeType.Real or CeType.Float when binary => false,
+            _ => !source.Long && source.Code != CeType.UniqueIdentifier
+        };
+        if (!allowed && !input.Parameter && source is not { Code: CeType.VarBinary, Size: 0 })
+        {
+            string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
+            throw new SqlCeException(new SqlCeError(25947, -2147217900,
+                $"The conversion is not supported. [ Type to convert from (if known) = {from}, Type to convert to (if known) = {to} ]",
+                [from, to, ""]));
+        }
+
+        // Direct parameters take their type from the enclosing conversion.
+        if (input.Parameter && target.Type != typeof(byte[]) && target.Type != typeof(Guid))
+        {
+            object parameter = input.Read([]);
+            if (parameter is not DBNull)
+                parameter = Convert.ChangeType(parameter, target.Type, CultureInfo.CurrentCulture);
+            source = target;
+            input = new(target, _ => parameter);
+        }
+        object Evaluate(object[] row)
+        {
+            object value = input.Read(row);
+            if (value is DBNull) return value;
+            object style = operands.Length > 1 ? operands[1].Read(row) : 0;
+            try
+            {
+                return CastValue(value, source, target, style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture));
+            }
+            catch (Exception e) when (e is ArithmeticException or SqlTypeException or ArgumentOutOfRangeException)
+            {
+                throw ArithmeticError();
+            }
+            catch (FormatException) { throw ConversionError(target.Code == CeType.Money ? 25906 : 26306); }
+        }
+        return new(target, Evaluate);
+    }
+
+    static object CastValue(object value, Column source, Column target, int style)
+    {
+        var culture = CultureInfo.InvariantCulture;
+        if (target.Type == typeof(byte[])) return CastBytes(value, source, target);
+        if (value is byte[] bytes) value = FromBytes(bytes, target);
+        if (target.Type == typeof(string))
+        {
+            string output = value switch
+            {
+                DateTime date => FormatDate(date, style),
+                Guid id => target.Size < 72 ? "" : id.ToString("D").ToUpperInvariant(),
+                bool bit => bit ? "1" : "0",
+                decimal n when source.Code == CeType.Money =>
+                    n.ToString(style switch { 0 => "F2", 2 => "F4", _ => "N2" }, culture),
+                decimal n => n.ToString("F" + source.Scale, culture),
+                double or float => FormatFloat(Convert.ToDouble(value, culture), style),
+                _ => Convert.ToString(value, culture)!
+            };
+            if (target.Long) return output;
+            int length = target.Size / 2;
+            if (output.Length > length) return output[..length];
+            return target.Code == CeType.NChar ? output.PadRight(length) : output;
+        }
+        if (target.Code == CeType.UniqueIdentifier) return value is Guid ? value : Guid.Parse((string)value);
+        if (target.Code == CeType.DateTime)
+            return value is string dateText ? ParseDate(dateText, style) : DateValue(value).Value;
+        if (value is DateTime stamp)
+        {
+            var date = new SqlDateTime(stamp);
+            value = date.DayTicks + stamp.TimeOfDay.TotalDays;
+        }
+        if (value is string text && string.IsNullOrWhiteSpace(text)) value = 0;
+        if (target.Code == CeType.Bit)
+        {
+            if (value is string token && !bool.TryParse(token, out _)) value = long.Parse(token, culture);
+            return Convert.ToBoolean(value, culture);
+        }
+        if (target.Code == CeType.Money)
+        {
+            decimal sum = value is string s ? decimal.Parse(s, NumberStyles.Currency, CultureInfo.GetCultureInfo("en-US"))
+                : Convert.ToDecimal(value, culture);
+            return decimal.FromOACurrency(decimal.ToOACurrency(Math.Round(sum, 4, MidpointRounding.AwayFromZero)));
+        }
+        if (target.Code == CeType.Numeric)
+        {
+            decimal n = Convert.ToDecimal(value, culture);
+            if (source.Code == CeType.Money && target.Scale < 4)
+                n = Math.Round(n, target.Scale, MidpointRounding.ToZero);
+            return SqlDecimal.ConvertToPrecScale(new SqlDecimal(n), target.Precision, target.Scale).Value;
+        }
+        if (target.Code is CeType.Float or CeType.Real)
+        {
+            object result = Convert.ChangeType(value, target.Type, culture);
+            if (!double.IsFinite(Convert.ToDouble(result, culture))) throw ArithmeticError();
+            return result;
+        }
+        value = value switch
+        {
+            decimal n when source.Code == CeType.Money => Math.Round(n, MidpointRounding.AwayFromZero),
+            decimal n => decimal.Truncate(n), double n => Math.Truncate(n), float n => MathF.Truncate(n),
+            _ => value
+        };
+        return Convert.ChangeType(value, target.Type, culture);
+    }
+
+    static string FormatFloat(double value, int style)
+    {
+        string text = value.ToString(style switch { 1 => "e7", 2 => "e15", _ => "g6" }, CultureInfo.InvariantCulture);
+        int e = text.IndexOf('e');
+        return e >= 0 && text.Length == e + 4 ? text.Insert(e + 2, "0") : text;
+    }
+}

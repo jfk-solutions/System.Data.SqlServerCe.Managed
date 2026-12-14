@@ -314,42 +314,8 @@ internal sealed partial class Statement
                 continue;
             }
             string name = Identifier();
-            string type = Next().ToUpperInvariant();
-            if (type == "INTEGER") type = "INT";
-            if (type == "DECIMAL") type = "NUMERIC";
-            if (!char.IsLetter(type[0]) || !Enum.TryParse<CeType>(type, true, out var code)) throw Syntax();
-            byte precision = 0, scale = 0;
-            int size;
-            if (code is CeType.NChar or CeType.NVarChar or CeType.Binary or CeType.VarBinary)
-            {
-                Require("(");
-                bool text = code is CeType.NChar or CeType.NVarChar;
-                size = Number(text ? 4000 : 8000) * (text ? 2 : 1);
-                if (size == 0) throw Syntax();
-                Require(")");
-            }
-            else if (code == CeType.Numeric)
-            {
-                precision = 18;
-                if (Take("("))
-                {
-                    precision = (byte)Number(38);
-                    if (precision == 0) throw Syntax();
-                    if (Take(",")) scale = (byte)Number(precision);
-                    Require(")");
-                }
-                size = 19;
-            }
-            else size = code switch
-            {
-                CeType.TinyInt => 1,
-                CeType.SmallInt or CeType.Bit => 2,
-                CeType.Int or CeType.Real => 4,
-                CeType.Float or CeType.Money or CeType.BigInt or CeType.DateTime => 8,
-                CeType.UniqueIdentifier => 16,
-                CeType.Image or CeType.NText => 8000,
-                _ => throw Syntax()
-            };
+            var definition = ReadSqlType(conversion: false);
+            var code = definition.Code;
             bool rowGuid = code == CeType.UniqueIdentifier && Take("ROWGUIDCOL");
             Identity? identity = null;
             if (Take("IDENTITY"))
@@ -372,8 +338,9 @@ internal sealed partial class Statement
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
-            else { offset = fixedBytes; fixedBytes += size; }
-            columns.Add(new Column(name, code, size, offset, nullable, precision, scale, identity, expression, RowGuid: rowGuid));
+            else { offset = fixedBytes; fixedBytes += definition.Size; }
+            columns.Add(definition with { Name = name, Position = offset, Nullable = nullable,
+                Identity = identity, Default = expression, RowGuid = rowGuid });
         } while (Take(","));
         if (!alter) Require(")");
         Take(";");
