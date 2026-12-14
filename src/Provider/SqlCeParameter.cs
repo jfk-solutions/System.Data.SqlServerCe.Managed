@@ -259,8 +259,15 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     public override void CopyTo(Array array, int index) => ((ICollection)items).CopyTo(array, index);
     public override IEnumerator GetEnumerator() => items.GetEnumerator();
     public override int IndexOf(object value) => value is SqlCeParameter p ? items.IndexOf(p) : -1;
-    public override int IndexOf(string parameterName) => items.FindIndex(p =>
-        p.ParameterName.TrimStart('@').Equals(parameterName.TrimStart('@'), StringComparison.OrdinalIgnoreCase));
+    public override int IndexOf(string parameterName)
+    {
+        if (parameterName == null) return -1;
+        var name = parameterName.AsSpan().TrimStart('@');
+        for (int i = 0; i < items.Count; i++)
+            if (items[i].ParameterName.AsSpan().TrimStart('@').Equals(name, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
+    }
     public override void Insert(int index, object value)
     {
         if ((uint)index > (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));

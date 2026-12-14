@@ -52,7 +52,7 @@ internal sealed partial class Statement
         return output;
     }
 
-    (DataTable Result, int Affected) InsertRows(SqlCeConnection connection, Sdf db, Heap heap,
+    (DataTable? Result, int Affected) InsertRows(SqlCeConnection connection, Sdf db, Heap heap,
         List<Dictionary<int, object?>> rows, Sdf.Definition[]? triggers)
     {
         TableIndex? index = null;
@@ -141,7 +141,7 @@ internal sealed partial class Statement
             db.FlushInserts();
             if (affected != 0 || last != null) connection.Apply(db);
             last?.Accept();
-            return (output?.Result ?? new DataTable(), affected);
+            return (output?.Result, affected);
         }
         finally { last?.Dispose(); }
     }

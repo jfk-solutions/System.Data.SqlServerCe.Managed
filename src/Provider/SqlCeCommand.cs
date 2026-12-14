@@ -196,9 +196,9 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         var connection = ExecutionConnection;
         lock (connection.TransactionGate)
         {
-            var result = new Statement(this).Run(forResultSet: true);
-            if (resultSet == null) resultSet = new SqlCeResultSet(this, result.Result, options);
-            else resultSet.Rebind(this, result.Result, options);
+            var result = new Statement(this).Run(forResultSet: true).Result ?? throw new InvalidOperationException();
+            if (resultSet == null) resultSet = new SqlCeResultSet(this, result, options);
+            else resultSet.Rebind(this, result, options);
             resultSet.Attach(connection, this);
             return resultSet;
         }
@@ -214,7 +214,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         lock (connection.TransactionGate)
         {
             var (result, affected) = new Statement(this, forwardReader: true).Run(behavior);
-            var reader = new SqlCeDataReader(result, affected,
+            var reader = new SqlCeDataReader(result ?? new DataTable(), affected,
                 behavior.HasFlag(CommandBehavior.CloseConnection) ? Connection : null);
             reader.Attach(connection, this);
             return reader;
@@ -580,13 +580,13 @@ internal sealed partial class Statement
         connection.Apply(db);
     }
 
-    internal (DataTable Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
+    internal (DataTable? Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
         var connection = command.ExecutionConnection;
         lock (connection.TransactionGate) return Execute(connection, behavior, forResultSet);
     }
 
-    (DataTable Result, int Affected) Execute(SqlCeConnection connection, CommandBehavior behavior, bool forResultSet)
+    (DataTable? Result, int Affected) Execute(SqlCeConnection connection, CommandBehavior behavior, bool forResultSet)
     {
         if (command.CommandText.Length == 0)
             throw new InvalidOperationException("Prepare: CommandText property has not been initialized");
@@ -607,7 +607,7 @@ internal sealed partial class Statement
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
                 connection.ExecuteSavepoint(command.EffectiveTransaction, verb, point);
-                return (new DataTable(), -1);
+                return (null, -1);
             }
             case "SET":
                 Require("IDENTITY_INSERT");
@@ -617,17 +617,17 @@ internal sealed partial class Statement
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
                 connection.SetIdentityInsert(command.EffectiveTransaction, target, enabled);
-                return (new DataTable(), -1);
+                return (null, -1);
             case "CREATE" or "DROP" when position < tokens.Count && tokens[position].ToUpperInvariant() is "VIEW" or "TRIGGER":
                 SqlObject(connection, verb == "CREATE");
-                return (new DataTable(), -1);
+                return (null, -1);
             case "CREATE":
             {
                 bool unique = Take("UNIQUE");
                 if (!unique && !Take("INDEX"))
                 {
                     DefineTable(connection, false);
-                    return (new DataTable(), -1);
+                    return (null, -1);
                 }
                 if (unique) Require("INDEX");
                 string index = Identifier();
@@ -648,11 +648,11 @@ internal sealed partial class Statement
                 var indexed = connection.Snapshot(command.EffectiveTransaction, true);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
                 connection.Apply(indexed);
-                return (new DataTable(), -1);
+                return (null, -1);
             }
             case "ALTER":
                 DefineTable(connection, true);
-                return (new DataTable(), -1);
+                return (null, -1);
             case "DROP":
             {
                 bool dropIndex = Take("INDEX");
@@ -671,7 +671,7 @@ internal sealed partial class Statement
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);
-                return (new DataTable(), -1);
+                return (null, -1);
             }
             case "SELECT" when Take("@@IDENTITY"):
                 connection.Snapshot(command.EffectiveTransaction, false);
@@ -766,7 +766,7 @@ internal sealed partial class Statement
                     changes.Add(i, null);
                     targets.Add(i);
                 }
-                return (new DataTable(), InsertFromQuery(connection, db, heap, targets, names != null, triggers));
+                return (null, InsertFromQuery(connection, db, heap, targets, names != null, triggers));
             }
             if (Take("DEFAULT")) throw TokenError(position - 1);
             Require("VALUES");
@@ -861,7 +861,7 @@ internal sealed partial class Statement
             connection.Insert(db, heap, encoded, null);
             reservation?.Accept();
             allocations?.Accept();
-            return (new DataTable(), 1);
+            return (null, 1);
         }
         else
         {
@@ -876,7 +876,7 @@ internal sealed partial class Statement
             if (lookup != null)
             {
                 var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
-                if (hit.Values == null || !matches(hit.Values)) return (output?.Result ?? new DataTable(), 0);
+                if (hit.Values == null || !matches(hit.Values)) return (output?.Result, 0);
                 if (verb == "DELETE")
                 {
                     output?.Add(hit.Values);
@@ -889,7 +889,7 @@ internal sealed partial class Statement
                     db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, updated);
                 }
                 connection.Apply(db);
-                return (output?.Result ?? new DataTable(), 1);
+                return (output?.Result, 1);
             }
             if (heap.IndexOwner != null) heap = db.Table(tableName, true);
             var removed = new HashSet<int>();
@@ -909,6 +909,6 @@ internal sealed partial class Statement
             db.Save(heap, verb == "DELETE", updating: verb == "UPDATE");
             connection.Apply(db);
         }
-        return (output?.Result ?? new DataTable(), affected);
+        return (output?.Result, affected);
     }
 }
