@@ -106,7 +106,7 @@ HAVING COUNT(Quantity) >= 2
 ORDER BY Total DESC
 ```
 
-SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments currently support column references and scalar literals.
+SUM and AVG ignore NULL values. AVG of an integer column returns an integer. For numeric columns, CE can report a larger scale than the number of fractional digits returned. The provider uses integer arithmetic for decimal accumulation and division. Inputs and outputs must fit a CLR decimal. Aggregate arguments can include scalar functions and arithmetic. For example, `SUM(Qty * 2) + 1` doubles each quantity before summing and adds one to the group total. Use HAVING to filter on aggregate expressions. GROUP BY currently accepts column references. Nested aggregates such as `SUM(MAX(Qty))` are rejected.
 
 Scalar expressions support parentheses, unary signs, addition, subtraction, multiplication, division, integer remainder and text concatenation. Use expressions in projections, filters, ordering, INSERT values and UPDATE assignments. Each assignment reads the original row, so a single statement can swap columns. For example, the following statement moves one unit between counters.
 

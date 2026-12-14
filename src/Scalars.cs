@@ -6,13 +6,13 @@ internal sealed partial class Statement
 {
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
-    delegate BoundScalar Scalar(Field[] fields);
+    delegate BoundScalar Scalar(Field[] fields, GroupPlan? plan = null);
     sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false);
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         char.IsDigit(tokens[position][0]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
         tokens[position] == "(" || HasArithmetic || Same(tokens[position], "NULL") ||
-        position + 1 < tokens.Count && tokens[position + 1] == "(" && !IsAggregate);
+        position + 1 < tokens.Count && tokens[position + 1] == "(");
 
     static int Priority(string token) => token switch
     {
@@ -44,7 +44,7 @@ internal sealed partial class Statement
         {
             string sign = Next();
             var argument = ReadScalar(depth + 1, 2);
-            expression = fields => Unary(sign, argument(fields));
+            expression = (fields, plan) => Unary(sign, argument(fields, plan));
         }
         else expression = ScalarAtom(depth, unsigned);
         int operations = 0;
@@ -57,7 +57,7 @@ internal sealed partial class Statement
             if (!attached) position++;
             var left = expression;
             var right = ReadScalar(depth + 1, Priority(op), attached);
-            expression = fields => Arithmetic(op, left(fields), right(fields));
+            expression = (fields, plan) => Arithmetic(op, left(fields, plan), right(fields, plan));
         }
         return expression;
     }
@@ -81,22 +81,36 @@ internal sealed partial class Statement
                 double => (CeType.Float, 8), float => (CeType.Real, 4), DBNull => (CeType.VarBinary, 0),
                 _ => throw Syntax()
             };
-            return _ => new(new("", type.Item1, type.Item2, 0, true), _ => value, true);
+            return (_, _) => new(new("", type.Item1, type.Item2, 0, true), _ => value, true);
         }
-        if (AggregateLiteral(unsigned) is { } literal)
-            return _ => new(literal.Type with { Nullable = true }, _ => literal.Value);
+        if (ScalarLiteral(unsigned) is { } literal)
+            return (_, _) => new(literal.Type with { Nullable = true }, _ => literal.Value);
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(")
         {
             var reference = ReadReference();
-            return fields =>
+            return (fields, plan) =>
             {
-                int index = Resolve(fields, reference);
+                int index = plan?.Key(reference) ?? Resolve(fields, reference);
                 return new(fields[index].Column, row => row[index]);
             };
         }
 
+        bool aggregate = IsAggregate;
         string name = Next().ToUpperInvariant();
         Require("(");
+        if (aggregate)
+        {
+            int current = ++aggregateCount;
+            bool all = Take("ALL");
+            Scalar? argument = Take("*") ? null : ReadScalar(depth + 1);
+            if (argument == null && (name != "COUNT" || all)) throw Syntax();
+            Require(")");
+            if (aggregateCount != current)
+                throw new SqlCeException(new SqlCeError(25516, -2147217900,
+                    "Nested aggregate expressions are not allowed.", ["", "", ""]));
+            return (_, plan) => (plan ?? throw new SqlCeException(new SqlCeError(25525, -2147217900,
+                "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]))).Bind(name, argument);
+        }
         var arguments = new List<Scalar>();
         if (!Take(")"))
         {
@@ -122,7 +136,7 @@ internal sealed partial class Statement
             error.NumericErrorParameters[1] = max;
             throw new SqlCeException(error);
         }
-        return fields => BindFunction(name, arguments.Select(a => a(fields)).ToArray());
+        return (fields, plan) => BindFunction(name, arguments.Select(a => a(fields, plan)).ToArray());
     }
 
     BoundScalar BindFunction(string name, BoundScalar[] operands)

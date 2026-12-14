@@ -284,15 +284,10 @@ internal sealed partial class Statement
 
     Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan)
     {
-        if (plan != null && IsAggregate)
-        {
-            int slot = plan.Bind(ReadProjection(false)).Index;
-            return row => row[slot];
-        }
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
         if (HasArithmetic || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
-            return ReadScalar()(fields).Read;
+            return ReadScalar()(fields, plan).Read;
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
@@ -361,19 +356,14 @@ internal sealed partial class Statement
         Column column;
         if (IsScalar && (tokens[position] != "?" || HasArithmetic))
         {
-            var bound = ReadScalar()(fields);
+            var bound = ReadScalar()(fields, plan);
             read = bound.Read;
             column = bound.Column with { LatinSort = db.LatinSort };
         }
         else
         {
-            int i;
-            if (plan != null && IsAggregate) (i, column) = plan.Bind(ReadProjection(false));
-            else
-            {
-                i = Resolve(fields, ReadReference());
-                column = fields[i].Column;
-            }
+            int i = Resolve(fields, ReadReference());
+            column = fields[i].Column;
             read = row => row[i];
         }
         if (Take("IS"))
@@ -448,7 +438,9 @@ internal sealed partial class Statement
         bool top = Take("TOP");
         int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
         var projection = new List<Projection>();
-        do projection.Add(ReadProjection(true)); while (Take(","));
+        int beforeProjection = aggregateCount;
+        do projection.Add(ReadProjection()); while (Take(","));
+        bool aggregated = aggregateCount != beforeProjection;
         var source = Take("FROM") ? From(db, depth) : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
@@ -482,33 +474,21 @@ internal sealed partial class Statement
             Require("BY");
             do keys.Add(Resolve(source.Fields, ReadReference())); while (Take(","));
         }
-        if (keys.Count > 0 || projection.Any(p => p.Function != null))
-        {
-            if (projection.Any(p => p.Compute != null)) throw Syntax();
-            var plan = new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort);
-            foreach (var item in projection)
-            {
-                var (index, column) = plan.Bind(item);
-                Add(index, column, item.Alias);
-            }
-            rows = plan.Evaluate(rows);
-            if (Take("HAVING"))
-            {
-                var having = Expression(db, plan.Keys, depth, plan);
-                rows = rows.Where(row => having(row.Values) == true);
-            }
-            source = new(plan.Keys, rows, null);
-            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
-        }
-        else foreach (var (item, alias, _, _, compute) in projection)
+        var plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
+        foreach (var (item, alias, compute) in projection)
         {
             if (compute != null)
             {
-                var bound = compute(source.Fields);
+                var bound = compute(plan?.Keys ?? source.Fields, plan);
                 int slot = -1 - computed.Count;
                 computed.Add(slot, bound.Read);
                 Add(slot, bound.Column, alias);
                 result.Columns[indices.Count - 1].ExtendedProperties["Expression"] = true;
+            }
+            else if (plan != null)
+            {
+                int index = plan.Key(item);
+                Add(index, plan.Keys[index].Column, alias);
             }
             else if (item.Name != "*")
             {
@@ -523,6 +503,17 @@ internal sealed partial class Statement
                         Add(i, source.Fields[i].Column, null);
                 if (before == indices.Count) throw Syntax();
             }
+        }
+        if (plan != null)
+        {
+            rows = plan.Evaluate(rows);
+            if (Take("HAVING"))
+            {
+                var having = Expression(db, plan.Keys, depth, plan);
+                rows = rows.Where(row => having(row.Values) == true);
+            }
+            source = new(plan.Keys, rows, null);
+            if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
         bool ordered = Take("ORDER");
         if (ordered)
@@ -589,7 +580,7 @@ internal sealed partial class Statement
         RowBinding? binding = null;
         if (forResultSet && distinct && source.Heap != null)
             result.ExtendedProperties["CursorShape"] = CursorShape.Distinct;
-        else if (forResultSet && (source.IsSchema || computed.Count == indices.Count))
+        else if (forResultSet && plan == null && (source.IsSchema || computed.Count == indices.Count))
             result.ExtendedProperties["CursorShape"] = CursorShape.Schema;
         if (forResultSet && computed.Count < indices.Count && source.Heap != null &&
             (!distinct || computed.Count == 0 && db.ProjectsUniqueIndex(source.Heap, indices)))

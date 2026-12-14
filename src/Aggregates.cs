@@ -6,9 +6,9 @@ namespace System.Data.SqlServerCe;
 internal sealed partial class Statement
 {
     sealed record Literal(Column Type, object Value);
-    readonly record struct Projection(Reference Ref, string? Alias, string? Function, Literal? Constant, Scalar? Compute = null);
+    readonly record struct Projection(Reference Ref, string? Alias, Scalar? Compute);
 
-    Literal? AggregateLiteral(bool unsigned = false)
+    Literal? ScalarLiteral(bool unsigned = false)
     {
         if (position == tokens.Count) throw Syntax();
         if (Take("NULL")) return new(new("", CeType.VarBinary, 0, 0, true), DBNull.Value);
@@ -36,27 +36,23 @@ internal sealed partial class Statement
     bool IsAggregate => position + 1 < tokens.Count && tokens[position + 1] == "(" &&
         tokens[position].ToUpperInvariant() is "COUNT" or "MIN" or "MAX" or "SUM" or "AVG";
 
-    Projection ReadProjection(bool allowAlias)
+    int aggregateCount;
+
+    Projection ReadProjection()
     {
         if (IsScalar)
         {
             var expression = ReadScalar();
-            return new(default, allowAlias ? Alias() : null, null, null, expression);
+            return new(default, Alias(), expression);
         }
-        string? function = IsAggregate ? Next().ToUpperInvariant() : null;
-        if (function != null) Require("(");
-        var constant = function == null ? null : AggregateLiteral();
-        var item = constant == null ? ReadReference() : new Reference(null, "");
-        if (function != null)
-        {
-            if (item.Name == "*" && (item.Source != null || function != "COUNT")) throw Syntax();
-            Require(")");
-        }
-        return new(item, allowAlias && (function != null || item.Name != "*") ? Alias() : null, function, constant);
+        var item = ReadReference();
+        return new(item, item.Name == "*" ? null : Alias(), null);
     }
 
-    sealed record Aggregate(string Function, int Index, Column Result, Column? Input, object? Constant)
+    sealed record Aggregate(string Function, Column Result, BoundScalar? Argument)
     {
+        Column? Input => Argument?.Column;
+
         internal static Column Type(string function, Column? input)
         {
             if (function == "COUNT") return new("", CeType.Int, 4, 0, true);
@@ -88,9 +84,9 @@ internal sealed partial class Statement
 
         internal object Evaluate(IEnumerable<Row> rows)
         {
-            if (Function == "COUNT")
-                return Constant is DBNull ? 0 : Index < 0 ? rows.Count() : rows.Count(r => r.Values[Index] is not DBNull);
-            var values = rows.Select(r => Constant ?? r.Values[Index]).Where(v => v is not DBNull);
+            if (Argument == null) return rows.Count();
+            var values = rows.Select(r => Argument.Read(r.Values)).Where(v => v is not DBNull);
+            if (Function == "COUNT") return values.Count();
             if (Function is "MIN" or "MAX")
             {
                 object best = DBNull.Value;
@@ -182,30 +178,27 @@ internal sealed partial class Statement
         readonly List<Aggregate> aggregates = [];
         internal readonly Field[] Keys = keys.Select(i => input[i]).ToArray();
 
-        internal (int Index, Column Column) Bind(Projection item)
+        internal int Key(Reference reference)
         {
-            if (item.Function == null)
-            {
-                if (item.Ref.Name == "*") throw Syntax();
-                int key = Array.IndexOf(keys, Resolve(input, item.Ref));
-                if (key < 0)
-                    throw new SqlCeException(new SqlCeError(25515, -2147217900,
-                        "In aggregate and grouping expressions, the SELECT clause can contain only aggregates " +
-                        $"and grouping expressions. [ Select clause = {item.Ref.Source},{item.Ref.Name} ]",
-                        [item.Ref.Source ?? "", item.Ref.Name, ""]));
-                return (key, Keys[key].Column);
-            }
-            int index = item.Constant != null || item.Ref.Name == "*" ? -1 : Resolve(input, item.Ref);
-            var column = index < 0 ? item.Constant?.Type : input[index].Column;
-            var result = Aggregate.Type(item.Function, column);
-            var aggregate = new Aggregate(item.Function, index, result, column, item.Constant?.Value);
-            int slot = aggregates.IndexOf(aggregate);
-            if (slot < 0)
-            {
-                slot = aggregates.Count;
-                aggregates.Add(aggregate);
-            }
-            return (keys.Length + slot, result);
+            if (reference.Name == "*") throw Syntax();
+            int key = Array.IndexOf(keys, Resolve(input, reference));
+            if (key < 0)
+                throw new SqlCeException(new SqlCeError(25515, -2147217900,
+                    "In aggregate and grouping expressions, the SELECT clause can contain only aggregates " +
+                    $"and grouping expressions. [ Select clause = {reference.Source},{reference.Name} ]",
+                    [reference.Source ?? "", reference.Name, ""]));
+            return key;
+        }
+
+        internal BoundScalar Bind(string function, Scalar? argument)
+        {
+            // Read the argument from each input row. The enclosing expression
+            // reads its result from the group row, after the grouping keys.
+            var bound = argument?.Invoke(input);
+            var result = Aggregate.Type(function, bound?.Column);
+            int slot = keys.Length + aggregates.Count;
+            aggregates.Add(new(function, result, bound));
+            return new(result, row => row[slot]);
         }
 
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source)

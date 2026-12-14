@@ -88,6 +88,28 @@ public static class AggregateTests
                     Check(r.Read() && r.GetString(0) == "a" && r.GetInt32(1) == 6 && r.GetInt32(2) == -1 &&
                         r.GetDecimal(3) == 3.75m && r.GetInt32(4) == 0 && r.GetString(5) == "abc" && !r.Read(),
                         "Constant aggregate arguments and TOP.");
+                q.CommandText = "SELECT UPPER(G) AS Label, SUM(I*2)+1 AS Doubled, AVG(I+1), COUNT(I+1), " +
+                    "MIN(LEN(G)), MAX(UPPER(G)), 1 FROM Totals GROUP BY G HAVING SUM(I*2)>8 ORDER BY Doubled DESC";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetString(0) == "A" && r.GetInt32(1) == 11 && r.GetInt32(2) == 2 &&
+                        r.GetInt32(3) == 3 && r.GetInt32(4) == 1 && r.GetString(5) == "A" && r.GetInt32(6) == 1 &&
+                        !r.Read(), "Expressions inside and around aggregate functions.");
+                q.CommandText = "SELECT COUNT(I+1), SUM(COALESCE(I,0)), COALESCE(SUM(I),42) FROM Totals WHERE G='b'";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetInt32(0) == 0 && r.GetInt32(1) == 0 && r.GetInt32(2) == 42 &&
+                        !r.Read(), "NULL expression input and aggregate fallback.");
+                q.CommandText = "SELECT 1, COUNT(*), SUM(I*2)+1 FROM Totals WHERE I>99";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == 0 && r.IsDBNull(2) && !r.Read(),
+                        "Scalar expressions on the empty group.");
+                q.CommandText = "SELECT SUM(I)+COUNT(*) FROM Totals WHERE G='a' HAVING SUM(I)-COUNT(*)=2";
+                Check(object.Equals(q.ExecuteScalar(), 8), "Arithmetic on multiple aggregates.");
+                q.CommandText = "SELECT SUM(ALL I), COUNT(ALL I) FROM Totals";
+                using (var r = q.ExecuteReader())
+                    Check(r.Read() && r.GetInt32(0) == -2 && r.GetInt32(1) == 4, "Explicit ALL aggregates.");
+                Error(q, "SELECT SUM(MAX(I)) FROM Totals", 25516);
+                Error(q, "SELECT SUM(I) FROM Totals WHERE SUM(I)>0", 25525);
+                Error(q, "SELECT LEN(G), SUM(I) FROM Totals", 25515);
                 Error(q, "SELECT G,SUM(I) FROM Totals", 25515);
                 Error(q, "SELECT SUM(L) FROM Totals", 25922);
                 Error(q, "SELECT AVG(G) FROM Totals", 25922);
