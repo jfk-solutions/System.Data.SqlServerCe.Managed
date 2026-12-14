@@ -15,7 +15,7 @@ internal sealed partial class Statement
         return new SqlCeException(error);
     }
 
-    int InsertFromQuery(SqlCeConnection connection, Sdf db, Heap heap, List<int> targets, bool named)
+    int InsertFromQuery(SqlCeConnection connection, Sdf db, Heap heap, List<int> targets, bool named, Sdf.Definition[]? triggers)
     {
         // Freeze the source before appending, including when it reads the target table.
         using var source = Select(db, CommandBehavior.Default, false, insertSource: true);
@@ -64,6 +64,12 @@ internal sealed partial class Statement
                 var encoded = heap.Encode(values);
                 db.StageInsert(heap, encoded);
                 db.AcceptTrackedInsert(heap);
+                if (triggers is { Length: > 0 })
+                {
+                    db.FlushInserts();
+                    foreach (var trigger in triggers) RunTrigger(db, connection, heap, values, trigger.Sql);
+                    heap = db.InsertTable(heap.Name!);
+                }
             }
             db.FlushInserts();
             connection.Apply(db);

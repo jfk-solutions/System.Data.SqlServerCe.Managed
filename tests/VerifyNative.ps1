@@ -54,6 +54,12 @@ $windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
 try {
     $windowDb.Open()
     $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = 'SELECT COUNT(*) FROM SqlCeManagedDefinitions'
+    if ($windowQuery.ExecuteScalar() -ne 2) { throw 'Native definition table read failed' }
+    $windowQuery.CommandText = 'INSERT INTO Changes VALUES(10,4)'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native data write failed' }
+    $windowQuery.CommandText = 'SELECT V FROM Changes WHERE Id=10'
+    if ($windowQuery.ExecuteScalar() -ne 4) { throw 'Unexpected native trigger execution' }
     $windowQuery.CommandText = 'INSERT INTO Renamed(K) VALUES(2)'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert after rename failed' }
     $windowQuery.CommandText = 'SELECT NewAmount FROM Renamed WHERE K=2'

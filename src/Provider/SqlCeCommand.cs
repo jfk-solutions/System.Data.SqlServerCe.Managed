@@ -613,6 +613,9 @@ internal sealed partial class Statement
                 if (position != tokens.Count) throw Syntax();
                 connection.SetIdentityInsert(command.EffectiveTransaction, target, enabled);
                 return (new DataTable(), -1);
+            case "CREATE" or "DROP" when position < tokens.Count && tokens[position].ToUpperInvariant() is "VIEW" or "TRIGGER":
+                SqlObject(connection, verb == "CREATE");
+                return (new DataTable(), -1);
             case "CREATE":
             {
                 bool unique = Take("UNIQUE");
@@ -718,6 +721,16 @@ internal sealed partial class Statement
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
         using var write = connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE");
+        Sdf.Definition[]? triggers = null;
+        if (verb == "INSERT")
+        {
+            var current = connection.Snapshot(command.EffectiveTransaction, false);
+            if (current.HasTable(Sdf.ObjectTable))
+            {
+                triggers = current.Definitions().Where(d => d.Kind == "TRIGGER" && Same(d.Target, tableName)).ToArray();
+                if (triggers.Length != 0) extended = true;
+            }
+        }
         // A multi-row insert must be discardable independently of earlier transaction writes.
         bool batch = verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
@@ -747,7 +760,7 @@ internal sealed partial class Statement
                     changes.Add(i, null);
                     targets.Add(i);
                 }
-                return (new DataTable(), InsertFromQuery(connection, db, heap, targets, names != null));
+                return (new DataTable(), InsertFromQuery(connection, db, heap, targets, names != null, triggers));
             }
             if (Take("DEFAULT")) throw TokenError(position - 1);
             Require("VALUES");
@@ -783,7 +796,7 @@ internal sealed partial class Statement
                 Require(")");
                 tuples?.Add(changes);
             } while (tuples != null && Take(","));
-            if (tuples != null) return InsertRows(connection, db, heap, tuples);
+            if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers);
         }
         bool[]? required = verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)

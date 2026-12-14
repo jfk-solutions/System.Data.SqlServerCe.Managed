@@ -434,6 +434,12 @@ UPDATE can use the same unique key lookup. When encoded index keys stay unchange
 
 Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. Explicit transactions remain preferable for bulk loads.
 
+## Views and insert triggers
+
+`CREATE VIEW` and `CREATE TRIGGER` are opt-in [managed extensions](docs/compatibility.md#stored-sql-definitions). The first such statement creates a visible, ordinary CE 4 table named `SqlCeManagedDefinitions`. The table stays in the database after the last definition is dropped. Existing databases do not need a format upgrade.
+
+**Only the managed SQL engine evaluates these definitions.** Microsoft SQL CE can inspect the table but does not execute the triggers. Do not rely on these rules for integrity across native clients, table-direct writes or result-set updates. Review definitions before writing to databases from other sources.
+
 ## 64-bit expressions
 
 SQL CE 4 stores `bigint` values natively. The managed provider also accepts `DATEDIFF_BIG` and `COUNT_BIG` as query extensions. Both return `Int64`. Use `GetInt64` to read the result.

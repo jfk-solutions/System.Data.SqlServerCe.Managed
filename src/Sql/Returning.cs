@@ -53,7 +53,7 @@ internal sealed partial class Statement
     }
 
     (DataTable Result, int Affected) InsertRows(SqlCeConnection connection, Sdf db, Heap heap,
-        List<Dictionary<int, object?>> rows)
+        List<Dictionary<int, object?>> rows, Sdf.Definition[]? triggers)
     {
         TableIndex? index = null;
         Dictionary<int, BoundScalar>? assignments = null;
@@ -129,6 +129,12 @@ internal sealed partial class Statement
                         db.Save(heap);
                     }
                     db.AcceptTrackedInsert(heap);
+                    if (triggers is { Length: > 0 })
+                    {
+                        db.FlushInserts();
+                        foreach (var trigger in triggers) RunTrigger(db, connection, heap, values, trigger.Sql);
+                        heap = index == null ? db.InsertTable(heap.Name!) : db.Table(heap.Name!, true);
+                    }
                 }
                 affected++;
             }

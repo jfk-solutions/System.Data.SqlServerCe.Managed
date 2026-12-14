@@ -100,6 +100,31 @@ static class WindowTests
                 tx.Rollback();
             }
             Check("SELECT NewAmount FROM Renamed", 13);
+            Execute("CREATE VIEW VisibleRows AS SELECT Id,V FROM Changes WHERE V>3");
+            Execute("CREATE TRIGGER Echo AFTER INSERT ON Changes BEGIN UPDATE Changes SET V=NEW.V+10 WHERE Id=NEW.Id; END");
+            db.Close();
+            db.Open();
+            Execute("INSERT INTO Changes VALUES(3,1),(4,2)");
+            Check("SELECT V FROM VisibleRows WHERE Id>=3 ORDER BY Id", 11,12);
+            using (var tx = db.BeginTransaction())
+            {
+                using var change = new SqlCeCommand("DROP VIEW VisibleRows", db, tx);
+                change.ExecuteNonQuery();
+                change.CommandText = "DROP TRIGGER Echo";
+                change.ExecuteNonQuery();
+                tx.Rollback();
+            }
+            Execute("INSERT INTO Changes SELECT 5,3");
+            Check("SELECT V FROM VisibleRows WHERE Id=5", 13);
+            Execute("DROP TRIGGER Echo");
+            Execute("DROP VIEW VisibleRows");
+            Execute("CREATE TRIGGER RejectDuplicate AFTER INSERT ON Changes BEGIN UPDATE Changes SET Id=1 WHERE Id=NEW.Id; END");
+            try { Execute("INSERT INTO Changes VALUES(6,1)"); throw new Exception("Trigger failure not propagated."); }
+            catch (SqlCeException e) when (e.NativeError == 25016) { }
+            Check("SELECT COUNT(*) FROM Changes WHERE Id=6", 0);
+            Execute("DROP TRIGGER RejectDuplicate");
+            Execute("CREATE VIEW ActiveRows AS SELECT Id,V FROM Changes");
+            Execute("CREATE TRIGGER Adjust AFTER INSERT ON Changes BEGIN UPDATE Changes SET V=NEW.V+1 WHERE Id=NEW.Id; END");
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +

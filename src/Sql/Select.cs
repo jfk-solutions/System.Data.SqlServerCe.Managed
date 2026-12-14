@@ -106,6 +106,8 @@ internal sealed partial class Statement
         string table = Identifier();
         if (commonTables != null && commonTables.TryGetValue(table, out var common))
             return new(Fields(Alias() ?? table, common.Columns), common.Rows.Select(r => new Row(r, -1)), null);
+        if (!db.HasTable(table) && db.Definitions().FirstOrDefault(d => d.Kind == "VIEW" && Same(d.Name, table)) is { } viewDefinition)
+            return ReadView(db, viewDefinition, schemaOnly, depth);
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))
         {
             string view = Identifier();

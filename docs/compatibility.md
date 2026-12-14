@@ -209,3 +209,14 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 - GROUP_CONCAT skips NULL values and accepts an optional separator. JSON_EXTRACT reads a single path with object members and zero-based array indexes. It returns text, including for numbers, and SQL NULL for a missing member or JSON null. Use an explicit cast for numeric operations.
 - VALUES accepts multiple tuples in one atomic statement. ON CONFLICT targets the columns of a unique index and supports DO NOTHING or DO UPDATE SET with excluded values. INSERT VALUES, UPDATE and DELETE can return a list of columns or * with RETURNING.
 - ALTER TABLE RENAME COLUMN preserves the column ordinal, key membership and default. Disable tracking before renaming a tracked column.
+
+### Stored SQL definitions
+
+The first managed view or trigger creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
+
+```sql
+CREATE VIEW OpenItems AS SELECT Id, Qty FROM Items WHERE Qty > 0
+CREATE TRIGGER Adjust AFTER INSERT ON Items BEGIN UPDATE Items SET Qty=NEW.Qty+1 WHERE Id=NEW.Id; END
+```
+
+Execute each statement separately. Views are read-only named SELECT queries. Triggers support AFTER INSERT on SQL VALUES and INSERT SELECT, with one UPDATE action per inserted row. NEW fields are bound as parameters. The action and the insert share a private statement image, so failure discards both. SQL RETURNING reports the inserted values before the action. Other trigger events, trigger chains, cursor writes and automatic rewriting of dependent definitions after schema changes are outside this implementation. Drop dependent definitions before dropping or renaming their source tables or columns.
