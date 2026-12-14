@@ -24,6 +24,12 @@ if (args is ["--large-write"])
     return;
 }
 
+if (args is ["--shadow"])
+{
+    ShadowCommitTests.Run(null);
+    return;
+}
+
 Contract.Compare(args is ["--contract"]);
 if (args is ["--contract"]) return;
 

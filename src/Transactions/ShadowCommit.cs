@@ -1,3 +1,5 @@
+using static System.Buffers.Binary.BinaryPrimitives;
+
 namespace System.Data.SqlServerCe;
 
 public sealed partial class SqlCeConnection
@@ -14,7 +16,14 @@ public sealed partial class SqlCeConnection
         var header = next.Pages[0];
         var prior = shared.Version.Pages.TryGetValue(0, out var patch)
             ? patch.AsSpan() : shared.Version.Base.ReadPage(0);
-        if (!header.AsSpan(headerSize).SequenceEqual(prior[headerSize..])) return false;
+        // Only the checksum, revision and root selector may change. In
+        // particular a torn switch must not lose new tracking metadata.
+        if (!header.AsSpan(4, 4).SequenceEqual(prior[4..8]) ||
+            !header.AsSpan(16, 28).SequenceEqual(prior[16..44]) ||
+            !header.AsSpan(48).SequenceEqual(prior[48..])) return false;
+        long revision = ReadInt64LittleEndian(header.AsSpan(8));
+        if (revision <= 0 || ReadInt64LittleEndian(prior[8..]) != revision - 1 ||
+            ReadInt64LittleEndian(next.Pages[moved[1]].AsSpan(8)) != revision) return false;
 
         Span<byte> current = stackalloc byte[pageSize];
         stream.Position = 0;
@@ -33,9 +42,23 @@ public sealed partial class SqlCeConnection
                 stream.Write(next.Pages[address]);
             }
             stream.Flush(true);
+            // Detect incomplete writes visible through the file system
+            // before switching roots. Readback cannot bypass device caches.
+            foreach (int address in moved.Values)
+            {
+                if (address == 0) continue;
+                stream.Position = (long)address * pageSize;
+                stream.ReadExactly(current);
+                if (!current.SequenceEqual(next.Pages[address]))
+                    throw new IOException("Shadow page readback failed.");
+            }
             stream.Position = 0;
             stream.Write(header.AsSpan(0, headerSize));
             stream.Flush(true);
+            stream.Position = 0;
+            stream.ReadExactly(current);
+            if (!current.SequenceEqual(header))
+                throw new IOException("Database header readback failed.");
             return true;
         }
         catch
