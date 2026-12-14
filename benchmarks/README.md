@@ -13,4 +13,14 @@ The scan consumes both columns. The parameterized SQL query reuses its command, 
 
 InsertDefaultAndClose and InsertIntervalAndClose start from separate fresh copies of the same 5,000-row file. Each times 20 autocommit inserts and the final close, then reopens the file and checks the row count. The latter sets Flush Interval explicitly to 10 seconds. The former omits the option. The execution order alternates between samples. The managed-only InsertSyncAndClose workload enables SynchronousWrites on a third copy. All three timings include the last disk publication.
 
+## Bulk insert comparison
+
+Pass `-Bulk` to run a separate comparison of 2,000 result-set inserts per fresh database copy.
+
+```powershell
+./benchmarks/Compare.ps1 -Provider C:/path/to/x86/System.Data.SqlServerCe.dll -Hosts @("dotnet") -Bulk
+```
+
+Each timer starts after opening and includes cursor disposal and closing the last connection. Default uses individual inserts. Transaction uses one explicit transaction with immediate commit. Their order alternates between runs. OptIn runs last on the managed provider and enables BatchResultSetInserts for the cursor without an explicit transaction. This changes when other readers can observe inserts and when errors surface. Use it only on isolated working copies. After each timed run the client reopens the file and checks every inserted key and string in order.
+
 This is a local diagnostic. Runtime, architecture, emulation, caching, storage and default durability all affect results. It does not establish a hardware-independent performance ratio.

@@ -70,6 +70,34 @@ public class Workload
         }
     }
 
+    static void MeasureBulk(string seed, string mode)
+    {
+        const int count = 2000;
+        string path = seed + "." + Guid.NewGuid() + ".sdf";
+        File.Copy(seed, path);
+        using (var db = new SqlCeConnection(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString))
+        {
+            db.Open();
+            if (mode == "OptIn") AppContext.SetSwitch(Batch, true);
+            try
+            {
+                Measure("Bulk" + mode + "AndClose", count, delegate {
+                    Insert(db, Rows, count, mode == "Transaction");
+                    db.Close();
+                });
+            }
+            finally { if (mode == "OptIn") AppContext.SetSwitch(Batch, false); }
+            db.Open();
+            using (var q = new SqlCeCommand("SELECT Id, Payload FROM Entries WHERE Id >= " + Rows.ToString(CultureInfo.InvariantCulture) + " ORDER BY Id", db))
+            using (var reader = q.ExecuteReader())
+            {
+                for (int id = Rows; id < Rows + count; id++)
+                    Check(reader.Read() && reader.GetInt32(0) == id && reader.GetString(1) == Payload(id));
+                Check(!reader.Read());
+            }
+        }
+    }
+
     static void Run(string cs, bool managed)
     {
         using (var db = new SqlCeConnection(cs))
@@ -155,6 +183,13 @@ public class Workload
         for (int i = 0; i <= 3; i++)
         {
             Console.WriteLine("Run,{0},0", i);
+            if (args[0].EndsWith("-bulk", StringComparison.Ordinal))
+            {
+                MeasureBulk(path, i % 2 == 0 ? "Transaction" : "Default");
+                MeasureBulk(path, i % 2 == 0 ? "Default" : "Transaction");
+                if (args[0] == "managed-bulk") MeasureBulk(path, "OptIn");
+                continue;
+            }
             var copy = path + "." + Guid.NewGuid() + ".sdf";
             File.Copy(path, copy);
             Run(new SqlCeConnectionStringBuilder { DataSource = copy }.ConnectionString, args[0] == "managed");

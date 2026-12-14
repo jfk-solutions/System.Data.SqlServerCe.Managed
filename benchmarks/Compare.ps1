@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Provider,
-    [string[]]$Hosts = @("dotnet")
+    [string[]]$Hosts = @("dotnet"),
+    [switch]$Bulk
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ce-workload-" + [guid]::NewGuid())
@@ -49,9 +50,10 @@ Add-Type -Path "$PSScriptRoot/System.Data.SqlServerCe.dll"
 '@ | Set-Content "$native/run.ps1"
     & $ps86 -NoProfile -File "$native/run.ps1" create $seed
     if ($LASTEXITCODE) { throw "Native fixture creation failed" }
-    Measure-Provider "CE4" $ps86 @("-NoProfile","-File","$native/run.ps1","native",$seed)
+    $suffix = if ($Bulk) { "-bulk" } else { "" }
+    Measure-Provider "CE4" $ps86 @("-NoProfile","-File","$native/run.ps1","native$suffix",$seed)
     foreach ($runtime in $Hosts) {
-        Measure-Provider $runtime $runtime @("$managed/Workload.exe","managed",$seed)
+        Measure-Provider $runtime $runtime @("$managed/Workload.exe","managed$suffix",$seed)
     }
 }
 finally {
