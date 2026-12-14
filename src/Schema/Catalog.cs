@@ -85,6 +85,8 @@ internal sealed partial class Sdf
         ValidateCatalog();
         var table = catalog.Single(r => Short(r, 15) == 1 && Same(Name(r, 1), name));
         name = Name(table, 1);
+        if (primary != null && Tracking(name)?.Type == TrackingKeyType.PrimaryKey)
+            throw TrackedDdl(name);
         var original = Table(name, true);
         var columns = original.Columns.ToList();
         int bits = columns.Count(c => c.Bit);

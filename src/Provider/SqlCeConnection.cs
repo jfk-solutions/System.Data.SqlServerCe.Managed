@@ -12,6 +12,7 @@ public sealed partial class SqlCeConnection : DbConnection
     string target = "";
     Session? file;
     Sdf? database;
+    bool autocommitTracking;
     SqlCeTransaction? transaction;
     // Explicit transactions have independent sessions. The public connection
     // remains the autocommit session, or participates in its ambient scope.
@@ -119,6 +120,9 @@ public sealed partial class SqlCeConnection : DbConnection
                 visible.Remove("Password");
                 connectionString = visible.ConnectionString;
             }
+            // CE initializes autocommit tracking when the session opens.
+            // Explicit transactions acquire their own BSN when they begin.
+            autocommitTracking = database!.HasTable(Sdf.TrackingTable);
             file = session;
             if (settings.Enlist && System.Transactions.Transaction.Current is { } scope)
                 EnlistTransaction(scope);

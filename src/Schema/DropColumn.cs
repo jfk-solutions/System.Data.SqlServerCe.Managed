@@ -4,13 +4,15 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    (Heap Table, int Ordinal) ColumnForAlter(string name, string column)
+    static SqlCeException TrackedDdl(string name) => AlterError(28605,
+        "Data Definition Language (DDL) operations are not allowed on this table, or on any system table or tracked user table. " +
+        $" Disable tracking before you run DDL operations. [ Table name = {name} ]", name);
+
+    (Heap Table, int Ordinal) ColumnForAlter(string name, string column, bool allowTracked = false)
     {
         ValidateCatalog();
         var old = Table(name, true);
-        if (Tracking(name) != null)
-            throw new SqlCeException(new SqlCeError(28605, -2147467259,
-                $"Disable tracking before running DDL operations. [ Table name = {name} ]", [name, "", ""]));
+        if (!allowTracked && Tracking(name) != null) throw TrackedDdl(name);
         int ordinal = Array.FindIndex(old.Columns, c => Same(c.Name, column));
         if (ordinal < 0)
             throw new SqlCeException(new SqlCeError(0, -2147217903, $"Invalid column ID. [ {column} ]", ["", column, ""]));

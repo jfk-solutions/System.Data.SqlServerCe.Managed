@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+[Tracked DDL tests](../tests/TrackingTests.cs) exercise a primary key and a ROWGUIDCOL tracking key in both file directions. With primary-key tracking, adding or dropping a primary key fails with CE error 28605. With GUID tracking the primary key can be replaced. Both modes allow changing a user column from int to bigint and replacing its default. The tests verify rollback, preserved insert sequence numbers and the keys decoded from subsequent delete tombstones. Direct changes to internal tracking columns remain restricted in the managed provider.
+
+Autocommit tracking depends on whether the tracking registry existed when the session opened. The connection that first creates the registry leaves autocommit inserts and updates unstamped and records no delete tombstones. A fresh explicit transaction on that connection tracks changes. Reopening also enables tracking for autocommit. The numeric sequence values can differ between providers because internal operations consume different numbers of transactions.
+
 `CREATE TABLE` and `ALTER TABLE … ADD` accept `[CONSTRAINT name] DEFAULT expression FOR column`. Table-level defaults apply to future inserts. Existing rows keep NULL when a nullable column and its table-level default are added in one statement. The [constraint tests](../tests/AlterConstraintTests.cs) compact the file, drop named defaults from the other provider, roll back, then replace a default and verify subsequent inserts. Inline defaults receive generated names. As in CE 4, INFORMATION_SCHEMA.COLUMNS exposes the expression and TABLE_CONSTRAINTS omits default constraints.
 
 The [command builder comparison](../tests/BuilderTests.cs) covers ordinal and named parameters for five single-table projections, including aliases, identity, rowversion, large values and nullable numeric fields. It compares generated SQL and parameter metadata with CE 4 and exercises conflicting updates. The default ConflictOption is CompareAllSearchableValues, but setting that value explicitly throws NotSupportedException. CE reports IsNullable from the column and ignores assignments to SqlCeParameter.SourceColumnNullMapping.

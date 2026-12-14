@@ -84,7 +84,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.
 - [x] Add inline primary and unique keys with new columns. Compare identity backfill, overflow, nullable declarations, defaults, rollback, compact and subsequent inserts in both providers.
 - [x] Compare table-level defaults, constraint removal and rollback with CE 4 in both directions after compaction.
-- [ ] Compare tracked key changes with CE 4.
+- [x] Compare primary-key changes under primary and GUID tracking, type changes, defaults, rollback and subsequent delete keys with CE 4.
+- [x] Check autocommit stamps and tombstones before and after reopening a session that first enabled tracking.
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.

@@ -12,6 +12,8 @@ internal sealed partial class Sdf
 
     void ValidateNewKey(string table, Heap heap, KeyDefinition key)
     {
+        if (key.Primary && Tracking(table)?.Type == TrackingKeyType.PrimaryKey)
+            throw TrackedDdl(table);
         CheckConstraintName(table, key.Name);
         if (key.Primary && heap.Indexes.Any(ix => ix.Primary))
             throw new SqlCeException(new SqlCeError(25085, -2147217767,
@@ -71,7 +73,7 @@ internal sealed partial class Sdf
                 $"The constraint cannot be removed because it is referenced by another constraint. [ Constraint name = {name} ]",
                 [name, "", ""]));
         if (kind == 0 && Tracking(table)?.Type == TrackingKeyType.PrimaryKey)
-            throw new NotSupportedException("The primary key is used for change tracking.");
+            throw TrackedDdl(table);
         var index = heap.Indexes.Single(i => Same(i.Name, indexName));
         var row = catalog.Single(r => Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), indexName));
         if (!index.Unique || index.Primary != (kind == 0) || row[14] == 0)

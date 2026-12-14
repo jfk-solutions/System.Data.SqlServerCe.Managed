@@ -268,6 +268,109 @@ public static class TrackingTests
         }
     }
 
+    static void Ddl(SqlCeCommand command, string sql, int expectedError = 0)
+    {
+        command.CommandText = sql;
+        try { command.ExecuteNonQuery(); }
+        catch (SqlCeException error)
+        {
+            if (expectedError != 0 && error.NativeError == expectedError && error.HResult == -2147467259) return;
+            throw;
+        }
+        Check(expectedError == 0, "Accepted " + sql);
+    }
+
+    static void TrackedWrite(SqlCeConnection c, string sql)
+    {
+        using (var tx = c.BeginTransaction())
+        using (var change = new SqlCeCommand(sql, c, tx))
+        {
+            Check(change.ExecuteNonQuery() == 1, sql);
+            tx.Commit(CommitMode.Immediate);
+        }
+    }
+
+    static void CheckAutocommit(SqlCeCommand q, bool active)
+    {
+        Ddl(q, "INSERT INTO ById(Id) VALUES(20)");
+        Ddl(q, "UPDATE ById SET Payload=10 WHERE Id=20");
+        q.CommandText = "SELECT __sysInsertTxBsn, __sysChangeTxBsn FROM ById WHERE Id=20";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read(), "Missing autocommit row.");
+            if (active) Check(r.GetInt64(0) > 0 && r.GetInt64(1) > r.GetInt64(0), "Untracked autocommit.");
+            else Check(r.IsDBNull(0) && r.IsDBNull(1), "Unexpected autocommit stamps.");
+        }
+        Ddl(q, "DELETE FROM ById WHERE Id=20");
+        q.CommandText = "SELECT COUNT(*) FROM __sysOCSDeletedRows WHERE __sysTName='ById'";
+        Check(object.Equals(q.ExecuteScalar(), active ? 2 : 0), "Autocommit delete tracking.");
+    }
+
+    static void ChangeKeys(SqlCeConnection c, SqlCeChangeTracking tracker, SqlCeCommand q)
+    {
+        foreach (var table in new[] { "ById", "ByTag" })
+        {
+            bool byId = table == "ById";
+            string alter = "ALTER TABLE " + table + " ";
+            Ddl(q, "CREATE TABLE " + table + " (Id int NOT NULL, Tag uniqueidentifier ROWGUIDCOL NOT NULL, " +
+                "Payload int, CONSTRAINT PK_Id PRIMARY KEY(Id), CONSTRAINT DF_Value DEFAULT 7 FOR Payload)");
+            tracker.EnableTracking(table, byId ? TrackingKeyType.PrimaryKey : TrackingKeyType.Guid, TrackingOptions.All);
+            TrackedWrite(c, "INSERT INTO " + table + "(Id) VALUES(1)");
+            if (byId)
+            {
+                Ddl(q, alter + "DROP CONSTRAINT PK_Id", 28605);
+                Ddl(q, alter + "ADD CONSTRAINT PK_New PRIMARY KEY(Id)", 28605);
+                Ddl(q, alter + "ADD OtherId int PRIMARY KEY", 28605);
+            }
+            else
+            {
+                Ddl(q, alter + "DROP CONSTRAINT PK_Id");
+                Ddl(q, alter + "ADD CONSTRAINT PK_New PRIMARY KEY(Id)");
+            }
+            Ddl(q, alter + "DROP COLUMN Payload", 28605);
+            Ddl(q, alter + "ALTER COLUMN Tag int", 25584);
+            using (var tx = c.BeginTransaction())
+            using (var change = new SqlCeCommand("", c, tx))
+            {
+                Ddl(change, alter + "DROP CONSTRAINT DF_Value");
+                Ddl(change, alter + "ADD CONSTRAINT DF_New DEFAULT 8 FOR Payload");
+                tx.Rollback();
+            }
+            Ddl(q, alter + "DROP CONSTRAINT DF_Value");
+            Ddl(q, alter + "ALTER COLUMN Payload bigint");
+            Ddl(q, alter + "ADD CONSTRAINT DF_New DEFAULT 9 FOR Payload");
+            TrackedWrite(c, "INSERT INTO " + table + "(Id) VALUES(2)");
+        }
+    }
+
+    static void CheckKeys(SqlCeConnection c, SqlCeCommand q)
+    {
+        using (var tracker = new SqlCeChangeTracking(c))
+        foreach (var table in new[] { "ById", "ByTag" })
+        {
+            TrackingOptions options;
+            Check(tracker.GetTrackingOptions(table, out options) && options == TrackingOptions.All, "Tracking lost.");
+            Guid tag;
+            q.CommandText = "SELECT Payload, Tag, __sysInsertTxBsn FROM " + table + " ORDER BY Id";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Read() && r.GetInt64(0) == 7 && !r.IsDBNull(1) && r.GetInt64(2) > 0, "Existing values after DDL.");
+                Check(r.Read() && r.GetInt64(0) == 9 && !r.IsDBNull(1) && r.GetInt64(2) > 0, "New default after DDL.");
+                tag = r.GetGuid(1);
+                Check(!r.Read(), "Extra tracked rows.");
+            }
+            Ddl(q, "ALTER TABLE " + table + " DROP CONSTRAINT DF_New");
+            TrackedWrite(c, "DELETE FROM " + table + " WHERE Id=2");
+            q.CommandText = "SELECT COUNT(*) FROM " + table;
+            Check(object.Equals(q.ExecuteScalar(), 1), "Delete after tracked DDL.");
+            q.CommandText = "SELECT __sysRK FROM __sysOCSDeletedRows WHERE __sysTName='" + table + "'";
+            var bytes = q.ExecuteScalar() as byte[];
+            if (bytes == null) throw new Exception("Missing tombstone after DDL.");
+            object key = tracker.UnpackTombstoneKey(table, bytes)[0];
+            Check(table == "ById" ? object.Equals(key, 2) : object.Equals(key, tag), "Wrong key after DDL.");
+        }
+    }
+
     public static void ChangeSchema(string cs)
     {
         using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
@@ -277,6 +380,8 @@ public static class TrackingTests
             using (var tracker = new SqlCeChangeTracking(c))
             using (var q = c.CreateCommand())
             {
+                ChangeKeys(c, tracker, q);
+                CheckAutocommit(q, false);
                 q.CommandText = "CREATE TABLE History (Id int PRIMARY KEY, Title nvarchar(20))";
                 q.ExecuteNonQuery();
                 tracker.EnableTracking("History", TrackingKeyType.PrimaryKey, TrackingOptions.All);
@@ -305,6 +410,8 @@ public static class TrackingTests
             c.Open();
             using (var q = c.CreateCommand())
             {
+                CheckKeys(c, q);
+                CheckAutocommit(q, true);
                 q.CommandText = "SELECT * FROM History WHERE Priority=123 ORDER BY Priority";
                 using (var r = q.ExecuteReader())
                     Check(r.FieldCount == 6 && r.Read() && r.GetInt32(2) == 123 && r.GetString(3) == "kept" &&

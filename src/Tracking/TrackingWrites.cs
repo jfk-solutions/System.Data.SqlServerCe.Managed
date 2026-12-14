@@ -115,7 +115,7 @@ public sealed partial class SqlCeConnection
     Sdf WritableCopy(Sdf current)
     {
         var result = current.CopyForWrite(settings);
-        if (!result.HasTable(Sdf.TrackingTable)) return result;
+        if ((transaction == null && !autocommitTracking) || !result.HasTable(Sdf.TrackingTable)) return result;
         result.WriteBsn = transaction?.CurrentTransactionBsn ?? ReserveBsn();
         if (result.WriteBsn == 0)
             throw new NotSupportedException("Start a new transaction after enabling tracking for the first time.");

@@ -26,8 +26,9 @@ internal sealed partial class Sdf
     internal void AlterColumn(string table, string name, Column? type, bool? nullable, string? expression,
         string? defaultName = null)
     {
-        var (old, ordinal) = ColumnForAlter(table, name);
+        var (old, ordinal) = ColumnForAlter(table, name, allowTracked: true);
         var source = old.Columns[ordinal];
+        if (source.SystemColumn && Tracking(table) != null) throw TrackedDdl(table);
         var fields = catalog.Where(r => Short(r, 15) == 4 && Same(Name(r, 0), table))
             .OrderBy(r => Short(r, 25)).ToArray();
         table = Name(fields[ordinal], 0);
@@ -56,6 +57,8 @@ internal sealed partial class Sdf
         var index = old.Indexes.FirstOrDefault(ix => ix.Parts.Any(p => p.Ordinal == ordinal));
         if (change)
         {
+            if (source.RowGuid && type.Code != CeType.UniqueIdentifier)
+                throw AlterError(25584, "The column could not be modified because one or more objects access this column.", name);
             string? dependent = index?.Name ?? ReferencingKey(table, ordinal);
             if (dependent != null)
                 throw AlterError(25119, "Cannot alter a column that is part of a key or an index.", dependent, name);
