@@ -65,11 +65,12 @@ dotnet run --project tests -c Release</code></pre></div>
 <span>Scan <b id="scan-rate"></b> rows/s</span>
 </div>
 <div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
+<p>At one million rows, SQL CE Managed took 5.00 s to insert the rows and 249 ms to scan them. Both SQLite providers inserted faster. A single managed update took 691 ms including commit, which writes the entire file.</p>
 <details><summary>Test setup and timing</summary>
-<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/c36df21">c36df21</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>Measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/beed354">beed354</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
 <p>Each provider warmed up on 5,000 rows before three timed runs on fresh files at each size. Insert time includes preparation, one transaction and closing the connection. Scans verify every key and value. Rates divide the selected row count by the median time. Each chart has its own scale. The processes use different runtimes and storage engines. These timings apply to this machine and workload.</p>
 </details>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/c36df21/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=c36df21" download>All 432 measurements ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/beed354/benchmarks#four-provider-sql-comparison">Reproduce the benchmark ↗</a><a id="measurements" href="providers-x86.csv?v=beed354" download>All 432 measurements ↓ CSV</a></div>
 <details class="legacy"><summary>More SQL CE tests · ARM64 managed vs. x86 Microsoft</summary>
 <p>Median time per workload on Windows ARM64. Shorter bars are faster. Each pair uses its own scale.</p>
 <div class="charts">

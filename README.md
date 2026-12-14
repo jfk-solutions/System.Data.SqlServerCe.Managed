@@ -413,6 +413,19 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [individual measurements](docs/providers-x86.csv) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `beed354`. Each provider ran three times after warm-up.
+
+| Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
+| --- | ---: | ---: | ---: | ---: |
+| Insert in one transaction and close | 4,999 ms | 22,614 ms | 1,454 ms | 1,282 ms |
+| Scan and verify all rows | 249 ms | 698 ms | 518 ms | 435 ms |
+| Open | 174 ms | 11.4 ms | 1.25 ms | 1.11 ms |
+| 100 primary key queries | 34.8 ms | 7.48 ms | 4.41 ms | 6.89 ms |
+| Update one row and commit | 691 ms | 1.96 ms | 2.74 ms | 2.36 ms |
+| Delete one row and commit | 757 ms | 1.36 ms | 2.11 ms | 1.64 ms |
+
+Compared with the [earlier run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/ea7cb63/docs/providers-x86.csv) on the same host, managed inserts improved from 10.67 s to 5.00 s. Scans slowed from 163 to 249 ms and single-row commits from 75–79 to 691–757 ms. Large snapshots now use [temporary storage](docs/storage.md#snapshot-cache) above the cache budget. Each commit still checks and publishes the full file. These measurements span multiple changes and do not isolate their individual costs.
+
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 
 DELETE can use a unique key lookup to release a row and maintain its indexes without moving neighboring records. Removing a page or changing an index separator can require a full rewrite. Released slots may retain deleted bytes. Commit still publishes the complete file.
