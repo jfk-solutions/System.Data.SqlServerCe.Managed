@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -9,7 +11,28 @@ internal sealed partial class Sdf
     // Count row heads without copying payloads or indexing every slot.
     readonly record struct PageStart(int Ordinal, bool Dense);
 
-    Dictionary<int, PageStart> PageOrdinals(int owner, int? through = null)
+    static int CountHeads(ReadOnlySpan<byte> page, int count)
+    {
+        int heads = 0;
+        if (Vector.IsHardwareAccelerated && BitConverter.IsLittleEndian && count >= Vector<uint>.Count)
+        {
+            var slots = MemoryMarshal.Cast<byte, uint>(page[(Size - count * 4)..]);
+            var totals = Vector<uint>.Zero;
+            while (count >= Vector<uint>.Count)
+            {
+                var flags = new Vector<uint>(slots) >>> 24;
+                totals -= Vector.Equals(flags, new Vector<uint>(2));
+                slots = slots[Vector<uint>.Count..];
+                count -= Vector<uint>.Count;
+            }
+            heads = (int)Vector.Sum(totals);
+        }
+        for (int i = 0; i < count; i++)
+            if (page[Size - 1 - 4 * i] == 2) heads++;
+        return heads;
+    }
+
+    Dictionary<int, PageStart> PageOrdinals(int owner)
     {
         var starts = new Dictionary<int, PageStart>();
         int ordinal = 0;
@@ -18,11 +41,9 @@ internal sealed partial class Sdf
             var page = memory.Span;
             int first = ordinal;
             int count = SlotCount(page);
-            for (int i = 0; i < count; i++)
-                if (page[Size - 1 - 4 * i] == 2) ordinal++;
+            ordinal += CountHeads(page, count);
             int id = Int(page, 4) & Mask;
             starts.Add(id, new(first, ordinal - first == count));
-            if (id == through) break;
         }
         return starts;
     }

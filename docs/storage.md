@@ -89,6 +89,8 @@ For eligible inserts, indexed updates and deletes the writer preserves the previ
 
 For a staged replacement of at least 4 MiB on multicore Windows machines, the provider holds both files open against writers while comparing their bytes concurrently. It checks permissions and links before replacement and checks the published file again after reopening. Each retry repeats the comparisons. On systems with advisory sharing the target comparison stays last. The [commit measurements](../benchmarks/README.md#immediate-commit-costs) include all of these checks.
 
+A primary-key delete needs the row position in heap order for existing cursor bookmarks. When loading an immutable heap page view, the provider counts slot flags equal to 2. Only those slots begin rows. The count fits alongside the 20-bit page address in the in-memory directory. A detached page no longer uses this count. The provider reads its current slots, and on the target page counts only slots before the deleted record. No counts are added to the SDF.
+
 Several indexed updates or deletes in one explicit transaction can share the same committed page directory. Each statement starts from the original directory plus the encoded pages saved by earlier statements. Writes detach borrowed buffers, so rolling back to a savepoint restores its own version. Changes to allocation maps or the catalog use the full loader. A single commit can still require a staged replacement when the file has too few inactive pages for the changed rows, indexes and maps.
 
 ## Exclusive shadow commits

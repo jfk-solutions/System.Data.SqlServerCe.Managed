@@ -12,6 +12,12 @@ if (args is ["--schema", var schemaFile])
     return;
 }
 
+if (args is ["--bookmarks"])
+{
+    SharedFileTests.Run();
+    return;
+}
+
 if (args is ["--readers"])
 {
     ReaderStateTests.Run();

@@ -149,7 +149,10 @@ internal sealed partial class Sdf
                     physicalPages.Add(id, physical);
                     int kind = Int(page, 4) >> 20;
                     int owner = kind == 4 ? Int(page, 16) & Mask : -kind;
-                    pages.AddView(id, image, cipher, physical, owner);
+                    int count = Int(page, 20) & 4095;
+                    // Defer malformed slot errors to the record reader as before.
+                    int heads = kind == 4 && count <= (Size - 24) / 4 ? CountHeads(page, count) : -1;
+                    pages.AddView(id, image, cipher, physical, owner, heads);
                 }
                 else Load(id, physical);
             }

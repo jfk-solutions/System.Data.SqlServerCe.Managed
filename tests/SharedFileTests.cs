@@ -83,8 +83,96 @@ static class SharedFileTests
         Check(!check.Read(), "Unexpected row after merged deletions.");
     }
 
+    delegate int HeadCounter(ReadOnlySpan<byte> page, int count);
+
+    static void CheckHeadCounts()
+    {
+        var count = typeof(SqlCeConnection).Assembly.GetType("System.Data.SqlServerCe.Sdf", true)!
+            .GetMethod("CountHeads", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .CreateDelegate<HeadCounter>();
+        var random = new Random(847);
+        var page = new byte[4096];
+        random.NextBytes(page);
+        int expected = 0;
+        for (int slots = 0; slots <= (4096 - 24) / 4; slots++)
+        {
+            if (slots != 0)
+            {
+                byte flag = (byte)random.Next(5);
+                page[4096 - 4 * slots + 3] = flag;
+                if (flag == 2) expected++;
+            }
+            Check(count(page, slots) == expected, $"Wrong row head count for {slots} slots.");
+        }
+    }
+
+    static void CheckIndexedBookmarks(string mode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + mode;
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using (var seed = new SqlCeConnection(cs))
+            {
+                seed.Open();
+                using var tx = seed.BeginTransaction();
+                using var q = new SqlCeCommand("CREATE TABLE Marks (Id int PRIMARY KEY, V int, Pad nvarchar(3000))", seed, tx);
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Marks VALUES (@id,0,@pad)";
+                var id = q.Parameters.AddWithValue("@id", 1);
+                var pad = q.Parameters.Add("@pad", System.Data.SqlDbType.NVarChar, 3000);
+                for (int i = 1; i <= 600; i++)
+                {
+                    id.Value = i;
+                    pad.Value = new string('x', i == 150 ? 2600 : 13);
+                    q.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+                using var gap = new SqlCeCommand("DELETE FROM Marks WHERE Id=31", seed);
+                Check(gap.ExecuteNonQuery() == 1, "Missing initial gap.");
+            }
+
+            // Reopen with a gap and a continuation slot before the target.
+            using var reader = new SqlCeConnection(cs);
+            using var writer = new SqlCeConnection(cs);
+            reader.Open();
+            writer.Open();
+            using var query = new SqlCeCommand("SELECT Id,V FROM Marks WHERE Id=499", reader);
+            using var survivor = query.ExecuteResultSet(ResultSetOptions.Updatable);
+            Check(survivor.Read() && survivor.GetInt32(0) == 499, "Missing indexed survivor.");
+            using (var tx = writer.BeginTransaction())
+            {
+                using var q = new SqlCeCommand("", writer, tx);
+                void Delete(int key)
+                {
+                    q.CommandText = $"DELETE FROM Marks WHERE Id={key}";
+                    Check(q.ExecuteNonQuery() == 1, "Missing indexed delete.");
+                }
+                Delete(35);
+                q.CommandText = "SAVEPOINT keep";
+                q.ExecuteNonQuery();
+                Delete(499);
+                q.CommandText = "ROLLBACK TO keep";
+                q.ExecuteNonQuery();
+                Delete(498);
+                Delete(500);
+                tx.Commit(CommitMode.Immediate);
+            }
+            survivor.SetInt32(1, 42);
+            survivor.Update();
+            using var verify = new SqlCeCommand("SELECT V FROM Marks WHERE Id=499", writer);
+            Check(verify.ExecuteScalar() is 42, "Wrong survivor after indexed deletes.");
+        }
+        finally { File.Delete(path); }
+    }
+
     internal static void Run()
     {
+        CheckHeadCounts();
+        CheckIndexedBookmarks("");
+        CheckIndexedBookmarks(";Password=SharedFixture");
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string cs = $"Data Source={path};Password=SharedFixture";
         string readOnly = cs + ";Mode=Read Only;Temp File Directory=" + Path.GetTempPath();

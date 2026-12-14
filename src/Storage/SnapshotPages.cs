@@ -22,8 +22,12 @@ internal sealed partial class Sdf
             }
         }
 
-        readonly record struct Buffer(object Source, int Physical = 0, int Owner = 0)
+        readonly record struct Buffer(object Source, int Address = 0, int Owner = 0)
         {
+            // Physical addresses occupy 20 bits. Immutable heap views keep
+            // the number of row heads plus one in the remaining bits.
+            internal int Physical => Address & Mask;
+            internal int Heads => (Address >>> 20) - 1;
             internal ReadOnlyMemory<byte> Memory => Source is View view ? view.Read(Physical) : (byte[])Source;
             internal bool IsView => Source is View;
         }
@@ -64,8 +68,8 @@ internal sealed partial class Sdf
         internal IEnumerable<byte[]> Values => Keys.Select(id => this[id]);
 
         internal void Add(int id, byte[] page) => buffers.Add(id, new(page));
-        internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner) =>
-            buffers.Add(id, new(view ??= new View(image, cipher), physical, owner));
+        internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner, int heads) =>
+            buffers.Add(id, new(view ??= new View(image, cipher), physical | ((heads + 1) << 20), owner));
 
         // New long-value pages are immutable once their descriptor is built.
         // Keep only their addresses, including during an uncommitted batch.
@@ -115,6 +119,36 @@ internal sealed partial class Sdf
             return copy;
         }
 
+        internal int PointOrdinal(int owner, int pointer)
+        {
+            int target = pointer >>> 12, index = pointer & 4095, ordinal = 0;
+            foreach (int id in buffers.Keys)
+            {
+                var buffer = buffers[id];
+                if (buffer.IsView)
+                {
+                    if (buffer.Owner != owner) continue;
+                    if (id != target && buffer.Heads >= 0)
+                    {
+                        ordinal += buffer.Heads;
+                        continue;
+                    }
+                }
+                // Modified pages lose their view when detached. Count their
+                // current slots, including any gaps left by earlier deletes.
+                var page = buffer.Memory.Span;
+                if (Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner) continue;
+                int count = SlotCount(page);
+                if (id == target)
+                {
+                    if (index >= count) break;
+                    return ordinal + CountHeads(page, index);
+                }
+                ordinal += CountHeads(page, count);
+            }
+            throw new InvalidDataException("Index points outside the table.");
+        }
+
         internal IEnumerable<ReadOnlyMemory<byte>> ReadLeaves(int owner)
         {
             foreach (var buffer in buffers.Values)
@@ -135,7 +169,7 @@ internal sealed partial class Sdf
         {
             if (source.Writable || writable || !source.buffers.TryGetValue(id, out var page) || !page.IsView)
                 return false;
-            AddView(id, image, cipher, physical, page.Owner);
+            AddView(id, image, cipher, physical, page.Owner, page.Heads);
             return true;
         }
 

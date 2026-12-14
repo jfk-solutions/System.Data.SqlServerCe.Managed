@@ -312,9 +312,8 @@ internal sealed partial class Sdf
             if (!seen.Add(entry.Pointer)) throw new InvalidDataException("Duplicate index pointer.");
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, cursor.SingleLookup));
             var values = heap.Decode(record);
-            if (bookmarks && cursor.SingleLookup)
-                starts = PageOrdinals(owner, entry.Pointer >>> 12);
-            int index = starts == null ? -1 : RecordOrdinal(starts, entry.Pointer);
+            int index = !bookmarks ? -1 : cursor.SingleLookup
+                ? pages.PointOrdinal(owner, entry.Pointer) : RecordOrdinal(starts!, entry.Pointer);
             yield return (index, values, entry.Key, record, entry.Pointer);
         }
     }
