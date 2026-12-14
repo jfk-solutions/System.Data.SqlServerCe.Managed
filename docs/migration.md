@@ -1,6 +1,18 @@
 # Migrating a SQL CE 4 client
 
-This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.4 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
+This guide covers the experimental System.Data.SqlServerCe.Managed 0.1.0-preview.5 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
+
+## Write timing in preview 5
+
+The default Flush Interval of 10 seconds now applies when omitted. The writer schedules publication in three-second increments. A file copy made while a connection is open may contain an earlier commit. Close all sessions before copying and handle exceptions from close. For a write that must reach the file before returning, use a transaction and call `Commit(CommitMode.Immediate)`. Committing an empty transaction does not flush earlier work.
+
+To retain preview 4 synchronous publication for existing code, set this process-wide switch before the first connection opens.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SynchronousWrites", true);
+```
+
+The optional BatchResultSetInserts mode still publishes its private batch synchronously when the cursor flushes.
 
 ## Build a local package
 
@@ -10,12 +22,12 @@ From the repository root, run the following command with a .NET 8 or newer SDK.
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.0.1.0-preview.4.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=0.1.0-preview.5` and update the consumer's version accordingly.
+The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.0.1.0-preview.5.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=0.1.0-preview.6` and update the consumer's version accordingly.
 
 To verify the exact package before installing it, run the isolated client from PowerShell 7 with .NET 8 and 10 available.
 
 ```powershell
-./tests/VerifyPackage.ps1 -PackagePath ./src/bin/Release/System.Data.SqlServerCe.Managed.0.1.0-preview.4.nupkg
+./tests/VerifyPackage.ps1 -PackagePath ./src/bin/Release/System.Data.SqlServerCe.Managed.0.1.0-preview.5.nupkg
 ```
 
 ## Replace the dependency
@@ -26,7 +38,7 @@ To verify the exact package before installing it, run the isolated client from P
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.4]" />
+  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.5]" />
 </ItemGroup>
 ```
 

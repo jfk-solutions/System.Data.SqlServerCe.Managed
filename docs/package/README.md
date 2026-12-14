@@ -19,4 +19,6 @@ command.ExecuteNonQuery();
 
 The example requires a new file path. For an existing supported CE 4 file, skip CreateDatabase. Compatibility is partial, including SQL grammar, collations, encryption modes, schema changes and concurrency. CE 4 change tracking supports primary keys and ROWGUIDCOL keys. For older public tracking, call SqlCeChangeTracking.UpgradePublicTracking after upgrading the database file. Replication and Remote Data Access server communication are unavailable. Local Remote Data Access configuration and validation are supported. Strong-name enforcement can prevent existing binaries from loading this assembly.
 
+Writes are deferred by default in preview 5. Connections in the same process see committed changes immediately. Close all connections before copying an SDF. For a durable write before close use a writing transaction and call `Commit(CommitMode.Immediate)`. A crash can lose changes awaiting publication. Applications requiring the previous synchronous behavior can call `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SynchronousWrites", true)` before opening the first connection.
+
 See the [migration guide](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md) and [compatibility roadmap](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/roadmap.md).

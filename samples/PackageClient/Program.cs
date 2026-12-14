@@ -46,6 +46,25 @@ try
         tx.Commit(CommitMode.Immediate);
     }
 
+    using (var writer = new SqlCeConnection(options.ConnectionString))
+    using (var peer = new SqlCeConnection(options.ConnectionString))
+    {
+        writer.Open();
+        peer.Open();
+        using var edit = new SqlCeCommand("UPDATE Archive SET Caption='Changed' WHERE Id=2", writer);
+        if (edit.ExecuteNonQuery() != 1) throw new Exception("Deferred update failed.");
+        using var read = new SqlCeCommand("SELECT Caption FROM Archive WHERE Id=2", peer);
+        if (read.ExecuteScalar() is not "Changed") throw new Exception("Peer missed an autocommit update.");
+    }
+    using (var reader = new SqlCeConnection(options.ConnectionString))
+    {
+        reader.Open();
+        using var read = new SqlCeCommand("SELECT Caption FROM Archive WHERE Id=2", reader);
+        if (read.ExecuteScalar() is not "Changed") throw new Exception("Last close lost an update.");
+        using var restore = new SqlCeCommand("UPDATE Archive SET Caption=UPPER('Updated café') WHERE Id=2", reader);
+        restore.ExecuteNonQuery();
+    }
+
     if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Verification failed.");
     if (!SqlCeChangeTracking.UpgradePublicTracking(options.ConnectionString))
         throw new Exception("Tracking compatibility check failed.");

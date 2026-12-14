@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-## Unreleased
+## 0.1.0-preview.5
 
 A shared test runs on CE 4 and the managed provider with both the default and an explicit Flush Interval. It checks bounds, visibility across two connections, rollback, an empty immediate transaction, a writing immediate commit, final close and a timed flush. The timer test opens the file with a one-second interval and writes through a second connection requesting 60 seconds. It closes the first connection and checks that the original schedule remains in effect. Windows tests compare file fingerprints while the database is open. A managed Windows test blocks replacement at final close and verifies recovery on retry. Another test blocks a background write, observes FlushFailure, commits a new value through a peer and checks the automatically retried image on disk. A process termination test confirms that a deferred commit can be visible in memory and still be lost before publication. The managed SynchronousWrites switch provides the previous per-commit publication behavior.
 
@@ -82,7 +82,7 @@ An unchanged Framework-compiled client exercises overlapping local transactions 
 
 Preview 2 added primary-key and GUID tracking and matched 662 entries. Preview 1 covered 626 entries. The counts measure public signatures, not behavioral equivalence.
 
-## Preview 4 verification
+## Preview 5 verification
 
 The reference provider is Microsoft SQL Server Compact 4.0.8876.1. The package supplies `lib/net8.0/System.Data.SqlServerCe.dll`. Assembly identity: System.Data.SqlServerCe, Version=4.0.0.0, Culture=neutral, PublicKeyToken=null.
 
