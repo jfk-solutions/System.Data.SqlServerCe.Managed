@@ -85,6 +85,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 - [x] Compare multi-column GROUP BY, HAVING, TOP, aggregate aliases and grouped IN queries with CE 4. Check SUM and AVG promotion, scale, NULLs and integer overflow.
 - [x] Compare TOP parameters and OFFSET/FETCH with ordered groups, DISTINCT, IN subqueries, writable result sets and invalid row counts.
 - [x] Compare scalar projections with and without FROM, text functions, nullable filters in UPDATE and DELETE, sorting and mixed writable cursors.
+- [x] Seek indexed SQL updates, preserve unchanged keys and slot numbers on dense pages, and verify encrypted and plain output with CE 4.
 - [x] Append consecutive autocommit rows to packed heap and index pages when space and key order allow. Compare encrypted and plain output with full repacks and check allocations.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.
 - [x] Check exact binary and varbinary conversion bytes at widths 1 through 24 on both providers and decode independently supplied bytes.

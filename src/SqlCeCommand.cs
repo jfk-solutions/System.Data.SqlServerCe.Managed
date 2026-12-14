@@ -472,7 +472,7 @@ internal sealed partial class Statement
         bool batch = verb == "INSERT" && !copy && command.EffectiveTransaction != null;
         var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, true);
         var heap = batch || copy ? db.InsertTable(tableName) :
-            verb == "INSERT" ? connection.AutoInsertTable(db, tableName) : db.Table(tableName, true);
+            verb == "INSERT" ? connection.AutoInsertTable(db, tableName) : db.Table(tableName, true, pointUpdate: verb == "UPDATE");
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -546,8 +546,10 @@ internal sealed partial class Statement
             } while (Take(","));
         }
         Func<object[], bool> matches = _ => true;
+        IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, Fields(tableName, heap.Columns));
+            matches = Predicate(db, Fields(tableName, heap.Columns), lookup: heap.IndexOwner == null ? null :
+                (ordinal, value) => lookup = db.UniqueLookup(heap, ordinal, value));
         Take(";");
         if (position != tokens.Count) throw Syntax();
 
@@ -571,22 +573,30 @@ internal sealed partial class Statement
         }
         else
         {
+            byte[] Update(object[] original)
+            {
+                // All assignments, including swaps, see the original row.
+                var row = (object[])original.Clone();
+                foreach (var (index, evaluate) in assignments!) row[index] = evaluate(original);
+                db.Stamp(heap, row, false);
+                return heap.Encode(row);
+            }
+            if (lookup != null)
+            {
+                var hit = db.ScanIndex(heap, lookup, false).SingleOrDefault();
+                if (hit.Values == null || !matches(hit.Values)) return (new DataTable(), 0);
+                db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, Update(hit.Values));
+                connection.Apply(db);
+                return (new DataTable(), 1);
+            }
+            if (heap.IndexOwner != null) heap = db.Table(tableName, true);
             var removed = new HashSet<int>();
             for (int i = heap.Rows.Count - 1; i >= 0; i--)
             {
                 var row = heap.Decode(heap.Rows[i]);
                 if (!matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
-                else
-                {
-                    // Every right-hand side sees the same original values, including swaps.
-                    var original = row;
-                    if (assignments!.Count > 1) row = (object[])original.Clone();
-                    foreach (var (index, evaluate) in assignments)
-                        row[index] = evaluate(original);
-                    db.Stamp(heap, row, false);
-                    heap.Rows[i] = heap.Encode(row);
-                }
+                else heap.Rows[i] = Update(row);
                 affected++;
             }
             db.DeleteRows(heap, removed);

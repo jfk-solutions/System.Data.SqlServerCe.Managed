@@ -297,6 +297,8 @@ This process-wide switch defaults to false. With batching enabled, consecutive i
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For related writes, use an explicit transaction to publish the changes together.
 
+UPDATE can use the same unique key lookup. If all indexed values retain their encoded keys and the replacement fits on the original packed page, the provider updates that page in its private image. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
+
 Consecutive autocommit inserts can avoid rebuilding the entire table if the row fits on the last page and each index key sorts after its predecessor. The database file is still replaced on every successful autocommit insert. Explicit transactions remain preferable for bulk loads.
 
 ## Maintain a CE 4 database

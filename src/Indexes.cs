@@ -203,7 +203,7 @@ internal sealed partial class Sdf
         return new IndexCursor(name, ReadParts(row, heap.Columns), heap.Columns, range);
     }
 
-    internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record)> ScanIndex(Heap heap, IndexCursor cursor, bool bookmarks)
+    internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record, int Pointer)> ScanIndex(Heap heap, IndexCursor cursor, bool bookmarks)
     {
         if (heap.IndexOwner is not int owner)
         {
@@ -212,7 +212,7 @@ internal sealed partial class Sdf
                 .Select(r => (r.Index, r.Values, Key: cursor.Key(r.Values)))
                 .Where(r => cursor.RangePosition(r.Key) == 0)
                 .OrderBy(r => r.Key, Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)));
-            foreach (var item in pending) yield return (item.Index, item.Values, item.Key, heap.Rows[item.Index]);
+            foreach (var item in pending) yield return (item.Index, item.Values, item.Key, heap.Rows[item.Index], 0);
             yield break;
         }
 
@@ -229,7 +229,7 @@ internal sealed partial class Sdf
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer));
             var values = heap.Decode(record);
             int index = starts == null ? -1 : RecordOrdinal(starts, entry.Pointer);
-            yield return (index, values, entry.Key, record);
+            yield return (index, values, entry.Key, record, entry.Pointer);
         }
     }
 

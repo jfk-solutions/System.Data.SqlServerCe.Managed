@@ -8,12 +8,14 @@ internal sealed partial class Sdf
     // table. Reopening, refreshing or publishing a different write drops it.
     internal string? PackedTable { get; private set; }
 
+    bool CanWriteLocally(string name, Column[] columns) =>
+        !columns.Any(c => c.Long) && !HasTable(TrackingTable) &&
+        !catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
+            (Same(Name(r, 0), name) || Same(Name(r, 7), name)));
+
     internal void RememberInsert(Heap heap)
     {
-        if (heap.LongValues != null || HasTable(TrackingTable)) return;
-        if (catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
-            (Same(Name(r, 0), heap.Name!) || Same(Name(r, 7), heap.Name!)))) return;
-        PackedTable = heap.Name;
+        if (CanWriteLocally(heap.Name!, heap.Columns)) PackedTable = heap.Name;
     }
 
     internal int SaveInsert(Heap heap, byte[] row)

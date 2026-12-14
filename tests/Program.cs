@@ -24,6 +24,13 @@ if (args is not ["--after-native", _])
     PublicationTests.Run();
     IndexAllocationTests.Run();
     AppendRowTests.Run();
+    foreach (bool encrypted in new[] { false, true })
+    {
+        string updatePath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") :
+            args[0] + (encrypted ? ".updates-encrypted.sdf" : ".updates.sdf");
+        try { PointWriteTests.Run(updatePath, encrypted); }
+        finally { if (args.Length == 0) File.Delete(updatePath); }
+    }
 }
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
@@ -49,6 +56,8 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    IndexedUpdateTests.Check(nativePath + ".updates.sdf", false, true);
+    IndexedUpdateTests.Check(nativePath + ".updates-encrypted.sdf", true, true);
     LongKeyTests.Check(nativePath + ".long-native.sdf");
     DeepIndexTests.Collapse(nativePath + ".deep.sdf");
     DeepIndexTests.Change(nativePath + ".deep-native.sdf");

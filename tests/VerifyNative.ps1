@@ -13,6 +13,11 @@ Write-Output 'Native transaction completion and cursor lifetime passed.'
 Add-Type -Path "$PSScriptRoot/NullRangeTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [NullRangeTests]::Run("$Database.nullrange.sdf")
+Add-Type -Path "$PSScriptRoot/IndexedUpdateTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[IndexedUpdateTests]::Change("$Database.updates.sdf", $false)
+[IndexedUpdateTests]::Change("$Database.updates-encrypted.sdf", $true)
+Write-Output 'Native verification, ordered scan and write after indexed updates passed.'
 Add-Type -Path "$PSScriptRoot/LongKeyTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [LongKeyTests]::Check("$Database.long.sdf")
