@@ -72,28 +72,37 @@ internal sealed partial class Sdf
             }
 
             var leaf = page;
-            var entries = IndexEntries(leaf).ToList();
-            if (entries.Count == 0 || Int(leaf, 20) >>> 12 != 0) return false;
+            int entryCount = Int(leaf, 24) & 4095;
+            if (entryCount == 0 || Int(leaf, 20) >>> 12 != 0) return false;
+            // Keep a decoded list only when later rows will search it again.
+            var entries = rows.Length > 1 ? IndexEntries(leaf).ToList() : null;
             var planned = (byte[])leaf.Clone();
             int newKeys = 0;
             for (int i = 0; i < rows.Length; i++)
             {
                 var key = IndexBytes(index, heap.Columns, heap.Decode(rows[i]));
                 int pointer = id << 12 | (slots + i);
-                int at = entries.Count;
-                while (at > 0)
+                int at;
+                bool duplicate;
+                if (entries == null)
+                    (at, duplicate) = FindInsertion(leaf, entryCount, pointer, key);
+                else
                 {
-                    var previous = entries[at - 1];
-                    int order = previous.Key.AsSpan().SequenceCompareTo(key);
-                    if (order < 0 || order == 0 && (uint)previous.Pointer < (uint)pointer) break;
-                    at--;
+                    at = entries.Count;
+                    while (at > 0)
+                    {
+                        var previous = entries[at - 1];
+                        int order = previous.Key.AsSpan().SequenceCompareTo(key);
+                        if (order < 0 || order == 0 && (uint)previous.Pointer < (uint)pointer) break;
+                        at--;
+                    }
+                    duplicate = at > 0 && entries[at - 1].Key.AsSpan().SequenceEqual(key) ||
+                        at < entries.Count && entries[at].Key.AsSpan().SequenceEqual(key);
                 }
                 if (at == 0 && depth != 0) return false;
-                bool duplicate = at > 0 && entries[at - 1].Key.AsSpan().SequenceEqual(key) ||
-                    at < entries.Count && entries[at].Key.AsSpan().SequenceEqual(key);
                 if (duplicate && index.Unique) throw SqlCeException.Duplicate(index.Table, index.Name);
-                if (!TryInsertIndexSlot(planned, at, entries.Count, pointer, key)) return false;
-                entries.Insert(at, (pointer, key));
+                if (!TryInsertIndexSlot(planned, at, entryCount + i, pointer, key)) return false;
+                entries?.Insert(at, (pointer, key));
                 if (!duplicate && !index.Unique) newKeys++;
             }
             distinct += newKeys;
@@ -127,6 +136,29 @@ internal sealed partial class Sdf
         foreach (var apply in updates) apply();
         Store(root);
         return true;
+    }
+
+    static (int Position, bool Duplicate) FindInsertion(byte[] leaf, int count, int pointer, ReadOnlySpan<byte> key)
+    {
+        if (count > 677) throw new InvalidDataException("Invalid index count.");
+        // Retain the previous prefix in the same buffer. Check every slot,
+        // including successors that do not participate in the comparison.
+        Span<byte> current = stackalloc byte[Size];
+        int length = 0, at = count;
+        bool duplicate = false;
+        for (int i = 0; i < count; i++)
+        {
+            var (candidate, start, end, prefix) = IndexSlot(leaf, i, count, false);
+            if (prefix > length || prefix + end - start > Size)
+                throw new InvalidDataException("Invalid index prefix.");
+            length = prefix + end - start;
+            if (at != count) continue;
+            leaf.AsSpan(start, end - start).CopyTo(current[prefix..]);
+            int order = current[..length].SequenceCompareTo(key);
+            if (order == 0) duplicate = true;
+            if (order > 0 || order == 0 && (uint)candidate >= (uint)pointer) at = i;
+        }
+        return (at, duplicate);
     }
 
     static bool TryInsertIndexSlot(byte[] leaf, int at, int count, int pointer, byte[] key)

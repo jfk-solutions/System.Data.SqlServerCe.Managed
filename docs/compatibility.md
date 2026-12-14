@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+On little-endian runtimes with hardware acceleration, checksums for page payloads and index keys from 128 through 4,096 bytes use vector arithmetic. Remaining bytes and other input sizes use the scalar calculation. The managed test compares random and all-ones inputs at each length from 0 through 4,098 with an independent weighted sum. Run `dotnet run -c Release --project tests -- --checksum` for this check alone.
+
 Plain and encrypted autocommit tests append 16 rows to a 2 MiB file with unused extents. A second connection checks the row count after every insert. After the first insert each call must allocate less than the file size on the calling thread. The test closes both connections and verifies every key after reopening. The bulk benchmark separately compares 2,000 inserts from identical starting files with final close included.
 
 ## 0.1.0-preview.5
