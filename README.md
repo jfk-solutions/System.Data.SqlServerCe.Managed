@@ -463,18 +463,15 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.
 
-In the [14 December 2026 full run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49296157130), the managed provider passed **10,476 of the 10,919 cases that passed on Microsoft SQL CE** (95.9%). The suite also includes provider-independent tests. This percentage measures test outcomes. SQL feature coverage is documented separately.
+In the [14 December 2026 full comparison](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/49310598552) at `9be950c`, the managed provider passed **all 10,919 cases that passed on Microsoft SQL CE 4**. The [fixture breakdown](docs/linq2db-9be950c.csv) shows matching outcomes for every test group. The workflow was marked failed because the test host returned a failure status for six shared failures. The comparison script now reports its own exit status after checking both reports.
 
 | Microsoft SQL CE 4 | Managed | Cases |
 | --- | --- | ---: |
-| Passed | Passed | 10,476 |
-| Passed | Failed | 443 |
-| Skipped | Failed | 24 |
-| Skipped | Skipped | 105 |
+| Passed | Passed | 10,919 |
+| Skipped | Skipped | 129 |
 | Failed | Failed | 6 |
 
-The [fixture breakdown](docs/linq2db-6aee398.csv) shows the largest gaps in bulk copy, joins and set operations. Both TRX reports contain 11,054 results for 11,053 discovered cases. The extra result is the explicitly marked mapper benchmark, recorded as skipped. The comparison now checks this entry separately from the discovery count. The table includes every reported outcome. In the separate 335-case regression run, both providers passed 329 cases and skipped six.
-
+Both reports include 11,053 discovered cases plus one explicit mapper benchmark marked skipped. The six shared failures belong to `SelectQueryOptimizationTests`. The suite includes provider-independent tests. Matching outcomes do not establish full SQL or SDF compatibility. The [earlier comparison](docs/linq2db-6aee398.csv) recorded 467 differences.
 
 For a local comparison, use PowerShell 7 on Windows with Git, the .NET 11 SDK, an x64 .NET 10 host and the Microsoft 4.0.8876.1 provider with its native dependencies.
 

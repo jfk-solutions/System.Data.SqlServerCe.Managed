@@ -178,3 +178,6 @@ if ($differences.Count) {
 if ($PSCmdlet.ParameterSetName -eq 'Run' -and ($expected.Microsoft -ne $count -or $expected.Managed -ne $count)) {
     throw "Unexpected number of tests in $Suite. Review the discovery logs and comparison.csv."
 }
+# A completed host may return 2 for failures shared by both providers.
+# Report the comparison result after all completeness and parity checks.
+exit 0
