@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+A [shared ordering test](../tests/HyphenOrderTests.cs) checks 500 rows in locale 1033 with leading, repeated and embedded hyphens, duplicates, spaces, dots and digits. It checks both directions with and without an ID tie-breaker before index creation and after reopening with a composite index. CE 4.0.8876.1 and the managed provider returned all rows in the expected order for this dataset. Other inputs and the hotfix build remain unverified.
+
 Deferred writes now use the requested interval without rounding up to the next three-second boundary. A worker test terminates the writer after observing a timer-driven replacement and verifies the encrypted file and all committed rows on reopen. See [publication tests](../tests/PublicationTests.cs).
 
 Before the last connection closes, six immediate update and delete images match Microsoft SQL CE 4 byte for byte across all three encryption settings. [Interrupted header tests](storage.md#interrupted-headers) cover both commit and close. The experimental exclusive writer reads back the new pages before switching roots and checks the header after publication.

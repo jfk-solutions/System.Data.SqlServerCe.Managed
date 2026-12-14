@@ -120,6 +120,10 @@ Add-Type -Path "$PSScriptRoot/CommandPreparationTests.cs" -ReferencedAssemblies 
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [CommandPreparationTests]::Run("$Database.cmd.sdf")
 Write-Output 'Native command preparation, rebinding and disposal passed.'
+Add-Type -Path "$PSScriptRoot/HyphenOrderTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[HyphenOrderTests]::Run()
+Write-Output 'Native hyphen ordering and result counts passed.'
 Add-Type -Path "$PSScriptRoot/FlushIntervalTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [FlushIntervalTests]::Run("$PSScriptRoot/Fixtures/Items.sdf")

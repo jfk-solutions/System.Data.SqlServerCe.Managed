@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--hyphens"])
+{
+    HyphenOrderTests.Run();
+    return;
+}
+
 if (args is ["--publication"])
 {
     PublicationTests.Run();
@@ -64,6 +70,7 @@ if (args is not ["--after-native", _])
         if (args.Length == 0) RowVersionTests.Change(versions);
     }
     finally { if (args.Length == 0) File.Delete(versions); }
+    HyphenOrderTests.Run();
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
     ShadowCommitTests.Run(args.Length == 0 ? null : args[0]);
