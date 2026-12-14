@@ -33,20 +33,21 @@ function render(size) {
     button.setAttribute('aria-pressed', Number(button.value) === size);
   const charts = [];
   for (const [work, [name, description]] of Object.entries(workloads)) {
-    const medians = Object.keys(providers).map(key => {
+    const series = Object.entries(providers).map(([key, label]) => {
       const runs = samples.get([key, size, work].join());
-      if (runs?.length !== 3) throw Error('Missing samples');
-      return runs.sort((a, b) => a - b)[1];
+      if (runs?.length !== 3 || !runs.every(ms => Number.isFinite(ms) && ms > 0))
+        throw Error('Invalid benchmark data');
+      runs.sort((a, b) => a - b);
+      return { label, runs, value: runs[1] };
     });
     const chart = document.createElement('article');
     chart.append(element('h3', name), element('p', description));
-    const scale = Math.max(...medians);
-    const seconds = scale >= 1000;
-    Object.values(providers).forEach((label, index) => {
-      const value = medians[index];
+    const scale = Math.max(...series.map(entry => entry.value));
+    const format = ms => scale >= 1000 ? (ms / 1000).toFixed(3) + ' s' : ms.toFixed(2) + ' ms';
+    series.forEach(({ label, runs, value }) => {
       const row = element('div', label);
-      const time = seconds ? (value / 1000).toFixed(3) + ' s' : value.toFixed(2) + ' ms';
-      row.append(element('b', time));
+      row.title = 'Three runs, fastest to slowest · ' + runs.map(format).join(' · ');
+      row.append(element('b', format(value)));
       row.style.setProperty('--extent', (100 * value / scale) + '%');
       chart.append(row);
     });
@@ -57,7 +58,7 @@ function render(size) {
 }
 
 async function loadBenchmarks() {
-  const response = await fetch('providers-x86.csv');
+  const response = await fetch(document.querySelector('#measurements').href);
   if (!response.ok) throw Error('Missing benchmark data');
   for (const line of (await response.text()).trim().split(/\r?\n/).slice(1)) {
     const [provider, size, , workload, ms] = line.split(',');
