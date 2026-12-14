@@ -7,7 +7,7 @@ internal sealed partial class Statement
     // Projections precede FROM. Capture literals and positional parameters in SQL order,
     // then resolve column references against the completed source.
     sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
-        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null)
+        Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null, When[]? Conditions = null)
     {
         internal bool Matches(Scalar other, Field[] input)
         {
@@ -15,7 +15,7 @@ internal sealed partial class Statement
             if (Field is { } reference)
                 return other.Field is { } candidate && Resolve(input, reference) == Resolve(input, candidate);
             // Separate occurrences of the same named parameter are distinct in CE grouping expressions.
-            if (Parameter || other.Parameter) return false;
+            if (Parameter || other.Parameter || Conditions != null) return false;
             if (Constant != other.Constant) return false;
             for (int i = 0; i < Arguments.Length; i++)
                 if (!Arguments[i].Matches(other.Arguments[i], input)) return false;
@@ -25,7 +25,7 @@ internal sealed partial class Statement
         internal bool HasColumn(Field[] input) => Field is { } reference
             ? input[Resolve(input, reference)].Scope == 0 : Arguments.Any(a => a.HasColumn(input));
 
-        internal bool IsConstant => Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
+        internal bool IsConstant => Conditions == null && Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
             && Arguments.All(a => a.IsConstant);
     }
 
@@ -33,7 +33,7 @@ internal sealed partial class Statement
 
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '@' or '?' ||
-        tokens[position] == "(" || HasArithmetic || Same(tokens[position], "NULL") ||
+        tokens[position] == "(" || HasArithmetic || Same(tokens[position], "CASE") || Same(tokens[position], "NULL") ||
         position + 1 < tokens.Count && tokens[position + 1] == "(");
 
     static int Priority(string token) => token switch
@@ -141,6 +141,7 @@ internal sealed partial class Statement
             };
             return new("value", [], Constant: new(new("", type.Item1, type.Item2, 0, true), value), Parameter: true);
         }
+        if (Take("CASE")) return ReadCase(depth);
         if (ScalarLiteral(unsigned) is { } literal)
             return new("value", [], Constant: literal);
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(")
@@ -234,6 +235,7 @@ internal sealed partial class Statement
             return new(fields[index].Column, row => row[index], Ordinal: index);
         }
         if (root && plan?.Match(expression) is { } key) return key;
+        if (expression.Conditions != null) return BindCase(expression, fields, plan);
         string op = expression.Op;
         var args = expression.Arguments;
         if (op is "COUNT" or "MIN" or "MAX" or "SUM" or "AVG")

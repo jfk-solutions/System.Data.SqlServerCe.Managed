@@ -407,6 +407,12 @@ public static class ScalarTests
         q.ExecuteNonQuery();
         q.Parameters.Clear();
         Row(q, "SELECT a.Id FROM TextValues a WITH (INDEX(PK_Text), NOLOCK) CROSS JOIN TextValues b", 1);
+        Row(q, "SELECT CASE WHEN Id IN (2,3) THEN 0 WHEN Id = 1 THEN 7 ELSE 2 END FROM TextValues", 7);
+        Row(q, "SELECT CASE WHEN Id = 3 THEN Id END FROM TextValues", DBNull.Value);
+        Row(q, "SELECT a.Id, b.K FROM TextValues a OUTER APPLY " +
+            "(SELECT t.Id AS K FROM TextValues t WHERE t.Id = a.Id + 1) b", 1, DBNull.Value);
+        Row(q, "SELECT b.K FROM TextValues a CROSS APPLY " +
+            "(SELECT t.Id + 1 AS K FROM TextValues t WHERE t.Id = a.Id) b", 2);
         q.CommandText = "SELECT Id FROM TextValues WITH (NOLOCK, PAGLOCK)";
         try { q.ExecuteScalar(); throw new Exception("Conflicting hints accepted."); }
         catch (SqlCeException e) { Check(e.NativeError == 25578, "Unexpected lock hint error."); }

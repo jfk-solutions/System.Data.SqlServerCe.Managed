@@ -86,7 +86,7 @@ internal sealed partial class Statement
         rows = rows.Skip(offset).Take(limit);
         if (query != null)
         {
-            query.Choices = query.Existence ? rows : rows.Select(row => row[0]);
+            query.Choices = query.Existence || query.IsApply ? rows : rows.Select(row => row[0]);
             return result;
         }
         foreach (var row in rows) result.Rows.Add(row);

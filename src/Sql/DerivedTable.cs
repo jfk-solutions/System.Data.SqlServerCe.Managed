@@ -24,7 +24,7 @@ internal sealed partial class Statement
         return new SqlCeException(error);
     }
 
-    Source DerivedTable(Sdf db, int depth, bool schemaOnly, bool forResultSet)
+    Source DerivedTable(Sdf db, int depth, bool schemaOnly, bool forResultSet, Subquery? lateral = null)
     {
         // Read the alias ahead of binding so duplicate column diagnostics
         // can name the subquery. The inner SELECT has its own field scope.
@@ -42,7 +42,7 @@ internal sealed partial class Statement
         int after = position;
         position = begin;
         var table = Select(db, schemaOnly ? CommandBehavior.SchemaOnly : CommandBehavior.Default, forResultSet,
-            depth, derivedAlias: alias);
+            depth, lateral, derivedAlias: alias);
         if (position != end - 1) throw TokenError(position);
         position = after;
         var fields = table.Columns.Cast<DataColumn>().Select(c =>

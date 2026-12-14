@@ -155,6 +155,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare UNION and UNION ALL chains, common type conversions, paging, subqueries, cursor restrictions and atomic inserts with CE 4.
 - [x] Compare grouped UNION branches, derived tables in FROM and JOIN, alias errors, column origins, sorted cursor updates and filtered deletes with rollback.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
+- [x] Run the pinned LINQ to DB SQL CE fixtures and database setup with both providers and compare individual outcomes.
+- [x] Check searched CASE, correlated CROSS APPLY and OUTER APPLY, parameter projections and table hints against native SQL CE 4.
+- [ ] Resolve remaining differences in the full LINQ to DB SqlCe configuration, including tests outside the provider fixtures.
 - [ ] Compare SQL grammar, expressions, functions, joins, aggregates, sorting, subqueries and query plans with native results.
 - [x] Insert through an updatable table-direct result set, edit a filtered projection, commit and read back with an adapter and the reference engine.
 - [x] Test typed record insertion, partial binary and text edits, navigation, detached enumeration, pending defaults and rollback.

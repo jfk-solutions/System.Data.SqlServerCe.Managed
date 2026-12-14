@@ -56,7 +56,7 @@ internal sealed partial class Statement
         if (position == tokens.Count) return null;
         string token = tokens[position];
         if (token.ToUpperInvariant() is "WITH" or "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
-            or "LEFT" or "RIGHT" or "FULL" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "OFFSET" or "FETCH") return null;
+            or "LEFT" or "RIGHT" or "FULL" or "OUTER" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "OFFSET" or "FETCH") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
@@ -275,12 +275,20 @@ internal sealed partial class Statement
         var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan);
         while (true)
         {
-            bool comma = Take(",");
-            if (!comma && Take("CROSS"))
+            bool outer = Take("OUTER");
+            bool cross = !outer && Take("CROSS");
+            if (outer || cross && position < tokens.Count && Same(tokens[position], "APPLY"))
             {
-                Require("JOIN");
-                comma = true;
+                Require("APPLY");
+                Require("(");
+                var lateral = new Subquery(source.Fields, apply: true);
+                var derived = DerivedTable(db, depth + 1, schemaOnly, false, lateral);
+                var columns = outer ? derived.Fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : derived.Fields;
+                source = new([.. source.Fields, .. columns], lateral.Apply(source.Rows, outer ? derived.Fields.Length : 0), null);
+                continue;
             }
+            if (cross) Require("JOIN");
+            bool comma = cross || Take(",");
             bool left = Take("LEFT");
             if (left)
             {
@@ -304,11 +312,29 @@ internal sealed partial class Statement
 
     // Each subquery owns its bindings. A reference to a grandparent also marks
     // the intervening scope as correlated, so its results cannot be cached.
-    sealed class Subquery(Field[] outer, bool existence = false)
+    sealed class Subquery(Field[] outer, bool existence = false, bool apply = false)
     {
         bool correlated;
         object[] current = [];
         internal readonly bool Existence = existence;
+        internal readonly bool IsApply = apply;
+
+        internal IEnumerable<Row> Apply(IEnumerable<Row> left, int pad)
+        {
+            foreach (var row in left)
+            {
+                current = row.Values;
+                bool matched = false;
+                foreach (object[] values in Choices)
+                {
+                    matched = true;
+                    yield return new([.. current, .. values], -1);
+                }
+                if (!matched && pad != 0)
+                    yield return new([.. current, .. Enumerable.Repeat(DBNull.Value, pad)], -1);
+            }
+        }
+
         internal IEnumerable<object> Choices = [];
 
         internal Source Bind(Source source)
@@ -387,7 +413,7 @@ internal sealed partial class Statement
     {
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
-        if (HasArithmetic || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
+        if (HasArithmetic || Same(token, "CASE") || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
             return BindScalar(ReadScalar(), fields, plan).Read;
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
@@ -460,11 +486,14 @@ internal sealed partial class Statement
                 Require("NULL");
                 return _ => missing != negated;
             }
-            var integer = new Column("", CeType.Int, 4, 0, false);
-            var left = Value(integer);
-            Require("=");
-            var right = Value(integer);
-            return _ => left is DBNull || right is DBNull ? null : Equals(left, right);
+            if (position + 2 < tokens.Count && tokens[position + 1] == "=" && IsNumericToken(tokens[position + 2]))
+            {
+                var integer = new Column("", CeType.Int, 4, 0, false);
+                var left = Value(integer);
+                Require("=");
+                var right = Value(integer);
+                return _ => left is DBNull || right is DBNull ? null : Equals(left, right);
+            }
         }
         Func<object[], object> read;
         Column column;
@@ -569,6 +598,7 @@ internal sealed partial class Statement
         bool insertSource, string? derivedAlias, Action<IEnumerable<object[]>>? collect = null)
     {
         if (depth > 64) throw Syntax();
+        scalarDatabase = db;
         Require("SELECT");
         bool distinct = !Take("ALL") && Take("DISTINCT");
         bool top = Take("TOP");
@@ -795,10 +825,11 @@ internal sealed partial class Statement
         }
         if (query != null)
         {
-            if (indices.Count != 1) throw Syntax();
-            var projected = rows.Select(row => new[] { readers[0](row.Values) });
+            if (!query.IsApply && indices.Count != 1) throw Syntax();
+            var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
             if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
-            query.Choices = projected.Skip(offset).Take(limit).Select(values => values[0]);
+            projected = projected.Skip(offset).Take(limit);
+            query.Choices = query.IsApply ? projected : projected.Select(values => values[0]);
             return result;
         }
         RowBinding? binding = null;
