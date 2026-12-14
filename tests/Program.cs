@@ -27,6 +27,7 @@ if (args is not ["--after-native", _])
 DataDirectoryTests.Run();
 RemoteAccessTests.Run();
 SharedFileTests.Run();
+NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();
 EnlistmentTests.Run().GetAwaiter().GetResult();

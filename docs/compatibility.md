@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Table-direct SetRange scans now resolve matching records directly from index pointers. The allocation test reads one of 128 rows containing 6,000 bytes of text each. After warm-up, it checks that both ExecuteReader and scrollable ExecuteResultSet allocate less than half the table's text size per lookup. Opening the database still loads the file image. The same allocation budget applies to an unbounded indexed ExecuteReader followed by Seek. Transactional readers, ExcludeNulls and result sets still materialize the selected rows. Nontransactional indexed readers without ExcludeNulls support SingleRow after a seek, including another successful seek after reaching the end.
+ExcludeNulls tests compare composite keys in both directions, leading NULLs, partial Match and Prefix bounds, invalid bounds and first/last seeks. Indexed readers can use key markers to test NULL without decoding the record.
+
+Table-direct SetRange scans now resolve matching records directly from index pointers. The allocation test reads one of 128 rows containing 6,000 bytes of text each. After warm-up, it checks that both ExecuteReader and scrollable ExecuteResultSet allocate less than half the table's text size per lookup. Opening the database still loads the file image. The same allocation budget applies to an unbounded indexed ExecuteReader followed by Seek. Transactional readers and result sets still materialize the selected rows. Nontransactional indexed readers support SingleRow after a seek, including another successful seek after reaching the end.
 
 Indexed table-direct result sets retain the original navigation position after a key edit or deletion. The shared cursor suite covers 70 combinations of changes through the cursor or a second command in the same transaction, movement inside and outside the selected range, forward and backward steps, and restarting the scan. It also checks unsuccessful seeks before relative movement.
 

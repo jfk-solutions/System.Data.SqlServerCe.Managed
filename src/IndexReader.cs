@@ -19,7 +19,7 @@ internal sealed partial class Sdf
         readonly bool single;
         readonly List<byte[]> leaves;
         readonly int[] ends;
-        readonly int start, end;
+        readonly int start, end, total;
         int next, cached = -1;
 
         internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single)
@@ -28,7 +28,7 @@ internal sealed partial class Sdf
             this.heap = heap;
             this.cursor = cursor;
             this.single = single;
-            leaves = db.IndexLeaves(db.IndexRoot(heap, cursor), range: cursor);
+            leaves = db.IndexLeaves(db.IndexRoot(heap, cursor), range: cursor.ExcludesNulls ? null : cursor);
             leaves.RemoveAll(p => (Int(p, 24) & 4095) == 0);
             ends = new int[leaves.Count];
             for (int i = 0; i < leaves.Count; i++)
@@ -38,6 +38,7 @@ internal sealed partial class Sdf
                 end = checked(end + count);
                 ends[i] = end;
             }
+            total = end;
             if (cursor.HasBounds)
             {
                 start = RangeEdge(end, false);
@@ -101,10 +102,12 @@ internal sealed partial class Sdf
 
         internal bool Seek(DbSeekOptions mode, object[] values)
         {
-            var keys = new IndexKeys(end - start, i => Key(start + i));
-            int found = cursor.Find(keys, mode, values);
-            if (found < 0 || found >= keys.Count) return false;
-            next = start + found;
+            int origin = cursor.ExcludesNulls ? 0 : start;
+            int count = cursor.ExcludesNulls ? total : end - start;
+            var keys = new IndexKeys(count, i => Key(origin + i));
+            int found = origin + cursor.Find(keys, mode, values);
+            if (found < (cursor.CanSeekBeforeStart ? 0 : start) || found >= end) return false;
+            next = found;
             return true;
         }
 

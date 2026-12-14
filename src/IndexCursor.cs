@@ -28,6 +28,7 @@ internal sealed class IndexCursor
     readonly Column[] columns;
     readonly DbRangeOptions options;
     readonly byte[]? start, end;
+    readonly int excludePart = -1;
 
     internal static InvalidOperationException MissingIndex() =>
         new("Seek and SetRange require a table-direct command with an index.");
@@ -48,10 +49,25 @@ internal sealed class IndexCursor
             throw Invalid(27783, "Invalid combination of DbRangeOptions.");
         if (prefix || match)
         {
-            if (range.Start == null) throw Invalid(27784, "The start key is required.");
+            if (range.Start == null && !ExcludesNulls) throw Invalid(27784, "The start key is required.");
             if (range.End != null) throw Invalid(27785, "The end key must be null.");
         }
+        if (ExcludesNulls && !prefix)
+        {
+            // With Match, CE tests the component immediately after the fixed
+            // prefix. Without a prefix only the leading component is tested.
+            int fixedParts = match ? range.Start?.Length ?? 0 : 0;
+            if (parts.Length > 1 && (fixedParts >= parts.Length ||
+                !match && (range.Start != null || range.End != null)) ||
+                !match && (range.Start?.FirstOrDefault() is DBNull || range.End?.FirstOrDefault() is DBNull))
+                throw Invalid(0, "Invalid bounds for ExcludeNulls.");
+            if (!match && (options & (DbRangeOptions.ExclusiveStart | DbRangeOptions.ExclusiveEnd)) != 0 &&
+                range.Start == null && range.End == null)
+                throw new SqlCeException(new SqlCeError(25053, -2147467259, "Could not create the index key.", ["", "", ""]));
+            if (fixedParts < parts.Length) excludePart = fixedParts;
+        }
         if (range.Start != null) start = Bound(range.Start, prefix);
+        else if (prefix || match) start = [];
         if (range.End != null) end = Bound(range.End, false);
     }
 
@@ -96,13 +112,25 @@ internal sealed class IndexCursor
     static int Compare(byte[] key, byte[] bound) =>
         key.AsSpan(0, Math.Min(key.Length, bound.Length)).SequenceCompareTo(bound);
 
-    internal bool HasBounds => start != null || end != null;
+    internal bool HasBounds => start != null || end != null || excludePart >= 0;
+    internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 
     internal int RangePosition(byte[] key)
     {
         if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0)
-            return Compare(key, start!);
+        {
+            int side = Compare(key, start!);
+            if (side != 0) return side;
+        }
+        if (excludePart >= 0)
+        {
+            int offset = excludePart == 0 ? 0 : start!.Length;
+            bool descending = parts[excludePart].Descending;
+            if (offset < key.Length && key[offset] == (descending ? 0xfa : 0x05))
+                return descending ? 1 : -1;
+        }
+        if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0) return 0;
         if (start != null && Compare(key, start) < (options.HasFlag(DbRangeOptions.ExclusiveStart) ? 1 : 0))
             return -1;
         if (end != null && Compare(key, end) > (options.HasFlag(DbRangeOptions.ExclusiveEnd) ? -1 : 0))
@@ -110,13 +138,10 @@ internal sealed class IndexCursor
         return 0;
     }
 
-    internal bool Includes(byte[] key, object[] values) => RangePosition(key) == 0 &&
-        (!options.HasFlag(DbRangeOptions.ExcludeNulls) || !parts.Any(p => values[p.Ordinal] is DBNull));
-
     internal int InsertionPoint(DataTable table, object[] values)
     {
         byte[] key = Key(values);
-        if (!Includes(key, values)) return -1;
+        if (RangePosition(key) != 0) return -1;
         return Edge(Keys(table), key, true);
     }
 

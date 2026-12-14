@@ -194,7 +194,7 @@ internal sealed partial class Sdf
             // Unflushed transaction rows have no physical pointer yet.
             var pending = heap.Rows.Select((bytes, i) => (Index: i, Values: heap.Decode(bytes)))
                 .Select(r => (r.Index, r.Values, Key: cursor.Key(r.Values)))
-                .Where(r => cursor.Includes(r.Key, r.Values))
+                .Where(r => cursor.RangePosition(r.Key) == 0)
                 .OrderBy(r => r.Key, Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)));
             foreach (var item in pending) yield return (item.Index, item.Values, item.Key, heap.Rows[item.Index]);
             yield break;
@@ -212,7 +212,6 @@ internal sealed partial class Sdf
             if (!seen.Add(entry.Pointer)) throw new InvalidDataException("Duplicate index pointer.");
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer));
             var values = heap.Decode(record);
-            if (!cursor.Includes(entry.Key, values)) continue;
             int index = starts == null ? -1 : RecordOrdinal(starts, entry.Pointer);
             yield return (index, values, entry.Key, record);
         }

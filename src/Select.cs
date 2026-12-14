@@ -601,11 +601,10 @@ internal sealed partial class Statement
         }
         if (schemaOnly) return result;
         // A table-direct command always projects the complete base row.
-        // Transaction batches can change in place. Null filtering requires
-        // inspecting row values before we know the visible key positions.
+        // Transaction batches can change in place.
         if (!forResultSet && command.EffectiveTransaction == null &&
             source.Heap is { IndexOwner: not null } indexed &&
-            result.ExtendedProperties["Index"] is IndexCursor { ExcludesNulls: false } indexCursor)
+            result.ExtendedProperties["Index"] is IndexCursor indexCursor)
         {
             result.ExtendedProperties["IndexReader"] = new Sdf.IndexReader(db, indexed, indexCursor,
                 behavior.HasFlag(CommandBehavior.SingleRow));

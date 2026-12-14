@@ -6,6 +6,9 @@ param(
 $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
+Add-Type -Path "$PSScriptRoot/NullRangeTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[NullRangeTests]::Run("$Database.nullrange.sdf")
 Add-Type -Path "$PSScriptRoot/LongKeyTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [LongKeyTests]::Check("$Database.long.sdf")
