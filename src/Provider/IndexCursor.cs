@@ -25,9 +25,13 @@ internal sealed class IndexCursor
 {
     internal bool SingleLookup { get; init; }
     internal string Name { get; }
-    readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]> keys = new();
-    internal void Remember(DataRow row, byte[] key) => keys.AddOrUpdate(row, key);
-    internal byte[] Stored(DataRow row) => keys.GetValue(row, r => Key(r.ItemArray!));
+    // Scalar lookups and index probes never create DataRows.
+    System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]>? keys;
+    System.Runtime.CompilerServices.ConditionalWeakTable<DataRow, byte[]> RowKeys =>
+        LazyInitializer.EnsureInitialized(ref keys, static () => new());
+    internal void Remember(DataRow row, byte[] key) => RowKeys.AddOrUpdate(row, key);
+    internal byte[] Stored(DataRow row) => RowKeys.GetValue(row, r => Key(r.ItemArray!));
+    internal IndexPart[] Parts => parts;
     readonly IndexPart[] parts;
     readonly Column[] columns;
     readonly DbRangeOptions options;

@@ -83,6 +83,25 @@ static class HeapReaderTests
             db.Open();
             opening = GC.GetAllocatedBytesForCurrentThread() - opening;
             Check(opening < length + 384 * 1024, $"Open allocated {opening} bytes for a {length}-byte file.");
+            using (var point = new SqlCeCommand("SELECT [B] FROM Entries WHERE Id = @id;", db))
+            {
+                var id = point.Parameters.AddWithValue("@id", 1);
+                point.Prepare();
+                Check(BitConverter.ToInt32((byte[])point.ExecuteScalar()!) == 1, "Initial point value.");
+                id.Value = 2;
+                using var firstHit = point.ExecuteReader();
+                id.Value = count;
+                Check(point.ExecuteScalar() == null, "Missing key reused a previous result.");
+                id.Value = DBNull.Value;
+                Check(point.ExecuteScalar() == null, "NULL key matched.");
+                point.Parameters.Clear();
+                point.Parameters.AddWithValue("@id", 3);
+                Check(BitConverter.ToInt32((byte[])point.ExecuteScalar()!) == 3, "Stale point parameter.");
+                Check(firstHit.GetSchemaTable().Rows[0]["BaseColumnName"] is "B" && firstHit.Read() &&
+                    BitConverter.ToInt32((byte[])firstHit[0]) == 2 && !firstHit.Read(), "Point reader isolation.");
+                point.CommandText = "SELECT Id FROM Entries WHERE Id = ?";
+                Check(point.ExecuteScalar() is 3 && point.ExecuteScalar() is 3, "Point projection changed.");
+            }
             q.CommandText = "SELECT Id AS K FROM Entries";
             using (var first = q.ExecuteReader(CommandBehavior.SingleRow | CommandBehavior.KeyInfo))
             {

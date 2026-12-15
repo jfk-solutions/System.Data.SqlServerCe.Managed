@@ -182,6 +182,13 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
     }
     public override object? ExecuteScalar()
     {
+        if (tokens is { Count: 8 or 9 } && tokens[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase) &&
+            CommandType == CommandType.Text && Range == null && EffectiveTransaction == null)
+        {
+            var session = ExecutionConnection;
+            lock (session.TransactionGate)
+                if (Statement.TryPointScalar(this, session, tokens, out var result)) return result;
+        }
         using var reader = ExecuteReader();
         return reader.Read() ? reader[0] : null;
     }

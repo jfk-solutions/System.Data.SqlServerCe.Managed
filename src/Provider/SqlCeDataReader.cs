@@ -398,7 +398,7 @@ public class SqlCeDataReader : DbDataReader
 
     public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
     private protected object RawValue(int ordinal) => streamed?[ordinal] ?? Current.GetValue(ordinal);
-    static object ClrValue(object value) => value is SqlDecimal number ? number.Value : value;
+    internal static object ClrValue(object value) => value is SqlDecimal number ? number.Value : value;
     public override object GetValue(int ordinal) => ClrValue(RawValue(ordinal));
     public override string GetName(int index)
     {

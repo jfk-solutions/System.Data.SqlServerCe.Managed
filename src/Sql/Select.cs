@@ -726,6 +726,11 @@ internal sealed partial class Statement
     {
         if (depth > 64) throw Syntax();
         scalarDatabase = db;
+        bool pointCandidate = forwardReader && depth == 0 && position == 0 && behavior == CommandBehavior.Default &&
+            !forResultSet && query == null && !insertSource && derivedAlias == null && collect == null &&
+            command.CommandType == CommandType.Text && command.Range == null && command.EffectiveTransaction == null &&
+            (tokens.Count == 8 || tokens.Count == 9 && tokens[8] == ";") &&
+            Same(tokens[2], "FROM") && Same(tokens[4], "WHERE") && tokens[6] == "=" && tokens[7][0] is '@' or '?';
         Require("SELECT");
         bool distinct = !Take("ALL") && Take("DISTINCT");
         bool top = Take("TOP");
@@ -750,6 +755,7 @@ internal sealed partial class Statement
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
+        IndexCursor? point = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -758,7 +764,10 @@ internal sealed partial class Statement
                 if (source.Heap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range) is not { } cursor) return;
                 if (range.Options == DbRangeOptions.Match)
+                {
+                    point = cursor;
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
+                }
                 else if (db.SelectRange(heap, cursor) is { } matches)
                     rows = matches.Select(values => new Row(values, -1));
             }
@@ -1083,6 +1092,10 @@ internal sealed partial class Statement
             if (row.IndexKey != null) ((IndexCursor)result.ExtendedProperties["Index"]!).Remember(added, row.IndexKey);
             if (result.Rows.Count == limit) break;
         }
+        if (pointCandidate && point != null && indices.Count == 1 && indices[0] >= 0 &&
+            source.Heap is { IndexOwner: not null } pointHeap &&
+            result.Columns[0].ExtendedProperties["Origin"] is ColumnOrigin origin)
+            PointSelects.AddOrUpdate(db, new(tokens, db.Revision, pointHeap, point.Name, point.Parts, origin.Ordinal));
         return result;
     }
 
