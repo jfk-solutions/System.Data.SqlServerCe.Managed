@@ -243,7 +243,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 ## 4. Release gates
 - [x] Compare public parameter names, flags, params arrays, type modifiers, introduced interfaces and method dispatch with the live CE 4 assembly. Verify command cloning and decimal parameter dispatch.
 - [ ] Compile additional unchanged consumer projects and compare binary identity requirements, custom attributes and exceptions.
-- [ ] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
+- [x] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
+- [x] Compare seeded DML, pending and committed data, duplicate keys, rollbacks and cross-provider reopens with CE 4 on Windows.
 - [ ] Run managed tests on Windows, Linux and macOS across x64 and Arm64. Include randomized, malformed-input and performance regression tests.
 - [x] Build a managed-only NuGet preview. Verify isolated .NET 8 and 10 package clients under Windows ARM64 and x64. Provide a [migration guide](migration.md) and [versioned compatibility matrix](compatibility.md).
 - [ ] Qualify the package on all target platforms, review remaining compatibility limitations and ship the release.

@@ -34,6 +34,10 @@ jobs:
           & "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -File tests/VerifyNative.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -Database managed.sdf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --configuration Release --project tests -- --after-native managed.sdf
+      - name: Compare seeded transactions and cross-provider reopens
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/RandomDml.ps1 -Provider packages/Microsoft.SqlServer.Compact.4.0.8876.1/NativeBinaries/x86/System.Data.SqlServerCe.dll
       - name: Verify large heap and image directories with SQL Server Compact 4
         if: runner.os == 'Windows'
         shell: pwsh
