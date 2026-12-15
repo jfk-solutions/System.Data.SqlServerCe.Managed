@@ -133,7 +133,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare correlated NOT EXISTS and LEFT OUTER JOIN on the same parent and child tables. Use EXISTS predicates in managed DML.
 - [x] Compare correlated IN and NOT IN against native CE with nested scopes, NULLs, empty results and MAX.
 - [x] Write Latin-1 and UTF-16 catalog names for tables, indexes, defaults and references. Check cascades and compaction across providers.
-- [x] Check mixed Latin, Cyrillic and monotonic Greek keys in 18 locales with both providers and upgrade a Greek CE 3.5 SP2 database.
+- [x] Check mixed Latin, Cyrillic and monotonic Greek keys in 22 locales with both providers and upgrade a Greek CE 3.5 SP2 database.
 - [x] Match French secondary weights for accented words and extend locale-specific index tests.
 - [x] Generate Latin text keys for German and US English. Compare accent ordering, expanded letters, exact seeks, prefix ranges, duplicate rejection and updates with the original runtime.
 - [x] Compare Cyrillic U+0400 through U+045F in managed and native index lookups for German and US English databases.

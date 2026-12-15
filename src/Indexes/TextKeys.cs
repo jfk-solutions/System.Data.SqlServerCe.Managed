@@ -1,6 +1,6 @@
 namespace System.Data.SqlServerCe;
 
-internal enum TextSort : byte { Fallback, Standard, French }
+internal enum TextSort : byte { Fallback, Standard, French, CyrillicShortI, Ukrainian }
 
 internal sealed partial class Sdf
 {
@@ -122,8 +122,9 @@ internal sealed partial class Sdf
             while (accents.Count <= position) accents.Add(2);
             accents[position] = checked((byte)(accents[position] + accent - 2));
         }
-        foreach (char ch in text)
+        for (int i = 0; i < text.Length; i++)
         {
+            char ch = text[i];
             if (ch > '~')
             {
                 if (collation == TextSort.Fallback) return null;
@@ -161,6 +162,23 @@ internal sealed partial class Sdf
                     ];
                     int index = ch - (ch >= '\u0450' ? 0x450 : ch >= '\u0430' ? 0x420 : 0x400);
                     key.Add(0x10);
+                    // In these collations Й is a separate letter, including
+                    // the adjacent И + breve spelling. Ukrainian also splits Ї.
+                    if (collation is TextSort.CyrillicShortI or TextSort.Ukrainian)
+                    {
+                        bool ukrainian = collation == TextSort.Ukrainian;
+                        if (i + 1 < text.Length && (index == 24 && text[i + 1] == '\u0306' ||
+                            ukrainian && index == 6 && text[i + 1] == '\u0308'))
+                        {
+                            index++;
+                            i++;
+                        }
+                        if (index == 25 || ukrainian && index is 7 or 44)
+                        {
+                            key.Add(index switch { 25 => 0x2a, 7 => 0x28, _ => 0x89 });
+                            continue;
+                        }
+                    }
                     key.Add(primary[index]);
                     RecordAccent(index switch
                     {

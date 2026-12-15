@@ -42,8 +42,8 @@ public static class TypedIndexTests
         }
     }
 
-    public static readonly int[] Locales = { 1031, 1032, 1033, 1036, 1040, 1043, 1046, 2055, 2057,
-        2060, 2070, 3079, 3081, 3084, 4105, 4108, 5132, 6156 };
+    public static readonly int[] Locales = { 1026, 1031, 1032, 1033, 1036, 1040, 1043, 1046, 1049, 1058, 1059,
+        2055, 2057, 2060, 2070, 3079, 3081, 3084, 4105, 4108, 5132, 6156 };
 
     public static void CreateLocalized(string cs, int locale)
     {
@@ -67,6 +67,8 @@ public static class TypedIndexTests
                     "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')",
                     "INSERT INTO Labels VALUES('r\u00f4le')", "INSERT INTO Labels VALUES('rol\u00e9')",
                     "INSERT INTO Labels VALUES('r\u00f4l\u00e9')", "INSERT INTO Labels VALUES('r\u0153\u00e9')",
+                    "INSERT INTO Labels VALUES('\u0439\u043e\u0434')", "INSERT INTO Labels VALUES('\u0438\u044e\u043d\u044c')",
+                    "INSERT INTO Labels VALUES('\u0451\u0436\u0438\u043a')", "INSERT INTO Labels VALUES('\u0457\u0436\u0430\u043a')",
                     "INSERT INTO Labels VALUES('Stra\u00dfe')", "INSERT INTO Labels VALUES('\u00dcbergr\u00f6\u00dfe')",
                     "INSERT INTO Labels VALUES('\u0141\u00f3d\u017a')", "INSERT INTO Labels VALUES('Apfel')" })
                 {
@@ -81,6 +83,11 @@ public static class TypedIndexTests
                         !rows.Read() || rows.GetString(0) != (french ? "rol\u00e9" : "r\u00f4le") ||
                         !rows.Read() || rows.GetString(0) != "r\u00f4l\u00e9" || rows.Read())
                         throw new Exception("Accent order for locale " + locale);
+                bool shortI = locale == 1026 || locale == 1049 || locale == 1058;
+                q.CommandText = "SELECT Title FROM Labels WHERE Title >= '\u0438' AND Title < '\u043a' ORDER BY Title";
+                using (var rows = q.ExecuteReader())
+                    if (!rows.Read() || rows.GetString(0) != (shortI ? "\u0438\u044e\u043d\u044c" : "\u0439\u043e\u0434"))
+                        throw new Exception("Short I order for locale " + locale);
                 for (int i = 0x400; i <= 0x42f; i++)
                 {
                     q.CommandText = "INSERT INTO [\u0422\u0435\u0441\u0442] VALUES ('Z" + (char)i + "Z')";
@@ -139,6 +146,7 @@ public static class TypedIndexTests
                 using (var r = q.ExecuteReader())
                 {
                     foreach (string key in new[] { "\u0391\u0398\u0389\u039d\u0391", "\u039a\u038c\u03a3\u039c\u039f\u03a3", "\u0390\u03b0\u0387", "\u03ca\u03cb", "\u03ac\u03ad\u03ae\u03af\u03cc\u03cd\u03ce",
+                        "\u0418\u0306\u041e\u0414", "\u0418\u042e\u041d\u042c", "\u0415\u0308\u0416\u0418\u041a", "\u0406\u0308\u0416\u0410\u041a",
                         "RO\u0302LE", "ROL\u00c9", "R\u00d4L\u00c9", "ROE\u00c9",
                         "A\u0308pfel", "CAF\u00c9", "STRASSE", "\u00fcbergr\u00f6sse", "\u0142\u00f3d\u017a" })
                         if (!r.Seek(DbSeekOptions.FirstEqual, key) || !r.Read()) throw new Exception("Seek " + key);
