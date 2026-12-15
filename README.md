@@ -126,7 +126,7 @@ Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updat
 
 ## Current limits
 
-The tested path covers plain and password-protected CE 4.0 files (AES-128/SHA-256 and AES-256/SHA-512) with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. The builder checks numeric ranges and accepts Yes and No for Boolean options. Storage still rejects non-default values for Default Lock Escalation and Temp File Max Size. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain and password-protected CE 4.0 files (AES-128/SHA-256 and AES-256/SHA-512) with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. The builder checks numeric ranges and accepts Yes and No for Boolean options. Storage still rejects non-default values for Temp File Max Size. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
 **Encrypted files.** Use `Encryption Mode=Engine Default` with a password to create a mode 4 database. The default with a password alone is mode 3. Opening an existing file uses its header. As in Microsoft CE 4, `Compact(null)` rewrites a mode 4 file with mode 3. To retain mode 4, pass a destination connection string with a password and `Encryption Mode=Engine Default`. See [storage details](docs/storage.md#password-protected-files).
 
@@ -311,7 +311,11 @@ The reader and writer support inline page directories and multiple bitmap groups
 
 Independent Read Write connections in one process share a database identifier and the last committed image for the same absolute path. Each connection verifies its own credentials. Readers see committed changes on the next statement. An open cursor can retain an earlier snapshot. Use a separate connection for each concurrent operation.
 
-SqlCeConnection.BeginTransaction() defaults to ReadCommitted. DbConnection.BeginTransaction() reports Unspecified and also reads the latest committed data. RepeatableRead protects reads until transaction completion while permitting inserts. A simple equality on a single INT or BIGINT primary key permits a peer to delete another key or update one non-key column on another key. Broader queries can lock the entire table. Serializable protects the whole table against inserts, updates and deletes. ReadUncommitted, Snapshot and Chaos are rejected.
+SqlCeConnection.BeginTransaction() defaults to ReadCommitted. DbConnection.BeginTransaction() reports Unspecified and also reads the latest committed data. RepeatableRead protects reads until transaction completion. Inserts can proceed until the read locks escalate to a table lock. A simple equality on a single INT or BIGINT primary key permits a peer to delete another key or update one non-key column on another key. Broader queries can lock the entire table. Serializable protects the whole table against inserts, updates and deletes. ReadUncommitted, Snapshot and Chaos are rejected.
+
+### Lock escalation
+
+The first connection to a file sets `Default Lock Escalation` for the shared session. The default is 100 and the minimum is 50. The number counts locks, so a table lock can take effect before that many rows have been read. With the default setting, [the comparison tests](docs/compatibility.md#lock-escalation) observe escalation on the 97th distinct primary key and the 98th row of a plain forward scan. Commit or roll back to release the locks. The managed provider still serializes writers per file.
 
 ### Closing an explicit transaction
 

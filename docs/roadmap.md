@@ -100,6 +100,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.
 - [x] Support overlapping local transactions on one connection. Compare autocommit visibility, pending schema isolation, command reuse, commit, rollback and close with a precompiled client.
 - [x] Compare updates on the same and a different integer primary key during RepeatableRead.
+- [x] Compare lock escalation for integer primary keys, forward scans and COUNT with two connections, including conflict, retry and release.
 - [ ] Match native lock granularity, concurrent writes to independent rows, commit modes and cross-process access.
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation and unchanged database contents after retry exhaustion.
 - [x] Preserve a protected Windows DACL across DDL, immediate commit, compact and shrink. Reject a concurrent DACL change during a blocked publication and verify cleanup.

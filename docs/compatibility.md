@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-[Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Storage implements [automatic shrink](storage.md#automatic-shrink). Non-default lock escalation and temporary file size settings remain unsupported.
+[Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Storage implements [automatic shrink](storage.md#automatic-shrink). The temporary file size option still requires its default value.
 
 The tests compare SDF headers after creation and compact, including explicit LCIDs 127, 3072 and 4096. Accepting a locale ID does not imply full support for its text weights. A zero destination LCID preserves the stored locale during compact. Omitting the option uses the default for new files. The managed default uses the current .NET culture with a fallback to 1033 on invariant and custom cultures. Native CE used the Windows default even when the thread culture changed. Specify an explicit ID for predictable results. The tests also switch case sensitivity in both directions on an existing text primary key and verify the resulting index.
 
@@ -105,6 +105,21 @@ On little-endian runtimes with hardware acceleration, checksums for page payload
 The new heap extension comparison starts with 155 native rows and a cleared free-page hint. An immediate transaction appends row 156. The test compares the resulting physical pages, including the new heap page, allocation maps and previous generation, with the same header exclusions as the other physical comparisons. It runs with and without encryption.
 
 Plain and encrypted autocommit tests append 16 rows to a 2 MiB file with unused extents. The narrow case fits on one page. A second case starts with 35 wide rows and requires an additional page per insert in a heap with a bitmap directory. A second connection checks the row count after every insert. An index reader opened before the inserts can still seek the original last key and cannot see the new keys. A fresh reader on the same connection can seek the final inserted key. A new connection using the wrong password fails with error 25028 while the encrypted database is still open. After the first insert each call must allocate less than the file size on the calling thread. The test closes both connections and verifies every key after reopening. The bulk benchmark separately compares 2,000 inserts from identical starting files with final close included.
+
+### Lock escalation
+
+[LockEscalationTests.cs](../tests/LockEscalationTests.cs) runs the same two-connection transactions against Microsoft CE 4 and the managed provider. The first open sets `Default Lock Escalation` even if the second connection requests a different value. Each table has its own count. These are the first accesses that blocked a disjoint peer operation in the tested schemas.
+
+| Access within a transaction | Threshold 50 | Default 100 |
+| --- | ---: | ---: |
+| RepeatableRead by successive integer primary keys | 47 | 97 |
+| Updates by successive integer primary keys | 47 | 97 |
+| RepeatableRead forward scan, rows fetched | 48 | 98 |
+| Unfiltered COUNT(*) on a table with a primary key, rows in table | 47 | 97 |
+
+Repeated hits on one key do not accumulate separate locks. Missing keys do not count. A mix of reads and updates can trigger an exclusive table lock. If another reader prevents escalation, the tested writer continues with individual locks and retries after 71 more keys. A shared table lock blocks inserts. Upgrading it to an exclusive lock can time out with native error 25090 until another reader releases its locks.
+
+The comparison covers INT and BIGINT primary keys, rollback, commit, blocked promotion and retry. Broader predicates, joins, index hints and cursor operations can take coarser locks. Concurrent writers still serialize per file.
 
 ## 0.1.0-preview.5
 
