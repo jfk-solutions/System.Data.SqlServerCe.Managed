@@ -125,10 +125,9 @@ An additional Windows test holds a real file handle that blocks replacement of t
 
 ## Exclusive shadow commits
 
-For disposable working copies on trusted local storage, opt in before opening a database.
+The default connection mode is `Read Write`. Choosing `Mode=Exclusive` automatically enables page-level publication for eligible writes. The commit schedule stays the same. `Commit()` uses deferred publication with a default flush interval of ten seconds. Use `Commit(CommitMode.Immediate)` to wait for publication.
 
 ```csharp
-AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", true);
 using var db = new SqlCeConnection("Data Source=working.sdf;Mode=Exclusive");
 db.Open();
 using var tx = db.BeginTransaction();
@@ -137,13 +136,13 @@ cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
 
-The switch is process-wide and off by default. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. The option applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Growth and full rewrites also use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
+To require full file replacement even in exclusive mode, call `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false)` before opening connections. This setting applies process-wide. Setting it to `true` still requires exclusive mode for page-level writes. Keep other writers, replacements and copies away from the open database, including on systems with advisory locks. Page-level publication applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Page-level writes can append whole 64 KiB extents. Shrinks and full rewrites use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 
 1. Compare file length and the current header with the committed snapshot.
 2. Write data and maps to inactive pages, call `Flush(true)` and read each changed page back. A mismatch stops the commit while the old header still selects the previous generation.
 3. Write the first 512 header bytes, call `Flush(true)` again and compare the entire 4 KiB header page with the expected image.
 
-A write or readback failure faults the session. Close it and check the file before reuse. **A power loss can still tear the header.** Caches can mask missing writes and a successful readback cannot establish sector atomicity. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) inject a damaged page and a short header write in all three encryption settings. They also compare successful output with staged publication across repeated changes, rollback and deferred writes. Native CE verifies, reads and writes the results.
+If the process is still running and readback proves a partial header switch, the writer attempts to restore, flush and verify the previous header. It leaves a complete new header or unrelated damage untouched. A write or readback failure still faults the session. Close it and check the file before reuse. **A power loss can still tear the header.** Caches can mask missing writes and a successful readback cannot establish sector atomicity. Keep an independent backup. [Tests](../tests/ShadowCommitTests.cs) inject a damaged page and a short header write in all three encryption settings. They also compare successful output with staged publication across repeated changes, rollback and deferred writes. Native CE verifies, reads and writes the results.
 
 ### Opt-in recovery on exclusive open
 

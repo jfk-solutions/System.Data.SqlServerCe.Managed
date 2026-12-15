@@ -225,7 +225,6 @@ public static partial class Program
         if (provider == "Managed" && args.Length >= 4 && args[args.Length - 1] == "--shadow")
         {
             shadow = true;
-            AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", true);
             Array.Resize(ref args, args.Length - 1);
         }
 #endif

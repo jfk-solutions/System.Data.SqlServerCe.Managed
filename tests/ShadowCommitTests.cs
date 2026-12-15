@@ -56,7 +56,7 @@ internal static class ShadowCommitTests
 
     internal static void Worker(string path, int encryption, string phase)
     {
-        AppContext.SetSwitch(Switch, true);
+        // A fresh worker has no switch override. Exercise the exclusive default.
         using var db = new SqlCeConnection("Data Source=" + path + ";Mode=Exclusive" + Modes[encryption]);
         db.Open();
         using var stream = Inject(db, () => new InterruptedWrite(path, phase));
@@ -458,15 +458,34 @@ internal static class ShadowCommitTests
         }
     }
 
+    static void CheckPublicationMode(string seed, string mode, bool exclusive)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        File.Copy(seed, path);
+        try
+        {
+            string cs = "Data Source=" + path + mode + (exclusive ? ";Mode=Exclusive" : "");
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            var handle = Handle(db);
+            using var tx = db.BeginTransaction();
+            using var cmd = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db, tx);
+            if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing publication mode row.");
+            tx.Commit(CommitMode.Immediate);
+            if (ReferenceEquals(handle, Handle(db)) != exclusive)
+                throw new Exception("Unexpected commit path for the file mode.");
+        }
+        finally { File.Delete(path); }
+    }
+
     internal static void Run(string? output)
     {
         string prefix = output ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        AppContext.TryGetSwitch(Switch, out bool original);
+        bool original = !AppContext.TryGetSwitch(Switch, out bool enabled) || enabled;
         try
         {
             foreach (var mode in Modes)
             {
-                CheckGrowth(mode);
                 string path = ShadowPath(prefix, mode);
                 string control = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
                 if (File.Exists(path)) throw new IOException("Shadow test requires a fresh file.");
@@ -492,7 +511,11 @@ internal static class ShadowCommitTests
                     }
                     using (var file = new FileStream(path, FileMode.Append))
                         file.Write(new byte[65536]);
+                    CheckPublicationMode(path, mode, exclusive: false);
+                    CheckPublicationMode(path, mode, exclusive: true);
+                    CheckGrowth(mode);
                     AppContext.SetSwitch(Switch, true);
+                    CheckPublicationMode(path, mode, exclusive: false);
                     foreach (var phase in new[] { "page", "before", "torn", "published" })
                         Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);

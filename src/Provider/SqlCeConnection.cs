@@ -509,7 +509,7 @@ public sealed partial class SqlCeConnection : DbConnection
             throw new DBConcurrencyException("Database changed during write.");
 
         bool shadow = moved != null && settings.FileMode == "Exclusive" &&
-            AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) && enabled;
+            (!AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) || enabled);
         Exception? retry = null;
         if (mode == CommitMode.Deferred && shared.FlushSeconds != 0)
         {

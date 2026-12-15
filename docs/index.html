@@ -100,7 +100,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <p>Calling thread allocations · 2.39 MiB default, 2.38 MiB exclusive</p>
 </article>
 </div>
-<p>Each run changes ten keys spread across a fresh copy with 256 KiB free. Each bar shows the median of nine runs. Exclusive mode uses <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#exclusive-shadow-commits">experimental shadow commits</a> with different recovery risks.</p>
+<p>Each run changes ten keys spread across a fresh copy with 256 KiB free. Each bar shows the median of nine runs. Exclusive mode uses <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#exclusive-shadow-commits">shadow commits</a> with different recovery risks.</p>
 <div class="links"><a href="batch-default.csv?v=66c45a9" download>Default ↓ CSV</a> <a href="batch-exclusive.csv?v=66c45a9" download>Exclusive ↓ CSV</a></div>
 </div>
 <details><summary>Transaction memory · one million rows</summary>
@@ -112,9 +112,9 @@ dotnet run --project tests -c Release</code></pre></div>
 <div class="probe-results"><table><thead><tr><th scope="col">Provider</th><th scope="col">Open</th><th scope="col">Update</th><th scope="col">Delete</th></tr></thead><tbody><tr><th scope="row">SQL CE Managed</th><td>129.11</td><td>184.56</td><td>243.49</td></tr><tr><th scope="row">Microsoft SQL CE 4</th><td>39.02</td><td>760.32</td><td>2.50</td></tr><tr><th scope="row">Microsoft.Data.Sqlite</th><td>1.86</td><td>12.22</td><td>2.92</td></tr><tr><th scope="row">System.Data.SQLite</th><td>1.47</td><td>10.42</td><td>2.53</td></tr><tr><th scope="row">Managed · exclusive</th><td>126.87</td><td>68.13</td><td>3.92</td></tr></tbody></table></div>
 <div class="links"><a href="commits.csv?v=66c45a9" download>All four providers ↓ CSV</a> <a href="exclusive-x86.csv?v=66c45a9" download>Exclusive ↓ CSV</a></div>
 </details>
-<details><summary>Exclusive shadow commits · experimental</summary>
+<details><summary>Exclusive shadow commits</summary>
 <p>Median milliseconds for one write on a million rows. The first pair follows the read workloads (three runs). The other pairs include final close on fresh copies with 256 KiB free (nine runs).</p>
-<p>The optional path flushes and checks the new pages before switching roots, then flushes and checks the header. It requires exclusive access. Opt-in recovery can restore a partially written header when both generations validate and the new checksum survives. A recovered change may have gone unacknowledged. Keep a backup.</p>
+<p>For eligible writes, <code>Mode=Exclusive</code> automatically flushes and checks the new pages before switching roots, then flushes and checks the header. A power loss during the header write can require repair. Opt-in recovery can restore a partially written header when both generations validate and the new checksum survives. A recovered change may have gone unacknowledged. Keep a backup.</p>
 <div class="probe-results"><table><thead><tr><th scope="col">Workload</th><th scope="col">Default</th><th scope="col">Exclusive</th></tr></thead><tbody><tr><th scope="row">Immediate after reads · update</th><td>174.22</td><td>11.25</td></tr><tr><th scope="row">Immediate after reads · delete</th><td>201.57</td><td>3.38</td></tr><tr><th scope="row">Autocommit and close · update</th><td>150.02</td><td>13.51</td></tr><tr><th scope="row">Autocommit and close · delete</th><td>175.18</td><td>17.27</td></tr><tr><th scope="row">Immediate and close · update</th><td>131.80</td><td>13.65</td></tr><tr><th scope="row">Immediate and close · delete</th><td>172.82</td><td>13.78</td></tr></tbody></table></div>
 <div class="links"><a href="shadow-x86.csv?v=66c45a9" download>Exclusive timings ↓ CSV</a> <a href="point-default.csv?v=66c45a9" download>Default with close ↓ CSV</a> <a href="point-exclusive.csv?v=66c45a9" download>Exclusive with close ↓ CSV</a></div>
 </details>
