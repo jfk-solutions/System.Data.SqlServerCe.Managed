@@ -106,13 +106,26 @@ static class BatchKeyTests
             insert.Parameters[1].Value = i * 10;
             insert.ExecuteNonQuery();
         }
+        ddl.Transaction = last;
+        ddl.CommandText = "SAVEPOINT pending";
+        ddl.ExecuteNonQuery();
+        insert.Parameters[0].Value = 99;
+        insert.ExecuteNonQuery();
+        ddl.CommandText = "ROLLBACK TO pending";
+        ddl.ExecuteNonQuery();
+        insert.Parameters[0].Value = 7;
+        insert.Parameters[1].Value = 70;
+        insert.ExecuteNonQuery();
         insert.CommandText = "INSERT INTO Bindings (A, B) VALUES (?, 60)";
         insert.Parameters[0].Value = 6;
         insert.Parameters.RemoveAt(1);
         insert.ExecuteNonQuery();
         last.Commit();
+        ddl.Transaction = null;
+        ddl.CommandText = "SELECT COUNT(*) FROM Bindings";
+        if (Convert.ToInt32(ddl.ExecuteScalar()) != 7) throw new Exception("Stale batch after rollback.");
         ddl.CommandText = "SELECT COUNT(*) FROM Bindings WHERE B = A * 10";
-        if (Convert.ToInt32(ddl.ExecuteScalar()) != 6) throw new Exception("Incorrect positional INSERT binding.");
+        if (Convert.ToInt32(ddl.ExecuteScalar()) != 7) throw new Exception("Incorrect positional INSERT binding.");
     }
 
     static void IntegerRanges(SqlCeConnection db)

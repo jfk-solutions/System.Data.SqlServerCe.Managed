@@ -170,7 +170,16 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         base.Dispose(disposing);
     }
 
-    public override int ExecuteNonQuery() => new Statement(this).Run().Affected;
+    public override int ExecuteNonQuery()
+    {
+        if (PreparedInsert is { } plan && EffectiveTransaction is { } tx)
+        {
+            var session = ExecutionConnection;
+            lock (session.TransactionGate)
+                if (Statement.RepeatInsert(this, session, tx, plan)) return 1;
+        }
+        return new Statement(this).Run().Affected;
+    }
     public override object? ExecuteScalar()
     {
         using var reader = ExecuteReader();
@@ -315,7 +324,9 @@ internal sealed partial class Statement
 
     object ParameterValue(string token) => ReadParameter(token).Bind();
 
-    SqlCeParameter ReadParameter(string token)
+    SqlCeParameter ReadParameter(string token) => ReadParameter(command, token, schemaOnly, ref parameterIndex);
+
+    static SqlCeParameter ReadParameter(SqlCeCommand command, string token, bool schemaOnly, ref int parameterIndex)
     {
         if (schemaOnly && (token == "?" ? parameterIndex >= command.Parameters.Count : !command.Parameters.Contains(token)))
         {
@@ -762,16 +773,10 @@ internal sealed partial class Statement
             Require("TABLOCK");
             Require(")");
         }
-        var plan = verb == "INSERT" ? command.PreparedInsert : null;
-        if (plan != null)
-        {
-            names = plan.Names;
-            position = plan.Values;
-        }
-        else if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
+        if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
-        bool extended = verb == "INSERT" && plan == null && !copy && ExtendedInsert(out conflict);
+        bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
         var writeKey = schemaOnly || tableLock || verb == "INSERT" ? null : WritePoint(verb == "DELETE");
         using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
@@ -793,19 +798,6 @@ internal sealed partial class Statement
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
             db.Table(tableName, true, indexOnly: verb == "UPDATE" && connection.PointWriter, pointWrite: !conflict);
-        if (batch && plan != null && ReferenceEquals(plan.Columns, heap.Columns))
-        {
-            var values = new object[heap.Columns.Length];
-            int token = plan.Values + 2;
-            foreach (int i in plan.Targets)
-            {
-                values[i] = AssignmentValue(ParameterValue(tokens[token]), heap.Columns[i], parameter: true);
-                token += 2;
-            }
-            for (int i = 0; i < values.Length; i++)
-                values[i] ??= DefaultValue(heap.Columns[i]);
-            return AppendRow(connection, db, heap, values, true, null);
-        }
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -921,7 +913,7 @@ internal sealed partial class Statement
             var row = new object[heap.Columns.Length];
             for (int i = 0; i < row.Length; i++)
                 row[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
-            if (batch) PrepareInsert(heap.Columns, names, valuesPosition);
+            if (batch) PrepareInsert(tableName, heap.Columns, names, valuesPosition);
             return AppendRow(connection, db, heap, row, batch, changes);
         }
         else
@@ -985,9 +977,9 @@ internal sealed partial class Statement
 
     // Cache only a validated, single VALUES tuple. The command discards the
     // plan with its tokens. Rebinding after DDL requires the new column array.
-    internal sealed record InsertPlan(List<string>? Names, int Values, Column[] Columns, int[] Targets);
+    internal sealed record InsertPlan(string Table, int Values, Column[] Columns, int[] Targets);
 
-    void PrepareInsert(Column[] columns, List<string>? names, int start)
+    void PrepareInsert(string table, Column[] columns, List<string>? names, int start)
     {
         int count = names?.Count ?? columns.Length;
         for (int i = 0; i < count; i++)
@@ -1003,7 +995,33 @@ internal sealed partial class Statement
             if (columns[ordinal].Identity != null) return;
             targets[i] = ordinal;
         }
-        command.PreparedInsert = new(names, start, columns, targets);
+        command.PreparedInsert = new(table, start, columns, targets);
+    }
+
+    // Only the original append batch can reuse the resolved schema. Any
+    // barrier, DDL, trigger definition or savepoint restore forces a rebind.
+    internal static bool RepeatInsert(SqlCeCommand command, SqlCeConnection session, SqlCeTransaction tx, InsertPlan plan)
+    {
+        var current = session.Snapshot(tx, false);
+        if (!current.HasInsertBatch(plan.Table, plan.Columns)) return false;
+        using var write = session.BeginWrite(tx, plan.Table, insert: true, singleInsert: true);
+        var db = session.ForInsert(tx);
+        // Acquiring the write lock may have replayed edits on a newer image.
+        if (db != current) return false;
+        var heap = db.InsertTable(plan.Table);
+        var tokens = command.Tokens();
+        var values = new object[plan.Columns.Length];
+        int token = plan.Values + 2, parameter = 0;
+        foreach (int i in plan.Targets)
+        {
+            var value = ReadParameter(command, tokens[token], false, ref parameter).Bind();
+            values[i] = AssignmentValue(value, plan.Columns[i], parameter: true);
+            token += 2;
+        }
+        for (int i = 0; i < values.Length; i++)
+            values[i] ??= DefaultValue(plan.Columns[i]);
+        AppendRow(session, db, heap, values, true, null);
+        return true;
     }
 
     static (DataTable? Result, int Affected) AppendRow(SqlCeConnection connection, Sdf db, Heap heap,

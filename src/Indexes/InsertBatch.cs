@@ -108,6 +108,9 @@ internal sealed partial class Sdf
         return batch;
     }
 
+    internal bool HasInsertBatch(string name, Column[] columns) =>
+        batches.TryGetValue(name, out var batch) && batch.Bound && batch.Heap.Columns == columns;
+
     internal Heap InsertTable(string name)
     {
         var batch = GetBatch(name);
