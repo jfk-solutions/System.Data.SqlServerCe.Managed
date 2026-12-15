@@ -19,6 +19,10 @@ internal sealed partial class Sdf
         1036 or 2060 or 3084 or 4108 or 5132 or 6156 => TextSort.French,
         1026 or 1049 => TextSort.CyrillicShortI,
         1058 => TextSort.Ukrainian,
+        1035 or 1053 or 2077 => TextSort.Swedish,
+        1030 => TextSort.Danish,
+        1044 or 2068 => TextSort.Norwegian,
+        1039 => TextSort.Icelandic,
         _ => TextSort.Fallback
     };
     PageImage image;

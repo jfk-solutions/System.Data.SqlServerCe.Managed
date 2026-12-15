@@ -42,8 +42,9 @@ public static class TypedIndexTests
         }
     }
 
-    public static readonly int[] Locales = { 1026, 1031, 1032, 1033, 1036, 1040, 1043, 1046, 1049, 1058, 1059,
-        2055, 2057, 2060, 2070, 3079, 3081, 3084, 4105, 4108, 5132, 6156 };
+    public static readonly int[] Locales = { 1026, 1030, 1031, 1032, 1033, 1035, 1036, 1039, 1040, 1043,
+        1044, 1046, 1049, 1053, 1058, 1059, 2055, 2057, 2060, 2068, 2070, 2077, 3079, 3081, 3084,
+        4105, 4108, 5132, 6156 };
 
     public static void CreateLocalized(string cs, int locale)
     {
@@ -75,12 +76,20 @@ public static class TypedIndexTests
                     q.CommandText = sql;
                     q.ExecuteNonQuery();
                 }
-                // French compares accents from the end of the word.
-                bool french = (locale & 1023) == 12;
+                if (Nordic(locale) || locale == 1039)
+                {
+                    foreach (string value in new[] { "nZ", "n\u00c5", "n\u00c4", "n\u00d6", "n\u00c6", "n\u00d8", "nAa", "n\u00c1\u00d0\u00c9\u00cd\u00d3\u00da\u00dd\u00de", "n\u0150\u0170" })
+                    {
+                        q.CommandText = "INSERT INTO Labels VALUES('" + value + "')";
+                        q.ExecuteNonQuery();
+                    }
+                }
+                // French compares accents from the end. Icelandic \u00c9 is a separate letter.
+                bool firstCircumflex = (locale & 1023) == 12 || locale == 1039;
                 q.CommandText = "SELECT Title FROM Labels WHERE Title >= 'rol' AND Title < 'rom' ORDER BY Title";
                 using (var rows = q.ExecuteReader())
-                    if (!rows.Read() || rows.GetString(0) != (french ? "r\u00f4le" : "rol\u00e9") ||
-                        !rows.Read() || rows.GetString(0) != (french ? "rol\u00e9" : "r\u00f4le") ||
+                    if (!rows.Read() || rows.GetString(0) != (firstCircumflex ? "r\u00f4le" : "rol\u00e9") ||
+                        !rows.Read() || rows.GetString(0) != (firstCircumflex ? "rol\u00e9" : "r\u00f4le") ||
                         !rows.Read() || rows.GetString(0) != "r\u00f4l\u00e9" || rows.Read())
                         throw new Exception("Accent order for locale " + locale);
                 bool shortI = locale == 1026 || locale == 1049 || locale == 1058;
@@ -123,8 +132,16 @@ public static class TypedIndexTests
         }
     }
 
-    public static void CheckLocalized(string cs)
+    static bool Nordic(int locale)
     {
+        return locale == 1030 || locale == 1035 || locale == 1044 || locale == 1053 || locale == 2068 || locale == 2077;
+    }
+
+    public static void CheckLocalized(string cs) { CheckLocalized(cs, 1033); }
+
+    public static void CheckLocalized(string cs, int locale)
+    {
+        bool separateA = Nordic(locale);
         using (var c = new SqlCeConnection(cs))
         {
             c.Open();
@@ -133,18 +150,26 @@ public static class TypedIndexTests
                 q.SetRange(DbRangeOptions.Default, new object[] { "A" }, new object[] { "D" });
                 using (var r = q.ExecuteReader())
                 {
-                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel" ||
+                    if (!r.Read() || r.GetString(0) != "Apfel" ||
+                        !separateA && (!r.Read() || r.GetString(0) != "\u00c4pfel") ||
                         !r.Seek(DbSeekOptions.FirstEqual, "Bravo") || !r.Read() || r.GetString(0) != "Bravo" ||
                         !r.Read() || r.GetString(0) != "Caf\u00e9" || r.Read())
                         throw new Exception("Localized index range or seek failed.");
                 }
                 q.SetRange(DbRangeOptions.Prefix, new object[] { "\u00c4p" }, null);
                 using (var r = q.ExecuteReader())
-                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel" || r.Read())
+                    if (!separateA && (!r.Read() || r.GetString(0) != "Apfel") ||
+                        !r.Read() || r.GetString(0) != "\u00c4pfel" || r.Read())
                         throw new Exception("Accent prefix.");
                 q.SetRange(DbRangeOptions.Default, null, null);
                 using (var r = q.ExecuteReader())
                 {
+                    if (separateA || locale == 1039)
+                    {
+                        foreach (string key in new[] { "nA\u030a", "nA\u0308", "nO\u0308", "n\u00c6", "n\u00d8", "nAA",
+                            "nA\u0301\u00d0E\u0301I\u0301O\u0301U\u0301Y\u0301\u00de", "nO\u030bU\u030b" })
+                            if (!r.Seek(DbSeekOptions.FirstEqual, key) || !r.Read()) throw new Exception("Nordic seek " + key);
+                    }
                     foreach (string key in new[] { "\u0391\u0398\u0389\u039d\u0391", "\u039a\u038c\u03a3\u039c\u039f\u03a3", "\u0390\u03b0\u0387", "\u03ca\u03cb", "\u03ac\u03ad\u03ae\u03af\u03cc\u03cd\u03ce",
                         "\u0418\u0306\u041e\u0414", "\u0418\u042e\u041d\u042c", "\u0415\u0308\u0416\u0418\u041a", "\u0406\u0308\u0416\u0410\u041a",
                         "RO\u0302LE", "ROL\u00c9", "R\u00d4L\u00c9", "ROE\u00c9",
@@ -175,7 +200,7 @@ public static class TypedIndexTests
                 if (!object.Equals(q.ExecuteScalar(), "Stra\u00dfe")) throw new Exception("Expanded sharp S.");
                 q.CommandText = "SELECT Title FROM Labels ORDER BY Title";
                 using (var r = q.ExecuteReader())
-                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != "\u00c4pfel")
+                    if (!r.Read() || r.GetString(0) != "Apfel" || !r.Read() || r.GetString(0) != (separateA ? "Bravo" : "\u00c4pfel"))
                         throw new Exception("Accent ordering.");
                 q.CommandText = "INSERT INTO Labels VALUES('STRASSE')";
                 try { q.ExecuteNonQuery(); throw new Exception("Accepted a duplicate expanded key."); }

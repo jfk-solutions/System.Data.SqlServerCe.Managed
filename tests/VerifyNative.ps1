@@ -916,7 +916,7 @@ Add-Type -Path "$PSScriptRoot/TypedIndexTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 [TypedIndexTests]::CheckUpgrade("Data Source=$Database.greek.sdf", 2, $true)
 foreach ($lcid in [TypedIndexTests]::Locales) {
-    [TypedIndexTests]::CheckLocalized("Data Source=$Database.managed-$lcid.sdf")
+    [TypedIndexTests]::CheckLocalized("Data Source=$Database.managed-$lcid.sdf", $lcid)
     [TypedIndexTests]::CreateLocalized("Data Source=$Database.native-$lcid.sdf", $lcid)
 }
 [TypedIndexTests]::CreateLocalized("Data Source=$Database.localized.sdf", 1033)

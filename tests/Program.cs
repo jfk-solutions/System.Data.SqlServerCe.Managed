@@ -216,7 +216,7 @@ if (args is ["--after-native", var nativePath])
         string connection = "Data Source=" + nativePath + ".native-" + locale + ".sdf";
         using var verifier = new SqlCeEngine(connection);
         Check(verifier.Verify(VerifyOption.Enhanced), "Native keys for " + locale);
-        TypedIndexTests.CheckLocalized(connection);
+        TypedIndexTests.CheckLocalized(connection, locale);
     }
     TypedIndexTests.CheckUpgrade("Data Source=" + nativePath + ".greek.sdf", 2, false);
     var localized = "Data Source=" + nativePath + ".localized.sdf";
@@ -306,7 +306,7 @@ foreach (int locale in TypedIndexTests.Locales)
     {
         string connection = "Data Source=" + file;
         TypedIndexTests.CreateLocalized(connection, locale);
-        TypedIndexTests.CheckLocalized(connection);
+        TypedIndexTests.CheckLocalized(connection, locale);
         using var verifier = new SqlCeEngine(connection);
         Check(verifier.Verify(VerifyOption.Enhanced), "Managed keys for " + locale);
     }

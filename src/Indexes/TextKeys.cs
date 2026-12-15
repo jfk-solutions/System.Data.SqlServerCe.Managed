@@ -1,6 +1,9 @@
 namespace System.Data.SqlServerCe;
 
-internal enum TextSort : byte { Fallback, Standard, French, CyrillicShortI, Ukrainian }
+internal enum TextSort : byte
+{
+    Fallback, Standard, French, CyrillicShortI, Ukrainian, Swedish, Danish, Norwegian, Icelandic
+}
 
 internal sealed partial class Sdf
 {
@@ -80,6 +83,56 @@ internal sealed partial class Sdf
         };
     }
 
+    // Nordic letters with their own primary weights can also be spelled
+    // using a base letter followed immediately by a combining mark.
+    static (int Weight, int Accent) Nordic(TextSort sort, string text, ref int index)
+    {
+        char ch = text[index];
+        bool aa = sort is TextSort.Danish or TextSort.Norwegian;
+        if (ch <= 'z' && index + 1 < text.Length)
+        {
+            char next = text[index + 1];
+            // AA, Aa and aa contract to a variant of Å. Mixed aA stays separate.
+            if (aa && (ch == 'A' && next is 'A' or 'a' || ch == 'a' && next == 'a'))
+            {
+                index++;
+                return (0xb1, 3);
+            }
+            char composed = (ch, next) switch
+            {
+                ('A' or 'a', '\u030a') => 'Å', ('A' or 'a', '\u0308') => 'Ä',
+                ('O' or 'o', '\u0308') => 'Ö', ('U' or 'u', '\u0308') => 'Ü',
+                ('O' or 'o', '\u030b') => 'Ő', ('U' or 'u', '\u030b') => 'Ű',
+                ('A' or 'a', '\u0301') => 'Á', ('E' or 'e', '\u0301') => 'É',
+                ('I' or 'i', '\u0301') => 'Í', ('O' or 'o', '\u0301') => 'Ó',
+                ('U' or 'u', '\u0301') => 'Ú', ('Y' or 'y', '\u0301') => 'Ý',
+                _ => '\0'
+            };
+            if (composed == 0) return default;
+            ch = composed;
+            index++;
+        }
+        if (sort == TextSort.Icelandic)
+            return ch switch
+            {
+                'Á' or 'á' => (0x04, 2), 'Ð' or 'ð' => (0x1b, 2), 'É' or 'é' => (0x22, 2),
+                'Í' or 'í' => (0x33, 2), 'Ó' or 'ó' => (0x7d, 2), 'Ú' or 'ú' => (0xa0, 2),
+                'Ý' or 'ý' => (0xa8, 2), 'Þ' or 'þ' => (0xab, 2), 'Æ' or 'æ' => (0xac, 2),
+                'Ö' or 'ö' => (0xad, 2), 'Ø' or 'ø' => (0xad, 30), _ => default
+            };
+        return ch switch
+        {
+            'Ü' or 'ü' => (0xa7, 123), 'Ű' or 'ű' => (0xa7, 27),
+            'Æ' or 'æ' when aa => (0xac, 2),
+            'Å' or 'å' => aa ? (0xb1, 2) : (0xad, 2),
+            'Ä' or 'ä' => aa ? (0xac, 19) : (0xaf, 2),
+            'Ö' or 'ö' => aa ? (0xae, 19) : (0xb0, 2),
+            'Ø' or 'ø' => aa ? (0xae, 2) : (0xb0, 30),
+            'Ő' or 'ő' => aa ? (0xae, 27) : (0xb0, 27),
+            _ => default
+        };
+    }
+
     internal static int CompareText(string left, string right, TextSort collation)
     {
         left = left.TrimEnd(' ');
@@ -88,7 +141,8 @@ internal sealed partial class Sdf
         if (collation != TextSort.Fallback)
         {
             // Avoid allocating two keys on every comparison in ASCII joins and sorts.
-            if (!left.AsSpan().ContainsAnyExceptInRange(' ', '~') &&
+            if (collation is not (TextSort.Danish or TextSort.Norwegian) &&
+                !left.AsSpan().ContainsAnyExceptInRange(' ', '~') &&
                 !right.AsSpan().ContainsAnyExceptInRange(' ', '~'))
             {
                 for (int i = 0; i < Math.Min(left.Length, right.Length); i++)
@@ -125,6 +179,20 @@ internal sealed partial class Sdf
         for (int i = 0; i < text.Length; i++)
         {
             char ch = text[i];
+            if (collation is TextSort.Swedish or TextSort.Danish or TextSort.Norwegian or TextSort.Icelandic)
+            {
+                int end = i;
+                var nordic = Nordic(collation, text, ref end);
+                if (nordic.Weight != 0)
+                {
+                    key.Add(0x0e);
+                    key.Add((byte)nordic.Weight);
+                    RecordAccent(nordic.Accent);
+                    i = end;
+                    continue;
+                }
+                if (collation == TextSort.Danish && ch == 'ĸ') continue;
+            }
             if (ch > '~')
             {
                 if (collation == TextSort.Fallback) return null;
