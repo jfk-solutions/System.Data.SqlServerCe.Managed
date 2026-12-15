@@ -55,6 +55,18 @@ Staging and comparison consume adjacent anonymous extents directly while the map
 
 The budget applies to cached encoded extents. Page directories, indexes, query results, decoded values, pending writes and buffers still in use take additional memory. Full rewrites and large transactions can still require substantial working space. The [cache tests](../tests/ExtentCacheTests.cs) use 256 KiB with plain files and both CE 4 encryption modes. They exercise rollback, immediate commit, several heap rewrites, an older reader, verification and shrink. The [large directory test](../tests/VerifyLargeDirectories.ps1) checks retained managed memory separately from cumulative allocations.
 
+### Temporary query space
+
+The first open of an SDF establishes two size settings. Both default to 256 MiB and accept 16 through 4,091 MiB. A later connection shares the limits until the final session closes.
+
+- With `Temp File Directory`, `Temp File Max Size` supplies the query workspace limit. An SDF larger than this value can still open and scan. The managed provider reserves four 4 KiB pages and accounts for work rows in the remaining pages.
+- Without that directory, the managed provider subtracts active database pages from the `Max Database Size` budget. The separate temporary size option has no effect in this case.
+- Error 25104 reports insufficient space. A failed query leaves the connection usable.
+
+[The shared test](../tests/TempFileLimitTests.cs) creates 5,600 rows with wide Unicode values. At 16 MiB, both providers sort 4,092 of these keys and reject 4,093. At 17 MiB the boundary moves to 4,348. Shortening a sort key from 1,009 to 1,008 UTF-16 characters lets two records fit per page in this projection. An indexed ordering and a plain scan succeed at the smaller limit. The comparison also covers DISTINCT, grouping, successful reads after failure and conflicting settings on a second connection.
+
+Managed queries account for logical pages per operation while using in-memory collections. They do not write query rows to an SDF or grow the source file for a sort. The snapshot cache has its own backing store. Neither the cache size nor working set is bounded by the query limit. Exact space requirements may differ for multiple simultaneous operations, compound or computed keys, long values, joins, windows and plans that choose a different index.
+
 ### Automatic shrink
 
 The first connection to a file sets `Autoshrink Threshold` for the shared session. The default is 60 percent. Zero disables automatic shrinking. A threshold of 100 cannot be reached while any page is in use. Opening and closing a file without writing leaves its size unchanged.
