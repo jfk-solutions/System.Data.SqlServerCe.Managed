@@ -5,6 +5,7 @@ internal static class PointDeleteTests
 {
     internal static void Run(string path, bool encrypted)
     {
+        DuplicateKeys(encrypted);
         IndexedUpdateTests.Create(path, encrypted);
         var original = File.ReadAllBytes(path);
         string cs = "Data Source=" + path + (encrypted ? ";Password=Updates123" : "");
@@ -67,5 +68,65 @@ internal static class PointDeleteTests
         // two index leaves, heap leaf and table root are modified.
         PageComparison.CheckChanges(original, current, 5);
         IndexedUpdateTests.CheckRows(path, encrypted, false, false);
+    }
+
+    static void DuplicateKeys(bool encrypted)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + (encrypted ? ";Password=Updates123" : "");
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            q.CommandText = "CREATE TABLE Labels (Id int PRIMARY KEY, Label nvarchar(96))";
+            q.ExecuteNonQuery();
+            q.CommandText = "CREATE INDEX IXLabel ON Labels(Label DESC)";
+            q.ExecuteNonQuery();
+            string Label(int i) => new string('a', 70) + (i / 4).ToString("D3");
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.CommandText = "INSERT INTO Labels VALUES (@id, @label)";
+                var id = q.Parameters.AddWithValue("@id", 0);
+                var label = q.Parameters.AddWithValue("@label", Label(0));
+                for (int i = 0; i < 128; i++)
+                {
+                    id.Value = i;
+                    label.Value = Label(i);
+                    q.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            q.Transaction = null;
+            q.Parameters.Clear();
+            // Remove the first, middle and last occurrence, then an entire
+            // duplicate group. The adjacent compressed keys must survive.
+            int[] removed = [0, 5, 11, 12, 14, 15, 13, 124, 127];
+            foreach (int i in removed)
+            {
+                q.CommandText = $"DELETE FROM Labels WHERE Id={i}";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Missing delete.");
+            }
+            db.Close();
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid index after duplicate deletes.");
+            db.Open();
+            using var direct = new SqlCeCommand("Labels", db)
+                { CommandType = System.Data.CommandType.TableDirect, IndexName = "IXLabel" };
+            using var rows = direct.ExecuteReader();
+            var expected = Enumerable.Range(0, 128).Except(removed).ToHashSet();
+            int previous = 32;
+            while (rows.Read())
+            {
+                int id = rows.GetInt32(0);
+                if (!expected.Remove(id) || id / 4 > previous || rows.GetString(1) != Label(id))
+                    throw new Exception("Incorrect remaining compressed key.");
+                previous = id / 4;
+            }
+            if (expected.Count != 0) throw new Exception("Missing remaining keys.");
+        }
+        finally { File.Delete(path); }
     }
 }

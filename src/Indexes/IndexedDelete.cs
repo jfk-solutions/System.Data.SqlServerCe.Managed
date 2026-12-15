@@ -82,17 +82,10 @@ internal sealed partial class Sdf
         {
             if (++depth > 32) throw new InvalidDataException("Invalid index depth.");
             var branch = page;
-            int child = Int(branch, 16) >>> 12, countOffset = 28, i = 0;
-            foreach (var entry in IndexEntries(branch, branch: true))
-            {
-                int order = entry.Key.AsSpan().SequenceCompareTo(key);
-                if (order > 0 || order == 0 && (uint)entry.Pointer > (uint)pointer) break;
-                // The separator itself would have to move to the next key.
-                if (entry.Pointer == pointer) return false;
-                int offset = 32 + (Short(branch, Size - 2 * ++i) >> 4);
-                child = Int(branch, offset + 8);
-                countOffset = offset + 4;
-            }
+            int slot = DeleteBranchSlot(branch, key, pointer);
+            if (slot < 0) return false;
+            int child = slot == 0 ? Int(branch, 16) >>> 12 : BranchChild(branch, slot - 1);
+            int countOffset = slot == 0 ? 28 : 36 + (Short(branch, Size - 2 * slot) >> 4);
             if (child < 1029 || !pages.TryGetValue(child, out page) || Int(page, 4) >> 20 != 6 ||
                 (Int(page, 16) & 4095) != 0) throw new InvalidDataException("Invalid index child.");
             if (!ix.Primary) continue;
@@ -108,21 +101,13 @@ internal sealed partial class Sdf
         }
 
         var leaf = page;
-        var entries = IndexEntries(leaf).ToList();
-        int at = entries.FindIndex(e => e.Pointer == pointer);
-        if (at < 0 || !entries[at].Key.AsSpan().SequenceEqual(key) || entries.Count == 1 ||
-            at == 0 && Int(leaf, 24) >>> 12 != 0) return false;
-        // Preserve the original compression choices unless the successor
-        // needs bytes from the deleted key that its new predecessor lacks.
-        int count = entries.Count;
-        int prefix = at + 1 == count ? 0 : IndexSlot(leaf, at + 1, count, false).Prefix;
-        bool shift = prefix == 0 || at > 0 &&
-            entries[at - 1].Key.AsSpan().CommonPrefixLength(key) >= prefix;
+        int count = Int(leaf, 24) & 4095;
+        var (at, shift, duplicate) = DeleteLeafSlot(leaf, count, key, pointer);
+        if (at < 0 || count == 1 || at == 0 && Int(leaf, 24) >>> 12 != 0) return false;
         if (!ix.Unique)
         {
             if (at + 1 == count && Int(leaf, 20) >>> 12 != 0) return false;
-            if ((at == 0 || !entries[at - 1].Key.AsSpan().SequenceEqual(key)) &&
-                (at + 1 == count || !entries[at + 1].Key.AsSpan().SequenceEqual(key)))
+            if (!duplicate)
             {
                 int offset = DistinctOffset(ix);
                 if (Int(root, offset) <= 0) return false;
@@ -134,7 +119,9 @@ internal sealed partial class Sdf
                 });
             }
         }
-        entries.RemoveAt(at);
+        // Only a successor that loses part of its prefix requires repacking.
+        var entries = shift ? null : IndexEntries(leaf).ToList();
+        entries?.RemoveAt(at);
         changes.Add(() =>
         {
             if (shift) RemoveIndexSlot(leaf, at, count);
@@ -146,6 +133,52 @@ internal sealed partial class Sdf
         // The modified primary leaf precedes its ancestors on disk.
         if (ix.Primary && depth != 0) changes.Reverse(firstBranch, depth + 1);
         return true;
+    }
+
+    static int DeleteBranchSlot(byte[] branch, ReadOnlySpan<byte> key, int pointer)
+    {
+        int count = Int(branch, 24) & 4095;
+        if (count > 677) throw new InvalidDataException("Invalid index count.");
+        Span<byte> current = stackalloc byte[Size];
+        int length = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var (candidate, start, end, prefix) = IndexSlot(branch, i, count, true);
+            length = ExpandIndexKey(branch, current, length, start, end, prefix);
+            int order = current[..length].SequenceCompareTo(key);
+            if (order > 0 || order == 0 && (uint)candidate > (uint)pointer) return i;
+            // Removing a separator needs the general writer.
+            if (candidate == pointer) return -1;
+        }
+        return count;
+    }
+
+    // Reconstruct just one key at a time. Capture predecessor information
+    // before replacing its suffix and validate every slot even after a hit.
+    static (int At, bool Shift, bool Duplicate) DeleteLeafSlot(byte[] leaf, int count, ReadOnlySpan<byte> key, int pointer)
+    {
+        if (count > 677) throw new InvalidDataException("Invalid index count.");
+        Span<byte> current = stackalloc byte[Size];
+        int length = 0, at = -1, shared = 0;
+        bool shift = true, duplicate = false, matches = false;
+        for (int i = 0; i < count; i++)
+        {
+            var (candidate, start, end, prefix) = IndexSlot(leaf, i, count, false);
+            if (at < 0 && candidate == pointer)
+            {
+                at = i;
+                shared = current[..length].CommonPrefixLength(key);
+                duplicate = i > 0 && shared == length && length == key.Length;
+            }
+            length = ExpandIndexKey(leaf, current, length, start, end, prefix);
+            if (i == at) matches = current[..length].SequenceEqual(key);
+            if (at >= 0 && i == at + 1)
+            {
+                shift = prefix <= shared;
+                duplicate |= current[..length].SequenceEqual(key);
+            }
+        }
+        return (matches ? at : -1, shift, duplicate);
     }
 
     static void RemoveIndexSlot(byte[] leaf, int at, int count)

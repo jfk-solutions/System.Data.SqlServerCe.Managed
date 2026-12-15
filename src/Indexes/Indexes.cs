@@ -590,6 +590,14 @@ internal sealed partial class Sdf
         return hits;
     }
 
+    static int ExpandIndexKey(byte[] page, Span<byte> key, int length, int start, int end, int prefix)
+    {
+        if (prefix > length || prefix + end - start > key.Length)
+            throw new InvalidDataException("Invalid index prefix.");
+        page.AsSpan(start, end - start).CopyTo(key[prefix..]);
+        return prefix + end - start;
+    }
+
     static (int Lower, int Upper) PointBounds(byte[] page, IndexCursor cursor, bool branch,
         List<(int, byte[])>? hits = null)
     {
@@ -601,10 +609,7 @@ internal sealed partial class Sdf
         for (int i = 0; i < count; i++)
         {
             var (pointer, start, end, prefix) = IndexSlot(page, i, count, branch);
-            if (prefix > length || prefix + end - start > Size)
-                throw new InvalidDataException("Invalid index prefix.");
-            page.AsSpan(start, end - start).CopyTo(key[prefix..]);
-            length = prefix + end - start;
+            length = ExpandIndexKey(page, key, length, start, end, prefix);
             int side = cursor.RangePosition(key[..length]);
             if (side > 0) return (lower, i);
             if (side < 0) lower = i + 1;
