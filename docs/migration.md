@@ -1,6 +1,6 @@
 # Migrating a SQL CE 4 client
 
-This guide covers the System.Data.SqlServerCe.Managed 1.0.0 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
+This guide covers the SqlServerCe.Managed 1.0.0 package. It targets applications running on .NET 8 or later. Compare the [tested combinations](compatibility.md) with the runtime, schema and access patterns of the application before changing a reference.
 
 ## Source compatibility changes after preview 5
 
@@ -28,12 +28,12 @@ From the repository root, run the following command with a .NET 8 or newer SDK.
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-The local feed directory is `src/bin/Release`. The output is `System.Data.SqlServerCe.Managed.1.0.0.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=1.0.1-local.1` and update the consumer's version accordingly.
+The local feed directory is `src/bin/Release`. The output is `SqlServerCe.Managed.1.0.0.nupkg`. No public feed is required. NuGet caches packages by ID and version. When rebuilding changed sources, use a fresh packages directory or pass a unique version such as `-p:PackageVersion=1.0.1-local.1` and update the consumer's version accordingly.
 
 To verify the exact package before installing it, run the isolated client from PowerShell 7 with .NET 8 and 10 available.
 
 ```powershell
-./tests/VerifyPackage.ps1 -PackagePath ./src/bin/Release/System.Data.SqlServerCe.Managed.1.0.0.nupkg
+./tests/VerifyPackage.ps1 -PackagePath ./src/bin/Release/SqlServerCe.Managed.1.0.0.nupkg
 ```
 
 ## Replace the dependency
@@ -44,7 +44,7 @@ To verify the exact package before installing it, run the isolated client from P
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[1.0.0]" />
+  <PackageReference Include="SqlServerCe.Managed" Version="[1.0.0]" />
 </ItemGroup>
 ```
 

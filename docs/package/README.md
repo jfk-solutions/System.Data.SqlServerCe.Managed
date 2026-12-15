@@ -1,4 +1,4 @@
-# System.Data.SqlServerCe.Managed
+# SqlServerCe.Managed
 
 Fully managed provider for .NET 8 and later. This package supplies the unsigned System.Data.SqlServerCe.dll assembly, version 4.0.0.0. It has no native SQL CE runtime or external package dependencies.
 

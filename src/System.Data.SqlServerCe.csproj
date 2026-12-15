@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <AssemblyVersion>4.0.0.0</AssemblyVersion>
-    <PackageId>System.Data.SqlServerCe.Managed</PackageId>
+    <PackageId>SqlServerCe.Managed</PackageId>
     <VersionPrefix>1.0.0</VersionPrefix>
     <Authors>System.Data.SqlServerCe.Managed contributors</Authors>
     <Description>Fully managed SQL Server Compact provider for .NET 8 and later. Read and write supported SDF files using the System.Data.SqlServerCe namespace.</Description>

@@ -6,7 +6,7 @@ $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]
 $work = Join-Path $temp ("ce-package-" + [guid]::NewGuid())
 $feed = Join-Path $work "feed"
 $client = Join-Path $work "client"
-$id = "System.Data.SqlServerCe.Managed"
+$id = "SqlServerCe.Managed"
 $assembly = "System.Data.SqlServerCe.dll"
 
 function Invoke-DotnetChecked {

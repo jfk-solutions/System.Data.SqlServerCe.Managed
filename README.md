@@ -1,7 +1,7 @@
 # System.Data.SqlServerCe.Managed
 
 [![Release](https://img.shields.io/github/v/release/jfk-solutions/System.Data.SqlServerCe.Managed)](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/latest)
-[![NuGet](https://img.shields.io/nuget/v/System.Data.SqlServerCe.Managed?logo=nuget)](https://www.nuget.org/packages/System.Data.SqlServerCe.Managed/)
+[![NuGet](https://img.shields.io/nuget/v/SqlServerCe.Managed?logo=nuget)](https://www.nuget.org/packages/SqlServerCe.Managed/)
 [![.NET 8+](https://img.shields.io/badge/.NET-8%2B-512BD4?logo=dotnet)](src/System.Data.SqlServerCe.csproj)
 [![Interoperability tests](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-087965)](LICENSE)
@@ -18,10 +18,12 @@ A fully managed implementation of SQL Server Compact for .NET, targeting Windows
 Remove the original provider reference. Add the package to a .NET 8 or later project.
 
 ```sh
-dotnet add package System.Data.SqlServerCe.Managed --version 1.0.0
+dotnet add package SqlServerCe.Managed --version 1.0.0
 ```
 
 For offline installation, download the package from [GitHub Releases](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/tag/v1.0.0) and pass its directory with `--source`.
+
+The original GitHub release used the local package ID `System.Data.SqlServerCe.Managed`. NuGet.org reserves that prefix. Use `SqlServerCe.Managed` for the published package. Install only one of these packages. The assembly and namespace are unchanged.
 
 ## Build a local package
 
@@ -31,7 +33,7 @@ Build the package from the repository root with a .NET 8 or later SDK.
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the version is `1.0.0`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
+Use `src/bin/Release` as a local NuGet feed. The package ID is `SqlServerCe.Managed` and the version is `1.0.0`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
 
 ## Release automation
 

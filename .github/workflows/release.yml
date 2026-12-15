@@ -1,6 +1,7 @@
 name: Publish NuGet package
 
 on:
+  workflow_dispatch:
   release:
     types: [published]
 
@@ -9,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name == 'release' || github.ref == 'refs/tags/nuget-v1.0.0'
     uses: ./.github/workflows/interop.yml
 
   build:
@@ -24,7 +26,7 @@ jobs:
       - name: Pack and test the release version
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || 'v1.0.0' }}
           PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           $version = $env:RELEASE_TAG -creplace '^v', ''
@@ -37,7 +39,7 @@ jobs:
           }
           dotnet pack src/System.Data.SqlServerCe.csproj -c Release -o packages -warnaserror "-p:Version=$version" -p:ContinuousIntegrationBuild=true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tests/VerifyPackage.ps1 -PackagePath "packages/System.Data.SqlServerCe.Managed.$version.nupkg" -ExpectedVersion $version
+          ./tests/VerifyPackage.ps1 -PackagePath "packages/SqlServerCe.Managed.$version.nupkg" -ExpectedVersion $version
       - uses: actions/upload-artifact@v4
         with:
           name: nuget-packages
