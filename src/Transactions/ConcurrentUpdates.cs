@@ -33,7 +33,7 @@ internal sealed record CounterEdit(Dictionary<long, IdentityCounter> Counters) :
 
 internal sealed partial class Sdf
 {
-    internal sealed record ParentLink(int Source, string Parent, string Key, string Constraint);
+    internal sealed record ParentLink(int[] Sources, TableIndex Index, int Primary, string? PrimaryName, string Constraint);
 
     internal bool CanMergeInsert(string table, out List<ParentLink>? links)
     {
@@ -71,26 +71,41 @@ internal sealed partial class Sdf
             string parent = Name(fk, 7);
             bool referenced = Same(parent, table);
             if (!child && !referenced) continue;
-            if (delete || child && referenced) return false;
+            if (delete) return false;
             if (referenced)
             {
-                if (assignment == null) return false;
+                if (assignment == null && !child) return false;
                 var target = ReferenceIndex(parent, fk);
-                if (ReadParts(target, heap.Columns).Any(p => Same(heap.Columns[p.Ordinal].Name, assignment)))
-                    return false;
-                continue;
+                if (assignment != null && ReadParts(target, heap.Columns)
+                    .Any(p => Same(heap.Columns[p.Ordinal].Name, assignment))) return false;
+                if (!child) continue;
             }
+
             int start = 93 + (Short(fk, 89) & 32767);
-            if (start + 20 != fk.Length) return false;
-            int source = Int(fk, start) & 4095;
-            if (source >= heap.Columns.Length) return false;
-            var column = heap.Columns[source];
-            if (assignment != null && !Same(assignment, column.Name)) continue;
-            var index = ReferenceIndex(parent, fk);
-            if (Short(index, 59) != 1 || column.Code is not (CeType.Int or CeType.BigInt)) return false;
-            var columns = Table(parent, false, indexOnly: true).Columns;
-            if (ReadParts(index, columns) is not [var part] || column.Code != columns[part.Ordinal].Code) return false;
-            (links ??= []).Add(new(source, parent, columns[part.Ordinal].Name, Name(fk, 1)));
+            if (start >= fk.Length || (fk.Length - start) % 20 != 0) return false;
+            var sources = new int[(fk.Length - start) / 20];
+            for (int i = 0; i < sources.Length; i++)
+            {
+                sources[i] = Int(fk, start + 20 * i) & 4095;
+                if (sources[i] >= heap.Columns.Length) return false;
+            }
+            if (assignment != null && !sources.Any(i => Same(heap.Columns[i].Name, assignment))) continue;
+
+            var columns = referenced ? heap.Columns : Table(parent, false, indexOnly: true).Columns;
+            var index = ReadIndex(ReferenceIndex(parent, fk), columns);
+            if (!index.Unique || index.Parts.Length != sources.Length) return false;
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var column = columns[index.Parts[i].Ordinal];
+                if (column.WideNumeric || column.Code != heap.Columns[sources[i]].Code) return false;
+            }
+            int primary = -1;
+            var pk = catalog.FirstOrDefault(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), parent));
+            if (pk != null && ReadParts(pk, columns) is [var part] &&
+                columns[part.Ordinal].Code is CeType.Int or CeType.BigInt) primary = part.Ordinal;
+            // A self insert can refer to an unflushed row in the same batch.
+            if (referenced && assignment == null && !index.Primary) return false;
+            (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1)));
         }
         return true;
     }
@@ -98,10 +113,37 @@ internal sealed partial class Sdf
     byte[] ReferenceIndex(string table, byte[] fk) => catalog.Single(r =>
         Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), Name(fk, 6)));
 
-    internal void CheckParent(ParentLink link, long value)
+    // Resolve the referenced unique key to the same integer primary key
+    // used by point writers. Other parent layouts retain a table read lock.
+    internal long? ParentKey(ParentLink link, Heap child, object[] row, bool inserting)
     {
-        if (LockKey(link.Parent, new(link.Key, value), out bool found, out _) == null || !found)
-            throw ReferenceError(link.Constraint, false);
+        var index = link.Index;
+        if (index.Primary && link.PrimaryName != null)
+        {
+            long key = Convert.ToInt64(row[link.Sources[0]]);
+            if (inserting && Same(child.Name!, index.Table) && key == Convert.ToInt64(row[link.Primary])) return key;
+            if (LockKey(index.Table, new(link.PrimaryName, key), out bool found, out _) == null || !found)
+                throw ReferenceError(link.Constraint, false);
+            return key;
+        }
+
+        var heap = Table(index.Table, false, indexOnly: true);
+        var values = Array.ConvertAll(link.Sources, i => row[i]);
+        var cursor = new IndexCursor(index.Name, index.Parts, heap.Columns,
+            new KeyRange(DbRangeOptions.Match, values, null)) { SingleLookup = true };
+        var expected = IndexBytes(index, child.Columns, row, link.Sources);
+        // Insert batches can cache an unchanged parent heap. Its physical
+        // index is still authoritative because parent key edits are exclusive.
+        int owner = heap.IndexOwner ?? (Int(heap.Root!, 4) & Mask);
+        foreach (var leaf in IndexLeaves(IndexRoot(heap, cursor), range: cursor))
+        foreach (var entry in PointEntries(leaf, cursor))
+        {
+            if (!entry.Key.AsSpan().SequenceEqual(expected)) continue;
+            if (link.Primary < 0) return null;
+            var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, true));
+            return heap.IntegerKey(record, link.Primary);
+        }
+        throw ReferenceError(link.Constraint, false);
     }
 
     internal void Replay(PointEdit edit)
@@ -133,12 +175,11 @@ public sealed partial class SqlCeConnection
         var after = heap.Decode(record);
         foreach (var link in session.ParentLinks)
         {
-            object value = after[link.Source];
-            if (value is DBNull || before != null && value.Equals(before[link.Source])) continue;
-            long key = Convert.ToInt64(value);
-            db.CheckParent(link, key);
-            session.Shared.Locks.Read(session, link.Parent, IsolationLevel.RepeatableRead,
-                settings.DefaultLockTimeout, false, false, key, true);
+            if (link.Sources.Any(i => after[i] is DBNull) ||
+                before != null && link.Sources.All(i => after[i].Equals(before[i]))) continue;
+            long? key = db.ParentKey(link, heap, after, before == null);
+            session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
+                settings.DefaultLockTimeout, false, false, key, true, reference: true);
         }
     }
 

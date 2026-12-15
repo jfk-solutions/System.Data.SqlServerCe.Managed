@@ -101,7 +101,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Reserve changed secondary indexes independently and check unique conflicts after a competing commit.
 - [x] Preserve INT and BIGINT identity counters across peer commits, rollback, index waits and timeouts for single-row SQL inserts.
 - [x] Protect referenced rows for concurrent inserts and updates on simple integer foreign keys. Verify cascade results after merging peer changes.
-- [ ] Extend overlapping foreign key writes to composite keys, self-references and cascading key changes.
+- [x] Support concurrent child writes with composite foreign keys, alternate parent keys and shared self-references.
+- [ ] Extend overlapping writes to cascading key changes and narrow parent table locks for composite primary keys.
 - [ ] Match individual index page conflicts after writes and check identity allocation under other lock types and concurrent reseeding.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.

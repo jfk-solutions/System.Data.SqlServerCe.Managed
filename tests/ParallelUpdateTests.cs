@@ -482,6 +482,125 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void CompositePrimary(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Codes(Area nvarchar(12), N int, V int, PRIMARY KEY(Area,N))");
+            Exec(a, null, "CREATE TABLE Entries(Id int PRIMARY KEY, Area nvarchar(12), N int, " +
+                "FOREIGN KEY(Area,N) REFERENCES Codes(Area,N))");
+            Exec(a, null, "INSERT INTO Codes VALUES('North',1,10)");
+            Exec(a, null, "INSERT INTO Codes VALUES('North',2,20)");
+            Exec(a, null, "INSERT INTO Entries VALUES(1,'North',1)");
+            Exec(a, null, "INSERT INTO Entries VALUES(2,'North',1)");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Entries SET N=2 WHERE Id=1");
+                Exec(b, y, "UPDATE Entries SET N=2 WHERE Id=2");
+                y.Commit();
+                x.Commit();
+            }
+            try { Exec(a, null, "UPDATE Entries SET Area='South' WHERE Id=2"); throw new Exception("Invalid area."); }
+            catch (SqlCeException ex) { Check(ex.NativeError == 25026, "composite primary validation"); }
+            using (var q = new SqlCeCommand("SELECT COUNT(*) FROM Entries WHERE N=2 AND Area='North'", b))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 2, "composite primary merge");
+        }
+    }
+
+    static void CompositeAndSelfReferences(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Regions(Id bigint PRIMARY KEY, Zone int, Code int, V int, UNIQUE(Zone,Code))");
+            Exec(a, null, "CREATE TABLE Sites(Id int PRIMARY KEY, Z int, C int, V int," +
+                "FOREIGN KEY(Z,C) REFERENCES Regions(Zone,Code) ON UPDATE CASCADE)");
+            Exec(a, null, "INSERT INTO Regions VALUES(100,5,11,1)");
+            Exec(a, null, "INSERT INTO Regions VALUES(200,5,12,2)");
+            Exec(a, null, "INSERT INTO Sites VALUES(1,5,11,1)");
+            Exec(a, null, "INSERT INTO Sites VALUES(2,5,12,2)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Sites SET C=12 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Regions SET V=99 WHERE Id=200");
+                Exec(b, null, "UPDATE Regions SET V=3 WHERE Id=100");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Regions SET V=4 WHERE Id=100");
+                CheckIndexTimeout(b, "UPDATE Sites SET C=11 WHERE Id=2");
+                Exec(b, null, "UPDATE Sites SET Z=NULL WHERE Id=2");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "INSERT INTO Sites VALUES(3,5,11,3)");
+                CheckIndexTimeout(b, "UPDATE Regions SET V=99 WHERE Id=100");
+                Exec(b, null, "UPDATE Regions SET V=5 WHERE Id=200");
+                x.Commit();
+            }
+            try { Exec(a, null, "UPDATE Sites SET Z=7 WHERE Id=1"); throw new Exception("Invalid composite key."); }
+            catch (SqlCeException ex) { Check(ex.NativeError == 25026, "composite validation"); }
+            Exec(a, null, "UPDATE Regions SET Code=13 WHERE Id=200");
+
+            Exec(a, null, "CREATE TABLE Nodes(Id int PRIMARY KEY, ParentId int, V int, FOREIGN KEY(ParentId) REFERENCES Nodes(Id))");
+            Exec(a, null, "INSERT INTO Nodes VALUES(1,NULL,1)");
+            Exec(a, null, "INSERT INTO Nodes VALUES(2,NULL,2)");
+            Exec(a, null, "INSERT INTO Nodes VALUES(3,NULL,3)");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Nodes SET ParentId=3 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Nodes SET V=99 WHERE Id=3");
+                Exec(b, y, "UPDATE Nodes SET ParentId=3 WHERE Id=2");
+                x.Commit();
+                y.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Nodes SET ParentId=3 WHERE Id=3");
+                Exec(b, null, "INSERT INTO Nodes VALUES(4,1,4)");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "INSERT INTO Nodes VALUES(5,5,5)");
+                Exec(a, x, "INSERT INTO Nodes VALUES(6,5,6)");
+                Exec(b, null, "UPDATE Regions SET V=6 WHERE Id=100");
+                x.Commit();
+            }
+            try { Exec(a, null, "UPDATE Nodes SET ParentId=9 WHERE Id=2"); throw new Exception("Unknown node."); }
+            catch (SqlCeException ex) { Check(ex.NativeError == 25026, "self reference validation"); }
+            VerifyLinks(b);
+        }
+    }
+
+    static void VerifyLinks(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,Z,C FROM Sites ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(1) == 5 && r.GetInt32(2) == 13, "composite cascade");
+            Check(r.Read() && r.IsDBNull(1) && r.GetInt32(2) == 12, "partial NULL");
+            Check(r.Read() && r.GetInt32(1) == 5 && r.GetInt32(2) == 11 && !r.Read(), "composite insert");
+        }
+        using (var q = new SqlCeCommand("SELECT Id,ParentId,V FROM Nodes ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            for (int i = 1; i <= 6; i++)
+                Check(r.Read() && r.GetInt32(0) == i && r.GetInt32(1) == (i > 4 ? 5 : i == 4 ? 1 : 3) &&
+                    r.GetInt32(2) == i, "node links");
+            Check(!r.Read(), "unexpected node");
+        }
+    }
+
     static void SecondaryIndexes(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -594,6 +713,7 @@ public static class ParallelUpdateTests
             db.Open();
             VerifyIdentityRows(db);
             VerifyForeignKeys(db);
+            VerifyLinks(db);
             VerifyIndexes(db);
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
@@ -628,6 +748,8 @@ public static class ParallelUpdateTests
             ParallelIdentity(cs);
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             ForeignKeys(cs);
+            CompositeAndSelfReferences(cs);
+            CompositePrimary(cs);
             SecondaryIndexes(cs);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);

@@ -194,7 +194,7 @@ public sealed partial class SqlCeConnection
         // CE checks the retained key count before the next successful seek.
         // On a single integer primary key the first promotion is at N - 3.
         // A conflicting peer defers promotion without blocking a disjoint row.
-        void Retain(Session session, string table, long key, Footprint? writes)
+        void Retain(Session session, string table, long key, Footprint? writes, bool reference = false)
         {
             var held = Held(session.Number, table);
             if (held.Due(session.Shared.LockEscalation))
@@ -208,7 +208,8 @@ public sealed partial class SqlCeConnection
             if (writes != null)
             {
                 if (held.Escalated) writes.Escalate();
-                else writes.Add(key);
+                // Two child rows can share a parent in the same table.
+                else if (!reference) writes.Add(key);
             }
         }
 
@@ -258,7 +259,7 @@ public sealed partial class SqlCeConnection
             throw SqlCeException.FromError(error);
         }
 
-        internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive, long? key, bool found)
+        internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive, long? key, bool found, bool reference = false)
         {
             lock (this)
             {
@@ -273,7 +274,7 @@ public sealed partial class SqlCeConnection
                 if (update || exclusive)
                     reservations[table] = (session.Number, exclusive || reservations.GetValueOrDefault(table).Exclusive);
                 if (key is long value)
-                    Retain(session, table, value, writers.GetValueOrDefault(session.Number)?.GetValueOrDefault(table));
+                    Retain(session, table, value, writers.GetValueOrDefault(session.Number)?.GetValueOrDefault(table), reference);
                 else Held(session.Number, table).Add(null, level == IsolationLevel.Serializable);
             }
         }

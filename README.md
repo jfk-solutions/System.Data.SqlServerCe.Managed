@@ -337,7 +337,7 @@ Use one enlisted connection per transaction. Distributed promotion and simultane
 
 Two transactions in the same process can update different rows on the same page. This works for simple updates such as `UPDATE T SET V=V+1 WHERE Id=@id` with a single INT or BIGINT primary key. The provider merges the encoded changes at commit. A competing update to the same key waits. A peer can insert a new key or delete a different key after the update. Either operation reserves the primary index against later writes until commit or rollback. Single-row SQL inserts into separate eligible tables can overlap, including tables with identity columns. Updates on different rows can also overlap when they change different secondary indexes. A changed index stays reserved through commit or rollback.
 
-For simple integer foreign keys, a child insert or reassignment protects the new parent row. Updates to unrelated parent rows can proceed. See [parallel updates](docs/compatibility.md#parallel-updates) for the exact limits.
+A child insert or reassignment protects the new parent, including composite and self-referencing links. With a single integer primary key on the parent, unrelated rows remain available. Other parent layouts can take a shared table lock. See [parallel updates](docs/compatibility.md#parallel-updates) for the exact limits.
 
 Other writes reserve the file for one writer through commit or rollback. Opt-in cursor batches hold that reservation until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
