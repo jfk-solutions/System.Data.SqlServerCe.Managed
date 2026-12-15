@@ -343,9 +343,9 @@ Other writes reserve the file for one writer through commit or rollback. Opt-in 
 
 Exclusive mode requires sole access. Shared Read permits one writer and Read Only connections. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout handles OS file sharing violations in seconds (0 to 30). On Windows the default mode permits copying an open file between writes. Unix writers retain an exclusive advisory lock.
 
-In the default `Mode=Read Write`, publication replaces the file using a temporary image in the destination directory. The provider validates the staged bytes, then checks the original contents and access rules immediately before replacement. It checks the published contents again after reopening. Forced termination can leave a sibling .tmp file. The provider does not promote such files on restart. The OS handle is closed during replacement. Avoid simultaneous writers in other processes and multiple paths to the same file.
+The default `Mode=Read Write` and `Mode=Exclusive` both use [shadow commits](docs/storage.md#shadow-commits) for eligible point writes. The provider flushes and checks the new pages before switching roots, then flushes and checks the header. Other connections in the same process see the committed snapshot. **Close all connections before copying an SDF for backup.** A concurrent file copy can mix generations. A power loss during the header write can require repair. [Opt-in exclusive recovery](docs/storage.md#opt-in-recovery-on-exclusive-open) can restore a verified new generation, including an unacknowledged change.
 
-With `Mode=Exclusive`, eligible point changes now use [in-place shadow commits](docs/storage.md#exclusive-shadow-commits) automatically. Set `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false)` before opening the database to require full file replacement. A power loss during the header write can require repair. See the [one-row measurements including final close](benchmarks/README.md#one-point-write-through-final-close). The page writer reads back changed pages before switching roots and checks the header after flushing. For interrupted header writes, [opt-in exclusive recovery](docs/storage.md#opt-in-recovery-on-exclusive-open) can restore a verified new generation, including an unacknowledged change. Keep an independent backup.
+To force full file replacement, set `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false)` before opening connections. This path also handles unsupported page layouts, full rewrites, shrink operations and multiple pending deferred generations. The provider flushes and validates a temporary image, checks the original contents and access rules, then verifies the replacement after reopening. Forced termination can leave a sibling `.tmp` file. The provider does not promote such files on restart. Avoid simultaneous writers in other processes and multiple paths to the same file.
 
 On Windows, staged writes create the temporary image with the source file's discretionary access control list. New databases and separate destination files use the destination directory defaults. On Unix, new databases and separate copies request mode `0600`. In-place writes restore the nine ordinary Unix permission bits from the open database. The Unix behavior still needs platform verification. Replacement can change file identity, ownership, group, extended ACLs and other metadata. Use a private database directory. Managed processes using the same full path and mutex namespace coordinate opens and replacements. External writers can still change a file between the last check and rename. Keep verified backups.
 
@@ -447,31 +447,31 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `66c45a9`. Each provider ran three times after warm-up. The managed provider was measured separately after optimization. Host load varied between runs.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `fde54f6`. Each provider ran three times after warm-up. Host load varied between runs.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 4,372.33 ms | 37,763.54 ms | 1,805.83 ms | 1,572.87 ms |
-| Scan and verify all rows | 562.07 ms | 1,040.43 ms | 809.36 ms | 742.48 ms |
-| Open | 88.32 ms | 18.60 ms | 0.93 ms | 1.73 ms |
-| 100 primary key queries | 25.77 ms | 9.47 ms | 7.94 ms | 9.93 ms |
-| Range of 1,000 rows | 17.11 ms | 459.66 ms | 0.91 ms | 1.26 ms |
-| MAX(Id) | 1.01 ms | 0.88 ms | 0.20 ms | 0.45 ms |
-| COUNT(*) | 0.35 ms | 325.29 ms | 46.24 ms | 49.66 ms |
-| Update one row and commit | 174.22 ms | 2.15 ms | 2.73 ms | 3.96 ms |
-| Delete one row and commit | 201.57 ms | 2.15 ms | 2.04 ms | 2.55 ms |
+| Insert in one transaction and close | 2,712.35 ms | 31,631.31 ms | 2,497.18 ms | 2,059.12 ms |
+| Scan and verify all rows | 427.99 ms | 959.24 ms | 926.68 ms | 733.30 ms |
+| Open | 38.81 ms | 10.73 ms | 1.09 ms | 1.52 ms |
+| 100 primary key queries | 19.17 ms | 10.34 ms | 8.42 ms | 10.08 ms |
+| Range of 1,000 rows | 19.82 ms | 472.57 ms | 1.37 ms | 1.95 ms |
+| MAX(Id) | 1.20 ms | 0.97 ms | 0.39 ms | 0.66 ms |
+| COUNT(*) | 0.37 ms | 360.78 ms | 53.39 ms | 49.40 ms |
+| Update one row and commit | 4.95 ms | 2.24 ms | 3.33 ms | 4.10 ms |
+| Delete one row and commit | 2.71 ms | 1.56 ms | 2.22 ms | 2.52 ms |
 
-In the [memory run](docs/memory-x86.csv) at `66c45a9`, inserting one million rows allocated 480.90 MiB on the calling thread. Observed private memory peaked at 118.45 MiB.
+In the [memory run](docs/memory-x86.csv) at `fde54f6`, inserting one million rows allocated 290.16 MiB on the calling thread. Observed private memory peaked at 124.43 MiB.
 
 A [separate comparison on fresh copies](docs/commits.csv) runs the update before any queries. The table above measures both writes after scans and lookups.
 
-An immediate commit in `Mode=Read Write` stages and verifies the entire file. In a [separate run](docs/shadow-x86.csv) before adding readback checks with [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.71 ms and the delete took 2.39 ms. Exclusive mode requires sole access and carries a risk of a torn header during power loss.
+The main measurements use the default connection mode. The [exclusive run](docs/shadow-x86.csv) sets `Mode=Exclusive` and requires sole access. Both modes use the same eligibility checks for page-level writes.
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 
-DELETE can use a unique key lookup to release a row and maintain its indexes without moving neighboring records. Removing a page or changing an index separator can require a full rewrite. Released slots may retain deleted bytes. Commit still publishes the complete file.
+DELETE can use a unique key lookup to release a row and maintain its indexes without moving neighboring records. Removing a page or changing an index separator can require a full rewrite. Released slots may retain deleted bytes.
 
-UPDATE can use the same unique key lookup. When encoded index keys stay unchanged, the provider can preserve the original row pointer while shortening, moving or splitting the record across existing pages. Shortened and moved records can leave old bytes in free space. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. The commit still publishes the entire file. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
+UPDATE can use the same unique key lookup. When encoded index keys stay unchanged, the provider can preserve the original row pointer while shortening, moving or splitting the record across existing pages. Shortened and moved records can leave old bytes in free space. For eligible updates and deletes, the new page copies occupy free physical slots and a new root map selects them. Tables with long columns or foreign key relationships and databases with change tracking use the full update path.
 
 Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. Explicit transactions remain preferable for bulk loads.
 

@@ -169,7 +169,7 @@ The update is the first SQL operation. In the main chart it follows a scan and s
 | A · `49a46fb` | 34.96 | 48.76 | 48.78 |
 | B · `d4330ee` | 28.73 | 43.82 | 42.45 |
 
-The unencrypted loader checks mapped chunks in parallel. Staged and original file checks overlap on Windows. The default commit still writes and verifies the entire replacement. CPU load, scheduling and storage delays vary between runs. The caller allocation column excludes worker threads.
+The unencrypted loader checks mapped chunks in parallel. Staged and original file checks overlap on Windows. These measurements predate page-level publication in the default connection mode. CPU load, scheduling and storage delays vary between runs. The caller allocation column excludes worker threads.
 
 ## Storage design comparisons
 
@@ -221,16 +221,16 @@ foreach ($size in 65536, 4096) {
 }
 ```
 
-These [separate measurements](../docs/cache-x86.csv) used provider revision `66c45a9` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
+These [separate measurements](../docs/cache-x86.csv) used provider revision `fde54f6` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
 
 | One million rows | 4 MiB (default) | 64 MiB |
 | --- | ---: | ---: |
-| Insert and close | 2,875.72 ms | 4,183.11 ms |
-| Open | 117.07 ms | 147.65 ms |
-| Scan | 680.15 ms | 391.49 ms |
-| 100 primary key queries | 27.55 ms | 33.68 ms |
-| Update and commit | 199.92 ms | 156.47 ms |
-| Delete and commit | 165.38 ms | 191.14 ms |
+| Insert and close | 2,238.44 ms | 2,114.58 ms |
+| Open | 27.97 ms | 102.46 ms |
+| Scan | 399.63 ms | 300.35 ms |
+| 100 primary key queries | 9.53 ms | 9.31 ms |
+| Update and commit | 5.87 ms | 5.42 ms |
+| Delete and commit | 2.71 ms | 3.03 ms |
 
 The snapshot can also use private paging space. Neither buffer setting changes the SDF format or skips commit checks.
 
@@ -238,7 +238,7 @@ The snapshot can also use private paging space. Neither buffer setting changes t
 
 At `059e922` the [default run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/providers-x86.csv) took 67.78 ms for an update and 61.51 ms for a delete. The [exclusive run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/shadow-x86.csv) took 3.21 ms and 2.17 ms respectively. These are medians of three timed runs on Windows ARM64 under x86 emulation.
 
-Run the same one-million-row workload first with the default publication policy and then with [exclusive shadow commits](../docs/storage.md#exclusive-shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
+Run the same one-million-row workload first with the default publication policy and then with [exclusive access](../docs/storage.md#shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
 
 ```powershell
 dotnet build benchmarks/Providers -c Release -r win-x86
@@ -262,14 +262,14 @@ Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql
     Set-Content -Encoding ascii memory-x86.csv
 ```
 
-[All 432 observations](../docs/memory-x86.csv) at `66c45a9` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+[All 432 observations](../docs/memory-x86.csv) at `fde54f6` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
 
 | Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
 | --- | ---: | ---: | ---: | ---: |
-| SQL CE Managed | 480.90 | 118.45 | 192.32 | — |
-| Microsoft SQL CE 4 | 156.40 | 24.33 | 49.85 | — |
-| Microsoft.Data.Sqlite | 274.66 | 17.19 | 48.47 | 2.06 |
-| System.Data.SQLite | 179.29 | 22.32 | 57.79 | 2.06 |
+| SQL CE Managed | 290.16 | 124.43 | 197.71 | — |
+| Microsoft SQL CE 4 | 156.40 | 24.29 | 49.88 | — |
+| Microsoft.Data.Sqlite | 274.66 | 17.38 | 48.77 | 2.06 |
+| System.Data.SQLite | 179.29 | 22.48 | 57.95 | 2.06 |
 
 - `CallerAllocated` counts cumulative [.NET allocations on the calling thread](https://learn.microsoft.com/en-us/dotnet/api/system.gc.getallocatedbytesforcurrentthread), including temporary objects and client work such as value generation.
 - `RuntimeAllocatedEstimate` covers more threads. Modern .NET uses `GC.GetTotalAllocatedBytes(true)`. The Framework build uses [AppDomain monitoring](https://learn.microsoft.com/en-us/dotnet/api/system.appdomain.monitoringtotalallocatedmemorysize), which can report zero over short intervals. The chart uses the consistent calling-thread counter.
