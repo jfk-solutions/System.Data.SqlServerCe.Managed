@@ -42,6 +42,9 @@ public static class TypedIndexTests
         }
     }
 
+    public static readonly int[] Locales = { 1031, 1032, 1033, 1040, 1043, 1046,
+        2055, 2057, 2070, 3079, 3081, 4105 };
+
     public static void CreateLocalized(string cs, int locale)
     {
         using (var engine = new SqlCeEngine(cs + ";Locale Identifier=" + locale)) engine.CreateDatabase();
@@ -58,7 +61,9 @@ public static class TypedIndexTests
                     "CREATE INDEX [IX_\u0141] ON [Ger\u00e4te_\u0141]([Gr\u00f6\u00dfe])",
                     "CREATE TABLE [\u0422\u0435\u0441\u0442] ([\u0418\u043c\u044f] nvarchar(10) NOT NULL PRIMARY KEY)",
                     "CREATE TABLE Labels (Title nvarchar(32), CONSTRAINT IXLabel PRIMARY KEY(Title))",
-                    "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
+                    "INSERT INTO Labels VALUES('\u0391\u03b8\u03ae\u03bd\u03b1')", "INSERT INTO Labels VALUES('\u03ba\u03cc\u03c3\u03bc\u03bf\u03c2')",
+                    "INSERT INTO Labels VALUES('\u0390\u03b0\u0387')", "INSERT INTO Labels VALUES('\u03aa\u03ab')",
+                    "INSERT INTO Labels VALUES('\u0386\u0388\u0389\u038a\u038c\u038e\u038f')", "INSERT INTO Labels VALUES('Zebra')", "INSERT INTO Labels VALUES('Bravo')",
                     "INSERT INTO Labels VALUES('\u00c4pfel')", "INSERT INTO Labels VALUES('Caf\u00e9')",
                     "INSERT INTO Labels VALUES('Stra\u00dfe')", "INSERT INTO Labels VALUES('\u00dcbergr\u00f6\u00dfe')",
                     "INSERT INTO Labels VALUES('\u0141\u00f3d\u017a')", "INSERT INTO Labels VALUES('Apfel')" })
@@ -71,6 +76,32 @@ public static class TypedIndexTests
                     q.CommandText = "INSERT INTO [\u0422\u0435\u0441\u0442] VALUES ('Z" + (char)i + "Z')";
                     q.ExecuteNonQuery();
                 }
+            }
+        }
+    }
+
+    public static void CheckUpgrade(string cs, int rows, bool insert)
+    {
+        using (var engine = new SqlCeEngine(cs))
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Upgraded index failed verification.");
+        using (var c = new SqlCeConnection(cs))
+        {
+            c.Open();
+            using (var q = new SqlCeCommand("Cities", c) { CommandType = CommandType.TableDirect, IndexName = "IXCities" })
+            using (var r = q.ExecuteReader())
+            {
+                if (!r.Seek(DbSeekOptions.FirstEqual, "\u0391\u0398\u0389\u039d\u0391", 1) || !r.Read() ||
+                    ((byte[])r.GetValue(2))[9000] != 71) throw new Exception("Upgraded composite key or image.");
+            }
+            using (var q = c.CreateCommand())
+            {
+                if (insert)
+                {
+                    q.CommandText = "INSERT INTO Cities (Title) VALUES ('\u03a0\u03ac\u03c4\u03c1\u03b1')";
+                    q.ExecuteNonQuery();
+                }
+                q.CommandText = "SELECT MAX(Id) FROM Cities";
+                if (!object.Equals(q.ExecuteScalar(), rows)) throw new Exception("Upgraded identity.");
             }
         }
     }
@@ -97,7 +128,8 @@ public static class TypedIndexTests
                 q.SetRange(DbRangeOptions.Default, null, null);
                 using (var r = q.ExecuteReader())
                 {
-                    foreach (string key in new[] { "A\u0308pfel", "CAF\u00c9", "STRASSE", "\u00fcbergr\u00f6sse", "\u0142\u00f3d\u017a" })
+                    foreach (string key in new[] { "\u0391\u0398\u0389\u039d\u0391", "\u039a\u038c\u03a3\u039c\u039f\u03a3", "\u0390\u03b0\u0387", "\u03ca\u03cb", "\u03ac\u03ad\u03ae\u03af\u03cc\u03cd\u03ce",
+                        "A\u0308pfel", "CAF\u00c9", "STRASSE", "\u00fcbergr\u00f6sse", "\u0142\u00f3d\u017a" })
                         if (!r.Seek(DbSeekOptions.FirstEqual, key) || !r.Read()) throw new Exception("Seek " + key);
                 }
             }

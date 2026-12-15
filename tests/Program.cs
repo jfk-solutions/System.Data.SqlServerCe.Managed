@@ -198,6 +198,14 @@ if (args is ["--after-native", var nativePath])
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    foreach (int locale in TypedIndexTests.Locales)
+    {
+        string connection = "Data Source=" + nativePath + ".native-" + locale + ".sdf";
+        using var verifier = new SqlCeEngine(connection);
+        Check(verifier.Verify(VerifyOption.Enhanced), "Native keys for " + locale);
+        TypedIndexTests.CheckLocalized(connection);
+    }
+    TypedIndexTests.CheckUpgrade("Data Source=" + nativePath + ".greek.sdf", 2, false);
     var localized = "Data Source=" + nativePath + ".localized.sdf";
     TypedIndexTests.CheckLocalized(localized);
     using (var engine = new SqlCeEngine(localized)) engine.Compact(null);
@@ -277,6 +285,20 @@ if (args is ["--after-native", var nativePath])
     return;
 }
 
+foreach (int locale in TypedIndexTests.Locales)
+{
+    string file = (args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()) : args[0]) +
+        ".managed-" + locale + ".sdf";
+    try
+    {
+        string connection = "Data Source=" + file;
+        TypedIndexTests.CreateLocalized(connection, locale);
+        TypedIndexTests.CheckLocalized(connection);
+        using var verifier = new SqlCeEngine(connection);
+        Check(verifier.Verify(VerifyOption.Enhanced), "Managed keys for " + locale);
+    }
+    finally { if (args.Length == 0) File.Delete(file); }
+}
 string latinFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".latin.sdf";
 try
 {
@@ -415,6 +437,17 @@ finally { if (args.Length == 0) File.Delete(keyPath); }
 string copied = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".copy.sdf";
 try { InsertSelectTests.Create(copied); }
 finally { if (args.Length == 0) File.Delete(copied); }
+
+string greek = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".greek.sdf";
+File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGreek.sdf"), greek);
+try
+{
+    using var engine = new SqlCeEngine("Data Source=" + greek);
+    engine.Upgrade();
+    Check(BitConverter.ToInt32(File.ReadAllBytes(greek), 40) == 1032, "Upgrade lost locale.");
+    TypedIndexTests.CheckUpgrade(engine.LocalConnectionString, 1, false);
+}
+finally { if (args.Length == 0) File.Delete(greek); }
 
 string generated = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".generated.sdf";
 File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyGenerated.sdf"), generated);

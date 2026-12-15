@@ -73,7 +73,7 @@ internal sealed partial class Sdf
         return ch switch
         {
             >= '\u00a0' and <= '\u00bf' => symbols[ch - 160],
-            '×' => 0x081c, '÷' => 0x081d, '€' => 0x07a9, 'Ŋ' or 'ŋ' => 0x0e74,
+            '·' => 0x0a0d, '×' => 0x081c, '÷' => 0x081d, '€' => 0x07a9, 'Ŋ' or 'ŋ' => 0x0e74,
             'Ŧ' or 'ŧ' => 0x0e9e, 'ſ' => 0x0e96, _ => 0
         };
     }
@@ -126,10 +126,29 @@ internal sealed partial class Sdf
             {
                 if (!latin) return null;
                 if (ch == '\u00ad') continue;
+                if (ch is >= 'Ά' and <= 'ώ' && ch != '·')
+                {
+                    // Monotonic Greek. Final sigma shares the ordinary sigma weight.
+                    char letter = ch switch
+                    {
+                        'Ά' or 'ά' => 'Α', 'Έ' or 'έ' => 'Ε', 'Ή' or 'ή' => 'Η',
+                        'Ί' or 'ί' or 'Ϊ' or 'ϊ' or 'ΐ' => 'Ι', 'Ό' or 'ό' => 'Ο',
+                        'Ύ' or 'ύ' or 'Ϋ' or 'ϋ' or 'ΰ' => 'Υ', 'Ώ' or 'ώ' => 'Ω',
+                        'ς' => 'Σ', >= 'α' and <= 'ω' => (char)(ch - 32), _ => ch
+                    };
+                    if (letter is < 'Α' or > 'Ω' or '\u03a2') return null;
+                    key.Add(0x0f);
+                    key.Add((byte)(2 * (letter - 'Α' + 1 + (letter is >= 'Ν' and <= 'Ρ' ? 1 : 0))));
+                    RecordAccent(ch switch
+                    {
+                        'ΐ' or 'ΰ' => 31, 'Ϊ' or 'ϊ' or 'Ϋ' or 'ϋ' => 19,
+                        >= 'Α' and <= 'Ω' or >= 'α' and <= 'ω' => 2, _ => 14
+                    });
+                    continue;
+                }
                 if (ch is >= '\u0400' and <= '\u045f')
                 {
-                    // SQL CE 4 uses these primary and accent weights for both
-                    // supported Latin locales. The lower-case blocks are reversed.
+                    // The lower-case Cyrillic blocks are reversed.
                     ReadOnlySpan<byte> primary = [
                         0x14, 0x14, 0x11, 0x0a, 0x19, 0x20, 0x26, 0x26,
                         0x2c, 0x34, 0x44, 0x5d, 0x2e, 0x22, 0x63, 0x81,

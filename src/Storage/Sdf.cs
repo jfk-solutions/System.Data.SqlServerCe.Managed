@@ -13,7 +13,8 @@ internal sealed partial class Sdf
     readonly PageDirectory<int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
-    internal bool LatinSort => pages.Locale is 1031 or 1033;
+    internal bool LatinSort => pages.Locale is 1031 or 1032 or 1033 or 1040 or 1043 or 1046
+        or 2055 or 2057 or 2070 or 3079 or 3081 or 4105;
     PageImage image;
     internal PageImage Image
     {
