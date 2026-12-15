@@ -1,0 +1,10 @@
+Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes
+Managed,1000000,1,AppendTxClose16,10.5070,301464
+Managed,1000000,2,AppendTxClose16,6.4081,301476
+Managed,1000000,3,AppendTxClose16,8.5400,301348
+Managed,1000000,4,AppendTxClose16,5.9230,301348
+Managed,1000000,5,AppendTxClose16,7.1896,301348
+Managed,1000000,6,AppendTxClose16,7.5297,301348
+Managed,1000000,7,AppendTxClose16,7.6157,301476
+Managed,1000000,8,AppendTxClose16,8.7706,301348
+Managed,1000000,9,AppendTxClose16,6.1220,301348
