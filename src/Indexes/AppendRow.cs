@@ -29,9 +29,8 @@ internal sealed partial class Sdf
         var root = heap.Root!;
         int owner = Int(root, 4) & Mask;
         int id = Address(root, 39);
-        var last = pages.ReadLeaves(owner).LastOrDefault();
-        if (last.IsEmpty) return false;
-        int lastId = Int(last.Span, 4) & Mask;
+        int lastId = pages.LeafIds(owner).LastOrDefault();
+        if (lastId == 0) return false;
         if (id == 0 && Int(root, 112) == 0 && Int(root, 16) != 0) id = lastId;
         if (id == 0 || !pages.TryGetValue(id, out var tail) || Int(tail, 4) >> 20 != 4 ||
             (Int(tail, 16) & Mask) != owner) return false;
@@ -201,7 +200,7 @@ internal sealed partial class Sdf
     {
         tail = [];
         if (Int(root, 112) is < 0 or > 1) return null;
-        var leaves = pages.ReadLeaves(owner).Select(p => Int(p.Span, 4) & Mask).ToHashSet();
+        var leaves = pages.LeafIds(owner).ToHashSet();
         var maps = DirectoryBitmap(root, leaves);
         if (maps == null && leaves.Count >= 32) return null;
         var allocate = ReservePointPage(new(this), 4, owner, out tail);

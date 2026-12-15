@@ -201,6 +201,24 @@ internal sealed partial class Sdf
             throw new InvalidDataException("Index points outside the table.");
         }
 
+        // A heap view retains its validated owner. Inspect only detached
+        // buffers when finding the tail or checking the heap directory.
+        internal IEnumerable<int> LeafIds(int owner)
+        {
+            foreach (int id in buffers.Keys)
+            {
+                var buffer = buffers[id];
+                if (buffer.IsView)
+                {
+                    if (buffer.Owner == owner) yield return id;
+                    continue;
+                }
+                var page = (byte[])buffer.Source;
+                if (Int(page, 4) >> 20 == 4 && (Int(page, 16) & Mask) == owner)
+                    yield return id;
+            }
+        }
+
         internal IEnumerable<ReadOnlyMemory<byte>> ReadLeaves(int owner, ExtentCache.Sequential? scan = null)
         {
             foreach (var buffer in buffers.Values)
@@ -215,7 +233,7 @@ internal sealed partial class Sdf
 
         internal IEnumerable<byte[]> Leaves(int owner)
         {
-            foreach (var page in ReadLeaves(owner)) yield return this[Int(page.Span, 4) & Mask];
+            foreach (int id in LeafIds(owner)) yield return this[id];
         }
 
         internal bool RebindView(int id, SnapshotPages source, PageImage image, PageCipher? cipher, int physical)

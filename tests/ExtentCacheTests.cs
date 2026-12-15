@@ -195,6 +195,7 @@ internal static class ExtentCacheTests
                 tx.Commit(CommitMode.Immediate);
             }
             db.Close();
+            CheckColdAppend(path);
             // This dense image fits the direct mapped input path. Exercise
             // an open, a point update and a checksum failure beyond extent 0.
             db.Open();
@@ -260,6 +261,39 @@ internal static class ExtentCacheTests
                 Check(BitConverter.ToInt32(buffer) == i + 1 && !buffer.AsSpan(4).ContainsAnyExcept((byte)0),
                     "Inactive extent changed during publication.");
             }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void CheckColdAppend(string seed)
+    {
+        string path = seed + ".append";
+        try
+        {
+            File.Copy(seed, path);
+            using (var file = File.OpenWrite(path)) file.SetLength(file.Length + 256 * 1024);
+            using var db = new SqlCeConnection($"Data Source={path};Max Buffer Size=256;Autoshrink Threshold=0");
+            db.Open();
+            using var insert = new SqlCeCommand("INSERT T VALUES (@id,@p)", db);
+            var id = insert.Parameters.AddWithValue("@id", 1600);
+            var payload = insert.Parameters.AddWithValue("@p", new byte[] { 42 });
+            // First use spare space on the existing tail, then allocate a new leaf.
+            foreach (int key in new[] { 1600, 1601 })
+            {
+                id.Value = key;
+                if (key == 1601) payload.Value = new byte[3200];
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                Check(insert.ExecuteNonQuery() == 1, "Missing cold append.");
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(bytes < 2 * 1024 * 1024, $"Cold append copied unrelated heap pages ({bytes} bytes).");
+            }
+            db.Close();
+            db.Open();
+            using var check = new SqlCeCommand("SELECT Id, Payload FROM T WHERE Id >= 1600", db);
+            using var rows = check.ExecuteReader();
+            Check(rows.Read() && rows.GetInt32(0) == 1600 && (byte[])rows[1] is [42] &&
+                rows.Read() && rows.GetInt32(0) == 1601 && ((byte[])rows[1]).Length == 3200 &&
+                !rows.Read(), "Missing durable tail after cold append.");
         }
         finally { File.Delete(path); }
     }
