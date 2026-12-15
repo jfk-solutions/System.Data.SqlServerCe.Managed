@@ -39,7 +39,7 @@ internal static class LargeAddressTests
             if (stream.Length != length) throw new Exception("Fixture heap not found.");
         }
 
-        string cs = $"Data Source={path};Max Database Size=4091";
+        string cs = $"Data Source={path};Max Database Size=4091;Autoshrink Threshold=0";
         using var engine = new SqlCeEngine(cs);
         if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Large fixture verification failed.");
         using var db = new SqlCeConnection(cs);

@@ -60,6 +60,57 @@ internal sealed partial class Sdf
         if (expected.Count != 0) throw new InvalidDataException("Missing index entries.");
     }
 
+    // CE keeps one 64 KiB extent in reserve. Evaluate the percentage before
+    // rounding up to the next extent. Both calculations use physical pages.
+    int ShrinkTarget(int threshold)
+    {
+        if (threshold is 0 or 100) return 0;
+        int total = (int)(Length / Size);
+        int required = physicalPages.Count + 16;
+        int target = (required + 15) & ~15;
+        return target < total && (total - required) * 100 >= threshold * total ? target : 0;
+    }
+
+    // Work on a private prefix of the pending image. Keep the old addresses
+    // available for existing readers and for retry after a failed commit.
+    FileVersion TrimTail(int target)
+    {
+        var source = Image;
+        var output = source.Fork((long)target * Size);
+        var occupied = new uint[(target + 31) / 32];
+        foreach (int address in physicalPages.Values)
+            if (address < target) occupied[address >> 5] |= 1U << (address & 31);
+
+        int free = 1;
+        var relocated = new Dictionary<int, int>();
+        var metadata = new Dictionary<int, byte[]>();
+        foreach (int id in physicalPages.Keys)
+        {
+            int from = physicalPages[id];
+            if (from < target) continue;
+            while (free < target && (occupied[free >> 5] & (1U << (free & 31))) != 0) free++;
+            if (free >= target) throw new InvalidDataException("No free page for automatic shrink.");
+            int to = free++;
+            // Encryption and checksums depend on the logical page, so the
+            // stored bytes can move without decrypting the payload.
+            source.ReadPage(from).CopyTo(output.WritePage(to));
+            if (id < 1027) relocated.Add(id, to);
+            int parent = id == 1 ? 0 : id < 1027 ? 1 : 2 + (id - 1027) / 1527;
+            if (!metadata.TryGetValue(parent, out var map))
+                metadata.Add(parent, map = pages.Copy(parent));
+            if (parent == 0)
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(map.AsSpan(44),
+                    (Int(map, 44) & ~Mask) | to);
+            else SetAddress(map, parent == 1 ? id - 2 : (id - 1027) % 1527, to);
+        }
+        foreach (var (id, map) in metadata)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(map, Checksum(map));
+            map.CopyTo(output.WritePage(relocated.GetValueOrDefault(id, physicalPages[id])));
+        }
+        return new FileVersion(output, slots);
+    }
+
     // Only the header and map pages contain physical addresses. Preserve logical
     // IDs so row pointers, indexes and large value references stay intact.
     internal PageImage PackPages()

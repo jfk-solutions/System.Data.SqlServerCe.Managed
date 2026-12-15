@@ -33,7 +33,7 @@ internal static class AppendRowTests
     static void DeferredAppend(bool encrypted, bool bitmap)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
-        string cs = "Data Source=" + path + (encrypted ? ";Password=Append123" : "");
+        string cs = "Data Source=" + path + ";Autoshrink Threshold=0" + (encrypted ? ";Password=Append123" : "");
         try
         {
             using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();

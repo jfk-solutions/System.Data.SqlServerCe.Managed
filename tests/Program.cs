@@ -6,6 +6,13 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--auto-shrink", var shrinkSource, var shrinkResult])
+{
+    AutoShrinkTests.Boundaries(shrinkSource);
+    AutoShrinkTests.Run(shrinkResult);
+    return;
+}
+
 if (args is ["--case-sensitive", var casePath])
 {
     CaseSensitiveTests.Create("Data Source=" + casePath);
@@ -140,6 +147,10 @@ if (args is not ["--after-native", _])
     FlushIntervalTests.Run(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Items.sdf"));
     PublicationTests.Run();
     ShadowCommitTests.Run(args.Length == 0 ? null : args[0]);
+    string shrinkFile = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") :
+        args[0] + ".shrink-managed.sdf";
+    try { AutoShrinkTests.Run(shrinkFile); }
+    finally { if (args.Length == 0) File.Delete(shrinkFile); }
     IndexAllocationTests.Run();
     AppendRowTests.Run();
     foreach (bool encrypted in new[] { false, true })
@@ -181,6 +192,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    AutoShrinkTests.Boundaries(nativePath + ".shrink-native.sdf");
     ShadowCommitTests.CheckNative(nativePath);
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
     NumericComparison.Run(nativePath + ".numeric.txt", false);

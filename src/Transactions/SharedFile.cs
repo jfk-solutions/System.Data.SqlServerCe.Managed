@@ -36,7 +36,7 @@ public sealed partial class SqlCeConnection
         internal string? WriterMode;
         internal volatile bool Faulted;
         internal DeferredFlush? PendingFlush;
-        internal int FlushSeconds;
+        internal int FlushSeconds, ShrinkThreshold;
     }
 
     sealed class Session : IDisposable
@@ -145,6 +145,7 @@ public sealed partial class SqlCeConnection
                         bool synchronous = AppContext.TryGetSwitch(
                             "System.Data.SqlServerCe.Managed.SynchronousWrites", out bool enabled) && enabled;
                         shared.FlushSeconds = synchronous ? 0 : settings.FlushInterval;
+                        shared.ShrinkThreshold = settings.AutoshrinkThreshold;
                     }
                     CheckSize(shared.Version.Base.Length);
                     Sdf snapshot;

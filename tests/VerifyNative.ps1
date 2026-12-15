@@ -108,6 +108,11 @@ Write-Output 'Native verification, read and write of managed window results pass
 Add-Type -Path "$PSScriptRoot/ConnectionOptionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ConnectionOptionTests]::Run()
+Add-Type -Path "$PSScriptRoot/AutoShrinkTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[AutoShrinkTests]::Verify("$Database.shrink-managed.sdf", 7, $true)
+[AutoShrinkTests]::Create("$Database.shrink-native.sdf", 2, $false)
+[AutoShrinkTests]::Boundaries("$Database.shrink-native.sdf")
 Add-Type -Path "$PSScriptRoot/BuilderTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [IO.File]::WriteAllText("$Database.builder.txt", [BuilderTests]::Run())

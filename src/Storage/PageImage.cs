@@ -204,10 +204,13 @@ internal sealed class PageImage
 
     // A fork can outlive either generation. The first subsequent write on
     // either side must detach that extent, including after a failed commit.
-    internal PageImage Fork()
+    internal PageImage Fork() => Fork(Length);
+
+    internal PageImage Fork(long length)
     {
         RequireWritable();
-        var copy = new PageImage(Length) { Cache = Cache };
+        if (length > Length) throw new ArgumentOutOfRangeException(nameof(length));
+        var copy = new PageImage(length) { Cache = Cache };
         Array.Copy(blocks, copy.blocks, copy.blocks.Length);
         dirty = null;
         Array.Clear(owned);

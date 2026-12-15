@@ -10,7 +10,7 @@ internal static class PublicationTests
     // terminates it without executing finally blocks or closing the connection.
     internal static void Worker(string path, int interval)
     {
-        using var db = new SqlCeConnection(Connection(path) + ";Flush Interval=" + interval);
+        using var db = new SqlCeConnection(Connection(path) + ";Autoshrink Threshold=0;Flush Interval=" + interval);
         db.Open();
         using var tx = db.BeginTransaction();
         using var command = new SqlCeCommand("UPDATE Journal SET Amount=Amount+10", db, tx);

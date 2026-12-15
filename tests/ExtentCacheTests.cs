@@ -134,7 +134,8 @@ internal static class ExtentCacheTests
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         try
         {
-            string cs = $"Data Source={path};Max Buffer Size=4096";
+            // Preserve the deliberately appended inactive tail for byte comparison.
+            string cs = $"Data Source={path};Max Buffer Size=4096;Autoshrink Threshold=0";
             using var engine = new SqlCeEngine(cs);
             engine.CreateDatabase();
             using var db = new SqlCeConnection(cs);
