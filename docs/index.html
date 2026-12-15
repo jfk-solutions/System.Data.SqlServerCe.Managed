@@ -664,7 +664,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
 <tr><th scope="row">Concurrent writes</th>
-<td data-provider="SQL CE Managed">Concurrent updates on distinct integer keys · changed indexes stay locked through commit or rollback</td>
+<td data-provider="SQL CE Managed">Updates on distinct integer keys and identity inserts on separate tables · changed indexes stay locked through commit or rollback</td>
 <td data-provider="Microsoft SQL CE 4">Native SQL CE locking</td>
 <td data-provider="Microsoft.Data.Sqlite">One writer per database</td>
 <td data-provider="System.Data.SQLite">One writer per database</td>
