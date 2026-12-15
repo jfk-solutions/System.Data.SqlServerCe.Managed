@@ -170,6 +170,16 @@ internal sealed partial class Sdf
                         continue;
                     }
                 }
+                // Only verified plaintext pages can carry cached metadata.
+                // Match the logical ID before borrowing heap and index leaves.
+                var info = image.Prechecked(physical);
+                if (useViews && (info.Tag & Mask) == id &&
+                    (info.Tag >> 20 == 4 || borrowIndexes && id > 1028 && info.Owner == -6))
+                {
+                    physicalPages.Add(id, physical);
+                    pages.AddView(id, image, null, physical, info.Owner, info.Heads);
+                    continue;
+                }
                 scoped ReadOnlySpan<byte> page = default;
                 if ((useViews || writable) && committed?.Pages.ContainsKey(physical) != true)
                     page = image.ReadPage(physical);
@@ -244,7 +254,7 @@ internal sealed partial class Sdf
         int kind = tag >> 20;
         if ((tag & Mask) != id || (type.HasValue && kind != type))
             throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
-        if (!image.Prechecked(physical) && !ValidChecksum(page))
+        if ((tag == 0 || image.Prechecked(physical).Tag != tag) && !ValidChecksum(page))
         {
             // Index contents can be rebuilt entirely from the catalog and heap.
             // Never guess the mapping of a damaged header or allocation map.
@@ -252,6 +262,17 @@ internal sealed partial class Sdf
                 throw new InvalidDataException($"Invalid SDF page {id} at {physical}.");
             damaged.Add(id);
         }
+    }
+
+    internal static PageImage.CheckedPage CheckPage(ReadOnlySpan<byte> page)
+    {
+        if (!ValidChecksum(page)) return default;
+        int tag = Int(page, 4);
+        int kind = tag >> 20;
+        if (kind != 4)
+            return new(tag, kind == 6 && Int(page, 16) >>> 12 == 0 ? -6 : 0, -1);
+        int count = Int(page, 20) & 4095;
+        return new(tag, Int(page, 16) & Mask, count <= (Size - 24) / 4 ? CountHeads(page, count) : -1);
     }
 
     internal static bool ValidChecksum(ReadOnlySpan<byte> page) => ReadUInt32LittleEndian(page) == Checksum(page);

@@ -194,6 +194,23 @@ internal static class ExtentCacheTests
             try { db.Open(); throw new Exception("Invalid page accepted on mapped open."); }
             catch (InvalidDataException) { }
             catch (SqlCeException e) when (e.NativeError == 25156) { }
+            // Reuse the same physical addresses, this time with valid checksums
+            // but mismatched logical IDs. Cached slot counts cannot authorize a page.
+            data.CopyTo(damaged, 0);
+            int changed = 0;
+            for (int i = 65 * extent; i < damaged.Length; i += 4096)
+            {
+                if (BitConverter.ToInt32(damaged, i + 4) >> 20 != 4) continue;
+                damaged[i + 4] ^= 1;
+                uint sum = ChecksumTests.Reference(damaged.AsSpan(i + 4, 4092));
+                BitConverter.TryWriteBytes(damaged.AsSpan(i), sum);
+                changed++;
+            }
+            Check(changed > 0, "Mapped fixture needs a heap leaf in a later chunk.");
+            File.WriteAllBytes(path, damaged);
+            try { db.Open(); throw new Exception("Mapped open ignored mismatched logical IDs."); }
+            catch (InvalidDataException) { }
+            catch (SqlCeException e) when (e.NativeError == 25156) { }
             File.WriteAllBytes(path, data);
             var buffer = new byte[extent];
             long start = new FileInfo(path).Length;

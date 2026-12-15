@@ -59,13 +59,18 @@ internal sealed class PageImage
         }
     }
 
-    internal bool Prechecked(int physical) => opening?.Checked is { } valid &&
-        (uint)physical < valid.Length && valid[physical];
+    internal readonly record struct CheckedPage(int Tag, int Owner, int Heads);
+
+    // Only the complete extents after the first one were filled by Load.
+    // The unused prefix and tail of a pooled array may contain stale entries.
+    internal CheckedPage Prechecked(int physical) => opening is { Checked: { } valid } read &&
+        physical >= Extent / Size && physical < read.CheckedEnd ? valid[physical] : default;
 
     sealed class InitialRead(PageImage image) : IDisposable
     {
         internal readonly List<IMemoryOwner<byte>> Chunks = new(16);
-        internal bool[]? Checked;
+        internal CheckedPage[]? Checked;
+        internal int CheckedEnd;
 
         internal void Load(FileStream stream, int count, bool checkPages)
         {
@@ -73,12 +78,19 @@ internal sealed class PageImage
             var handle = stream.SafeFileHandle;
             const int chunk = ExtentCache.ExtentsPerChunk * Extent;
             if (checkPages && Chunks.Count >= 2 && Environment.ProcessorCount > 1)
-                Checked = new bool[(count + 1) * 16];
+            {
+                CheckedEnd = (count + 1) * (Extent / Size);
+                Checked = ArrayPool<CheckedPage>.Shared.Rent(CheckedEnd);
+            }
 
             void ReadChunk(int i)
             {
                 int offset = i * chunk + Extent;
                 var bytes = Chunks[i].Memory.Span[..Math.Min(chunk, count * Extent - i * chunk)];
+                // Windows serializes synchronous reads on one handle. Fault in
+                // the private destination pages on the workers before each read.
+                if (Checked != null && OperatingSystem.IsWindows())
+                    for (int p = 0; p < bytes.Length; p += Environment.SystemPageSize) bytes[p] = 0;
                 for (int done = 0; done < bytes.Length;)
                 {
                     int n = RandomAccess.Read(handle, bytes[done..], offset + done);
@@ -89,7 +101,7 @@ internal sealed class PageImage
                 // Only cache successful checks. The map walk still verifies
                 // identity, type and every active page outside this range.
                 for (int j = 0; j < bytes.Length; j += Size)
-                    Checked[(offset + j) / Size] = Sdf.ValidChecksum(bytes.Slice(j, Size));
+                    Checked[(offset + j) / Size] = Sdf.CheckPage(bytes.Slice(j, Size));
             }
 
             if (Checked == null)
@@ -109,6 +121,11 @@ internal sealed class PageImage
         public void Dispose()
         {
             image.opening = null;
+            if (Checked != null)
+            {
+                ArrayPool<CheckedPage>.Shared.Return(Checked);
+                Checked = null;
+            }
             foreach (var owner in Chunks) owner.Dispose();
         }
     }
