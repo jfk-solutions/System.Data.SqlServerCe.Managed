@@ -114,6 +114,7 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 #plot article div:nth-of-type(2) { --provider:#7761ba }
 #plot article div:nth-of-type(3) { --provider:#237bc0 }
 #plot article div:nth-of-type(4) { --provider:#c07a19 }
+#plot article div:nth-of-type(5) { --provider:#116574 }
 #plot b { float:right; font:15px/1.5 Consolas,monospace; color:var(--ink) }
 #batch-writes { margin:32px 0 24px; padding-top:24px; border-top:1px solid #ccdad4; scroll-margin-top:12px }
 #batch-writes > h3 { font-size:clamp(23px,3vw,30px); letter-spacing:-.03em; margin:0 }

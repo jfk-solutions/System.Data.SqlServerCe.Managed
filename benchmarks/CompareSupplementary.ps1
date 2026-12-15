@@ -13,7 +13,11 @@ function Invoke-ManagedProbe([string]$Path, [string[]]$Options) {
 
 $timings = 'Provider,Rows,Run,Workload,Milliseconds'
 $timings | Set-Content "$d/shadow-x86.csv" -Encoding ascii
-Invoke-ManagedProbe $d @('--shadow') | Add-Content "$d/shadow-x86.csv" -Encoding ascii
+foreach ($size in 5000, 50000, 100000, 1000000) {
+    $samples = & $exe Managed $size $d --shadow
+    if ($LASTEXITCODE -or $samples.Count -ne 27) { throw "Incomplete exclusive run with $size rows." }
+    $samples | Add-Content "$d/shadow-x86.csv" -Encoding ascii
+}
 "BufferKiB,$timings" | Set-Content "$d/cache-x86.csv" -Encoding ascii
 foreach ($size in 65536, 4096) {
     Invoke-ManagedProbe $d @('--buffer-kib', $size) |

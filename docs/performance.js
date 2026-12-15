@@ -51,10 +51,12 @@ function render(size) {
   document.querySelector('#time-note').hidden = !timing;
   for (const button of controls.children)
     button.setAttribute('aria-pressed', Number(button.value) === size);
+  const seriesLabels = Object.entries(providers);
+  if (timing) seriesLabels.push(['Exclusive', 'Managed · exclusive']);
   const charts = [];
   const rates = {};
   for (const [work, [name, description]] of Object.entries(workloads)) {
-    const series = Object.entries(providers).map(([key, label]) => {
+    const series = seriesLabels.map(([key, label]) => {
       if (field === 'SqliteHeapPeak' && (key === 'CE4' || key === 'Managed'))
         return { label, value: null };
       const runs = samples.get([field, key, size, work].join());
@@ -95,7 +97,7 @@ function render(size) {
   document.querySelector('#size-label').textContent = size.toLocaleString('en-US') + ' rows';
 }
 
-async function loadSamples(id, fields) {
+async function loadSamples(id, fields, provider) {
   const response = await fetch(document.querySelector(id).href);
   if (!response.ok) throw Error('Missing benchmark data');
   const [header, ...lines] = (await response.text()).trim().split(/\r?\n/);
@@ -106,7 +108,7 @@ async function loadSamples(id, fields) {
     for (const line of lines) {
       const row = line.split(',');
       if (row[index] === '') continue;
-      const key = [field, row[0], row[1], row[3]].join();
+      const key = [field, provider ?? row[0], row[1], row[3]].join();
       if (!samples.has(key)) samples.set(key, []);
       samples.get(key).push(Number(row[index]));
     }
@@ -114,7 +116,10 @@ async function loadSamples(id, fields) {
 }
 
 async function loadBenchmarks() {
-  await loadSamples('#measurements', ['Milliseconds']);
+  await Promise.all([
+    loadSamples('#measurements', ['Milliseconds']),
+    loadSamples('#exclusive-data', ['Milliseconds'], 'Exclusive')
+  ]);
   for (const size of sizes) {
     const button = element('button', size.toLocaleString('en-US'));
     button.value = size;
