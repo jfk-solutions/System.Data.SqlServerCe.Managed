@@ -10,6 +10,7 @@ internal sealed partial class Sdf
     {
         IEnumerator<ReadOnlyMemory<byte>> leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value, new ExtentCache.Sequential()).GetEnumerator();
         readonly object[] values = new object[projection.Length];
+        readonly int[] integers = new int[projection.Length];
         internal bool HasRows { get; } = limit > 0 && db.RowCount(heap) > 0;
         readonly int initialLimit = limit;
         int remaining = limit;
@@ -49,7 +50,7 @@ internal sealed partial class Sdf
                     row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
                 if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)
                     row = heap.ExpandOlderRow(row.ToArray());
-                heap.Project(row, projection, values);
+                heap.Project(row, projection, values, integers);
                 remaining--;
                 return values;
             }

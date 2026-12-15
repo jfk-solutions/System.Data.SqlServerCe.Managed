@@ -396,10 +396,28 @@ internal sealed class Heap
         return c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
     }
 
-    internal void Project(ReadOnlySpan<byte> row, int[] projection, object[] values)
+    internal void Project(ReadOnlySpan<byte> row, int[] projection, object[] values, int[] integers)
     {
         CheckLayout(row);
-        for (int i = 0; i < projection.Length; i++) values[i] = ReadStorageColumn(row, projection[i]);
+        for (int i = 0; i < projection.Length; i++)
+        {
+            int ordinal = projection[i];
+            var column = Columns[ordinal];
+            if (column.Code != CeType.Int)
+            {
+                values[i] = ReadStorageColumn(row, ordinal);
+                continue;
+            }
+            if ((row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
+            {
+                values[i] = DBNull.Value;
+                continue;
+            }
+            // An int[] is never a CE field value. The reader boxes a copy only
+            // when the caller requests an object instead of using GetInt32.
+            integers[i] = ReadInt32LittleEndian(row.Slice(fixedStart + column.Position, column.Size));
+            values[i] = integers;
+        }
     }
 
     internal object[] Decode(byte[] row) => Decode(row, false);

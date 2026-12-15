@@ -86,6 +86,26 @@ static class HeapReaderTests
             using var db = new SqlCeConnection(cs);
             db.Open();
             using var q = db.CreateCommand();
+            q.CommandText = "CREATE TABLE Numbers (A int, B int)";
+            q.ExecuteNonQuery();
+            foreach (string pair in new[] { "-7, 42", "NULL, -9", "8, NULL" })
+            {
+                q.CommandText = $"INSERT INTO Numbers VALUES ({pair})";
+                q.ExecuteNonQuery();
+            }
+            q.CommandText = "SELECT B, A, B AS CopyB FROM Numbers";
+            using (var numbers = q.ExecuteReader())
+            {
+                var saved = new object[3];
+                Check(numbers.Read() && numbers.GetValues(saved) == 3 && numbers.GetInt32(1) == -7 &&
+                    numbers.GetSqlInt32(2).Value == 42, "Reordered integer projection.");
+                object head = numbers["B"];
+                Check(numbers.Read() && numbers.IsDBNull(1) && numbers.GetSqlInt32(1).IsNull &&
+                    numbers[1] is DBNull && numbers.GetInt32(2) == -9, "Null after integer.");
+                Check(numbers.Read() && numbers.GetInt32(1) == 8 && numbers.IsDBNull(2) &&
+                    numbers.GetValue(0) is DBNull, "Integer after null.");
+                Check(head is 42 && saved[0] is 42 && saved[1] is -7 && saved[2] is 42, "Retained integer changed.");
+            }
             q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Payload nvarchar(600), B varbinary(8))";
             q.ExecuteNonQuery();
             q.CommandText = "SELECT Id FROM Entries";

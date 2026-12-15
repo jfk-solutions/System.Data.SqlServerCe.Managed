@@ -397,7 +397,12 @@ public class SqlCeDataReader : DbDataReader
     }
 
     public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
-    private protected object RawValue(int ordinal) => streamed?[ordinal] ?? Current.GetValue(ordinal);
+    private protected object RawValue(int ordinal)
+    {
+        if (streamed == null) return Current.GetValue(ordinal);
+        var value = streamed[ordinal];
+        return value is int[] integers ? integers[ordinal] : value;
+    }
     internal static object ClrValue(object value) => value is SqlDecimal number ? number.Value : value;
     public override object GetValue(int ordinal) => ClrValue(RawValue(ordinal));
     public override string GetName(int index)
@@ -422,7 +427,12 @@ public class SqlCeDataReader : DbDataReader
     public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)streamed[ordinal];
     public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)streamed[ordinal];
     public override short GetInt16(int ordinal) => streamed == null ? Current.GetInt16(ordinal) : (short)streamed[ordinal];
-    public override int GetInt32(int ordinal) => streamed == null ? Current.GetInt32(ordinal) : (int)streamed[ordinal];
+    public override int GetInt32(int ordinal)
+    {
+        if (streamed == null) return Current.GetInt32(ordinal);
+        var value = streamed[ordinal];
+        return value is int[] integers ? integers[ordinal] : (int)value;
+    }
     public override long GetInt64(int ordinal) => streamed == null ? Current.GetInt64(ordinal) : (long)streamed[ordinal];
     public override string GetString(int ordinal) => streamed == null ? Current.GetString(ordinal) : (string)streamed[ordinal];
 }
