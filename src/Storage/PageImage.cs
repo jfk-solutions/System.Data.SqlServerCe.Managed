@@ -323,13 +323,18 @@ internal sealed class PageImage
                 }
                 // Spill copied the entire old extent to the backing store.
                 // Initialize all sixteen pages, including any unwritten gaps.
-                if (spare == null) blocks[i] = (byte[])Block(physical).Clone();
+                if (blocks[i] == null)
+                {
+                    if (spare != null) Array.Clear(spare);
+                    else spare = new byte[Extent];
+                }
                 else
                 {
-                    if (blocks[i] == null) Array.Clear(spare);
+                    spare ??= GC.AllocateUninitializedArray<byte>(Extent);
+                    if (blocks[i] is ExtentCache.Record record) Cache!.CopyForWrite(record, spare);
                     else Block(physical).CopyTo(spare, 0);
-                    blocks[i] = spare;
                 }
+                blocks[i] = spare;
                 ownership[i] = Ownership.Private;
             }
             catch

@@ -47,9 +47,22 @@ internal static class ExtentCacheTests
         write(0)[0] = 71;
         var fork = type.GetMethod("Fork", instance, Type.EmptyTypes)!.Invoke(image, null)!;
         var snapshot = block.CreateDelegate<Func<int, byte[]>>(fork);
+        start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < count; i++) write(16 * i)[0] = 99;
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(allocated < 16 * extent, $"Rewriting spilled extents allocated {allocated} bytes.");
         Check(snapshot(0)[0] == 71 && snapshot(16)[0] == 31, "Subsequent spills changed the fork.");
         Check(read(0)[0] == 99 && read(0)[1] == 17, "Rewriting a spilled page lost unchanged bytes.");
+
+        // Corrupt a cold, file-backed record before the writer detaches it.
+        var record = ((object[])type.GetField("blocks", instance)!.GetValue(image)!)[12];
+        var storage = (FileStream)cache.GetType().GetField("storage", instance)!.GetValue(cache)!;
+        storage.Position = (long)record.GetType().GetField("Offset", instance)!.GetValue(record)!;
+        storage.WriteByte(0);
+        try { write(16 * 12); throw new Exception("Corrupt spill accepted for writing."); }
+        catch (InvalidDataException) { }
+        try { write(0); throw new Exception("Failed image still writable."); }
+        catch (InvalidOperationException) { }
     }
 
     internal static void Run()

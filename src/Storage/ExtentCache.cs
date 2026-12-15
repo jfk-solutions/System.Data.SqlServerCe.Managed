@@ -244,6 +244,23 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         }
     }
 
+    // A writer needs its own mutable copy. Read cold extents straight
+    // into that buffer without admitting another copy to the reader cache.
+    internal void CopyForWrite(Record record, byte[] destination)
+    {
+        lock (recent)
+        {
+            if (resident.TryGetValue(record, out var node))
+            {
+                node.Value.Data.CopyTo(destination, 0);
+                return;
+            }
+            ReadRecord(record, destination);
+        }
+        if (record.Hash.Length != 0 && !Valid(record, destination))
+            throw new InvalidDataException("Temporary SDF extent changed.");
+    }
+
     internal byte[] Get(Record record)
     {
         lock (recent)
