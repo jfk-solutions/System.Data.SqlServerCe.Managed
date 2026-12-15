@@ -6,6 +6,13 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--locks"])
+{
+    LockEscalationTests.Run();
+    IsolationTests.Run();
+    return;
+}
+
 if (args is ["--auto-shrink", var shrinkSource, var shrinkResult])
 {
     AutoShrinkTests.Boundaries(shrinkSource);
@@ -175,6 +182,7 @@ TransactionCursorTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".s
 NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();
+LockEscalationTests.Run();
 EnlistmentTests.Run().GetAwaiter().GetResult();
 
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");

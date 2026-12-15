@@ -44,18 +44,37 @@ internal sealed partial class Statement
 
 internal sealed partial class Sdf
 {
-    internal long? LockKey(string name, PointLock? point)
+    internal bool HasPrimaryIndex(string table) =>
+        catalog.Any(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), table));
+
+    internal long? LockKey(string name, PointLock? point, out bool found, bool checkExistence = true)
     {
+        found = true;
         if (point == null || !HasTable(name)) return null;
-        var columns = Table(name, false, indexOnly: true).Columns;
+        var heap = Table(name, false, indexOnly: true);
+        var columns = heap.Columns;
         int i = Array.FindIndex(columns, c => Same(c.Name, point.Value.Column));
         if (i < 0 || columns[i].Code is not (CeType.Int or CeType.BigInt)) return null;
         foreach (var descriptor in catalog)
         {
             if (Short(descriptor, 15) != 2 || !Same(Name(descriptor, 0), name)) continue;
             var index = ReadIndex(descriptor, columns);
-            if (index.Primary && index.Parts.Length == 1 && index.Parts[0].Ordinal == i)
-                return point.Value.Key;
+            if (!index.Primary || index.Parts.Length != 1 || index.Parts[0].Ordinal != i) continue;
+            long value = point.Value.Key;
+            if (!checkExistence || heap.IndexOwner == null) return value;
+            // A missed seek can conflict with a pending delete, but it does
+            // not acquire a retained row lock or count towards escalation.
+            found = false;
+            if (columns[i].Code == CeType.Int && value is < int.MinValue or > int.MaxValue) return value;
+            object bound = columns[i].Code == CeType.Int ? (object)(int)value : value;
+            var cursor = new IndexCursor(index.Name, index.Parts, columns,
+                new KeyRange(DbRangeOptions.Match, [bound], null)) { SingleLookup = true };
+            foreach (var leaf in IndexLeaves(pages[index.Page], range: cursor))
+            {
+                var (lower, upper) = PointBounds(leaf, cursor, branch: false);
+                if (upper > lower) { found = true; break; }
+            }
+            return value;
         }
         return null;
     }

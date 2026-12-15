@@ -268,6 +268,8 @@ internal sealed partial class Statement
         // Keep them available to HAVING without changing the grouping key.
         internal readonly Field[] Keys = [.. keys.Select(k => k.Field), .. input.Where(f => f.Scope > 0)];
         internal Field[] Input => input;
+        internal bool CountsRows => keys.Length == 0 &&
+            aggregates.Any(a => a.Function is "COUNT" or "COUNT_BIG" && a.Argument == null);
         internal GroupClause Clause;
 
         // CE accepts a complete grouping expression, or an expression over

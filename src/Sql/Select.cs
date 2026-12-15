@@ -864,6 +864,17 @@ internal sealed partial class Statement
                 if (before == indices.Count) throw InvalidColumn(item);
             }
         }
+        // RepeatableRead retains the rows fetched from a plain forward
+        // scan. An unfiltered COUNT consumes its input on the first fetch.
+        if (forwardReader && standalone && depth == 0 && !schemaOnly && !distinct && predicate == null &&
+            command.CommandType == CommandType.Text && command.EffectiveTransaction?.IsolationLevel == IsolationLevel.RepeatableRead &&
+            source.Heap is { Name: { } lockedTable } locked && (plan == null || plan.CountsRows))
+        {
+            int threshold = command.ExecutionConnection.ScanThreshold;
+            if (plan != null && db.HasPrimaryIndex(lockedTable)) threshold--;
+            if (db.RowCount(locked) >= threshold)
+                result.ExtendedProperties["ScanLock"] = (lockedTable, plan == null ? threshold : 1);
+        }
         if (plan != null)
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&

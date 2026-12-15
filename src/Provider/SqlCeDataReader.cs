@@ -21,11 +21,16 @@ public class SqlCeDataReader : DbDataReader
 
     SqlCeCommand? command;
     bool tableDirect;
+    string? scanTable;
+    int rowsUntilEscalation;
     internal bool ClosesConnection => close != null;
 
     internal void Attach(SqlCeConnection owner, SqlCeCommand source)
     {
         tableDirect = source.CommandType == CommandType.TableDirect;
+        if (source.EffectiveTransaction?.IsolationLevel == IsolationLevel.RepeatableRead &&
+            table.ExtendedProperties["ScanLock"] is ValueTuple<string, int> escalation)
+            (scanTable, rowsUntilEscalation) = escalation;
         if (session == owner && command == source) return;
         command?.Cursors.Remove(this);
         source.Cursors.Add(this, source);
@@ -176,6 +181,8 @@ public class SqlCeDataReader : DbDataReader
         if (pendingSeek < 0) RefreshRows(1);
         bool hadRow = onRow;
         bool found = Advance();
+        if (found && rowsUntilEscalation > 0 && --rowsUntilEscalation == 0)
+            session?.PromoteScan(scanTable!);
         if (found || hadRow) OnMove();
         return found;
     }
