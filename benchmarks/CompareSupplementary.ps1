@@ -12,11 +12,24 @@ function Invoke-ManagedProbe([string]$Path, [string[]]$Options) {
 }
 
 $timings = 'Provider,Rows,Run,Workload,Milliseconds'
-$timings | Set-Content "$d/shadow-x86.csv" -Encoding ascii
-foreach ($size in 5000, 50000, 100000, 1000000) {
-    $samples = & $exe Managed $size $d --shadow
-    if ($LASTEXITCODE -or $samples.Count -ne 27) { throw "Incomplete exclusive run with $size rows." }
-    $samples | Add-Content "$d/shadow-x86.csv" -Encoding ascii
+$memory = 'Provider,Rows,Run,Workload,CallerAllocated,RuntimeAllocatedEstimate,PrivateStart,PrivatePeak,PrivateEnd,WorkingStart,WorkingPeak,WorkingEnd,Samples,DefaultHeapStart,DefaultHeapEnd,SqliteHeapPeak'
+foreach ($policy in 'shadow','safe') {
+    foreach ($measure in 'time','memory') {
+        $options = @("--$policy")
+        $file = "$d/$policy-x86.csv"
+        $header = $timings
+        if ($measure -eq 'memory') {
+            $options = @('--memory', "--$policy")
+            $file = "$d/$policy-memory-x86.csv"
+            $header = $memory
+        }
+        $header | Set-Content $file -Encoding ascii
+        foreach ($size in 5000, 50000, 100000, 1000000) {
+            $samples = & $exe Managed $size $d @options
+            if ($LASTEXITCODE -or $samples.Count -ne 27) { throw "Incomplete $policy $measure run with $size rows." }
+            $samples | Add-Content $file -Encoding ascii
+        }
+    }
 }
 "BufferKiB,$timings" | Set-Content "$d/cache-x86.csv" -Encoding ascii
 foreach ($size in 65536, 4096) {
@@ -24,14 +37,16 @@ foreach ($size in 65536, 4096) {
         ForEach-Object { "$size,$_" } | Add-Content "$d/cache-x86.csv" -Encoding ascii
 }
 Invoke-ManagedProbe $d @('--retained') | Set-Content "$d/retained-x86.csv" -Encoding ascii
+Invoke-ManagedProbe $d @('--commits','--safe') | Set-Content "$d/safe-commits.csv" -Encoding ascii
 Invoke-ManagedProbe $d @('--commits','--shadow') | Set-Content "$d/exclusive-x86.csv" -Encoding ascii
 try {
     Invoke-ManagedProbe $seed @('--create-commit-seed')
     $file = [IO.File]::OpenWrite($seed)
     try { $file.SetLength($file.Length + 256KB); $file.Flush($true) } finally { $file.Dispose() }
     foreach ($mode in 'point','batch') {
-        foreach ($policy in 'default','exclusive') {
+        foreach ($policy in 'default','exclusive','safe') {
             $options = @("--$mode-close-from",$seed)
+            if ($policy -eq 'safe') { $options += '--safe' }
             if ($policy -eq 'exclusive') { $options += '--shadow' }
             Invoke-ManagedProbe $d $options | Set-Content "$d/$mode-$policy.csv" -Encoding ascii
         }

@@ -487,6 +487,40 @@ internal static class ShadowCommitTests
         finally { File.Delete(path); }
     }
 
+    static void CheckSafeMode(string seed, string mode)
+    {
+        const string safe = "System.Data.SqlServerCe.Managed.SafeFileReplacement";
+        AppContext.TryGetSwitch(safe, out bool original);
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            AppContext.SetSwitch(safe, true);
+            CheckPublicationMode(seed, mode, "", false);
+            CheckPublicationMode(seed, mode, ";Mode=Exclusive", false);
+            foreach (bool atCommit in new[] { false, true })
+            {
+                File.Copy(seed, path, true);
+                AppContext.SetSwitch(safe, atCommit);
+                using var db = new SqlCeConnection("Data Source=" + path + mode + ";Flush Interval=60");
+                db.Open();
+                var stream = Inject(db, () => new CountWrites(path));
+                using var cmd = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db);
+                if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing safe mode row.");
+                AppContext.SetSwitch(safe, !atCommit);
+                db.Close();
+                if (stream.Bytes != 0) throw new Exception("Safe mode wrote to the original file.");
+                db.Open();
+                cmd.CommandText = "SELECT V FROM Items WHERE Id=7";
+                if (cmd.ExecuteScalar() is not 12) throw new Exception("Safe mode lost deferred update.");
+            }
+        }
+        finally
+        {
+            AppContext.SetSwitch(safe, original);
+            File.Delete(path);
+        }
+    }
+
     static void CheckPeers(string seed, string mode, CommitMode commit)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -587,6 +621,7 @@ internal static class ShadowCommitTests
                     CheckDetachedWriter(path, mode);
                     CheckGrowth(mode);
                     AppContext.SetSwitch(Switch, true);
+                    CheckSafeMode(path, mode);
                     foreach (var phase in new[] { "page", "before", "torn", "published" })
                         Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);

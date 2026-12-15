@@ -6,6 +6,11 @@ public sealed partial class SqlCeConnection
 {
     const int ShadowHeaderSize = 512;
 
+    // An explicit request for replacement wins over any earlier page
+    // writer setting, including a deferred commit waiting for its flush.
+    static bool SafeFileReplacement =>
+        AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.SafeFileReplacement", out bool safe) && safe;
+
     // Both generations are still intact. Restore only a provable partial
     // switch, never a complete commit or unrelated damage.
     static void RestorePartialHeader(FileStream stream, ReadOnlySpan<byte> prior, ReadOnlySpan<byte> header,
@@ -34,6 +39,7 @@ public sealed partial class SqlCeConnection
     static bool TryPublishShadow(string target, SharedFile shared, FileVersion original, FileVersion next,
         Dictionary<int, int> moved)
     {
+        if (SafeFileReplacement) return false;
         const int pageSize = 4096;
         var stream = shared.Stream!;
         var path = new FileInfo(target);

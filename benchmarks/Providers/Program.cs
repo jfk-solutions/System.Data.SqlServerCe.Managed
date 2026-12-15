@@ -199,6 +199,19 @@ public static partial class Program
     public static void Main(string[] args)
     {
         provider = args[0];
+#if !NATIVE
+        if (provider == "Managed" && args.Length >= 4)
+        {
+            string mode = args[args.Length - 1];
+            if (mode == "--shadow" || mode == "--safe")
+            {
+                shadow = mode == "--shadow";
+                if (mode == "--safe")
+                    AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SafeFileReplacement", true);
+                Array.Resize(ref args, args.Length - 1);
+            }
+        }
+#endif
         if (args.Length == 4 && args[3] == "--memory")
         {
             memory = new MemoryProbe();
@@ -221,11 +234,6 @@ public static partial class Program
             allocations = true;
             Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
             Array.Resize(ref args, 3);
-        }
-        if (provider == "Managed" && args.Length >= 4 && args[args.Length - 1] == "--shadow")
-        {
-            shadow = true;
-            Array.Resize(ref args, args.Length - 1);
         }
 #endif
         if (args.Length == 4 && args[3] == "--create-commit-seed")

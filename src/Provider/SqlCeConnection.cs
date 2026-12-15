@@ -517,7 +517,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
             if (shared.PendingFlush == null)
-                shared.PendingFlush = new DeferredFlush(shared, this, shadow ? moved : null);
+                shared.PendingFlush = new DeferredFlush(shared, this, shadow && !SafeFileReplacement ? moved : null);
             else shared.PendingFlush.RequireFullImage();
             shared.Version = next.Version;
         }
