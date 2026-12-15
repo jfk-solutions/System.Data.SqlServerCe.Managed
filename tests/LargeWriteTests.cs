@@ -29,7 +29,9 @@ internal static class LargeWriteTests
             using var q = db.CreateCommand();
             q.CommandText = "CREATE TABLE Spans (Id int PRIMARY KEY, Payload varbinary(6000))";
             q.ExecuteNonQuery();
-            const int count = 384;
+            // More keys than two index leaves can hold. The first seek
+            // after the write must still find a leaf whose buffer was reused.
+            const int count = 1536;
             byte[] data = new byte[5300];
             new Random(87).NextBytes(data);
             void CheckRows()
@@ -58,6 +60,10 @@ internal static class LargeWriteTests
                     q.ExecuteNonQuery();
                 }
                 q.Parameters.Clear();
+                q.CommandText = "SELECT Payload FROM Spans WHERE Id=17";
+                BitConverter.TryWriteBytes(data, 17);
+                if (q.ExecuteScalar() is not byte[] stored || !data.AsSpan().SequenceEqual(stored))
+                    throw new Exception("Incorrect first leaf after index growth.");
                 q.CommandText = "SAVEPOINT filled";
                 q.ExecuteNonQuery();
                 CheckRows();

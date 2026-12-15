@@ -795,7 +795,6 @@ internal sealed partial class Sdf
         if (leaves[0] == index) leaves.Clear();
         int owner = Int(index, 16) & 4095;
         int children = ends.Count > 1 ? ends.Count : 0;
-        while (leaves.Count < children) leaves.Add(AllocatePage(6, 0));
         while (leaves.Count > children)
         {
             ReleasePage(Int(leaves[^1], 4) & Mask);
@@ -809,15 +808,31 @@ internal sealed partial class Sdf
         }
         else
         {
-            int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
+            // Only the next page ID is needed to link a leaf. Allocate one
+            // ahead and alternate two buffers when extending the index.
+            byte[] Leaf(int i, byte[]? scratch) =>
+                i < leaves.Count ? leaves[i] : AllocatePage(6, 0, scratch);
+
             var level = new List<IndexNode>(children);
-            for (int i = 0; i < leaves.Count; i++)
+            byte[]? scratch = null;
+            var current = Leaf(0, null);
+            int previous = 0;
+            for (int i = 0; i < children; i++)
             {
+                var next = i + 1 < children ? Leaf(i + 1, scratch) : null;
+                int id = Int(current, 4) & Mask;
                 int begin = i == 0 ? 0 : ends[i - 1];
                 var group = integers.Width == 0 ? ordered[begin..ends[i]] : integers.Take(begin, ends[i]);
-                PackIndex(leaves[i], group, Id(i - 1), Id(i + 1));
-                Store(leaves[i]);
-                level.Add(new(Id(i), group.Length, group[0]));
+                PackIndex(current, group, previous, next == null ? 0 : Int(next, 4) & Mask);
+                Store(current);
+                if (i >= leaves.Count)
+                {
+                    pages.StoreView(id, Image, cipher, -6);
+                    scratch = current;
+                }
+                level.Add(new(id, group.Length, group[0]));
+                previous = id;
+                if (next != null) current = next;
             }
             // Promote the first key of each subtree. Only the final level
             // occupies the root referenced by the catalog.
