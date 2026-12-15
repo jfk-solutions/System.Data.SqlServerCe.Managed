@@ -301,9 +301,10 @@ public sealed partial class SqlCeConnection
                     bool found = true;
                     Heap? targetHeap = null;
                     long? key = upgrading ? null : current.LockKey(table, point, out found, out targetHeap, owner.transaction != null);
+                    List<Sdf.ParentLink>? links = null;
                     bool share = exclusiveWriter == 0 && !upgrading && (singleInsert
-                        ? current.CanMergeInsert(table)
-                        : key != null && current.CanMergeUpdates(table, targetHeap!));
+                        ? current.CanMergeInsert(table, out links)
+                        : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Assignment, delete, out links));
                     // A plain insert can follow in-place edits. A competing
                     // change to the index itself must wait for publication.
                     if (writers.Count > (session.Writing ? 1 : 0) &&
@@ -315,7 +316,7 @@ public sealed partial class SqlCeConnection
                         Wait(session, deadline, table, "u lock (x blocks)");
                         continue;
                     }
-                    var affected = insert ? null : current.CascadeTargets(table, delete);
+                    var affected = insert || share ? null : current.CascadeTargets(table, delete);
                     affected?.Remove(table);
                     string? blocked = null;
                     bool tableConflict = insert;
@@ -344,6 +345,7 @@ public sealed partial class SqlCeConnection
                         if (session.PointWriter && owner.reserved.Count != 0) FinishIdentities(owner, CounterBoundary.Upgrade);
                         exclusiveWriter = session.Number;
                     }
+                    session.ParentLinks = share ? links : null;
                     session.PointWriter = share;
                     session.Writing = true;
                     if (found)

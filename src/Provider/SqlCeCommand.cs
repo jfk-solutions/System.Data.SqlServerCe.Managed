@@ -783,7 +783,7 @@ internal sealed partial class Statement
         scalarDatabase = db;
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
-            db.Table(tableName, true, pointWrite: !conflict);
+            db.Table(tableName, true, indexOnly: verb == "UPDATE" && connection.PointWriter, pointWrite: !conflict);
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -905,6 +905,7 @@ internal sealed partial class Statement
                     if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
             db.Stamp(heap, row, true);
             var encoded = heap.Encode(row);
+            connection.ProtectParents(db, heap, encoded);
             connection.Insert(db, heap, encoded, null);
             reservation?.Accept();
             allocations?.Accept();
@@ -934,6 +935,7 @@ internal sealed partial class Statement
                 {
                     updated = Update(hit.Values, hit.Record);
                     output?.Add(heap.Decode(updated));
+                    connection.ProtectParents(db, heap, updated, hit.Values);
                     var changed = Sdf.ChangedIndexes(heap, hit.Values, updated);
                     if (changed != null && connection.PointWriter && connection.ReserveIndexes(tableName, changed))
                     {

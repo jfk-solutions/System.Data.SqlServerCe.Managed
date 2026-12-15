@@ -56,6 +56,7 @@ internal sealed partial class Sdf
         internal bool Dirty;
         internal bool Bound;
         internal bool Mergeable;
+        internal List<ParentLink>? ParentLinks;
         int[]? keyColumns;
         object[]? keyValues;
 

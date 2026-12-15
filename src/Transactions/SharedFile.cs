@@ -46,6 +46,7 @@ public sealed partial class SqlCeConnection
         readonly string path;
         readonly bool writable;
         internal bool Writing, PointWriter;
+        internal List<Sdf.ParentLink>? ParentLinks;
         // An explicit transaction publishes on a separate session. Leave its
         // immutable snapshot for this connection's next normal refresh.
         internal Sdf? LocalCommit;
@@ -69,6 +70,7 @@ public sealed partial class SqlCeConnection
         {
             if (!Writing && !endTransaction) return;
             Shared.Locks.Release(Number, endTransaction);
+            ParentLinks = null;
             Writing = PointWriter = false;
         }
 
@@ -239,7 +241,9 @@ public sealed partial class SqlCeConnection
     {
         public void Dispose()
         {
-            if (owner.pending == null && owner.deferred == null) owner.file?.Release();
+            if (owner.pending != null || owner.deferred != null || owner.file is not { } session) return;
+            // An autocommit child statement can hold parent read locks.
+            session.Release(endTransaction: owner.transaction == null && session.ParentLinks != null);
         }
     }
 }

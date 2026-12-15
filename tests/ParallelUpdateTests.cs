@@ -405,6 +405,83 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void ForeignKeys(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Parents(Id int PRIMARY KEY,V int)");
+            Exec(a, null, "CREATE TABLE Children(Id int PRIMARY KEY,Pid int,V int," +
+                "CONSTRAINT Link FOREIGN KEY(Pid) REFERENCES Parents(Id) ON UPDATE CASCADE ON DELETE CASCADE)");
+            Exec(a, null, "INSERT INTO Parents VALUES(1,1)");
+            Exec(a, null, "INSERT INTO Parents VALUES(2,2)");
+            Exec(a, null, "INSERT INTO Children VALUES(1,1,1)");
+            Exec(a, null, "INSERT INTO Children VALUES(2,2,2)");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Parents SET V=9 WHERE Id=1");
+                Exec(b, y, "UPDATE Parents SET V=8 WHERE Id=2");
+                Exec(a, x, "UPDATE Children SET V=7 WHERE Id=1");
+                Exec(b, y, "UPDATE Children SET V=6 WHERE Id=2");
+                y.Commit();
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Children SET Pid=2 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Parents SET V=99 WHERE Id=2");
+                Exec(b, null, "UPDATE Parents SET V=10 WHERE Id=1");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Parents SET V=11 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Children SET Pid=1 WHERE Id=2");
+                Exec(b, null, "INSERT INTO Children VALUES(3,2,5)");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "INSERT INTO Children VALUES(4,1,4)");
+                CheckIndexTimeout(b, "UPDATE Parents SET V=99 WHERE Id=1");
+                Exec(b, null, "UPDATE Parents SET V=12 WHERE Id=2");
+                x.Commit();
+            }
+            try { Exec(a, null, "UPDATE Children SET Pid=99 WHERE Id=2"); throw new Exception("Missing parent accepted."); }
+            catch (SqlCeException ex) { Check(ex.NativeError == 25026, "foreign key validation"); }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Children SET Pid=1 WHERE Id=3");
+                CheckIndexTimeout(b, "UPDATE Parents SET V=99 WHERE Id=1");
+                x.Rollback();
+            }
+            Exec(b, null, "UPDATE Parents SET V=11 WHERE Id=1");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Children SET Pid=NULL WHERE Id=2");
+                Exec(b, null, "UPDATE Parents SET V=12 WHERE Id=2");
+                x.Rollback();
+            }
+            Exec(a, null, "UPDATE Parents SET Id=20 WHERE Id=2");
+            VerifyForeignKeys(b);
+        }
+    }
+
+    static void VerifyForeignKeys(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT c.Id,c.Pid,c.V,p.V FROM Children c INNER JOIN Parents p ON c.Pid=p.Id ORDER BY c.Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            for (int i = 1; i <= 4; i++)
+                Check(r.Read() && r.GetInt32(0) == i && r.GetInt32(1) == (i == 4 ? 1 : 20) &&
+                    r.GetInt32(2) == 8 - i && r.GetInt32(3) == (i == 4 ? 11 : 12), "merged foreign keys");
+            Check(!r.Read(), "unexpected child row");
+        }
+    }
+
     static void SecondaryIndexes(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -516,6 +593,7 @@ public static class ParallelUpdateTests
         {
             db.Open();
             VerifyIdentityRows(db);
+            VerifyForeignKeys(db);
             VerifyIndexes(db);
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
@@ -549,6 +627,7 @@ public static class ParallelUpdateTests
             }
             ParallelIdentity(cs);
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
+            ForeignKeys(cs);
             SecondaryIndexes(cs);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);

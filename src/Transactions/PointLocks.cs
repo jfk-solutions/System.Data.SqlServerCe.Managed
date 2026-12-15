@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
-internal readonly record struct PointLock(string Column, long Key);
+internal readonly record struct PointLock(string Column, long Key, string? Assignment = null);
 
 internal sealed partial class Statement
 {
@@ -38,7 +38,7 @@ internal sealed partial class Statement
             DecodeIdentifier(tokens[position + 1]) is not { } target || Same(target, point.Column)) return null;
         for (int i = position + 3; i < where; i++)
             if (tokens[i] is "," or "(" or ")" || Same(tokens[i], "WHERE")) return null;
-        return point;
+        return point with { Assignment = target };
     }
 }
 
