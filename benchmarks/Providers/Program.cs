@@ -236,6 +236,13 @@ public static partial class Program
             Run(args[2], seedOnly: true);
             return;
         }
+        if (args.Length == 5 && args[3] == "--opens-from")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (rows < 1) throw new ArgumentException("Expected a non-empty seed.");
+            MeasureOpens(args[2], args[4]);
+            return;
+        }
         if (args.Length == 5 && (args[3] == "--point-close-from" || args[3] == "--batch-close-from"))
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);

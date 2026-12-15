@@ -6,6 +6,31 @@ using System.IO;
 
 public static partial class Program
 {
+    // Reopen after the last handle closes, then attach to the open file.
+    // OS caches remain warm. Keep correctness checks outside both timers.
+    static void MeasureOpens(string directory, string input)
+    {
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
+        File.Copy(input, path);
+        try
+        {
+            Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+            allocations = true;
+            for (run = 0; run <= 20; run++)
+            using (var first = Connect(path))
+            using (var peer = Connect(path))
+            {
+                Measure("Open", first.Open);
+                Measure("OpenPeer", peer.Open);
+                string sql = "SELECT Payload FROM Entries WHERE Id = " + (rows - 1);
+                using (var q = Query(first, sql)) Check((string)q.ExecuteScalar() == Value(rows - 1));
+                using (var q = Query(peer, sql)) Check((string)q.ExecuteScalar() == Value(rows - 1));
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     static void MeasureCommits(string directory, string input = null)
     {
         Directory.CreateDirectory(directory);
