@@ -76,14 +76,21 @@ public static class PageParityTests
         Write(path + ".deferred.sdf", encrypted, CommitMode.Deferred, Operation.Delete);
     }
 
-    // Before last close, the native update changes three header fields.
-    // Test both directions of a partial publication and damaged selectors
-    // independently of the final close-time counters.
     public static void CheckImmediateHeader(string path, bool encrypted)
     {
         CheckLostHeader(path, encrypted);
+        CheckImmediateHeader(path, encrypted, Operation.Update);
+        CheckImmediateHeader(path, encrypted, Operation.Delete);
+    }
+
+    // Before last close only the checksum, revision and root selector
+    // change. Each changed byte gives one distinct prefix interruption.
+    static void CheckImmediateHeader(string path, bool encrypted, Operation operation)
+    {
         byte[] before = File.ReadAllBytes(path);
-        byte[] after = File.ReadAllBytes(path + ".Update.sdf.committed");
+        byte[] after = File.ReadAllBytes(path + "." + operation + ".sdf.committed");
+        bool deleted = operation == Operation.Delete;
+        string label = deleted ? "ABC" : "DEF";
         if (before.Length != after.Length) throw new Exception("Unexpected growth.");
         for (int i = 0; i < 4096; i++)
             if (i >= 4 && (i < 8 || i >= 16) && (i < 44 || i >= 48) && before[i] != after[i])
@@ -93,36 +100,55 @@ public static class PageParityTests
         string cs = Connection(input, encrypted);
         try
         {
-            for (int test = 0; test < 10; test++)
+            var prefixes = new System.Collections.Generic.List<int> { 0 };
+            for (int i = 0; i < 48; i++)
+                if (before[i] != after[i]) prefixes.Add(i + 1);
+            int complete = prefixes.Count - 1;
+            if (prefixes[complete] <= 44) throw new Exception("Expected a new root address.");
+            prefixes.Add(48);
+            prefixes.Add(512);
+            int extra = deleted ? 0 : 5;
+            for (int test = 0; test < prefixes.Count + extra; test++)
             {
                 byte[] mixed = (byte[])after.Clone();
-                switch (test)
+                if (test < prefixes.Count)
                 {
-                    case 0: Array.Copy(before, mixed, 4096); break;
-                    case 1: Array.Copy(before, 48, mixed, 48, 4096 - 48); break;
-                    case 2: Array.Copy(before, 512, mixed, 512, 4096 - 512); break;
-                    case 3: Array.Copy(before, 4, mixed, 4, 4096 - 4); break;
-                    case 4: Array.Copy(before, 44, mixed, 44, 4096 - 44); break;
-                    case 5: Array.Copy(before, mixed, 4); break;
-                    case 6: Array.Copy(before, 8, mixed, 8, 8); break;
-                    case 7: mixed[45] ^= 8; break;
-                    case 8: mixed[9] ^= 4; break;
-                    case 9: mixed[45] ^= 8; mixed[9] ^= 4; break;
+                    int split = prefixes[test];
+                    Array.Copy(before, split, mixed, split, 4096 - split);
+                }
+                else switch (test - prefixes.Count)
+                {
+                    case 0: Array.Copy(before, mixed, 4); break;
+                    case 1: Array.Copy(before, 8, mixed, 8, 8); break;
+                    case 2: mixed[45] ^= 8; break;
+                    case 3: mixed[9] ^= 4; break;
+                    case 4: mixed[45] ^= 8; mixed[9] ^= 4; break;
                 }
                 File.WriteAllBytes(input, mixed);
                 using (var engine = new SqlCeEngine(cs))
                 {
-                    bool valid = test <= 2;
+                    bool valid = test == 0 || test >= complete && test < prefixes.Count;
                     if (engine.Verify(VerifyOption.Enhanced) != valid)
-                        throw new Exception("Immediate verification case " + test);
+                        throw new Exception(operation + " immediate verification case " + test);
                     if (valid)
                     {
-                        CheckLabel(cs, test == 0 ? "ABC" : "DEF");
+                        CheckLabel(cs, test == 0 ? "ABC" : label, deleted && test != 0);
                         continue;
                     }
                     CheckOpenFailure(cs, input, 25017);
-                    engine.Repair(Connection(output, encrypted), RepairOption.RecoverAllPossibleRows);
-                    CheckLabel(Connection(output, encrypted), "DEF");
+                    string destination = Connection(output, encrypted);
+                    if (test < prefixes.Count)
+                    {
+                        try
+                        {
+                            engine.Repair(destination, RepairOption.RecoverAllOrFail);
+                            throw new Exception("Strict recovery accepted a partial header.");
+                        }
+                        catch (SqlCeException e) { if (e.NativeError != 25142) throw; }
+                        if (File.Exists(output)) throw new Exception("Strict recovery published a file.");
+                    }
+                    engine.Repair(destination, RepairOption.RecoverAllPossibleRows);
+                    CheckLabel(destination, label, deleted);
                     File.Delete(output);
                     byte[] source = File.ReadAllBytes(input);
                     if (source.Length != mixed.Length) throw new Exception("Source length changed.");
@@ -240,7 +266,7 @@ public static class PageParityTests
         File.Delete(input);
     }
 
-    static void CheckLabel(string cs, string expected)
+    static void CheckLabel(string cs, string expected, bool deleted = false)
     {
         using (var db = new SqlCeConnection(cs))
         using (var q = new SqlCeCommand("SELECT Label FROM Entries WHERE Id=5", db))
@@ -251,9 +277,12 @@ public static class PageParityTests
             using (var rows = q.ExecuteReader())
             {
                 for (int id = 1; id <= 8; id++)
+                {
+                    if (deleted && (id == 3 || id == 4)) continue;
                     if (!rows.Read() || rows.GetInt32(0) != id || rows.GetInt32(1) != (id == 3 ? 2 : id) ||
                         rows.GetString(2) != (id == 5 ? expected : "ABC"))
                         throw new Exception("Incorrect recovered row " + id);
+                }
                 if (rows.Read()) throw new Exception("Extra recovered row.");
             }
         }
