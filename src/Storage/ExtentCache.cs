@@ -153,13 +153,15 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
             int attempts = Math.Min(8, slots.Count);
             while (attempts-- > 0)
             {
-                var slot = slots.Dequeue();
+                // Keep the reusable slot at the head until its replacement
+                // has been written. A short write may be the last free slot.
+                var slot = slots.Peek();
                 if (!slot.Owner.TryGetTarget(out _))
                 {
                     offset = slot.Offset;
                     break;
                 }
-                slots.Enqueue(slot);
+                slots.Enqueue(slots.Dequeue());
             }
             if (offset >= (long)chunks.Count * Chunk && !TryGrow()) fileOnly = true;
             long fileStart = (long)chunks.Count * Chunk;
@@ -179,6 +181,7 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
                 file.Write(encoded);
             }
             if (offset == length) length += PageImage.Extent;
+            else slots.Dequeue();
             slots.Enqueue((offset, new(record)));
             if (retain) Remember(record, encoded);
             return record;

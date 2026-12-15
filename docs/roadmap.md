@@ -106,6 +106,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] On Windows, terminate a writer before, during and after publication. Reject modified temporary images and verify the original survives.
 - [x] Flush a single deferred generation through the exclusive page writer on timer or close. Verify byte parity, damaged page detection and fallback after a second commit.
 - [x] Recover a verified shadow header prefix on opt-in exclusive open and compare the restored bytes with a complete commit.
+- [x] Simulate partial writes to a full spill file, verify slot reuse and encrypted rollback, and retry an interrupted final flush.
 - [ ] Test power loss, crash recovery, disk full, additional file permissions and cross-process access on all platforms.
 - [x] Compact populated tables with mutual composite foreign keys and a three-table reference cycle. Verify constraints, update propagation and rollback in files exchanged with Microsoft SQL CE 4.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.

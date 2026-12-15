@@ -120,6 +120,7 @@ internal static class ExtentCacheTests
                 directory.Delete();
             }
         }
+        StorageFailureTests.Run();
         MixedBacking();
         Console.WriteLine("Bounded plain and encrypted snapshot caches passed.");
     }

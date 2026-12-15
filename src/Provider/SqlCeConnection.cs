@@ -155,9 +155,11 @@ public sealed partial class SqlCeConnection : DbConnection
         return closeConnection;
     }
 
+    bool reportingCloseFailure;
+
     void CloseSession()
     {
-        if (file == null) return;
+        if (file == null || reportingCloseFailure) return;
         try
         {
             CloseCursors();
@@ -182,7 +184,17 @@ public sealed partial class SqlCeConnection : DbConnection
         finally
         {
             parent?.locals.TryRemove(this, out _);
-            file?.Dispose();
+            try { file?.Dispose(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A failed last-session flush retains the pending image. Notify
+                // outside the shared file lock, without recursively closing if
+                // the application calls Close from its own failure handler.
+                reportingCloseFailure = true;
+                try { ReportWrite(error, recovered: false); }
+                finally { reportingCloseFailure = false; }
+                throw;
+            }
             file = null;
             // Do not carry private writes into a later Open after a failed flush.
             transaction?.Detach();

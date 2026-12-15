@@ -97,6 +97,10 @@ A primary-key delete needs the row position in heap order for existing cursor bo
 
 Several indexed updates or deletes in one explicit transaction can share the same committed page directory. Each statement starts from the original directory plus the encoded pages saved by earlier statements. Writes detach borrowed buffers, so rolling back to a savepoint restores its own version. Changes to allocation maps or the catalog use the full loader. A single commit can still require a staged replacement when the file has too few inactive pages for the changed rows, indexes and maps.
 
+### Temporary storage failures
+
+The [failure tests](../tests/StorageFailureTests.cs) impose a quota on a temporary stream. They interrupt a write after 53 bytes and check that a retry reuses the same 64 KiB slot within the quota. A second test interrupts an encrypted IMAGE insert, rolls back and verifies the entire 1,100,000-byte value after retry. A third test interrupts the read of a spilled extent during final close. It checks the original file, removal of the staging file, one FlushFailure notification and persistence after retrying Close. These tests simulate I/O errors and do not require filling a volume.
+
 ## Exclusive shadow commits
 
 For disposable working copies on trusted local storage, opt in before opening a database.
