@@ -94,7 +94,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.
-- [x] Share committed images across local connections, serialize writers per file and test lock timeouts, rollback and concurrent encrypted inserts.
+- [x] Share committed images across local connections, serialize publication per file and test lock timeouts, rollback and concurrent encrypted inserts.
+- [x] Merge independent [primary-key updates](compatibility.md#parallel-updates) across sessions, including savepoint rollback and encrypted files.
+- [ ] Extend overlapping writers to inserts, deletes and tables with secondary indexes while preserving native conflict behavior.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
 - [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.

@@ -231,7 +231,7 @@ A single ascending append can split a full root leaf or its rightmost child in s
 
 For the observed heap layout, the low 12 bits at offset 20 hold the slot count. Four-byte slots grow backwards from the page end. Records begin at offset 24 and contain a chain pointer, column count, null bitmap, fixed values and a variable-length directory. Each directory entry stores a payload-relative start and a compression flag. Uncompressed text uses little-endian UTF-16.
 
-The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. The provider rebuilds supported indexes and serializes writers in the same process. Crash recovery remains unverified. All tests must work on copies.
+The writer repacks heap data pages and recomputes their checksums. It grows files by 64 KiB extents and updates the secondary page map and table directory. The provider rebuilds supported indexes and serializes publication in the same process. [Independent point updates](compatibility.md#parallel-updates) can overlap before publication. Crash recovery remains unverified. All tests must work on copies.
 
 ## Column order after schema changes
 

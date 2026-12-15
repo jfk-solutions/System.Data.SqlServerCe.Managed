@@ -317,7 +317,7 @@ SqlCeConnection.BeginTransaction() defaults to ReadCommitted. DbConnection.Begin
 
 ### Lock escalation
 
-The first connection to a file sets `Default Lock Escalation` for the shared session. The default is 100 and the minimum is 50. The number counts locks, so a table lock can take effect before that many rows have been read. With the default setting, [the comparison tests](docs/compatibility.md#lock-escalation) observe escalation on the 97th distinct primary key and the 98th row of a plain forward scan. Commit or roll back to release the locks. The managed provider still serializes writers per file.
+The first connection to a file sets `Default Lock Escalation` for the shared session. The default is 100 and the minimum is 50. The number counts locks, so a table lock can take effect before that many rows have been read. With the default setting, [the comparison tests](docs/compatibility.md#lock-escalation) observe escalation on the 97th distinct primary key and the 98th row of a plain forward scan. Commit or roll back to release the locks.
 
 ### Closing an explicit transaction
 
@@ -329,13 +329,15 @@ On commit or rollback, the coordinator closes the enlisted readers and result se
 
 Opening a connection inside a System.Transactions.TransactionScope enlists it automatically. For an already open connection, close its readers and result sets before calling EnlistTransaction with the current transaction. The command's Transaction property stays null during automatic enlistment. Closing the connection before the scope ends leaves the pending changes and locks with the transaction until completion. Enlist=false disables both automatic and explicit enlistment, matching the tested CE 4 runtime.
 
-A connection can have several explicit local transactions. Assign the intended transaction to each command. A command without one uses the committed view unless the connection is enlisted in an ambient scope. Committing or rolling back clears the transaction from its commands. Closing the connection rolls back all outstanding local transactions. Local transactions have independent read locks and private changes, but only one writer at a time can hold the database image.
+A connection can have several explicit local transactions. Assign the intended transaction to each command. A command without one uses the committed view unless the connection is enlisted in an ambient scope. Committing or rolling back clears the transaction from its commands. Closing the connection rolls back all outstanding local transactions. Local transactions have independent read locks and private changes.
 
 Use one enlisted connection per transaction. Distributed promotion and simultaneous local transactions on an enlisted connection are unsupported. Ambient Serializable and RepeatableRead map to the corresponding managed isolation levels. Other ambient levels use ReadCommitted.
 
 ### File access and locking
 
-Writes serialize per file. A transaction holds the writer slot from its first staged write through commit or rollback. Opt-in cursor batches hold it until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
+Two transactions in the same process can update different rows on the same page. This works for simple updates such as `UPDATE T SET V=V+1 WHERE Id=@id` with a single INT or BIGINT primary key. The provider merges the encoded changes at commit. A competing update to the same key waits. See [parallel updates](docs/compatibility.md#parallel-updates) for the exact limits.
+
+Other writes reserve the file for one writer through commit or rollback. Opt-in cursor batches hold that reservation until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
 Exclusive mode requires sole access. Shared Read permits one writer and Read Only connections. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout handles OS file sharing violations in seconds (0 to 30). On Windows the default mode permits copying an open file between writes. Unix writers retain an exclusive advisory lock.
 

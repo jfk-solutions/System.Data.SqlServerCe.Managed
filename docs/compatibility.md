@@ -119,7 +119,15 @@ Plain and encrypted autocommit tests append 16 rows to a 2 MiB file with unused 
 
 Repeated hits on one key do not accumulate separate locks. Missing keys do not count. A mix of reads and updates can trigger an exclusive table lock. If another reader prevents escalation, the tested writer continues with individual locks and retries after 71 more keys. A shared table lock blocks inserts. Upgrading it to an exclusive lock can time out with native error 25090 until another reader releases its locks.
 
-The comparison covers INT and BIGINT primary keys, rollback, commit, blocked promotion and retry. Broader predicates, joins, index hints and cursor operations can take coarser locks. Concurrent writers still serialize per file.
+The comparison covers INT and BIGINT primary keys, rollback, commit, blocked promotion and retry. Broader predicates, joins, index hints and cursor operations can take coarser locks.
+
+### Parallel updates
+
+[ParallelUpdateTests](../tests/ParallelUpdateTests.cs) runs the same two-connection scenarios against Microsoft CE 4 and the managed provider. Two transactions update different integer primary keys on the same page. Each sees its own changes and the committed values for other keys. The tests cover both commit orders, a same-key timeout, a peer autocommit followed by rollback, and reopening the file. On an encrypted table with BIGINT keys, two text updates succeed concurrently. Adding a secondary index on the text produces a timeout on the tested index page. The second update succeeds after the first commit.
+
+The managed provider allows overlapping SQL updates with one simple non-key assignment and an equality filter on a single INT or BIGINT primary key. It uses a per-session list of encoded row changes. When another session commits, it looks up each row again, checks the previous bytes and applies the saved replacement to the latest image. Publication stays serialized. Managed tests also exercise simultaneous commits, rolling back to a savepoint after a peer commit and switching to a table-wide update.
+
+The provider uses one writer per file for other statements and for tables with secondary indexes, foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
 ## 0.1.0-preview.5
 
@@ -201,7 +209,7 @@ A shared test exercises DataDirectory expansion for CreateDatabase, Open, Verify
 
 The preview.3 API comparison matches 665 of 849 entries with 184 missing and no extras. Those missing entries covered replication and remote data access. UpgradePublicTracking, SqlCeTransactionInProgressException and its serialization override are present. Synthetic error 25126 selects that exception in both providers. A live operation that produces this error remains unverified.
 
-An unchanged Framework-compiled client exercises overlapping local transactions on one connection under .NET 10. The tests cover isolation from autocommit commands, out-of-order completion, rollback, schema visibility, command reuse and close. Simultaneous writers still serialize per file.
+An unchanged Framework-compiled client exercises overlapping local transactions on one connection under .NET 10. The tests cover isolation from autocommit commands, out-of-order completion, rollback, schema visibility, command reuse and close. See [parallel updates](#parallel-updates) for writer restrictions.
 
 Preview 2 added primary-key and GUID tracking and matched 662 entries. Preview 1 covered 626 entries. The counts measure public signatures, not behavioral equivalence.
 
@@ -229,7 +237,7 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 | Storage | CE 4 plain, AES-128/SHA-256 and AES-256/SHA-512, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |
 | Writes | SQL and cursor writes, INSERT SELECT, primary and unique keys, foreign key actions, identity columns, defaults and selected schema changes | Additional DDL, crash recovery and cross-process contention |
 | Queries | Parameters, filters, selected joins and subqueries, UNION and UNION ALL, scalar expressions, paging and grouped aggregates and scrollable cursors | General expressions, writable joins, query-plan-dependent cursor behavior |
-| Transactions | Local rollback and commit, read isolation, overlapping local transactions and local System.Transactions scopes | Concurrent writers, distributed promotion, native lock and flush timing |
+| Transactions | Local rollback and commit, read isolation, overlapping local transactions and local System.Transactions scopes | General concurrent writes, distributed promotion, native lock and flush timing |
 | Deployment | One managed library, no package dependencies, namespace and assembly name retained | Strong-name enforcement, additional consumer binaries and release qualification |
 
 Run `dotnet run -c Release --project tests -- --contract` for the current member-level difference. A matching signature alone does not establish matching runtime behavior.
