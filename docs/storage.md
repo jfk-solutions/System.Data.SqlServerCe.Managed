@@ -77,7 +77,9 @@ The managed calculation reserves 16 pages (64 KiB) beyond the live page count. W
 
 ### Large writes and unchanged payloads
 
-For tables without long-value columns, a pending insert batch keeps its first 2,048 new rows as separate records. Further records go into 64 KiB blocks with length prefixes. Each block holds complete records. Saving the table and rebuilding its indexes can read these blocks sequentially. A consumer that needs a mutable list expands the packed suffix. This representation exists only in memory.
+For tables without long-value columns, a pending insert batch keeps its first 2,048 new rows as separate records. Further records go into 64 KiB blocks with length prefixes. No record crosses a block boundary. Small records with identical headers and null masks share that prefix. The reader restores it in a reusable buffer. Saving the table and rebuilding its indexes can read these blocks sequentially. A consumer that needs a mutable list expands the packed suffix. This representation exists only in memory.
+
+When repacking an indexed heap, the writer keeps the first row ordinal and physical slot for each page that starts a record. Each index walks these runs independently. The first row can start after a continuation slot. Existing heaps with gaps and catalog backlinks still use explicit slot lists.
 
 When at least 1,024 rows are already ordered by a unique, non-null, single-column int or bigint key, the index builder plans leaf boundaries in one pass. A second pass packs one leaf at a time, keeping independent separator keys for the branch levels. Other orders use the general sorter. These paths preserve the CE key bytes and existing page layout.
 
