@@ -53,7 +53,7 @@ internal sealed partial class Sdf
         if (fragments != null) foreach (var change in fragments) change();
         Store(root);
         string name = heap.Name!;
-        slots = slots.SetItem(name, Bookmarks(name).Without(rows, [ordinal]));
+        slots = slots.SetItem(name, Bookmarks(name).Without(rows, ordinal));
         return true;
     }
 

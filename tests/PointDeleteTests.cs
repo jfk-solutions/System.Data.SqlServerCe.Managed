@@ -5,6 +5,7 @@ internal static class PointDeleteTests
 {
     internal static void Run(string path, bool encrypted)
     {
+        BookmarkGaps(encrypted);
         DuplicateKeys(encrypted);
         IndexedUpdateTests.Create(path, encrypted);
         var original = File.ReadAllBytes(path);
@@ -68,6 +69,42 @@ internal static class PointDeleteTests
         // two index leaves, heap leaf and table root are modified.
         PageComparison.CheckChanges(original, current, 5);
         IndexedUpdateTests.CheckRows(path, encrypted, false, false);
+    }
+
+    static void BookmarkGaps(bool encrypted)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + (encrypted ? ";Password=Updates123" : "");
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            void Execute(string sql)
+            {
+                q.CommandText = sql;
+                q.ExecuteNonQuery();
+            }
+            Execute("CREATE TABLE Marks (Id int PRIMARY KEY)");
+            for (int i = 0; i < 16; i++) Execute($"INSERT INTO Marks VALUES ({i})");
+            q.CommandText = "SELECT Id FROM Marks ORDER BY Id";
+            using var cursor = q.ExecuteResultSet(ResultSetOptions.Sensitive | ResultSetOptions.Scrollable);
+            if (!cursor.ReadFirst()) throw new Exception("Missing first bookmark.");
+            // Join two gaps, extend each side, remove both endpoints and
+            // append a row. The original selection must never reuse a bookmark.
+            foreach (int id in new[] { 5, 7, 6, 4, 8, 15, 0, 14, 1, 11 })
+                Execute($"DELETE FROM Marks WHERE Id={id}");
+            Execute("INSERT INTO Marks VALUES (16)");
+            Execute("DELETE FROM Marks WHERE Id IN (3,12)");
+            if (!cursor.ReadFirst()) throw new Exception("Missing surviving bookmarks.");
+            var survivors = new List<int>();
+            do survivors.Add(cursor.GetInt32(0)); while (cursor.Read());
+            if (!survivors.SequenceEqual(new[] { 2, 9, 10, 13 }))
+                throw new Exception("Stale bookmark after merging gaps: " + string.Join(",", survivors));
+        }
+        finally { File.Delete(path); }
     }
 
     static void DuplicateKeys(bool encrypted)

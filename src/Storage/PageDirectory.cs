@@ -28,6 +28,15 @@ internal sealed partial class Sdf
         internal int Count => entries.Count + (appended?.Count ?? 0);
         internal void Reserve(int capacity) => entries.EnsureCapacity(capacity);
         internal IEnumerable<int> Keys => appended == null ? entries.Keys : entries.Keys.Concat(appended);
+
+        // Walk the base dictionary directly for prefix scans. Appended keys
+        // follow all base pages, and replacements keep the original position.
+        internal Dictionary<int, T>.Enumerator BasePages() => entries.GetEnumerator();
+        internal ReadOnlySpan<int> ExtraKeys => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(appended);
+
+        internal T Resolve(KeyValuePair<int, T> pair) =>
+            edits != null && edits.TryGetValue(pair.Key, out var value) ? value : pair.Value;
+
         internal IEnumerable<T> Values
         {
             get

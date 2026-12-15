@@ -37,9 +37,27 @@ internal sealed class RowSlots((int Ordinal, long Missing)[] gaps, int generatio
         return index >= 0 && index < end ? (int)index : -1;
     }
 
+    internal RowSlots Without(int count, int index)
+    {
+        if ((uint)index >= count) throw new InvalidDataException("Invalid deleted row ordinal.");
+        // The gaps immediately before and after the deleted row coalesce.
+        // Earlier gaps are unchanged. Later survivors move back one ordinal.
+        int first = 0;
+        while (first < gaps.Length && gaps[first].Ordinal < index) first++;
+        int next = first;
+        while (next < gaps.Length && gaps[next].Ordinal <= index + 1) next++;
+        var result = new (int Ordinal, long Missing)[gaps.Length - (next - first) + 1];
+        gaps.AsSpan(0, first).CopyTo(result);
+        result[first] = (index, next == 0 ? 1 : gaps[next - 1].Missing + 1);
+        for (int i = first + 1; next < gaps.Length; i++, next++)
+            result[i] = (gaps[next].Ordinal - 1, gaps[next].Missing + 1);
+        return new(result, generation);
+    }
+
     internal RowSlots Without(int count, HashSet<int> removed)
     {
         if (removed.Count == 0) return this;
+        if (removed.Count == 1) return Without(count, removed.First());
         var result = new List<(int Ordinal, long Missing)>();
         int prior = 0, deleted = 0;
         void Record(int ordinal, long missing)

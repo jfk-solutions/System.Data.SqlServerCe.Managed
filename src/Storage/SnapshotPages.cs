@@ -191,31 +191,46 @@ internal sealed partial class Sdf
         internal int PointOrdinal(int owner, int pointer)
         {
             int target = pointer >>> 12, index = pointer & 4095, ordinal = 0;
-            foreach (int id in buffers.Keys)
+            var walk = buffers.BasePages();
+            while (walk.MoveNext())
             {
-                var buffer = buffers[id];
+                var pair = walk.Current;
+                var buffer = buffers.Resolve(pair);
                 if (buffer.IsView)
                 {
                     if (buffer.Owner != owner) continue;
-                    if (id != target && buffer.Heads >= 0)
+                    if (pair.Key != target && buffer.Heads >= 0)
                     {
                         ordinal += buffer.Heads;
                         continue;
                     }
                 }
+                if (Visit(pair.Key, buffer)) return ordinal;
+            }
+            foreach (int id in buffers.ExtraKeys)
+            {
+                var buffer = buffers[id];
+                if (buffer.IsView && buffer.Owner != owner) continue;
+                if (Visit(id, buffer)) return ordinal;
+            }
+            throw new InvalidDataException("Index points outside the table.");
+
+            bool Visit(int id, Buffer buffer)
+            {
                 // Modified pages lose their view when detached. Count their
                 // current slots, including any gaps left by earlier deletes.
                 var page = buffer.Memory.Span;
-                if (Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner) continue;
+                if (Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner) return false;
                 int count = SlotCount(page);
                 if (id == target)
                 {
-                    if (index >= count) break;
-                    return ordinal + CountHeads(page, index);
+                    if (index >= count) throw new InvalidDataException("Index points outside the table.");
+                    ordinal += CountHeads(page, index);
+                    return true;
                 }
                 ordinal += CountHeads(page, count);
+                return false;
             }
-            throw new InvalidDataException("Index points outside the table.");
         }
 
         // A heap view retains its validated owner. Inspect only detached
