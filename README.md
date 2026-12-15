@@ -457,21 +457,21 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `5d3f169`. Each provider ran three times after warm-up. Host load varied between runs.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `2b0b0de`. Each provider ran three times after warm-up. Host load varied between runs.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 1,180.60 ms | 33,094.61 ms | 1,452.22 ms | 1,531.86 ms |
-| Scan and verify all rows | 150.20 ms | 798.32 ms | 550.89 ms | 584.37 ms |
-| Open | 16.81 ms | 11.53 ms | 0.80 ms | 1.09 ms |
-| 100 primary key queries | 5.27 ms | 8.76 ms | 5.54 ms | 8.02 ms |
-| Range of 1,000 rows | 5.84 ms | 436.31 ms | 0.79 ms | 1.34 ms |
-| MAX(Id) | 0.78 ms | 0.85 ms | 0.35 ms | 0.60 ms |
-| COUNT(*) | 0.28 ms | 305.21 ms | 33.46 ms | 32.96 ms |
-| Update one row and commit | 3.72 ms | 2.33 ms | 3.83 ms | 2.99 ms |
-| Delete one row and commit | 1.87 ms | 1.62 ms | 2.30 ms | 2.43 ms |
+| Insert in one transaction and close | 2,319.03 ms | 33,094.61 ms | 1,452.22 ms | 1,531.86 ms |
+| Scan and verify all rows | 248.85 ms | 798.32 ms | 550.89 ms | 584.37 ms |
+| Open | 43.80 ms | 11.53 ms | 0.80 ms | 1.09 ms |
+| 100 primary key queries | 6.78 ms | 8.76 ms | 5.54 ms | 8.02 ms |
+| Range of 1,000 rows | 4.56 ms | 436.31 ms | 0.79 ms | 1.34 ms |
+| MAX(Id) | 0.67 ms | 0.85 ms | 0.35 ms | 0.60 ms |
+| COUNT(*) | 0.29 ms | 305.21 ms | 33.46 ms | 32.96 ms |
+| Update one row and commit | 4.47 ms | 2.33 ms | 3.83 ms | 2.99 ms |
+| Delete one row and commit | 2.05 ms | 1.62 ms | 2.30 ms | 2.43 ms |
 
-In the [memory run](docs/memory-x86.csv) at `5d3f169`, inserting one million rows allocated 150.89 MiB on the calling thread. Observed private memory peaked at 57.88 MiB.
+In the [memory run](docs/memory-x86.csv) at `2b0b0de`, inserting one million rows allocated 150.91 MiB on the calling thread. Observed private memory peaked at 59.20 MiB.
 
 A [separate comparison on fresh copies](docs/commits.csv) runs the update before any queries. The table above measures both writes after scans and lookups.
 
