@@ -85,12 +85,12 @@ internal sealed partial class Sdf
 
     // Reconstruct supported tables in dependency order. Never silently omit an
     // index, generated column or constraint from the destination.
-    internal PageImage Rebuild(SqlCeConnectionStringBuilder options)
+    internal PageImage Rebuild(SqlCeConnectionStringBuilder options, bool useCreationDefault)
     {
         if (catalog.Any(r => Short(r, 15) is not (1 or 2 or 4 or 8)))
             throw new NotSupportedException("Unsupported catalog object.");
-        int locale = options.InitialLcid == -1 ? Int(pages[0], 40) : options.InitialLcid;
-        if (locale <= 0 || locale is 127 or 4096) throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
+        int locale = options.InitialLcid == 0 || options.InitialLcid == -1 && !useCreationDefault
+            ? pages.Locale : SqlCeEngine.CreationLocale(options);
         bool sensitive = options.ShouldSerialize("Case Sensitive") ? options.CaseSensitive : pages.CaseSensitive;
         var result = new Sdf(Empty(locale, options, sensitive), options);
         var systemTables = catalog.Where(r => Short(r, 15) == 1 && (r[13] & 1) != 0)

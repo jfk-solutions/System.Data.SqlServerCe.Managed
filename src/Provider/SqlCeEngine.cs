@@ -58,9 +58,20 @@ public sealed class SqlCeEngine : IDisposable
             // SQL CE expects a Windows sorting locale even on invariant hosts.
             if (locale is 127 or 4096) locale = 1033;
         }
-        else if (locale <= 0 || locale is 127 or 4096)
-            throw new ArgumentOutOfRangeException(nameof(options.InitialLcid));
-        return locale;
+        // CE also accepts the invariant and custom Windows locale identifiers.
+        if (locale is 127 or 3072 or 4096 || Sdf.SortForLocale(locale) != TextSort.Fallback) return locale;
+        if (locale > 0)
+        {
+            try
+            {
+                if (!CultureInfo.GetCultureInfo(locale).IsNeutralCulture) return locale;
+            }
+            catch (CultureNotFoundException) { }
+        }
+        var error = new SqlCeError(25033, -2147467259,
+            $"The specified locale is not supported on this operating system. [ LCID = {locale} ]", ["", "", ""]);
+        error.NumericErrorParameters[0] = locale;
+        throw new SqlCeException(error);
     }
 
     public void CreateDatabase()
@@ -107,9 +118,9 @@ public sealed class SqlCeEngine : IDisposable
             destination = new SqlCeConnectionStringBuilder(source.ConnectionString);
             destination.Remove("Encryption Mode");
         }
-        // An open option cannot change the comparison mode of the source.
-        // Only a destination connection string can request a new mode.
-        if (connectionString == null && !shrink) destination.Remove("Case Sensitive");
+        // Compact(null) uses the engine string as its destination. An
+        // explicit case setting there requests an in-place index rebuild.
+        if (connectionString == null && (upgrade || repair != null)) destination.Remove("Case Sensitive");
         destination.ValidateStorageOptions();
         destination.CheckEncryptionPassword();
         CheckWritable(destination);
@@ -129,7 +140,7 @@ public sealed class SqlCeEngine : IDisposable
         var bytes = PageImage.Read(input, source);
         using var cache = bytes.Cache;
         var old = repair is { } policy ? Sdf.OpenForRepair(bytes, source, policy) : new Sdf(bytes, source, upgrade);
-        var image = shrink ? old.PackPages() : old.Rebuild(destination);
+        var image = shrink ? old.PackPages() : old.Rebuild(destination, useCreationDefault: !upgrade && repair == null);
         if (image.Length > destination.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");
         var validated = new Sdf(image, destination);

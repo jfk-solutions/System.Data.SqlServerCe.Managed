@@ -491,8 +491,8 @@ try
 {
     var before = File.ReadAllBytes(generated);
     using var engine = new SqlCeEngine("Data Source=" + generated);
-    try { engine.Upgrade("LCID=127"); throw new Exception("Invalid destination locale accepted."); }
-    catch (ArgumentOutOfRangeException) { }
+    try { engine.Upgrade("LCID=9999"); throw new Exception("Invalid destination locale accepted."); }
+    catch (SqlCeException e) when (e.NativeError == 25033 && e.Errors[0].NumericErrorParameters[0] == 9999) { }
     Check(before.SequenceEqual(File.ReadAllBytes(generated)), "Failed upgrade changed source.");
     engine.Upgrade();
     PredicateTests.Run(engine.LocalConnectionString);

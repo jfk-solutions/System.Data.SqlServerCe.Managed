@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Data.SqlServerCe;
 
 // The same assertions run under .NET Framework with CE 4 and under .NET.
@@ -39,8 +40,107 @@ public static class ConnectionOptionTests
         }
     }
 
+    static int Locale(string path)
+    {
+        using (var stream = File.OpenRead(path))
+        using (var reader = new BinaryReader(stream))
+        {
+            stream.Position = 40;
+            return reader.ReadInt32();
+        }
+    }
+
+    static void CheckLocales()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string copy = path + ".copy.sdf";
+        string cs = "Data Source=" + path;
+        try
+        {
+            foreach (int id in new[] { 0, 9, 9999, int.MaxValue })
+            {
+                using (var e = new SqlCeEngine(cs + ";Locale Identifier=" + id))
+                {
+                    try { e.CreateDatabase(); throw new Exception("Invalid locale accepted " + id); }
+                    catch (SqlCeException ex)
+                    {
+                        Check(ex.NativeError == 25033 && ex.Errors[0].NumericErrorParameters[0] == id, "LCID error");
+                    }
+                }
+                File.Delete(path);
+            }
+            foreach (int id in new[] { 127, 3072, 4096 })
+            {
+                using (var e = new SqlCeEngine(cs + ";Locale Identifier=" + id)) e.CreateDatabase();
+                Check(Locale(path) == id, "Special LCID");
+                File.Delete(path);
+            }
+            using (var e = new SqlCeEngine(cs)) e.CreateDatabase();
+            int creationDefault = Locale(path);
+            File.Delete(path);
+            int source = creationDefault == 1033 ? 1031 : 1033;
+            using (var e = new SqlCeEngine(cs + ";Locale Identifier=" + source))
+            {
+                e.CreateDatabase();
+                e.Compact("Data Source=" + copy + ";Locale Identifier=0");
+                Check(Locale(copy) == source, "Preserve locale");
+                File.Delete(copy);
+                e.Compact("Data Source=" + copy + ";Locale Identifier=1036");
+                Check(Locale(copy) == 1036, "Change locale");
+                File.Delete(copy);
+                e.Compact("Data Source=" + copy);
+                Check(Locale(copy) == creationDefault, "Default destination locale");
+                e.Compact(null);
+                Check(Locale(path) == source, "Explicit in-place locale");
+                e.Compact("");
+                Check(Locale(path) == creationDefault, "Empty destination locale");
+                e.Compact(null);
+                using (var plain = new SqlCeEngine(cs)) plain.Compact(null);
+                Check(Locale(path) == creationDefault, "Default in-place locale");
+            }
+        }
+        finally { File.Delete(copy); File.Delete(path); }
+    }
+
+    static void CheckCaseConversion()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + ";Locale Identifier=1033";
+        try
+        {
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            using (var q = db.CreateCommand())
+            {
+                db.Open();
+                q.CommandText = "CREATE TABLE Codes (Code nvarchar(10) PRIMARY KEY)";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Codes VALUES ('ABC')";
+                q.ExecuteNonQuery();
+            }
+            foreach (bool sensitive in new[] { true, false })
+            {
+                using (var engine = new SqlCeEngine(cs + ";Case Sensitive=" + sensitive))
+                {
+                    engine.Compact(null);
+                    Check(engine.Verify(VerifyOption.Enhanced), "Rebuilt key");
+                }
+                using (var db = new SqlCeConnection(cs))
+                using (var q = db.CreateCommand())
+                {
+                    db.Open();
+                    q.CommandText = "SELECT COUNT(*) FROM Codes WHERE Code='abc'";
+                    Check(Equals(q.ExecuteScalar(), sensitive ? 0 : 1), "Case conversion");
+                }
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     public static void Run()
     {
+        CheckLocales();
+        CheckCaseConversion();
         Boundary("Max Database Size", 16, 4091, (b, n) => b.MaxDatabaseSize = n);
         Boundary("Temp File Max Size", 16, 4091, (b, n) => b.TempFileMaxSize = n);
         Boundary("Max Buffer Size", 256, 262140, (b, n) => b.MaxBufferSize = n);

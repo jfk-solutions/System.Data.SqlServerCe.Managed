@@ -120,6 +120,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Expose ten schema collections, verify restrictions, transaction visibility and database identifiers.
 - [x] Bind InfoMessage and FlushFailure from a precompiled client. Test diagnostics after temporary and persistent Windows sharing failures.
 - [x] Match the public transaction-in-progress exception, map synthetic CE error 25126 and compare the serialized error collection field.
+- [x] Compare numeric option boundaries, Boolean aliases, invalid engine assignments and locale and case changes during compact with CE 4.
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
 - [x] Read numeric(38,30) through GetSqlDecimal on forward heap and table-direct index scans. Check partial text and binary reads after a decimal overflow, including nulls and buffer limits.
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.

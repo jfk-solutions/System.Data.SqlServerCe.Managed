@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+[Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Non-default automatic shrink, lock escalation and temporary file size settings remain unsupported by storage.
+
+The tests compare SDF headers after creation and compact, including explicit LCIDs 127, 3072 and 4096. Accepting a locale ID does not imply full support for its text weights. A zero destination LCID preserves the stored locale during compact. Omitting the option uses the default for new files. The managed default uses the current .NET culture with a fallback to 1033 on invariant and custom cultures. Native CE used the Windows default even when the thread culture changed. Specify an explicit ID for predictable results. The tests also switch case sensitivity in both directions on an existing text primary key and verify the resulting index.
+
 The [case-sensitive database tests](../tests/CaseSensitiveTests.cs) use both providers to create and reopen CE 4 files. They cover enhanced verification, unique indexes, equality, IN, LIKE, CHARINDEX, grouping, ordering, direct seeks, prefix ranges, case-only updates and duplicate detection during compact. The managed tests also exercise a password-protected file.
 
 The [mixed numeric suite](../tests/NumericComparison.cs) runs 372 expressions on CE 4 and the managed provider. It compares values, result types, schema precision and scale for successful queries and native error numbers for rejected expressions. Inputs include numeric(38,30), numeric(38,4), integer types, bit, money, real, float and Unicode text. The suite also compares binary casts, datetime ticks and floating-point bit patterns. A numeric cast to varbinary(19) can lose the most significant magnitude byte. This conversion is distinct from SDF row storage.
