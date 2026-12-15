@@ -466,9 +466,9 @@ internal sealed partial class Sdf
         return heap;
     }
 
-    static void SetAddress(byte[] page, int slot, int address)
+    static void SetAddress(Span<byte> page, int slot, int address)
     {
-        var field = page.AsSpan(16 + slot / 3 * 8);
+        var field = page[(16 + slot / 3 * 8)..];
         int shift = slot % 3 * 20;
         ulong value = ReadUInt64LittleEndian(field) & ~((ulong)Mask << shift);
         WriteUInt64LittleEndian(field, value | ((ulong)address << shift));

@@ -127,17 +127,62 @@ internal sealed partial class Sdf
         }
     }
 
+    bool TouchesCatalog(Sdf committed)
+    {
+        foreach (int id in pointOrder)
+            if (pages.Describe(id) == (4, 1027) || committed.pages.Describe(id) == (4, 1027))
+                return true;
+        return false;
+    }
+
+    // Include inactive space so a mixed transaction cannot discard changes
+    // made by the regular writer. Every planned page must match exactly once.
+    bool MatchesPointPlan(Sdf committed, bool sparse, int mapOffset, int[]? added)
+    {
+        var dirty = pointOrder.Count > 32 ? new HashSet<int>(pointOrder) : null;
+        uint remaining = dirty == null ? uint.MaxValue >> (32 - pointOrder.Count) : 0;
+        if (sparse)
+        {
+            foreach (var (offset, bytes) in changes!)
+                if (offset != mapOffset && !origin!.MatchesPage(offset, bytes) && !Match(offset, bytes))
+                    return false;
+        }
+        else
+        {
+            for (int offset = 0; offset < Length / Size; offset++)
+            {
+                var bytes = Image.ReadPage(offset);
+                if (offset != mapOffset && !bytes.SequenceEqual(committed.Encoded(offset)) && !Match(offset, bytes))
+                    return false;
+            }
+        }
+        return remaining == 0 && dirty is not { Count: > 0 };
+
+        bool Match(int offset, ReadOnlySpan<byte> bytes)
+        {
+            int id = Int(bytes, 4) & Mask;
+            if (id < 1029) return false;
+            if (dirty != null)
+            {
+                if (!dirty.Remove(id)) return false;
+            }
+            else
+            {
+                int index = pointOrder.IndexOf(id);
+                if (index < 0 || (remaining & (1U << index)) == 0) return false;
+                remaining &= ~(1U << index);
+            }
+            return (added?.Contains(id) == true || committed.pages.TryPhysical(id, out int old) && old == offset)
+                && pages.TryPhysical(id, out int current) && current == offset;
+        }
+    }
+
     FileVersion PublicationVersion(Sdf committed, CommitMode mode, long capacity, bool consume,
         out Dictionary<int, int>? moved)
     {
         moved = null;
         if (pointOrder.Count == 0 || Length != committed.Length) return Version;
 
-        // A new heap tail or index split may fill vacant map slots. Verify
-        // the complete map so other allocation changes use the full writer.
-        // Include inactive space in the comparison so mixed statements never
-        // discard a change made by the regular writer.
-        var dirty = new HashSet<int>(pointOrder);
         // One bit per physical page. Files up to 4 MiB need only
         // stack space. The 20-bit page limit bounds the bitmap at 128 KiB.
         int words = ((int)(committed.Length / Size) + 31) / 32;
@@ -148,17 +193,27 @@ internal sealed partial class Sdf
             committed.MarkActive(local);
         }
         ReadOnlySpan<uint> occupied = local.IsEmpty ? committed.ActiveAddresses(words) : local;
+        // A new heap tail or index split may fill vacant map slots. Verify
+        // the complete map so other allocation changes use the full writer.
         int mapOffset = -1;
         int[]? added = null;
         if (pages.Count != committed.pages.Count)
         {
             int delta = pages.Count - committed.pages.Count;
             if (delta < 1 || delta > pointOrder.Count) return Version;
-            added = pointOrder.Where(id => !committed.pages.ContainsKey(id)).ToArray();
-            if (added.Length != delta || added[0] < 1029) return Version;
+            added = new int[delta];
+            int found = 0;
+            foreach (int id in pointOrder)
+            {
+                if (committed.pages.ContainsKey(id)) continue;
+                if (found == delta || id < 1029) return Version;
+                added[found++] = id;
+            }
+            if (found != delta) return Version;
             int mapId = 2 + (added[0] - 1027) / 1527;
             if (!committed.pages.TryPhysical(mapId, out mapOffset) || pages.Physical(mapId) != mapOffset) return Version;
-            var expected = (byte[])committed.pages[mapId].Clone();
+            Span<byte> expected = stackalloc byte[Size];
+            committed.pages[mapId].CopyTo(expected);
             foreach (int id in added)
             {
                 if (id < 1029 || 2 + (id - 1027) / 1527 != mapId ||
@@ -168,39 +223,55 @@ internal sealed partial class Sdf
                 if (Address(expected, slot) != 0) return Version;
                 SetAddress(expected, slot, address);
             }
-            WriteInt32LittleEndian(expected.AsSpan(4088), Int(expected, 4088) + delta);
+            WriteInt32LittleEndian(expected[4088..], Int(expected, 4088) + delta);
             WriteUInt32LittleEndian(expected, Checksum(expected));
-            if (!expected.AsSpan().SequenceEqual(pages[mapId])) return Version;
+            if (!expected.SequenceEqual(pages[mapId])) return Version;
         }
         // Store allocates a fresh encoded buffer on every write. Relocation
         // reads these buffers without modifying the pending transaction, so
         // even an explicit commit can retry from the same original addresses.
         bool sparse = origin != null && origin == committed.Version;
-        IEnumerable<int> candidates = sparse ? changes!.Keys : Enumerable.Range(0, (int)(Length / Size));
-        foreach (int offset in candidates)
-        {
-            var bytes = sparse ? changes![offset].AsSpan() : Image.ReadPage(offset);
-            if (offset == mapOffset || (sparse
-                ? origin!.MatchesPage(offset, bytes)
-                : bytes.SequenceEqual(committed.Encoded(offset)))) continue;
-            int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
-            if (id < 1029 || !dirty.Remove(id) ||
-                added?.Contains(id) != true && (!committed.pages.TryPhysical(id, out int old) || old != offset) ||
-                !pages.TryPhysical(id, out int current) || current != offset) return Version;
-        }
-        if (dirty.Count != 0) return Version;
+        if (!MatchesPointPlan(committed, sparse, mapOffset, added)) return Version;
 
         // Each newly touched secondary map goes to the front of the map
         // list. Revisiting a map changes its counter but keeps its position.
-        IEnumerable<int> sequence = mode == CommitMode.Immediate ? pointOrder : pointOrder.Order().ToArray();
-        var maps = sequence.GroupBy(id => 2 + (id - 1027) / 1527).Reverse().ToArray();
-        int required = committed.pages.Count + pointOrder.Count + maps.Length + 1;
+        scoped ReadOnlySpan<int> sequence = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pointOrder);
+        scoped Span<int> sorted = default;
+        if (mode != CommitMode.Immediate)
+        {
+            sorted = sequence.Length <= 32 ? stackalloc int[sequence.Length] : new int[sequence.Length];
+            sequence.CopyTo(sorted);
+            sorted.Sort();
+            sequence = sorted;
+        }
+        // A 20-bit page ID bounds the map directory. Store one-based
+        // positions so an untouched slot is zero, even for the first map.
+        const int maxMaps = (Mask - 1027) / 1527 + 1;
+        Span<ushort> positions = stackalloc ushort[maxMaps];
+        positions.Clear();
+        int limit = Math.Min(sequence.Length, maxMaps);
+        Span<(int Key, int Count)> maps = limit <= 32
+            ? stackalloc (int, int)[limit] : new (int, int)[limit];
+        int mapCount = 0;
+        foreach (int id in sequence)
+        {
+            int slot = (id - 1027) / 1527;
+            if (positions[slot] == 0)
+            {
+                maps[mapCount] = (slot + 2, 0);
+                positions[slot] = (ushort)++mapCount;
+            }
+            maps[positions[slot] - 1].Count++;
+        }
+        int patchCount = sequence.Length + mapCount + 2;
+        int required = committed.pages.Count + patchCount - 1;
         long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity) return Version;
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
         bool reuse = added == null && !sparse && consume && Length == length && Image != committed.Image;
-        var patches = sparse && (length == Length || Length % PageImage.Extent == 0) ? new Dictionary<int, byte[]>() : null;
+        var patches = sparse && (length == Length || Length % PageImage.Extent == 0)
+            ? new Dictionary<int, byte[]>(patchCount) : null;
         var image = patches != null ? null : reuse ? Image : committed.Image.Fork();
         image?.Grow(length);
         int next = 1;
@@ -211,11 +282,14 @@ internal sealed partial class Sdf
             else page.CopyTo(image!.WritePage(physical));
         }
 
-        var locations = new Dictionary<int, int>();
+        var locations = new Dictionary<int, int>(patchCount);
+        var mapPages = new byte[mapCount][];
+        for (int i = 0; i < mapCount; i++) mapPages[i] = pages.Copy(maps[i].Key);
         foreach (int id in sequence)
         {
             int target = ReserveAddress(occupied, ref next);
             locations.Add(id, target);
+            SetAddress(mapPages[positions[(id - 1027) / 1527] - 1], (id - 1027) % 1527, target);
             // Copy encoded bytes, preserving page encryption and checksum.
             int source = pages.Physical(id);
             if (patches != null) patches.Add(target, changes![source]);
@@ -225,11 +299,11 @@ internal sealed partial class Sdf
             if (reuse) committed.Image.ReadPage(source).CopyTo(image!.WritePage(source));
         }
         var root = pages.Copy(1);
-        foreach (var group in maps)
+        for (int i = mapCount - 1; i >= 0; i--)
         {
-            var map = pages.Copy(group.Key);
-            foreach (int id in group) SetAddress(map, (id - 1027) % 1527, locations[id]);
-            AdvancePage(map, group.Count());
+            var group = maps[i];
+            var map = mapPages[i];
+            AdvancePage(map, group.Count);
             int physical = ReserveAddress(occupied, ref next);
             Place(map, physical);
             locations.Add(group.Key, physical);
@@ -244,7 +318,7 @@ internal sealed partial class Sdf
         Place(header, 0);
         if (patches == null) return new FileVersion(image!, slots);
         if (header.AsSpan(76, 136).SequenceEqual(committed.Encoded(0).Slice(76, 136)) &&
-            !pointOrder.Any(id => pages.Describe(id) == (4, 1027) || committed.pages.Describe(id) == (4, 1027)))
+            !TouchesCatalog(committed))
         {
             locations.Add(1, rootAddress);
             locations.Add(0, 0);

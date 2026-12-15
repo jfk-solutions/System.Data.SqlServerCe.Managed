@@ -282,12 +282,16 @@ internal static class ShadowCommitTests
     sealed class CountWrites(string path)
         : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
     {
+        internal List<int>? PageIds;
         internal long Bytes;
         internal int Writes;
         internal volatile int Flushes;
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             base.Write(buffer);
+            if (PageIds != null)
+                for (int i = 0; i + 4096 <= buffer.Length; i += 4096)
+                    PageIds.Add(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(buffer[(i + 4)..]) & 0xfffff);
             Bytes += buffer.Length;
             Writes++;
         }
@@ -403,6 +407,65 @@ internal static class ShadowCommitTests
 
     static string ShadowPath(string prefix, string mode) =>
         prefix + ".shadow" + (mode == "" ? 0 : mode.Contains("Default") ? 4 : 3) + ".sdf";
+
+    static void CheckMapOrder()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path + ";Mode=Exclusive;Flush Interval=60";
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                using var tx = db.BeginTransaction();
+                using var q = new SqlCeCommand("CREATE TABLE Wide (Id int PRIMARY KEY, V int, Pad nchar(1900))", db, tx);
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Wide VALUES (@id,0,'x')";
+                var id = q.Parameters.AddWithValue("@id", 1);
+                for (int i = 1; i <= 1800; i++)
+                {
+                    id.Value = i;
+                    q.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            using (var file = new FileStream(path, FileMode.Append)) file.Write(new byte[256 * 1024]);
+            int total = 0;
+            foreach (var mode in new[] { CommitMode.Immediate, CommitMode.Deferred })
+            foreach (int count in new[] { 31, 32, 33 })
+            {
+                using var db = new SqlCeConnection(cs);
+                db.Open();
+                var stream = Inject(db, () => new CountWrites(path) { PageIds = new() });
+                using (var tx = db.BeginTransaction())
+                {
+                    using var q = new SqlCeCommand("UPDATE Wide SET V=V+1 WHERE Id=@id", db, tx);
+                    var id = q.Parameters.AddWithValue("@id", 1);
+                    for (int i = 0; i < count; i++)
+                    {
+                        id.Value = (i % 2 == 0 ? 1700 : 1) + i;
+                        if (q.ExecuteNonQuery() != 1) throw new Exception("Missing map test row.");
+                    }
+                    tx.Commit(mode);
+                }
+                db.Close();
+                var ids = stream.PageIds!;
+                var data = ids.TakeWhile(id => id >= 1027).ToArray();
+                var maps = data.Select(id => 2 + (id - 1027) / 1527).Distinct().Reverse().ToArray();
+                if (stream.Flushes != 2 || maps.Length < 2 || data.Length < count ||
+                    !ids.Skip(data.Length).SequenceEqual(maps.Append(1)))
+                    throw new Exception("Unexpected relocation order: " + string.Join(",", ids));
+                total += count;
+                db.Open();
+                using var read = new SqlCeCommand("SELECT SUM(V) FROM Wide", db);
+                if (!Equals(read.ExecuteScalar(), total)) throw new Exception("Lost multi-map updates.");
+            }
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid multi-map image.");
+        }
+        finally { File.Delete(path); }
+    }
 
     static void CheckGrowth(string mode)
     {
@@ -585,6 +648,7 @@ internal static class ShadowCommitTests
         bool original = !AppContext.TryGetSwitch(Switch, out bool enabled) || enabled;
         try
         {
+            CheckMapOrder();
             foreach (var mode in Modes)
             {
                 string path = ShadowPath(prefix, mode);
