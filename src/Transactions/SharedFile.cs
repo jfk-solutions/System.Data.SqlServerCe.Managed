@@ -36,7 +36,7 @@ public sealed partial class SqlCeConnection
         internal string? WriterMode;
         internal volatile bool Faulted;
         internal DeferredFlush? PendingFlush;
-        internal int FlushSeconds, ShrinkThreshold, LockEscalation;
+        internal int FlushSeconds, ShrinkThreshold, LockEscalation, TempFileLimit, DatabaseLimit;
     }
 
     sealed class Session : IDisposable
@@ -147,8 +147,9 @@ public sealed partial class SqlCeConnection
                         shared.FlushSeconds = synchronous ? 0 : settings.FlushInterval;
                         shared.ShrinkThreshold = settings.AutoshrinkThreshold;
                         shared.LockEscalation = settings.DefaultLockEscalation;
+                        shared.DatabaseLimit = settings.MaxDatabaseSize;
+                        shared.TempFileLimit = string.IsNullOrEmpty(settings.TempFilePath) ? 0 : settings.TempFileMaxSize;
                     }
-                    CheckSize(shared.Version.Base.Length);
                     Sdf snapshot;
                     try { snapshot = new Sdf(shared.Version, settings); }
                     catch (SqlCeException error) when (error.NativeError == 25017 && shared.Users == 0 &&

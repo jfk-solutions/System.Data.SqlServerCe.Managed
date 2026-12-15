@@ -14,6 +14,16 @@ public class SqlCeException : DbException
         : base(errors.Count == 0 ? "" : errors[0].Message, errors.Count == 0 ? -1 : errors[0].HResult) =>
         Errors = errors;
 
+    internal static SqlCeException Capacity(int required)
+    {
+        var error = new SqlCeError(25104, -2147467259,
+            "The database file is larger than the configured maximum database size. " +
+            "This setting takes effect on the first concurrent database connection only. " +
+            $"[ Required Max Database Size (in MB; 0 if unknown) = {required} ]", ["", "", ""]);
+        error.NumericErrorParameters[0] = required;
+        return new SqlCeException(error);
+    }
+
     internal static SqlCeException CreateException(SqlCeErrorCollection errors) => errors[0].NativeError switch
     {
         25090 => new SqlCeLockTimeoutException(errors),

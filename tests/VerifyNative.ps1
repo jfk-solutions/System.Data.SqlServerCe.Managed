@@ -111,6 +111,9 @@ Add-Type -Path "$PSScriptRoot/ConnectionOptionTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/LockEscalationTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [LockEscalationTests]::Run()
+Add-Type -Path "$PSScriptRoot/TempFileLimitTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[TempFileLimitTests]::Run()
 Add-Type -Path "$PSScriptRoot/AutoShrinkTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AutoShrinkTests]::Verify("$Database.shrink-managed.sdf", 7, $true)

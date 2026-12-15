@@ -41,12 +41,12 @@ internal sealed partial class Sdf
     }
 
     internal Sdf PublishSnapshot(Sdf previous, CommitMode mode, SqlCeConnectionStringBuilder settings, bool consume,
-        int shrinkThreshold, out Dictionary<int, int>? moved)
+        int shrinkThreshold, int databaseLimit, out Dictionary<int, int>? moved)
     {
         int target = ShrinkTarget(shrinkThreshold);
         moved = null;
         var version = target != 0 ? TrimTail(target) :
-            PublicationVersion(previous, mode, settings.MaxDatabaseSize * 1024L * 1024, consume, out moved);
+            PublicationVersion(previous, mode, databaseLimit * 1024L * 1024, consume, out moved);
         if (version.Base.Cache is { } cache && version.Pages.Count > cache.Capacity * 16)
         {
             // Bound accumulated point replacements, including dirty metadata.

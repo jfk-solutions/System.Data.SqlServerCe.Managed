@@ -188,8 +188,6 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     {
         if (Password.Length > 40 || Password.Contains('\0')) throw new ArgumentException("Invalid password length or character.");
         if (Encrypt && EncryptionMode == null && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
-        if (TempFileMaxSize != (int)Defaults["Temp File Max Size"]!)
-            throw new NotSupportedException("Unsupported connection option 'Temp File Max Size'.");
     }
 
 

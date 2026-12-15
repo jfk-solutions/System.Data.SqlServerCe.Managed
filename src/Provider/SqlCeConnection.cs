@@ -349,8 +349,11 @@ public sealed partial class SqlCeConnection : DbConnection
 
     void CheckSize(long length)
     {
-        if (length > settings.MaxDatabaseSize * 1024L * 1024)
-            throw new InvalidOperationException("Maximum database size exceeded.");
+        int limit = file?.Shared.DatabaseLimit ?? settings.MaxDatabaseSize;
+        const int mb = 1024 * 1024;
+        if (length <= (long)limit * mb) return;
+        long required = 1 + (length - 1) / mb;
+        throw SqlCeException.Capacity(required > limit + 4 ? 0 : (int)required);
     }
 
     internal void Apply(Sdf next)
@@ -450,7 +453,7 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         CheckSize(next.Length);
         var session = file!;
-        next = next.PublishSnapshot(database!, mode, settings, consume, session.Shared.ShrinkThreshold, out var moved);
+        next = next.PublishSnapshot(database!, mode, settings, consume, session.Shared.ShrinkThreshold, session.Shared.DatabaseLimit, out var moved);
         if (!session.Writing) throw new InvalidOperationException("Missing write lock.");
         Exception? retry;
         try

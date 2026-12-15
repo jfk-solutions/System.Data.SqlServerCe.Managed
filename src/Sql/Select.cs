@@ -879,7 +879,7 @@ internal sealed partial class Statement
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
-            rows = plan.Evaluate(rows, db, wholeTable);
+            rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db));
             if (Take("HAVING"))
             {
                 plan.Clause = GroupClause.Having;
@@ -906,6 +906,9 @@ internal sealed partial class Statement
         {
             Require("BY");
             int orderPosition = 0;
+            var orderFields = new List<int>();
+            WorkTable? work = null;
+            int[] stored = [];
             IOrderedEnumerable<Row>? sorted = null;
             do
             {
@@ -914,6 +917,7 @@ internal sealed partial class Statement
                     throw new SqlCeException(new SqlCeError(25547, -2147217900,
                         "ORDER BY <column number> not supported.", ["", "", ""]));
                 Func<object[], object> read;
+                int ordinal = -1;
                 if (IsScalar)
                 {
                     int before = aggregateCount;
@@ -935,15 +939,34 @@ internal sealed partial class Statement
                 {
                     var item = ReadReference();
                     int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
-                    read = Reader(alias < 0 ? plan?.Key(item) ?? Resolve(source.Fields, item) : indices[alias]);
+                    ordinal = alias < 0 ? plan?.Key(item) ?? Resolve(source.Fields, item) : indices[alias];
+                    read = Reader(ordinal);
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
                 TextSort collation = db.Collation;
                 var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));
-                sorted = sorted == null ? rows.OrderBy(r => read(r.Values), comparer)
+                orderFields.Add(ordinal);
+                object FirstKey(Row row)
+                {
+                    var value = read(row.Values);
+                    if (work != null)
+                    {
+                        long bytes = WorkTable.Width(value);
+                        foreach (int i in stored) bytes += WorkTable.Width(row.Values[i]);
+                        work.Add(bytes, 1 + stored.Length);
+                    }
+                    return value;
+                }
+                sorted = sorted == null ? rows.OrderBy(FirstKey, comparer)
                     : sorted.ThenBy(r => read(r.Values), comparer);
             } while (Take(","));
+            if (orderFields.Count != 1 || orderFields[0] < 0 || source.Heap?.Name is not { } name ||
+                !db.LeadingKey(name, source.Heap.Columns, orderFields[0]))
+            {
+                work = new WorkTable(command.ExecutionConnection.WorkSpace(db));
+                stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
+            }
             rows = sorted;
         }
         int offset = 0;
@@ -975,9 +998,13 @@ internal sealed partial class Statement
             return result;
         }
         var readers = indices.Select(Reader).ToArray();
+        var distinctWork = distinct && !(indices.Count == 1 && indices[0] >= 0 &&
+            source.Heap?.Name is { } distinctTable && db.LeadingKey(distinctTable, source.Heap.Columns, indices[0]))
+            ? new WorkTable(command.ExecutionConnection.WorkSpace(db)) : null;
         if (collect != null)
         {
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
+            if (distinctWork != null) projected = projected.Select(distinctWork.Track);
             if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));
             collect(projected.Take(limit));
             return result;
@@ -991,6 +1018,7 @@ internal sealed partial class Statement
         {
             if (!query.IsApply && indices.Count != 1) throw Syntax();
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
+            if (distinctWork != null) projected = projected.Select(distinctWork.Track);
             if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));
             projected = projected.Skip(offset).Take(limit);
             query.Choices = query.IsApply ? projected : projected.Select(values => values[0]);
@@ -1046,6 +1074,7 @@ internal sealed partial class Statement
         foreach (var row in rows)
         {
             var values = readers.Select(read => read(row.Values)).ToArray();
+            distinctWork?.Track(values);
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }
             binding?.Rows.Add(input != null ? input.Rows[row.Index] :

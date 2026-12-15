@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--temp-limit"])
+{
+    TempFileLimitTests.Run();
+    return;
+}
+
 if (args is ["--locks"])
 {
     LockEscalationTests.Run();
@@ -139,6 +145,7 @@ ConnectionOptionTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {
+    TempFileLimitTests.Run();
     LargeWriteTests.Run(args.Length == 0 ? null : args[0]);
     WindowTests.Run(args.Length == 0 ? null : args[0] + ".windows.sdf");
     string versions = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".rv.sdf";

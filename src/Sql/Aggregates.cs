@@ -329,7 +329,7 @@ internal sealed partial class Statement
             return values;
         }
 
-        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable)
+        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit)
         {
             Row Project(object[] key, IEnumerable<Row> rows)
             {
@@ -347,7 +347,15 @@ internal sealed partial class Statement
                 else yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
                 yield break;
             }
-            foreach (var group in source.GroupBy(row => keys.Select(k => k.Value.Read(row.Values)).ToArray(), new ValueComparer(collation)))
+            bool indexed = keys.Length == 1 && keys[0].Ordinal >= 0 && wholeTable?.Name is { } name &&
+                db.LeadingKey(name, wholeTable.Columns, keys[0].Ordinal);
+            var work = indexed ? null : new WorkTable(tempLimit);
+            object[] GroupValues(Row row)
+            {
+                var values = keys.Select(k => k.Value.Read(row.Values)).ToArray();
+                return work?.Track(values) ?? values;
+            }
+            foreach (var group in source.GroupBy(GroupValues, new ValueComparer(collation)))
                 yield return Project(group.Key, group);
         }
     }
