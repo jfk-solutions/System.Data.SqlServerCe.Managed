@@ -181,8 +181,13 @@ public sealed partial class SqlCeConnection
         var after = heap.Decode(record);
         foreach (var link in session.ParentLinks)
         {
-            if (link.Sources.Any(i => after[i] is DBNull) ||
-                before != null && link.Sources.All(i => after[i].Equals(before[i]))) continue;
+            bool changed = before == null;
+            foreach (int i in link.Sources)
+            {
+                if (after[i] is DBNull) { changed = false; break; }
+                if (!changed && !after[i].Equals(before![i])) changed = true;
+            }
+            if (!changed) continue;
             long? key = db.ParentKey(link, heap, after, before == null);
             session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
                 settings.DefaultLockTimeout, false, false, key, true, reference: true);

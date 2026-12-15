@@ -54,8 +54,9 @@ internal sealed partial class Sdf
         if (point == null || !HasTable(name)) return null;
         var heap = Table(name, false, indexOnly: true);
         var columns = heap.Columns;
-        int i = Array.FindIndex(columns, c => Same(c.Name, point.Value.Column));
-        if (i < 0 || columns[i].Code is not (CeType.Int or CeType.BigInt)) return null;
+        int i = 0;
+        while (i < columns.Length && !Same(columns[i].Name, point.Value.Column)) i++;
+        if (i == columns.Length || columns[i].Code is not (CeType.Int or CeType.BigInt)) return null;
         foreach (var descriptor in catalog)
         {
             if (Short(descriptor, 15) != 2 || !Same(Name(descriptor, 0), name)) continue;

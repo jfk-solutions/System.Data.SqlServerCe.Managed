@@ -48,8 +48,11 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     static SqlCeConnectionStringBuilder()
     {
         foreach (string key in Defaults.Keys)
+        {
+            Aliases[key] = key;
             if (RemoteKey(key).StartsWith("ssce:", StringComparison.Ordinal))
                 Aliases[RemoteKey(key)] = key;
+        }
     }
 
     static string RemoteKey(string key) => key switch
@@ -81,8 +84,7 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     static string? Resolve(string keyword)
     {
         ArgumentNullException.ThrowIfNull(keyword);
-        return Aliases.TryGetValue(keyword, out var key) ? key :
-            Defaults.Keys.FirstOrDefault(k => k.Equals(keyword, StringComparison.OrdinalIgnoreCase));
+        return Aliases.GetValueOrDefault(keyword);
     }
 
     static string Canonical(string keyword) =>
