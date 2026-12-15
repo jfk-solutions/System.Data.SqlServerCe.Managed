@@ -26,6 +26,15 @@ internal sealed partial class Sdf
                 cipher.Page(encoded.Span, decoded, false);
                 return decoded;
             }
+
+            internal byte[] CopyPage(int physical)
+            {
+                var page = Read(physical, point: true);
+                // Only cold mapped reads and decrypted pages own an exact
+                // array. Resident pages are slices of immutable extents.
+                return System.Runtime.InteropServices.MemoryMarshal.TryGetArray(page, out var segment) &&
+                    segment.Array is { Length: Size } array ? array : page.ToArray();
+            }
         }
 
         // A large index often has thousands of leaves, but a seek uses only
@@ -38,10 +47,7 @@ internal sealed partial class Sdf
             internal byte[] Materialize(int physical)
             {
                 if (Volatile.Read(ref cached) is { } ready) return ready;
-                var page = Read(physical, point: true);
-                // A cold mapped point read already owns an exact-size array.
-                var bytes = System.Runtime.InteropServices.MemoryMarshal.TryGetArray(page, out var segment) &&
-                    segment.Array is { Length: Size } array ? array : page.ToArray();
+                var bytes = CopyPage(physical);
                 return Interlocked.CompareExchange(ref cached, bytes, null) ?? bytes;
             }
         }
@@ -162,13 +168,24 @@ internal sealed partial class Sdf
         {
             if (!buffer.IsView && (!writable || !IsBorrowed(id, buffer))) return (byte[])buffer.Source;
             if (!writable && buffer.Source is IndexLeaf leaf) return leaf.Materialize(buffer.Physical);
-            var copy = buffer.Memory.ToArray();
+            var copy = buffer.Source is View view ? view.CopyPage(buffer.Physical) : buffer.Memory.ToArray();
             if (writable)
             {
                 buffers[id] = new(copy, buffer.Physical);
                 borrowed?.Remove(id);
             }
             return copy;
+        }
+
+        // Relocation checks need only the page type and heap owner.
+        // Immutable views already carry both from the validated map walk.
+        internal (int Kind, int Owner)? Describe(int id)
+        {
+            if (!buffers.TryGetValue(id, out var buffer)) return default;
+            if (buffer.IsView) return buffer.Owner < 0 ? (-buffer.Owner, 0) : (4, buffer.Owner);
+            var page = (byte[])buffer.Source;
+            int kind = Int(page, 4) >> 20;
+            return (kind, kind == 4 ? Int(page, 16) & Mask : 0);
         }
 
         internal int PointOrdinal(int owner, int pointer)

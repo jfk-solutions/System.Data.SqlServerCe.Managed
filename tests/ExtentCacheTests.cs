@@ -293,6 +293,41 @@ internal static class ExtentCacheTests
             db.Open();
             cmd.CommandText = "SELECT Id FROM BoundaryRows WHERE Id=16639";
             Check(Equals(cmd.ExecuteScalar(), count - 1), "Missing final indexed record.");
+            // Hold a reader over the original mapping while the writer
+            // changes a cold mapped page and one in the file-backed tail.
+            using var peer = new SqlCeConnection(cs);
+            peer.Open();
+            using var scan = new SqlCeCommand("SELECT Id, Payload FROM BoundaryRows", peer);
+            using (var snapshot = scan.ExecuteReader())
+            {
+                Check(snapshot.Read(), "Missing first snapshot record.");
+                foreach (int id in new[] { 7777, count - 1 })
+                {
+                    using var tx = db.BeginTransaction();
+                    using var edit = new SqlCeCommand("UPDATE BoundaryRows SET Payload=@p WHERE Id=@id", db, tx);
+                    edit.Parameters.AddWithValue("@p", BitConverter.GetBytes(-id));
+                    edit.Parameters.AddWithValue("@id", id);
+                    Check(edit.ExecuteNonQuery() == 1, "Missing point edit.");
+                    tx.Commit(CommitMode.Immediate);
+                }
+                int seen = 0;
+                while (snapshot.Read())
+                {
+                    int id = snapshot.GetInt32(0);
+                    if (id != 7777 && id != count - 1) continue;
+                    Check(BitConverter.ToInt32((byte[])snapshot[1]) == id, "Point edit changed an open snapshot.");
+                    seen++;
+                }
+                Check(seen == 2, "Incomplete original snapshot.");
+            }
+            peer.Close();
+            db.Close();
+            db.Open();
+            foreach (int id in new[] { 7777, count - 1 })
+            {
+                cmd.CommandText = $"SELECT Payload FROM BoundaryRows WHERE Id={id}";
+                Check(BitConverter.ToInt32((byte[])cmd.ExecuteScalar()!) == -id, "Point edit lost after reopen.");
+            }
         }
         finally { File.Delete(path); }
     }

@@ -92,6 +92,11 @@ internal sealed class FileVersion(PageImage original, ImmutableDictionary<string
         }
     }
 
+    internal bool MatchesPage(int physical, ReadOnlySpan<byte> expected) =>
+        Pages.TryGetValue(physical, out var page)
+            ? expected.SequenceEqual(page)
+            : Base.MatchesPage(physical, expected);
+
     // Stage and verify the full image without cloning it for a handful of
     // replacements. Bound the number of I/O requests for denser versions.
     // Consume each segment before advancing. Publication reuses its buffers.

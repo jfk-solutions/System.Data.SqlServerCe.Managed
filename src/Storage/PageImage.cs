@@ -307,6 +307,16 @@ internal sealed class PageImage
             ? Cache!.PointPage(record, Within(physical), Size)
             : Block(physical).AsMemory(Within(physical), Size);
 
+    // A sparse commit only compares a few pages. Borrow the mapped bytes
+    // for the comparison without promoting the whole extent to the LRU.
+    internal bool MatchesPage(int physical, ReadOnlySpan<byte> expected)
+    {
+        if (blocks[physical / 16] is not ExtentCache.Record { Hash.Length: 0 } record)
+            return expected.SequenceEqual(ReadPage(physical));
+        using var owner = Cache!.Borrow(record, out int offset);
+        return expected.SequenceEqual(owner.Memory.Span.Slice(offset + Within(physical), Size));
+    }
+
     internal static int Within(int physical) => physical % 16 * Size;
     internal ReadOnlySpan<byte> ReadPage(int physical)
     {

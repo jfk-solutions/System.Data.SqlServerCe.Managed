@@ -83,9 +83,13 @@ internal sealed partial class Sdf
         return page.Slice(start, length);
     }
 
-    byte[] IndexedRecord(int owner, int pointer, bool point = false)
+    byte[] IndexedRecord(int owner, int pointer, bool point = false, bool forWrite = false)
     {
-        var head = RecordPart(owner, pointer, true, point);
+        // Detach once for a point edit so the read and write use the same
+        // private page. Ordinary seeks never pin pages in a transaction.
+        var head = forWrite && pages.TryGetValue(pointer >>> 12, out var page)
+            ? RecordPart(page, owner, pointer & 4095, true)
+            : RecordPart(owner, pointer, true, point);
         int next = ReadInt32LittleEndian(head);
         if (next == 0) return head.ToArray();
         using var row = new MemoryStream();

@@ -100,7 +100,7 @@ internal sealed partial class Sdf
             // checksums. Plain pages are immutable in both the file version
             // and the committed snapshot. Writers detach them before editing.
             var page = version.Pages[physical];
-            int kind = previous.pages.TryGetValue(id, out var prior) ? Int(prior, 4) >> 20 : Int(page, 4) >> 20;
+            int kind = previous.pages.Describe(id)?.Kind ?? Int(page, 4) >> 20;
             if (Int(page, 4) != (kind << 20 | id))
                 throw new InvalidDataException("Relocated page tag mismatch.");
             if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
@@ -180,7 +180,9 @@ internal sealed partial class Sdf
         foreach (int offset in candidates)
         {
             var bytes = sparse ? changes![offset].AsSpan() : Image.ReadPage(offset);
-            if (offset == mapOffset || bytes.SequenceEqual(committed.Encoded(offset))) continue;
+            if (offset == mapOffset || (sparse
+                ? origin!.MatchesPage(offset, bytes)
+                : bytes.SequenceEqual(committed.Encoded(offset)))) continue;
             int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
                 added?.Contains(id) != true && (!committed.pages.TryPhysical(id, out int old) || old != offset) ||
@@ -241,10 +243,8 @@ internal sealed partial class Sdf
         AdvancePage(header);
         Place(header, 0);
         if (patches == null) return new FileVersion(image!, slots);
-        static bool CatalogLeaf(byte[] page) => Int(page, 4) >> 20 == 4 && (Int(page, 16) & Mask) == 1027;
         if (header.AsSpan(76, 136).SequenceEqual(committed.Encoded(0).Slice(76, 136)) &&
-            !pointOrder.Any(id => CatalogLeaf(pages[id]) ||
-                committed.pages.TryGetValue(id, out var prior) && CatalogLeaf(prior)))
+            !pointOrder.Any(id => pages.Describe(id) == (4, 1027) || committed.pages.Describe(id) == (4, 1027)))
         {
             locations.Add(1, rootAddress);
             locations.Add(0, 0);
