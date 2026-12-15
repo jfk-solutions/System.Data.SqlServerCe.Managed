@@ -12,6 +12,12 @@ internal sealed partial class Sdf
         // Remember the owner so scanning a table skips unrelated extents.
         class View(PageImage image, PageCipher? cipher)
         {
+            internal ReadOnlyMemory<byte> Scan(int physical, ExtentCache.Sequential scan)
+            {
+                var page = image.ScanPage(physical, scan);
+                return cipher == null ? page : scan.Decode(page, cipher);
+            }
+
             internal ReadOnlyMemory<byte> Read(int physical, bool point = false)
             {
                 ReadOnlyMemory<byte> encoded = point ? image.PointPage(physical) : image.Block(physical).AsMemory(PageImage.Within(physical), Size);
@@ -171,12 +177,13 @@ internal sealed partial class Sdf
             throw new InvalidDataException("Index points outside the table.");
         }
 
-        internal IEnumerable<ReadOnlyMemory<byte>> ReadLeaves(int owner)
+        internal IEnumerable<ReadOnlyMemory<byte>> ReadLeaves(int owner, ExtentCache.Sequential? scan = null)
         {
             foreach (var buffer in buffers.Values)
             {
                 if (buffer.IsView && buffer.Owner != owner) continue;
-                var page = buffer.Memory;
+                var page = scan != null && buffer.Source is View view
+                    ? view.Scan(buffer.Physical, scan) : buffer.Memory;
                 if (Int(page.Span, 4) >> 20 == 4 && (Int(page.Span, 16) & Mask) == owner)
                     yield return page;
             }

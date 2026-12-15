@@ -8,7 +8,7 @@ internal sealed partial class Sdf
     // so the current page and the remaining slot directory stay valid.
     internal sealed class HeapReader(Sdf db, Heap heap, int[] projection, int limit) : IDisposable
     {
-        IEnumerator<ReadOnlyMemory<byte>> leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value).GetEnumerator();
+        IEnumerator<ReadOnlyMemory<byte>> leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value, new ExtentCache.Sequential()).GetEnumerator();
         readonly object[] values = new object[projection.Length];
         internal bool HasRows { get; } = limit > 0 && db.RowCount(heap) > 0;
         readonly int initialLimit = limit;
@@ -18,7 +18,7 @@ internal sealed partial class Sdf
         internal void Rewind()
         {
             leaves.Dispose();
-            leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value).GetEnumerator();
+            leaves = db.pages.ReadLeaves(heap.IndexOwner!.Value, new ExtentCache.Sequential()).GetEnumerator();
             remaining = initialLimit;
             slot = count = 0;
         }

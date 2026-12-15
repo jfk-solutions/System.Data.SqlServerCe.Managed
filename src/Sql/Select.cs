@@ -301,8 +301,19 @@ internal sealed partial class Statement
             } while (Take("AND"));
             alternatives.Add(terms);
         } while (Take("OR"));
-        if (alternatives.Count == 1 && bound != null)
-            lookup!(key, bound);
+        if (alternatives.Count == 1)
+        {
+            if (bound != null) lookup!(key, bound);
+            // A range still needs both comparisons after the index seek.
+            // Avoid walking two lists per row for these common predicates.
+            if (alternatives[0].Count == 1) return alternatives[0][0];
+            if (alternatives[0] is [var first, var second])
+                return row =>
+                {
+                    bool? match = first(row);
+                    return match == false ? false : match & second(row);
+                };
+        }
         return row =>
         {
             bool? result = false;
@@ -1080,9 +1091,21 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
+        // DataTable copies each field into column storage. Only DISTINCT
+        // retains the projection array as a key across iterations.
+        bool identity = true;
+        for (int i = 0; i < indices.Count; i++)
+            if (indices[i] != i) { identity = false; break; }
+        object[]? projectionBuffer = null;
         foreach (var row in rows)
         {
-            var values = readers.Select(read => read(row.Values)).ToArray();
+            var values = row.Values;
+            if (!identity || values.Length != readers.Length || seen != null)
+            {
+                values = projectionBuffer ??= new object[readers.Length];
+                for (int i = 0; i < readers.Length; i++) values[i] = readers[i](row.Values);
+                if (seen != null) projectionBuffer = null;
+            }
             distinctWork?.Track(values);
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }

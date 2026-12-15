@@ -39,6 +39,39 @@ static class HeapReaderTests
         finally { File.Delete(path); }
     }
 
+    static void CheckRanges(SqlCeConnection db)
+    {
+        using var q = db.CreateCommand();
+        const string bounds = " FROM Entries WHERE Id >= @first AND Id < @end";
+        q.Parameters.AddWithValue("@first", 0);
+        q.Parameters.AddWithValue("@end", 1000);
+        q.CommandText = "SELECT Id, Payload, B" + bounds;
+        using (var range = q.ExecuteReader())
+        {
+            for (int i = 0; i < 1000; i++)
+                Check(range.Read() && range.GetInt32(0) == i && BitConverter.ToInt32((byte[])range[2]) == i &&
+                    (i == 999 ? range.IsDBNull(1) : range.GetString(1).Length == 500), "Indexed range row " + i);
+            Check(!range.Read(), "Extra range row.");
+        }
+        q.Parameters["@first"].Value = 15;
+        q.Parameters["@end"].Value = 21;
+        q.CommandText = "SELECT B, Id, Id+1, B" + bounds + " ORDER BY Id DESC";
+        using (var projected = q.ExecuteReader())
+        {
+            for (int i = 20; i >= 15; i--)
+                Check(projected.Read() && projected.GetInt32(1) == i && projected.GetInt32(2) == i + 1 &&
+                    BitConverter.ToInt32((byte[])projected[0]) == i && BitConverter.ToInt32((byte[])projected[3]) == i,
+                    "Reordered range row " + i);
+            Check(!projected.Read(), "Exclusive upper bound.");
+        }
+        q.CommandText = "SELECT DISTINCT Id, Id" + bounds;
+        using var distinct = q.ExecuteReader();
+        var seen = new HashSet<int>();
+        while (distinct.Read())
+            Check(seen.Add(distinct.GetInt32(0)) && distinct.GetInt32(0) == distinct.GetInt32(1), "Retained range key.");
+        Check(seen.SetEquals(Enumerable.Range(15, 6)), "Missing distinct range keys.");
+    }
+
     internal static void Run()
     {
         CheckNative("Indexed.sdf", "T");
@@ -78,11 +111,32 @@ static class HeapReaderTests
             q.Transaction = null;
             q.Parameters.Clear();
             db.Close();
+            // A small cache forces a scan across many spilled extents. A
+            // second reader advances independently while the first is paused.
+            using (var cold = new SqlCeConnection(cs + ";Max Buffer Size=256"))
+            {
+                cold.Open();
+                using var first = new SqlCeCommand("SELECT Id FROM Entries", cold);
+                using var second = new SqlCeCommand("SELECT Id FROM Entries", cold);
+                using var a = first.ExecuteReader();
+                using var b = second.ExecuteReader();
+                Check(a.Read(), "Missing first row.");
+                int head = a.GetInt32(0);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                int total = 0;
+                while (b.Read()) total += b.GetInt32(0);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(total == count * (count - 1) / 2 && bytes < 384 * 1024, $"Cold scan allocated {bytes}.");
+                Check(head == a.GetInt32(0), "Peer advanced the current row.");
+                while (a.Read()) total -= a.GetInt32(0);
+                Check(total == head, "Peer changed a buffered leaf.");
+            }
             long length = new FileInfo(path).Length;
             long opening = GC.GetAllocatedBytesForCurrentThread();
             db.Open();
             opening = GC.GetAllocatedBytesForCurrentThread() - opening;
             Check(opening < length + 384 * 1024, $"Open allocated {opening} bytes for a {length}-byte file.");
+            CheckRanges(db);
             void CheckPeer(int key, string? expected)
             {
                 using var peer = new SqlCeConnection(cs);

@@ -204,6 +204,36 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         }
     }
 
+    // A forward reader consumes each leaf before moving to the next.
+    // Reuse one private extent without evicting hot random-access pages.
+    internal sealed class Sequential
+    {
+        Record? current;
+        byte[]? scratch, decoded;
+
+        internal ReadOnlyMemory<byte> Decode(ReadOnlyMemory<byte> page, PageCipher cipher)
+        {
+            decoded ??= new byte[page.Length];
+            page.Span[..16].CopyTo(decoded);
+            cipher.Page(page.Span, decoded, false);
+            return decoded;
+        }
+
+        internal ReadOnlyMemory<byte> Page(ExtentCache cache, Record record, int start, int count)
+        {
+            if (!ReferenceEquals(current, record))
+            {
+                current = null;
+                scratch ??= GC.AllocateUninitializedArray<byte>(PageImage.Extent);
+                lock (cache.recent) cache.ReadRecord(record, scratch);
+                if (record.Hash.Length != 0 && !Valid(record, scratch))
+                    throw new InvalidDataException("Temporary SDF extent changed.");
+                current = record;
+            }
+            return scratch!.AsMemory(start, count);
+        }
+    }
+
     internal byte[] Get(Record record)
     {
         lock (recent)
