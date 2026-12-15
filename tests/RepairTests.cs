@@ -22,11 +22,12 @@ static class RepairTests
 
     static void CheckLogicalDamage(byte[] pristine, string source, string output, bool cleanup)
     {
-        int page = FindPage(pristine, 6);
-        Check((ReadInt32LittleEndian(pristine.AsSpan(page + 24)) & 4095) == 2, "Expected two index entries.");
-        foreach (var (offset, suffix) in new[] { (32, ".pointer.sdf"), (40, ".key.sdf") })
+        int index = FindPage(pristine, 6);
+        Check((ReadInt32LittleEndian(pristine.AsSpan(index + 24)) & 4095) == 2, "Expected two index entries.");
+        foreach (var (page, offset, suffix) in new[] {
+            (index, 32, ".pointer.sdf"), (index, 40, ".key.sdf"), (FindPage(pristine, 3), 16, ".directory.sdf") })
         {
-            // Damage a row pointer or its encoded integer key without changing
+            // Damage a pointer, key or directory count without changing
             // the physical checksum result. Default verification should pass.
             var image = pristine.ToArray();
             image[page + offset] ^= 4;
@@ -41,6 +42,7 @@ static class RepairTests
             using var engine = new SqlCeEngine("Data Source=" + source);
             Check(engine.Verify() && !engine.Verify(VerifyOption.Enhanced), "Missed logical damage " + suffix);
             Check(image.SequenceEqual(File.ReadAllBytes(source)), "Verify modified its input.");
+            if (suffix == ".directory.sdf") continue;
             if (!cleanup) File.Copy(source, output + suffix);
             engine.Repair(null, RepairOption.RecoverAllOrFail);
             Check(Count(engine.LocalConnectionString) == 2, "Failed to rebuild inconsistent index.");

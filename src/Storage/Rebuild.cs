@@ -9,7 +9,11 @@ internal sealed partial class Sdf
             string name = Name(descriptor, 1);
             var pointers = new List<int>();
             var heap = Table(name, false, pointers);
-            if (checkCounts && heap.Rows.Count != Int(pages[Int(descriptor, 31)], 388))
+            int owner = Int(descriptor, 31);
+            var root = pages[owner];
+            DirectoryBitmap(root, pages.ReadLeaves(owner).Select(p => Int(p.Span, 4) & Mask).ToHashSet());
+            heap.LongValues?.ValidateOwnership(heap);
+            if (checkCounts && heap.Rows.Count != Int(root, 388))
                 throw new InvalidDataException("Recovery row count mismatch.");
             var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), name))
                 .Select(r => ReadIndex(r, heap.Columns)).ToArray();
