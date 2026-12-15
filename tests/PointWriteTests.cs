@@ -69,6 +69,11 @@ internal static class PointWriteTests
                 {
                     q.CommandText = "SELECT Label FROM Entries WHERE Id=1000";
                     if (!Equals(q.ExecuteScalar(), values[1])) throw new Exception("Broken fragment chain.");
+                    // Slot zero on the last page can belong to the preceding row.
+                    q.CommandText = "SELECT Code FROM Entries WHERE Id=1001";
+                    if (!Equals(q.ExecuteScalar(), 9000001001L)) throw new Exception("Primary pointer after continuation.");
+                    q.CommandText = "SELECT Id FROM Entries WHERE Code=9000001001";
+                    if (!Equals(q.ExecuteScalar(), 1001)) throw new Exception("Secondary pointer after continuation.");
                 }
                 tx.Rollback();
                 q.Parameters.Clear();

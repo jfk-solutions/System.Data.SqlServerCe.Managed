@@ -602,7 +602,8 @@ internal sealed partial class Sdf
         SaveBitmaps(root, 3, maps ?? [], leaves.Select(p => Int(p, 4) & Mask));
     }
 
-    internal List<int> Save(Heap heap, bool deleting = false, HashSet<string>? path = null, bool updating = false)
+    internal void Save(Heap heap, bool deleting = false, HashSet<string>? path = null, bool updating = false,
+        List<int>? physicalSlots = null)
     {
         byte[] root = heap.Root ?? throw new InvalidOperationException();
         var changes = updating ? UpdatedKeys(heap) : null;
@@ -642,7 +643,9 @@ internal sealed partial class Sdf
             index++;
         }
 
-        var pointers = new List<int>(heap.RowCount);
+        // The catalog keeps every physical slot for metadata backlinks.
+        // Rebuilt indexes consume row addresses in order, one page at a time.
+        var pointers = new RowPointers(physicalSlots);
         byte[]? current = null;
         var rows = heap.ReadRows();
         for (int i = 0; i < heap.RowCount; i++)
@@ -654,7 +657,8 @@ internal sealed partial class Sdf
                 current = null;
             }
             current ??= StartPage();
-            pointers.Add((Int(current, 4) & Mask) << 12 | slots);
+            if (physicalSlots != null || heap.Indexes.Length != 0)
+                pointers.Add(i, (Int(current, 4) & Mask) << 12 | slots);
             int cursor = 4;
             do
             {
@@ -688,6 +692,5 @@ internal sealed partial class Sdf
         Store(root);
         if (heap.Name != null)
             CheckReferences(heap.Name, deleting, path ?? new(StringComparer.OrdinalIgnoreCase), changes);
-        return pointers;
     }
 }

@@ -290,7 +290,8 @@ internal sealed partial class Sdf
         var index = pages[1028];
         WriteInt32LittleEndian(pages[0].AsSpan(24), checked(objectId + 1));
         Store(pages[0]);
-        var pointers = Save(new Heap([], catalog, pages[1027]));
+        var pointers = new List<int>(catalog.Count);
+        Save(new Heap([], catalog, pages[1027]), physicalSlots: pointers);
         // Repacking can move older records. Both the index and each table's
         // metadata backlink must use the final physical slot within its logical page.
         for (int i = 0; i < catalog.Count; i++)

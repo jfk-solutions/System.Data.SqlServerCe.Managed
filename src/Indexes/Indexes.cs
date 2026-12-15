@@ -21,7 +21,7 @@ internal sealed partial class Sdf
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
-        try { RebuildIndexes(heap, pointers); }
+        try { RebuildIndexes(heap, new RowPointers(pointers)); }
         catch (SqlCeException error) when (definition.Constraint && error.NativeError == 25016)
         {
             throw SqlCeException.Duplicate(name, heap.Indexes[0].Name, -2147467259);
@@ -439,7 +439,32 @@ internal sealed partial class Sdf
         return StoredKey(key!.ToArray());
     }
 
-    void RebuildIndexes(Heap heap, List<int> pointers)
+    // A freshly packed page has consecutive slots. A continuation can
+    // occupy slot zero, so retain the first actual row pointer of each run.
+    // Existing tables can have holes and use their explicit slot list.
+    struct RowPointers(List<int>? slots)
+    {
+        readonly List<(int Start, int Pointer)> runs = [];
+        int run;
+
+        internal void Add(int row, int pointer)
+        {
+            if (slots != null) slots.Add(pointer);
+            else if (runs.Count == 0 || (runs[^1].Pointer >>> 12) != (pointer >>> 12))
+                runs.Add((row, pointer));
+        }
+
+        // Each index gets a fresh copy of the forward cursor.
+        internal int At(int row)
+        {
+            if (slots != null) return slots[row];
+            while (run + 1 < runs.Count && runs[run + 1].Start <= row) run++;
+            var current = runs[run];
+            return current.Pointer + (row - current.Start);
+        }
+    }
+
+    void RebuildIndexes(Heap heap, RowPointers pointers)
     {
         foreach (var index in heap.Indexes)
         {
@@ -450,6 +475,7 @@ internal sealed partial class Sdf
                 Store(pages[index.Page]);
                 continue;
             }
+            var cursor = pointers;
             var columns = index.Parts.Select(p => p.Ordinal).ToArray();
             var entries = new List<(int Pointer, byte[] Key)>(heap.RowCount);
             var values = new object[heap.Columns.Length];
@@ -457,7 +483,7 @@ internal sealed partial class Sdf
             for (int i = 0; i < heap.RowCount; i++)
             {
                 heap.DecodeKeys(rows.Next(), columns, values);
-                entries.Add((pointers[i], IndexBytes(index, heap.Columns, values)));
+                entries.Add((cursor.At(i), IndexBytes(index, heap.Columns, values)));
             }
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
@@ -696,7 +722,7 @@ internal sealed partial class Sdf
     // Plan splits without retaining a key per row. Only a strictly ordered
     // unique index can skip the general sort. No page changes before this
     // pass completes, so unordered input falls back without undo work.
-    bool TryOrderedIntegers(Heap heap, List<int> pointers, TableIndex index, IndexPart part)
+    bool TryOrderedIntegers(Heap heap, RowPointers pointers, TableIndex index, IndexPart part)
     {
         var input = new IntegerLeaves(heap, pointers, part);
         var ends = new List<int>();
@@ -725,7 +751,7 @@ internal sealed partial class Sdf
         return true;
     }
 
-    ref struct IntegerLeaves(Heap heap, List<int> pointers, IndexPart part)
+    ref struct IntegerLeaves(Heap heap, RowPointers pointers, IndexPart part)
     {
         Heap.RowReader rows = heap.ReadRows();
         (int Pointer, byte[] Key)[] buffer = [];
@@ -754,7 +780,7 @@ internal sealed partial class Sdf
             for (int i = start; i < end; i++)
             {
                 ref var entry = ref buffer[i - start];
-                entry.Pointer = pointers[i];
+                entry.Pointer = pointers.At(i);
                 Next(entry.Key ??= new byte[Width]);
             }
             return buffer.AsSpan(0, end - start);
