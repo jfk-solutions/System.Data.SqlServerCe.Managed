@@ -105,8 +105,10 @@ internal sealed partial class Sdf
             int entryCount = Int(leaf, 24) & 4095;
             bool lastLeaf = Int(leaf, 20) >>> 12 == 0;
             if (entryCount == 0 || !lastLeaf && (rows.Length != 1 || !index.Primary)) return false;
-            // Keep a decoded list only when later rows will search it again.
-            var entries = rows.Length > 1 ? IndexEntries(leaf).ToList() : null;
+            // Increasing keys only need the previous upper bound. Decode
+            // the planned leaf if the batch starts inserting between keys.
+            List<(int Pointer, byte[] Key)>? entries = null;
+            byte[]? lastKey = null;
             var planned = (byte[])leaf.Clone();
             int newKeys = 0;
             Action? publishSplit = null;
@@ -116,10 +118,14 @@ internal sealed partial class Sdf
                 int pointer = id << 12 | (slots + i);
                 int at;
                 bool duplicate;
-                if (entries == null)
+                int count = entryCount + i;
+                if (i == 0)
                     (at, duplicate) = FindInsertion(leaf, entryCount, pointer, key);
+                else if (lastKey != null && lastKey.AsSpan().SequenceCompareTo(key) < 0)
+                    (at, duplicate) = (count, false);
                 else
                 {
+                    entries ??= IndexEntries(planned).ToList();
                     at = entries.Count;
                     while (at > 0)
                     {
@@ -133,7 +139,6 @@ internal sealed partial class Sdf
                 }
                 if (at == 0 && Int(leaf, 24) >>> 12 != 0) return false;
                 if (duplicate && index.Unique) throw SqlCeException.Duplicate(index.Table, index.Name);
-                int count = entryCount + i;
                 if (!TryInsertIndexSlot(planned, at, count, pointer, key))
                 {
                     if (!CompressLeaf(planned, count)) return false;
@@ -148,6 +153,7 @@ internal sealed partial class Sdf
                         if (depth != 0 && index.Primary) updates.RemoveAt(updates.Count - 1);
                     }
                 }
+                lastKey = entries == null && at == count ? key : null;
                 entries?.Insert(at, (pointer, key));
                 if (!duplicate && !index.Unique) newKeys++;
             }

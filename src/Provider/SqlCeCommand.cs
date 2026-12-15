@@ -984,7 +984,10 @@ internal sealed partial class Statement
 
     // Cache only a validated, single VALUES tuple. The command discards the
     // plan with its tokens. Rebinding after DDL requires the new column array.
-    internal sealed record InsertPlan(string Table, int Values, Column[] Columns, int[] Targets);
+    internal sealed record InsertPlan(string Table, int Values, Column[] Columns, int[] Targets)
+    {
+        internal object[]? Buffer;
+    }
 
     void PrepareInsert(string table, Column[] columns, List<string>? names, int start)
     {
@@ -1017,18 +1020,28 @@ internal sealed partial class Statement
         if (db != current) return false;
         var heap = db.InsertTable(plan.Table);
         var tokens = command.Tokens();
-        var values = new object[plan.Columns.Length];
-        int token = plan.Values + 2, parameter = 0;
-        foreach (int i in plan.Targets)
+        // A repeated INSERT retains only encoded bytes. Lend its command a
+        // value buffer for the synchronous bind and clear it even on failure.
+        var values = Interlocked.Exchange(ref plan.Buffer, null) ?? new object[plan.Columns.Length];
+        try
         {
-            var value = ReadParameter(command, tokens[token], false, ref parameter).Bind();
-            values[i] = AssignmentValue(value, plan.Columns[i], parameter: true);
-            token += 2;
+            int token = plan.Values + 2, parameter = 0;
+            foreach (int i in plan.Targets)
+            {
+                var value = ReadParameter(command, tokens[token], false, ref parameter).Bind();
+                values[i] = AssignmentValue(value, plan.Columns[i], parameter: true);
+                token += 2;
+            }
+            for (int i = 0; i < values.Length; i++)
+                values[i] ??= DefaultValue(plan.Columns[i]);
+            AppendRow(session, db, heap, values, true, null);
+            return true;
         }
-        for (int i = 0; i < values.Length; i++)
-            values[i] ??= DefaultValue(plan.Columns[i]);
-        AppendRow(session, db, heap, values, true, null);
-        return true;
+        finally
+        {
+            Array.Clear(values);
+            plan.Buffer = values;
+        }
     }
 
     static (DataTable? Result, int Affected) AppendRow(SqlCeConnection connection, Sdf db, Heap heap,

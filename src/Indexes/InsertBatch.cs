@@ -104,25 +104,28 @@ internal sealed partial class Sdf
     InsertBatch GetBatch(string name)
     {
         if (failedFlush || image.WriteFailed) throw new InvalidOperationException("The transaction must be rolled back.");
-        if (!batches.TryGetValue(name, out var batch))
+        return batches.TryGetValue(name, out var batch) ? batch : CreateBatch(name);
+    }
+
+    // Keep the deferred reader closure off the per-row lookup path.
+    InsertBatch CreateBatch(string name)
+    {
+        var heap = Table(name, true, pointWrite: repair == null);
+        long? maximum = null;
+        if (heap.IndexOwner is int owner)
         {
-            var heap = Table(name, true, pointWrite: repair == null);
-            long? maximum = null;
-            if (heap.IndexOwner is int owner)
+            int count = Int(heap.Root!, 388);
+            if (count >= 1024 && heap.Indexes is [{ Primary: true, Unique: true, Parts: [var part] }] &&
+                heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt } &&
+                IndexExtreme(heap, part.Ordinal, true) is { } high && high is int or long)
             {
-                int count = Int(heap.Root!, 388);
-                if (count >= 1024 && heap.Indexes is [{ Primary: true, Unique: true, Parts: [var part] }] &&
-                    heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt } &&
-                    IndexExtreme(heap, part.Ordinal, true) is { } high && high is int or long)
-                {
-                    maximum = Convert.ToInt64(high);
-                    heap.DeferPrefix(count, () => Records(owner));
-                }
-                else heap.LoadBatchRows(Records(owner));
+                maximum = Convert.ToInt64(high);
+                heap.DeferPrefix(count, () => Records(owner));
             }
-            batch = new InsertBatch(heap, maximum);
-            batches.Add(name, batch);
+            else heap.LoadBatchRows(Records(owner));
         }
+        var batch = new InsertBatch(heap, maximum);
+        batches.Add(name, batch);
         return batch;
     }
 

@@ -247,6 +247,24 @@ static class BatchKeyTests
             for (int i = 0; i < 2500; i++) Add(2L * i);
             tx.Commit();
         }
+        // Change direction after extending the sorted end of the leaf.
+        using (var tx = db.BeginTransaction())
+        {
+            q.Transaction = tx;
+            Add(5001);
+            Add(5003);
+            Add(5002);
+            Add(5000);
+            q.CommandText = "SELECT Id FROM ExistingKeys WHERE Id >= 5000 ORDER BY Id";
+            using (var reader = q.ExecuteReader())
+            {
+                for (int i = 5000; i <= 5003; i++)
+                    if (!reader.Read() || reader.GetInt64(0) != i) throw new Exception("Incorrect mixed append.");
+                if (reader.Read()) throw new Exception("Unexpected mixed append.");
+            }
+            tx.Rollback();
+            q.CommandText = "INSERT INTO ExistingKeys VALUES(@id)";
+        }
         foreach (bool rollback in new[] { true, false })
         {
             using var tx = db.BeginTransaction();
