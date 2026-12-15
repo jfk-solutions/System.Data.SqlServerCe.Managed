@@ -136,17 +136,28 @@ internal sealed partial class Sdf
             pages.Reserve(Math.Min(capacity, limit));
             physicalPages.Reserve(Math.Min(capacity, limit));
         }
+        // A first point commit needs the occupied addresses. Capture them
+        // while walking the maps instead of enumerating the directory again.
+        if (committed != null && !writable && Length > 1024L * Size)
+        {
+            activeAddresses = new uint[(Length / Size + 31) / 32];
+            int rootAddress = Int(header, 44) & Mask;
+            activeAddresses[0] = 1;
+            activeAddresses[rootAddress >> 5] |= 1U << (rootAddress & 31);
+        }
         for (int i = 0; i < 1025; i++)
         {
             int address = Address(root, i);
             if (address == 0) continue;
             var map = LoadMetadata(i + 2, address, 2, options.DataSource);
+            if (activeAddresses != null) activeAddresses[address >> 5] |= 1U << (address & 31);
             for (int j = 0; j < 1527; j++)
             {
                 int physical = Address(map, j);
                 if (physical == 0) continue;
                 int id = 1027 + i * 1527 + j;
                 if (physical >= Length / Size) throw new InvalidDataException("Page outside file.");
+                if (activeAddresses != null) activeAddresses[physical >> 5] |= 1U << (physical & 31);
                 if (previous != null && previous.physicalPages.TryGetValue(id, out int old) && old == physical)
                 {
                     bool shared = committed != null && previous.committed != null &&

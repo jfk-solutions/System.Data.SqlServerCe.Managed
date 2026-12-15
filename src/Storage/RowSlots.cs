@@ -177,11 +177,12 @@ internal sealed partial class Sdf
     {
         readonly SnapshotPages pages = source.pages;
         readonly PageDirectory<int> addresses = source.physicalPages;
+        readonly uint[]? occupied = source.activeAddresses;
         readonly List<byte[]> catalog = source.catalog;
         readonly List<int> pointers = source.catalogPointers;
 
         internal Sdf Open(FileVersion version, SqlCeConnectionStringBuilder options) =>
-            new(version, options, pages, addresses, catalog, pointers);
+            new(version, options, pages, addresses, catalog, pointers) { activeAddresses = occupied };
     }
 
     internal static Sdf OpenSession(FileVersion version, SqlCeConnectionStringBuilder options)
