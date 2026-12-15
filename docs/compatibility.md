@@ -133,7 +133,11 @@ A single-row `INSERT ... VALUES` can follow a pending update or overlap an inser
 
 The managed test inserts 9,000 rows, observes three commits on another table and rolls back an extra insert to a savepoint. After an immediate commit, both providers perform enhanced verification and check every key and value in the resulting file. The transaction retains the encoded rows for replay, sharing the packed blocks used for large batches. SQL expressions and defaults are evaluated only once.
 
-The provider uses one writer per file for other statements and for tables with secondary indexes, foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
+Tables with secondary indexes support the same operations. A point update compares the encoded index keys before and after the assignment and reserves only indexes with changed keys. Different rows can be updated through different secondary indexes in either commit order. An unchanged key such as `SET X=X` leaves its index available. Inserts and deletes change all indexes and must wait for pending secondary index changes.
+
+The shared test covers a unique index and a descending composite index. When two sessions assign the same unique value to different rows, the second waits for the first to commit and then reports duplicate key error 25016. Both providers seek the new keys and check that the old keys are absent. Microsoft also checks the final rows and runs enhanced verification on the managed file. Locks still cover a whole affected index, so writes to different pages of that index may wait longer than on Microsoft CE.
+
+The provider uses one writer per file for other statements and for tables with foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
 ## 0.1.0-preview.5
 

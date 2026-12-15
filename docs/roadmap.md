@@ -98,7 +98,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Merge independent [primary-key updates](compatibility.md#parallel-updates) across sessions, including savepoint rollback and encrypted files.
 - [x] Allow a primary-key delete alongside an earlier disjoint update and verify both commit orders.
 - [x] Support single-row SQL inserts alongside updates or inserts into other eligible tables. Replay packed batches across peer commits and savepoint rollback.
-- [ ] Match individual index page conflicts after inserts and deletes and extend overlapping writers to identity columns and secondary indexes.
+- [x] Reserve changed secondary indexes independently and check unique conflicts after a competing commit.
+- [ ] Match individual index page conflicts after writes and extend overlapping inserts to identity columns.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
 - [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.
