@@ -6,16 +6,24 @@ internal sealed partial class Sdf
 {
     // Reservations are local to the append plan. Each index can request
     // new pages without publishing them before the other indexes succeed.
-    sealed class PointReservations(Sdf db)
+    sealed class PointReservations
     {
-        readonly HashSet<int> occupied = db.pages.Addresses.ToHashSet();
-        int logical = 1026, address;
+        readonly Sdf db;
+        readonly uint[] occupied;
+        int logical = 1026, next = 1;
+
+        internal PointReservations(Sdf db)
+        {
+            this.db = db;
+            // Pending writes can have a different layout from the committed snapshot.
+            occupied = new uint[(db.Length / Size + 31) / 32];
+            db.MarkActive(occupied);
+        }
 
         internal (int Id, int Physical) Next()
         {
             do { logical++; } while (logical <= Mask && db.pages.ContainsKey(logical));
-            do { address++; } while (address < db.Length / Size && occupied.Contains(address));
-            return (logical, address);
+            return (logical, ReserveAddress(occupied, ref next));
         }
     }
 

@@ -20,6 +20,22 @@ internal sealed partial class Sdf
             bits[physical >> 5] |= 1U << (physical & 31);
     }
 
+    static int ReserveAddress(ReadOnlySpan<uint> bits, ref int next)
+    {
+        while ((next >> 5) < bits.Length)
+        {
+            int word = next >> 5;
+            uint free = ~bits[word] & (uint.MaxValue << (next & 31));
+            if (free != 0)
+            {
+                next = word * 32 + System.Numerics.BitOperations.TrailingZeroCount(free);
+                break;
+            }
+            next = (word + 1) * 32;
+        }
+        return next++;
+    }
+
     uint[] ActiveAddresses(int words)
     {
         if (Volatile.Read(ref activeAddresses) is { } current) return current;
@@ -186,21 +202,6 @@ internal sealed partial class Sdf
         var image = patches != null ? null : reuse ? Image : committed.Image.Fork();
         image?.Grow(length);
         int next = 1;
-        static int Reserve(ReadOnlySpan<uint> bits, ref int next)
-        {
-            while ((next >> 5) < bits.Length)
-            {
-                int word = next >> 5;
-                uint free = ~bits[word] & (uint.MaxValue << (next & 31));
-                if (free != 0)
-                {
-                    next = word * 32 + System.Numerics.BitOperations.TrailingZeroCount(free);
-                    break;
-                }
-                next = (word + 1) * 32;
-            }
-            return next++;
-        }
         void Place(byte[] page, int physical)
         {
             WriteUInt32LittleEndian(page, Checksum(page));
@@ -211,7 +212,7 @@ internal sealed partial class Sdf
         var locations = new Dictionary<int, int>();
         foreach (int id in sequence)
         {
-            int target = Reserve(occupied, ref next);
+            int target = ReserveAddress(occupied, ref next);
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
             int source = pages.Physical(id);
@@ -227,13 +228,13 @@ internal sealed partial class Sdf
             var map = pages.Copy(group.Key);
             foreach (int id in group) SetAddress(map, (id - 1027) % 1527, locations[id]);
             AdvancePage(map, group.Count());
-            int physical = Reserve(occupied, ref next);
+            int physical = ReserveAddress(occupied, ref next);
             Place(map, physical);
             locations.Add(group.Key, physical);
             SetAddress(root, group.Key - 2, physical);
         }
         AdvancePage(root);
-        int rootAddress = Reserve(occupied, ref next);
+        int rootAddress = ReserveAddress(occupied, ref next);
         Place(root, rootAddress);
         var header = pages.Copy(0);
         WriteInt32LittleEndian(header.AsSpan(44), (Int(header, 44) & ~Mask) | rootAddress);

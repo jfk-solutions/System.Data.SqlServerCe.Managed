@@ -200,9 +200,9 @@ internal sealed partial class Sdf
     {
         tail = [];
         if (Int(root, 112) is < 0 or > 1) return null;
-        var leaves = pages.LeafIds(owner).ToHashSet();
-        var maps = DirectoryBitmap(root, leaves);
-        if (maps == null && leaves.Count >= 32) return null;
+        var maps = DirectoryBitmap(root, pages.LeafIds(owner));
+        int leafCount = Int(root, 16);
+        if (maps == null && leafCount >= 32) return null;
         var allocate = ReservePointPage(new(this), 4, owner, out tail);
         if (allocate == null) return null;
         int id = Int(tail, 4) & Mask;
@@ -212,7 +212,7 @@ internal sealed partial class Sdf
         return () =>
         {
             allocate();
-            if (bitmap == null) SetAddress(root, 3 + leaves.Count, id);
+            if (bitmap == null) SetAddress(root, 3 + leafCount, id);
             else
             {
                 WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)(Short(bitmap, 16) + 1)));
@@ -222,7 +222,7 @@ internal sealed partial class Sdf
                 RememberPoint(bitmap);
                 Store(bitmap);
             }
-            WriteInt32LittleEndian(root.AsSpan(16), leaves.Count + 1);
+            WriteInt32LittleEndian(root.AsSpan(16), leafCount + 1);
             WriteInt32LittleEndian(root.AsSpan(112), 1);
             SetAddress(root, 39, id);
         };

@@ -294,6 +294,37 @@ internal static class ExtentCacheTests
             Check(rows.Read() && rows.GetInt32(0) == 1600 && (byte[])rows[1] is [42] &&
                 rows.Read() && rows.GetInt32(0) == 1601 && ((byte[])rows[1]).Length == 3200 &&
                 !rows.Read(), "Missing durable tail after cold append.");
+            rows.Close();
+            db.Close();
+
+            // Keep a reader alive across more additions than fit in the
+            // directory overlay. Each payload occupies a new heap page.
+            using (var file = File.OpenWrite(path)) file.SetLength(file.Length + 2 * 1024 * 1024);
+            using var writer = new SqlCeConnection($"Data Source={path};Autoshrink Threshold=0");
+            writer.Open();
+            using var all = new SqlCeCommand("SELECT Id FROM T", writer);
+            using var original = all.ExecuteReader();
+            Check(original.Read() && original.GetInt32(0) == 0, "Empty append snapshot.");
+            using var append = new SqlCeCommand("INSERT T VALUES (@id,@p)", writer);
+            var next = append.Parameters.AddWithValue("@id", 1602);
+            append.Parameters.AddWithValue("@p", new byte[3200]);
+            for (int i = 1602; i < 1872; i++)
+            {
+                next.Value = i;
+                Check(append.ExecuteNonQuery() == 1, "Missing appended page.");
+            }
+            for (int i = 1; i < 1602; i++)
+                Check(original.Read() && original.GetInt32(0) == i, "Old directory changed during append.");
+            Check(!original.Read(), "Appended page leaked into old snapshot.");
+            original.Close();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass == 1) { writer.Close(); writer.Open(); }
+                using var current = all.ExecuteReader();
+                for (int i = 0; i < 1872; i++)
+                    Check(current.Read() && current.GetInt32(0) == i, "Directory lost append order.");
+                Check(!current.Read(), "Repeated page after append.");
+            }
         }
         finally { File.Delete(path); }
     }

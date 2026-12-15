@@ -586,27 +586,33 @@ internal sealed partial class Sdf
     Dictionary<int, byte[]>? DirectoryBitmap(byte[] root, List<byte[]> leaves) =>
         DirectoryBitmap(root, leaves.Select(p => Int(p, 4) & Mask).ToHashSet());
 
-    Dictionary<int, byte[]>? DirectoryBitmap(byte[] root, HashSet<int> ids)
+    // IDs from the snapshot directory are unique. Validate bitmap membership
+    // and cardinality in one pass without allocating a set for large heaps.
+    Dictionary<int, byte[]>? DirectoryBitmap(byte[] root, IEnumerable<int> ids)
     {
-        if (Int(root, 16) != ids.Count)
-            throw new InvalidDataException("Heap directory count mismatch.");
+        int expected = Int(root, 16);
         if (Int(root, 20) == 0)
         {
-            if (ids.Count > 33 || !ids.SetEquals(
-                Enumerable.Range(0, ids.Count).Select(i => Address(root, 3 + i))))
+            var inline = ids as HashSet<int> ?? ids.ToHashSet();
+            if (expected != inline.Count) throw new InvalidDataException("Heap directory count mismatch.");
+            if (inline.Count > 33 || !inline.SetEquals(
+                Enumerable.Range(0, inline.Count).Select(i => Address(root, 3 + i))))
                 throw new InvalidDataException("Invalid inline heap directory.");
             return null;
         }
         if (Int(root, 20) != 1) throw new NotSupportedException("Unsupported heap directory.");
         var maps = ReadBitmaps(root, 3);
-        if (maps.Values.Sum(m => Short(m, 16)) != ids.Count)
+        if (maps.Values.Sum(m => Short(m, 16)) != expected)
             throw new InvalidDataException("Heap bitmap count mismatch.");
+        int count = 0;
         foreach (int id in ids)
         {
+            count++;
             int bit = id % BitmapBits;
             if (!maps.TryGetValue(id / BitmapBits, out var map) || (map[32 + bit / 8] & (1 << (bit % 8))) == 0)
                 throw new InvalidDataException("Heap bitmap mismatch.");
         }
+        if (count != expected) throw new InvalidDataException("Heap directory count mismatch.");
         return maps;
     }
 
