@@ -458,24 +458,91 @@ internal static class ShadowCommitTests
         }
     }
 
-    static void CheckPublicationMode(string seed, string mode, bool exclusive)
+    // Tests for rename conflicts must exercise replacement even when
+    // the chosen statement also qualifies for page-level publication.
+    internal static void WithReplacement(Action test)
+    {
+        bool original = !AppContext.TryGetSwitch(Switch, out bool enabled) || enabled;
+        AppContext.SetSwitch(Switch, false);
+        try { test(); }
+        finally { AppContext.SetSwitch(Switch, original); }
+    }
+
+    static void CheckPublicationMode(string seed, string mode, string fileMode, bool inPlace)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         File.Copy(seed, path);
         try
         {
-            string cs = "Data Source=" + path + mode + (exclusive ? ";Mode=Exclusive" : "");
-            using var db = new SqlCeConnection(cs);
+            using var db = new SqlCeConnection("Data Source=" + path + mode + fileMode);
             db.Open();
             var handle = Handle(db);
             using var tx = db.BeginTransaction();
             using var cmd = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db, tx);
             if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing publication mode row.");
             tx.Commit(CommitMode.Immediate);
-            if (ReferenceEquals(handle, Handle(db)) != exclusive)
-                throw new Exception("Unexpected commit path for the file mode.");
+            if (ReferenceEquals(handle, Handle(db)) != inPlace)
+                throw new Exception("Unexpected commit path for " + fileMode);
         }
         finally { File.Delete(path); }
+    }
+
+    static void CheckPeers(string seed, string mode, CommitMode commit)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        File.Copy(seed, path);
+        try
+        {
+            string cs = "Data Source=" + path + mode + ";Flush Interval=60";
+            using var db = new SqlCeConnection(cs);
+            using var peer = new SqlCeConnection(cs);
+            db.Open();
+            peer.Open();
+            var handle = Handle(db);
+            using (var external = OperatingSystem.IsWindows()
+                ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null)
+            {
+                using var tx = db.BeginTransaction();
+                using var cmd = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db, tx);
+                if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing peer row.");
+                tx.Commit(commit);
+                db.Close();
+                using var read = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", peer);
+                if (!ReferenceEquals(handle, Handle(peer)) || read.ExecuteScalar() is not 12)
+                    throw new Exception("Lost shared commit.");
+                peer.Close();
+            }
+            peer.Open();
+            using var check = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", peer);
+            if (check.ExecuteScalar() is not 12) throw new Exception("Shared change was not durable.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void CheckDetachedWriter(string seed, string mode)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        File.Copy(seed, path);
+        try
+        {
+            using var db = new SqlCeConnection("Data Source=" + path + mode);
+            db.Open();
+            using var tx = db.BeginTransaction();
+            using var cmd = new SqlCeCommand("UPDATE Items SET V=12 WHERE Id=7", db, tx);
+            if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing detached row.");
+            File.Move(path, path + ".old");
+            File.Copy(seed, path);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+            try { tx.Commit(CommitMode.Immediate); throw new Exception("Committed to a detached file."); }
+            catch (System.Data.DBConcurrencyException) { tx.Rollback(); }
+            db.Close();
+            var expected = File.ReadAllBytes(seed);
+            if (!expected.AsSpan().SequenceEqual(File.ReadAllBytes(path)) ||
+                !expected.AsSpan().SequenceEqual(File.ReadAllBytes(path + ".old")))
+                throw new Exception("Detached commit changed a file.");
+        }
+        finally { File.Delete(path); File.Delete(path + ".old"); }
     }
 
     internal static void Run(string? output)
@@ -511,11 +578,15 @@ internal static class ShadowCommitTests
                     }
                     using (var file = new FileStream(path, FileMode.Append))
                         file.Write(new byte[65536]);
-                    CheckPublicationMode(path, mode, exclusive: false);
-                    CheckPublicationMode(path, mode, exclusive: true);
+                    CheckPublicationMode(path, mode, "", true);
+                    CheckPublicationMode(path, mode, ";Mode=Exclusive", true);
+                    CheckPublicationMode(path, mode, ";Mode=Shared Read", false);
+                    WithReplacement(() => CheckPublicationMode(path, mode, "", false));
+                    CheckPeers(path, mode, CommitMode.Immediate);
+                    CheckPeers(path, mode, CommitMode.Deferred);
+                    CheckDetachedWriter(path, mode);
                     CheckGrowth(mode);
                     AppContext.SetSwitch(Switch, true);
-                    CheckPublicationMode(path, mode, exclusive: false);
                     foreach (var phase in new[] { "page", "before", "torn", "published" })
                         Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);
@@ -591,6 +662,6 @@ internal static class ShadowCommitTests
             }
         }
         finally { AppContext.SetSwitch(Switch, original); }
-        Console.WriteLine("Exclusive shadow commits matched staged bytes across all three encryption settings.");
+        Console.WriteLine("Shared and exclusive shadow commits matched staged bytes across all three encryption settings.");
     }
 }

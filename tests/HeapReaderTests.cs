@@ -208,7 +208,7 @@ static class HeapReaderTests
                 Check(change.ExecuteNonQuery() == 1, "Retryable update.");
                 using (var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    try { tx.Commit(CommitMode.Immediate); throw new Exception("Replaced a locked database."); }
+                    try { ShadowCommitTests.WithReplacement(() => tx.Commit(CommitMode.Immediate)); throw new Exception("Replaced a locked database."); }
                     catch (UnauthorizedAccessException) { }
                     catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33) { }
                 }

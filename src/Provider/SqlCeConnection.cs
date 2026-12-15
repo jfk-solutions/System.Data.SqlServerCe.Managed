@@ -508,7 +508,9 @@ public sealed partial class SqlCeConnection : DbConnection
         if (shared.Faulted || shared.Version != expected)
             throw new DBConcurrencyException("Database changed during write.");
 
-        bool shadow = moved != null && settings.FileMode == "Exclusive" &&
+        // Shared sessions publish under the same file lock and retain
+        // immutable snapshots. Only the current generation can be relocated.
+        bool shadow = moved != null && settings.FileMode is ("Exclusive" or "Read Write") &&
             (!AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", out bool enabled) || enabled);
         Exception? retry = null;
         if (mode == CommitMode.Deferred && shared.FlushSeconds != 0)

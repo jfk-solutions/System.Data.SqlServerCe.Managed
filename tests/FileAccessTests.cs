@@ -8,6 +8,11 @@ static class FileAccessTests
     internal static void Run()
     {
         CheckPermissions();
+        ShadowCommitTests.WithReplacement(CheckReplacement);
+    }
+
+    static void CheckReplacement()
+    {
         const string synchronous = "System.Data.SqlServerCe.Managed.SynchronousWrites";
         AppContext.TryGetSwitch(synchronous, out bool original);
         string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");

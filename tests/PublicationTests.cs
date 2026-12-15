@@ -10,6 +10,8 @@ internal static class PublicationTests
     // terminates it without executing finally blocks or closing the connection.
     internal static void Worker(string path, int interval)
     {
+        // This worker tests the staged image and rename protocol.
+        AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false);
         using var db = new SqlCeConnection(Connection(path) + ";Autoshrink Threshold=0;Flush Interval=" + interval);
         db.Open();
         using var tx = db.BeginTransaction();

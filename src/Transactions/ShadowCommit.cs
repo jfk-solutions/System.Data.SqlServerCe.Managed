@@ -36,7 +36,15 @@ public sealed partial class SqlCeConnection
     {
         const int pageSize = 4096;
         var stream = shared.Stream!;
-        if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+        var path = new FileInfo(target);
+        if (path.LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+        // Windows denies rename while the writer is open. Unix permits an
+        // unlink or replacement even with a locked descriptor. Reject visible
+        // path changes before writing through a potentially detached handle.
+        if (!OperatingSystem.IsWindows() && (!path.Exists || path.Length != stream.Length ||
+            path.LastWriteTimeUtc != File.GetLastWriteTimeUtc(stream.SafeFileHandle) ||
+            path.CreationTimeUtc != File.GetCreationTimeUtc(stream.SafeFileHandle)))
+            throw new DBConcurrencyException("Database path changed.");
         if (stream.Length != original.Base.Length) throw new DBConcurrencyException("Database size changed.");
         var header = next.Pages[0];
         var prior = original.Pages.TryGetValue(0, out var patch)

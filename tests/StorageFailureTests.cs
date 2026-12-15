@@ -211,7 +211,7 @@ static class StorageFailureTests
             if (OperatingSystem.IsWindows())
             {
                 File.Copy(path, copy);
-                try { RetryCursorBatch(cs.Replace(path, copy), copy); }
+                try { ShadowCommitTests.WithReplacement(() => RetryCursorBatch(cs.Replace(path, copy), copy)); }
                 finally { File.Delete(copy); }
             }
             RollbackFailedSpill(cs, path + ".tmp");
