@@ -122,6 +122,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Read numeric(38,30) through GetSqlDecimal on forward heap and table-direct index scans. Check partial text and binary reads after a decimal overflow, including nulls and buffer limits.
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [x] Compare GetSqlMetaData sizes for 15 fields on cursors and records. Test decimal rounding, type checking, padding and truncation.
+- [x] Check enum and unsigned parameter metadata, decimal overrides, invalid collection elements, name prefixes and version validation against CE 4.
 - [x] Bind positional and repeated named parameters. Check inference, cloning, ownership, size limits and missing parameter errors.
 - [x] Generate insert, update and delete commands with KeyInfo. Exercise adapter events, original nulls and optimistic concurrency.
 - [x] Compare command text and parameter metadata for five projections and test stale updates with CompareRowVersion and OverwriteChanges against CE 4.

@@ -6,6 +6,9 @@ param(
 $ErrorActionPreference = 'Stop'
 # Run in Windows PowerShell with the same architecture as the reference provider.
 Add-Type -Path (Resolve-Path $Provider).Path
+Add-Type -Path "$PSScriptRoot/ParameterMetadataTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[ParameterMetadataTests]::Run()
 Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 Add-Type -Path "$PSScriptRoot/RowVersionTests.cs" -ReferencedAssemblies @(

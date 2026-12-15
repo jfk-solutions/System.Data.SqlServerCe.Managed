@@ -319,7 +319,7 @@ The earlier LINQ to DB file uses US English with header value `0x60101` at offse
 
 ## Randomized transaction comparison
 
-After a Release build, run `./tests/RandomDml.ps1 -Provider $provider` on Windows with the x86 CE 4 assembly beside its native dependencies. The same compiled client replays parameterized writes on both engines, compares statements and transaction snapshots and reopens each file with the opposite provider. Windows CI uses seed 7729 with 3,000 operations. A second local run with `-Seed 67414 -Operations 5000` brought the total to 9,256 matching observations for 8,000 operations.
+After a Release build, run `./tests/RandomDml.ps1 -Provider $provider` on Windows with the x86 CE 4 assembly beside its native dependencies. The same compiled client replays parameterized writes on both engines, compares statements and transaction snapshots and reopens each file with the opposite provider. Windows CI uses seed 7729 with 3,000 operations. Local runs also covered seeds 67414 (5,000 operations) and 218731 (4,000 operations). The three runs produced 13,901 matching observations for 12,000 operations.
 
 ## IMAGE boundary
 

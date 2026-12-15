@@ -20,6 +20,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         [SqlDbType.NChar] = DbType.StringFixedLength, [SqlDbType.Timestamp] = DbType.Binary
     };
     SqlDbType type = SqlDbType.NVarChar;
+    DbType dbType = DbType.String;
     bool explicitType;
     internal bool HasDeclaredType => explicitType;
     object? data;
@@ -77,26 +78,33 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         get => type;
         set
         {
+            if (explicitType && type == value) return;
             if (!Types.ContainsKey(value)) throw new ArgumentException($"Unsupported SQL CE type {value}.");
             type = value;
+            dbType = Types[value];
             explicitType = true;
         }
     }
 
     public override DbType DbType
     {
-        get => Types[type];
-        set => SqlDbType = value switch
+        get => dbType;
+        set
         {
-            DbType.SByte => SqlDbType.TinyInt,
-            DbType.UInt16 => SqlDbType.SmallInt,
-            DbType.UInt32 => SqlDbType.Int,
-            DbType.UInt64 => SqlDbType.BigInt,
-            DbType.Binary => SqlDbType.VarBinary,
-            DbType.String => SqlDbType.NVarChar,
-            _ => Types.ContainsValue(value) ? Types.First(p => p.Value == value).Key :
-                throw new ArgumentException($"No mapping exists from DbType {value} to a known SqlDbType.")
-        };
+            SqlDbType = value switch
+            {
+                DbType.SByte => SqlDbType.TinyInt,
+                DbType.UInt16 => SqlDbType.SmallInt,
+                DbType.UInt32 => SqlDbType.Int,
+                DbType.UInt64 => SqlDbType.BigInt,
+                DbType.Binary => SqlDbType.VarBinary,
+                DbType.String => SqlDbType.NVarChar,
+                _ => Types.ContainsValue(value) ? Types.First(p => p.Value == value).Key :
+                    throw new ArgumentException($"No mapping exists from DbType {value} to a known SqlDbType.")
+            };
+            // Multiple CLR integer types map to the same SQL CE storage type.
+            dbType = value;
+        }
     }
 
     public override void ResetDbType() => SqlDbType = SqlDbType.NVarChar;
@@ -141,14 +149,24 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     // IDbDataParameter keep the base class defaults.
     public new byte Precision
     {
-        get => precision;
+        get => precision != 0 ? precision : DecimalMetadata().Precision;
         set => precision = value <= 38 ? value : throw new ArgumentOutOfRangeException(nameof(Precision));
     }
     public new byte Scale
     {
-        get => scale;
-        set => scale = value <= precision ? value : throw new ArgumentOutOfRangeException(nameof(Scale));
+        get => scale != 0 ? scale : DecimalMetadata().Scale;
+        set => scale = value <= Precision ? value : throw new ArgumentOutOfRangeException(nameof(Scale));
     }
+
+    (byte Precision, byte Scale) DecimalMetadata()
+    {
+        if (type != SqlDbType.Decimal || data is null or DBNull or INullable { IsNull: true }) return default;
+        var number = data is SqlDecimal sql ? sql : new SqlDecimal(Convert.ToDecimal(RecordValues.Unwrap(data)));
+        return (number.Precision, number.Scale);
+    }
+
+    static object UnderlyingValue(object value) => value is Enum
+        ? Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType())) : value;
 
     public override object? Value
     {
@@ -157,13 +175,13 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         {
             if (!explicitType && value is not (null or DBNull))
             {
-                type = Infer(value);
-                var number = value switch
+                object scalar = UnderlyingValue(value);
+                type = Infer(scalar);
+                dbType = scalar switch
                 {
-                    decimal d => new SqlDecimal(d), SqlDecimal sql => sql, _ => SqlDecimal.Null
+                    sbyte => DbType.SByte, ushort => DbType.UInt16,
+                    uint => DbType.UInt32, ulong => DbType.UInt64, _ => Types[type]
                 };
-                precision = number.IsNull ? (byte)0 : number.Precision;
-                scale = number.IsNull ? (byte)0 : number.Scale;
             }
             data = value;
         }
@@ -175,7 +193,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
             ? number : RecordValues.Unwrap(data) ?? throw new ArgumentNullException(ParameterName);
         if (explicitType && type == SqlDbType.NVarChar && size == 0 && value is string { Length: > 4000 } text)
             throw new InvalidOperationException($"{name} : String truncation: max=4000, len={text.Length}");
-        if (size == 0) return value;
+        if (size == 0 || value is Enum) return UnderlyingValue(value);
         return value switch
         {
             string s when s.Length > size => s[..size],
