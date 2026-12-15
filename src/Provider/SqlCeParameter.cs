@@ -26,6 +26,7 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     int size;
     byte precision, scale;
     string name = "", sourceColumn = "";
+    DataRowVersion sourceVersion = DataRowVersion.Current;
     internal SqlCeParameterCollection? Owner { get; set; }
 
     public SqlCeParameter() { }
@@ -116,12 +117,18 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         get => name;
         set
         {
+            if (value is { Length: > 128 })
+                throw new ArgumentOutOfRangeException(nameof(ParameterName));
             Owner?.CheckName(value ?? "", this);
             name = value ?? "";
         }
     }
     [AllowNull] public override string SourceColumn { get => sourceColumn; set => sourceColumn = value ?? ""; }
-    public override DataRowVersion SourceVersion { get; set; } = DataRowVersion.Current;
+    public override DataRowVersion SourceVersion
+    {
+        get => sourceVersion;
+        set => sourceVersion = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(SourceVersion));
+    }
     // CE ignores assignments, including those from DbCommandBuilder.
     public override bool SourceColumnNullMapping { get => false; set { } }
     public int Offset { get => 0; set { } }
@@ -225,7 +232,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
 
     void Attach(SqlCeParameter parameter, SqlCeParameter? replacing)
     {
-        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(parameter, "value");
         if (parameter.Owner != null) throw new ArgumentException("The parameter already belongs to a collection.");
         if (parameter.ParameterName.Length == 0)
         {
@@ -234,6 +241,10 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
             parameter.ParameterName = "Parameter" + id;
         }
         CheckName(parameter.ParameterName, replacing);
+        // Adding also checks the unprefixed form. Renaming and looking up an
+        // existing parameter only remove one leading '@'.
+        if (parameter.ParameterName.StartsWith("@@", StringComparison.Ordinal))
+            CheckName(parameter.ParameterName[1..], replacing);
         parameter.Owner = this;
     }
 
@@ -251,28 +262,41 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     public SqlCeParameter Add(string parameterName, SqlDbType type, int size, string sourceColumn)
         => Add(new SqlCeParameter(parameterName, type, size, sourceColumn));
     public override int Add(object value) { Add((SqlCeParameter)value); return Count - 1; }
-    public override void AddRange(Array values) { foreach (var v in values) Add(v!); }
+    public override void AddRange(Array values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        // CE checks the entire array for invalid element types and nulls
+        // before attaching anything. Ownership and name checks happen in order.
+        foreach (object? value in values) ArgumentNullException.ThrowIfNull((SqlCeParameter?)value, nameof(value));
+        foreach (SqlCeParameter parameter in values) Add(parameter);
+    }
     public override void Clear()
     {
         foreach (var item in items) item.Owner = null;
         items.Clear();
     }
-    public override bool Contains(object value) => IndexOf(value) >= 0;
+    public override bool Contains(object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return IndexOf(value) >= 0;
+    }
     public override bool Contains(string value) => IndexOf(value) >= 0;
     public override void CopyTo(Array array, int index) => ((ICollection)items).CopyTo(array, index);
     public override IEnumerator GetEnumerator() => items.GetEnumerator();
-    public override int IndexOf(object value) => value is SqlCeParameter p ? items.IndexOf(p) : -1;
+    public override int IndexOf(object value) => value == null ? -1 : items.IndexOf((SqlCeParameter)value);
+    static ReadOnlySpan<char> NamePart(string name) => name.StartsWith('@') ? name.AsSpan(1) : name.AsSpan();
     public override int IndexOf(string parameterName)
     {
         if (parameterName == null) return -1;
-        var name = parameterName.AsSpan().TrimStart('@');
+        var name = NamePart(parameterName);
         for (int i = 0; i < items.Count; i++)
-            if (items[i].ParameterName.AsSpan().TrimStart('@').Equals(name, StringComparison.OrdinalIgnoreCase))
+            if (NamePart(items[i].ParameterName).Equals(name, StringComparison.OrdinalIgnoreCase))
                 return i;
         return -1;
     }
     public override void Insert(int index, object value)
     {
+        if (index == -1) index = Count;
         if ((uint)index > (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));
         var parameter = (SqlCeParameter)value;
         Attach(parameter, null);
@@ -280,6 +304,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     }
     public override void Remove(object value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         int index = IndexOf(value);
         if (index < 0) throw new ArgumentException("Parameter not in collection.");
         RemoveAt(index);

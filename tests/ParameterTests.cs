@@ -16,8 +16,45 @@ static class ParameterTests
         throw new Exception("Expected " + typeof(T).Name);
     }
 
+    // Shared with the .NET Framework CE 4 client.
+    public static void CheckCollection()
+    {
+        using (var command = new SqlCeCommand())
+        {
+            var parameters = command.Parameters;
+            var first = parameters.AddWithValue("@a", 1);
+            Reject<ArgumentException>(() => parameters.AddWithValue("@@A", 2));
+            var second = new SqlCeParameter("second", 2);
+            parameters.Insert(-1, second);
+            second.ParameterName = "@@A";
+            Check(parameters.IndexOf("A") == 0 && parameters.IndexOf("@a") == 0 &&
+                parameters.IndexOf("@@a") == 1 && parameters.IndexOf("@@@a") == -1, "Parameter prefix and append.");
+            Reject<ArgumentOutOfRangeException>(() => parameters.Insert(-2, new SqlCeParameter()));
+            Reject<InvalidCastException>(() => parameters.Contains((object)"a"));
+            Reject<InvalidCastException>(() => parameters.IndexOf((object)"a"));
+            Reject<InvalidCastException>(() => parameters.Remove((object)"a"));
+            Reject<ArgumentNullException>(() => parameters.AddRange(null!));
+            Reject<ArgumentNullException>(() => parameters.Contains((object)null!));
+            Reject<ArgumentNullException>(() => parameters.Remove(null!));
+            Check(parameters.IndexOf((object)null!) == -1, "Null parameter index.");
+
+            var next = new SqlCeParameter("b", 3);
+            Reject<InvalidCastException>(() => parameters.AddRange(new object[] { next, "invalid" }));
+            Reject<ArgumentNullException>(() => parameters.AddRange(new object[] { next, null! }));
+            Check(parameters.Count == 2, "Invalid array attached a parameter.");
+            Reject<ArgumentException>(() => parameters.AddRange(new[] { next, first }));
+            Check(parameters.Count == 3 && parameters[2] == next, "Duplicate ownership lost the valid prefix.");
+            first.ParameterName = new string('a', 128);
+            Reject<ArgumentOutOfRangeException>(() => first.ParameterName += "a");
+            Reject<ArgumentOutOfRangeException>(() => first.SourceVersion = (DataRowVersion)0);
+            Check(first.ParameterName.Length == 128 && first.SourceVersion == DataRowVersion.Current,
+                "Parameter metadata changed after failed assignment.");
+        }
+    }
+
     internal static void Run()
     {
+        CheckCollection();
         var p = new SqlCeParameter();
         Check(p.SqlDbType == SqlDbType.NVarChar && p.Size == 0 && p.Value == null, "Default parameter.");
         p.Value = 123.450m;
