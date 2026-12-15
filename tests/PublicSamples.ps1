@@ -1,13 +1,15 @@
 # Run under PowerShell 7. The optional Microsoft scan uses Windows PowerShell x86.
-param([string]$Provider, [string]$NativeCopy)
+param([string]$Provider, [string]$NativeCopy, [string]$Changed, [switch]$RoundTrip)
 $ErrorActionPreference = 'Stop'
 if ($NativeCopy) {
     [Reflection.Assembly]::LoadFrom($Provider) | Out-Null
     Add-Type -Path "$PSScriptRoot/PublicSample.cs" -ReferencedAssemblies @($Provider, 'System.Data.dll', 'System.Xml.dll')
-    [PublicSample]::Scan($NativeCopy)
+    if ($Changed) { [PublicSample]::Restore($NativeCopy, $Changed) }
+    else { [PublicSample]::Scan($NativeCopy) }
     return
 }
 
+if ($RoundTrip -and !$Provider) { throw 'RoundTrip requires the Microsoft CE 4 provider.' }
 $toolbox = 'https://raw.githubusercontent.com/ErikEJ/SqlCeToolbox/b7317c7e7a00d04c11286db2e6c5a199e3fd9aa7/src/API/SqlCeScripting40/Tests'
 $linq = 'https://raw.githubusercontent.com/linq2db/linq2db/7277b667f76e8a9767fb043337cbc509b0aa6493/Data'
 $chinook = 'https://downloads.slashdb.com/chinook'
@@ -51,6 +53,18 @@ foreach ($sample in $samples) {
             $host86 = "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe"
             $reference = & $host86 -NoProfile -File $PSCommandPath -Provider (Resolve-Path $Provider).Path -NativeCopy $file
             if ($LASTEXITCODE -or $reference -cne $sample.Reference) { throw "Unexpected native scan of $name ($reference)" }
+        }
+        if ($RoundTrip) {
+            $copy = "$file.write.sdf"
+            try {
+                $changed = dotnet "$PSScriptRoot/bin/Release/net8.0/InteropTests.dll" --sample-write $file $copy
+                if ($LASTEXITCODE -or $changed -eq $actual) { throw "Managed write failed for $name" }
+                $restored = & $host86 -NoProfile -File $PSCommandPath -Provider (Resolve-Path $Provider).Path -NativeCopy $copy -Changed $changed
+                if ($LASTEXITCODE -or $restored -cne $actual) { throw "Native restore failed for $name" }
+                $final = dotnet "$PSScriptRoot/bin/Release/net8.0/InteropTests.dll" --sample $copy
+                if ($LASTEXITCODE -or $final -cne $actual) { throw "Managed reopen failed for $name" }
+            }
+            finally { if (Test-Path -LiteralPath $copy) { Remove-Item -LiteralPath $copy } }
         }
         Write-Host "$name $actual"
     }

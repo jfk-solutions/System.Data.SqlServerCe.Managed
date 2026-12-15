@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--sample-write", var originalSample, var sampleCopy])
+{
+    Console.WriteLine(PublicSample.WriteCopy(originalSample, sampleCopy));
+    return;
+}
+
 if (args is ["--sample", var sample])
 {
     Console.WriteLine(PublicSample.Scan(sample));
@@ -95,6 +101,7 @@ ApiMetadata.Compare(Path.Combine(AppContext.BaseDirectory, "SqlCe4.metadata"));
 if (args is ["--contract"]) return;
 
 ChecksumTests.Run();
+CatalogWeightTests.Run();
 if (args is ["--checksum"]) return;
 if (args is not ["--after-native", _]) ExtentCacheTests.Run();
 if (args is ["--cache"]) return;

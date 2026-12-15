@@ -299,6 +299,8 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 ./tests/PublicSamples.ps1
 # Optional live comparison on Windows with the x86 CE 4 runtime
 ./tests/PublicSamples.ps1 -Provider $provider
+# Exercise managed changes followed by native writes and managed reopen
+./tests/PublicSamples.ps1 -Provider $provider -RoundTrip
 ```
 
 | Upstream | Files | User tables | Rows |
@@ -311,7 +313,9 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 
 The managed scan matched Microsoft CE 4.0.8876.1 on all ten files. Seven files use CE 4. Both engines independently upgraded disposable copies of the three older files, including the empty store. Enhanced verification passed. Microsoft can initialize indexes on its own copy before the read-only scan. The managed test confirms the download stays byte-for-byte unchanged.
 
-The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. Chinook PlaylistTrack uses an explicit two-column order because unordered scans returned the same rows in different sequences. The other digests reflect the observed scan order for these particular files. These checks cover reads and selected upgrades. They do not establish write compatibility for every source schema.
+The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. Chinook PlaylistTrack uses an explicit two-column order because unordered scans returned the same rows in different sequences. The other digests reflect the observed scan order for these particular files. The optional `-RoundTrip` test starts from a new copy of each download. The managed provider creates a helper table, updates a text column in eight databases or a composite key in one and commits immediately. The empty store exercises only the helper table. Microsoft verifies and reads the changed data, restores the original values and drops the helper table. Both providers then scan all user tables again. The ten final digests match the initial values. This covers selected writes and DDL. It does not imply identical physical page layouts.
+
+The earlier LINQ to DB file uses US English with header value `0x60101` at offset 172. Its catalog stores the primary weights `0D19` and `0D1A` for digits 1 and 2 in column names. A CE 4 schema change regenerated those weights as `0D1A` and `0D1C`. The managed writer recognizes the older variant only when the complete column key matches. The [offline regression](../tests/CatalogWeightTests.cs) also checks rejection of an unknown weight and a mismatched header.
 
 ## Randomized transaction comparison
 

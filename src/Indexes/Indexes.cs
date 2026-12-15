@@ -621,11 +621,32 @@ internal sealed partial class Sdf
     void ValidateCatalogIndex(byte[] index, List<(int Pointer, byte[] Key)> expected)
     {
         var byPointer = expected.ToDictionary(e => e.Pointer, e => e.Key);
+        bool legacyDigits = Int(pages[0], 172) == 0x60101 && pages.Locale == 1033;
         foreach (var leaf in IndexLeaves(index))
         foreach (var entry in IndexEntries(leaf))
-            if (!byPointer.Remove(entry.Pointer, out var key) || !key.AsSpan().SequenceEqual(entry.Key))
+            if (!byPointer.Remove(entry.Pointer, out var key) ||
+                !key.AsSpan().SequenceEqual(entry.Key) && !(legacyDigits && LegacyColumnKey(entry.Pointer, entry.Key)))
                 throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
         if (byPointer.Count != 0) throw new InvalidDataException("Missing catalog index entries.");
+    }
+
+    // Older English CE 4 catalogs use 0D19 and 0D1A for the digits 1 and 2.
+    // Accept only a complete match, including owner, kind and both terminators.
+    // SaveCatalog regenerates the index with current weights on the next DDL.
+    bool LegacyColumnKey(int pointer, byte[] stored)
+    {
+        var row = catalog[catalogPointers.IndexOf(pointer)];
+        if (Short(row, 15) != 4) return false;
+        string column = Name(row, 1).TrimEnd(' ');
+        if (column.Any(c => c is < ' ' or > '~')) return false;
+        var name = CatalogSortKey(column);
+        for (int i = 0; i < column.Length; i++)
+        {
+            if (column[i] == '1') name[3 + i * 2] = 0x19;
+            if (column[i] == '2') name[3 + i * 2] = 0x1a;
+        }
+        byte[] key = [0x45, 0, 4, .. CatalogSortKey(Name(row, 0)), .. name];
+        return StoredKey(key).AsSpan().SequenceEqual(stored);
     }
 
     void WriteEntries(byte[] index, List<(int Pointer, byte[] Key)> entries, TableIndex? definition)

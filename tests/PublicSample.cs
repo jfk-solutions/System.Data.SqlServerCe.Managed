@@ -7,14 +7,18 @@ using System.Security.Cryptography;
 
 public static class PublicSample
 {
-    public static string Scan(string path)
+    static bool IsLegacy(string path)
     {
-        bool legacy;
         using (var input = new BinaryReader(File.OpenRead(path)))
         {
             input.BaseStream.Position = 16;
-            legacy = input.ReadInt32() == 3505053;
+            return input.ReadInt32() == 3505053;
         }
+    }
+
+    public static string Scan(string path)
+    {
+        bool legacy = IsLegacy(path);
 #if NET
         if (!legacy) return ReadTables(path, false);
 #endif
@@ -22,6 +26,99 @@ public static class PublicSample
         File.Copy(path, copy);
         try { return ReadTables(copy, legacy); }
         finally { File.Delete(copy); }
+    }
+
+#if NET
+    public static string WriteCopy(string source, string destination)
+    {
+        File.Copy(source, destination);
+        var cs = new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(destination) }.ConnectionString;
+        using (var engine = new SqlCeEngine(cs))
+            if (IsLegacy(destination)) engine.Upgrade();
+        Change(cs, false);
+        return Scan(destination);
+    }
+#else
+    public static string Restore(string path, string expected)
+    {
+        if (Scan(path) != expected) throw new InvalidDataException("CE 4 read different values after managed commit.");
+        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true);
+        return Scan(path);
+    }
+#endif
+
+    // Both clients use the same commands. Keep the original value alongside
+    // the changed data so the second provider can restore the source rows.
+    static void Change(string cs, bool restore)
+    {
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            using (var q = db.CreateCommand())
+            {
+                q.Transaction = tx;
+                var tables = new List<string>();
+                q.CommandText = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='TABLE'";
+                using (var r = q.ExecuteReader()) while (r.Read()) tables.Add(r.GetString(0));
+                if (!restore)
+                {
+                    q.CommandText = "CREATE TABLE RoundTripCheck (Id int PRIMARY KEY, Original nvarchar(255))";
+                    q.ExecuteNonQuery();
+                }
+                string table = "", id = "", column = "";
+                if (tables.Contains("Person")) { table = "Person"; id = "PersonID"; column = "FirstName"; }
+                else if (tables.Contains("Artist")) { table = "Artist"; id = "ArtistId"; column = "Name"; }
+                else if (tables.Contains("Products")) { table = "Products"; id = "ProductID"; column = "ProductName"; }
+                else if (tables.Contains("Owner"))
+                {
+                    q.CommandText = "UPDATE Owner SET OwnerId1=OwnerId1" + (restore ? "-1" : "+1");
+                    if (q.ExecuteNonQuery() != 1) throw new Exception("Expected one composite key change.");
+                }
+                else if (tables.Count != (restore ? 1 : 0)) throw new Exception("Unrecognized sample.");
+
+                if (table != "")
+                {
+                    q.CommandText = "SELECT MIN(" + id + ") FROM [" + table + "]";
+                    int key = Convert.ToInt32(q.ExecuteScalar());
+                    q.Parameters.AddWithValue("@key", key);
+                    string match = " FROM [" + table + "] WHERE " + id + "=@key";
+                    q.CommandText = "SELECT [" + column + "]" + match;
+                    string previous = Convert.ToString(q.ExecuteScalar()) ?? "";
+                    const string marker = "CE interop";
+                    if (restore)
+                    {
+                        if (previous != marker) throw new Exception("Missing managed update.");
+                        q.CommandText = "SELECT Original FROM RoundTripCheck WHERE Id=@key";
+                        var old = q.ExecuteScalar();
+                        if (!(old is string)) throw new Exception("Missing original value.");
+                        previous = (string)old;
+                    }
+                    else
+                    {
+                        q.CommandText = "INSERT INTO RoundTripCheck VALUES (@key,@value)";
+                        q.Parameters.AddWithValue("@value", previous);
+                        q.ExecuteNonQuery();
+                        q.Parameters.RemoveAt("@value");
+                    }
+                    q.CommandText = "UPDATE [" + table + "] SET [" + column + "]=@value WHERE " + id + "=@key";
+                    q.Parameters.AddWithValue("@value", restore ? previous : marker);
+                    if (q.ExecuteNonQuery() != 1) throw new Exception("Expected a single text update.");
+                    q.Parameters.Clear();
+                }
+                else if (!restore)
+                {
+                    q.CommandText = "INSERT INTO RoundTripCheck VALUES (1,'CE interop')";
+                    q.ExecuteNonQuery();
+                }
+                if (restore)
+                {
+                    q.CommandText = "DROP TABLE RoundTripCheck";
+                    q.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+        }
     }
 
     static string ReadTables(string path, bool legacy)
