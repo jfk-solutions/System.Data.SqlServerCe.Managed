@@ -116,11 +116,11 @@ internal sealed partial class Sdf
             buffers.Add(id, new(owner == -6 ? new IndexLeaf(image) : view ??= new View(image, cipher),
                 physical | ((heads + 1) << 20), owner));
 
-        // New long-value pages are immutable once their descriptor is built.
-        // Keep only their addresses, including during an uncommitted batch.
-        internal void StoreLargeValue(int id, PageImage image, PageCipher? cipher, int physical, int kind)
+        // Once an allocated page has been encoded in the private image,
+        // its construction buffer can be reused. Future writes detach it.
+        internal void StoreView(int id, PageImage image, PageCipher? cipher, int owner)
         {
-            buffers[id] = new(view ??= new View(image, cipher), physical, -kind);
+            buffers[id] = new(view ??= new View(image, cipher), Physical(id), owner);
             borrowed?.Remove(id);
         }
 

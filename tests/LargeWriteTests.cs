@@ -8,11 +8,72 @@ internal static class LargeWriteTests
         FailedSpill();
         foreach (bool encrypted in new[] { false, true })
         {
+            HeapSpill(encrypted);
             string path = (output ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())) +
                 (encrypted ? ".batch-secure.sdf" : ".batch.sdf");
             try { Write(path, encrypted); }
             finally { if (output == null) File.Delete(path); }
         }
+    }
+
+    static void HeapSpill(bool encrypted)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = $"Data Source={path};Max Buffer Size=256" + (encrypted ? ";Password=BatchTest123" : "");
+        try
+        {
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var q = db.CreateCommand();
+            q.CommandText = "CREATE TABLE Spans (Id int PRIMARY KEY, Payload varbinary(6000))";
+            q.ExecuteNonQuery();
+            const int count = 384;
+            byte[] data = new byte[5300];
+            new Random(87).NextBytes(data);
+            void CheckRows()
+            {
+                q.CommandText = "SELECT Id, Payload FROM Spans ORDER BY Id";
+                using var reader = q.ExecuteReader();
+                for (int i = 0; i < count; i++)
+                {
+                    BitConverter.TryWriteBytes(data, i);
+                    if (!reader.Read() || reader.GetInt32(0) != i || !data.AsSpan().SequenceEqual((byte[])reader.GetValue(1)))
+                        throw new Exception($"Incorrect spilled record {i}.");
+                }
+                if (reader.Read()) throw new Exception("Unexpected spilled record.");
+            }
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.CommandText = "INSERT INTO Spans VALUES (@i, @p)";
+                var id = q.Parameters.AddWithValue("@i", 0);
+                var value = q.Parameters.AddWithValue("@p", data);
+                for (int i = 0; i < count; i++)
+                {
+                    id.Value = i;
+                    BitConverter.TryWriteBytes(data, i);
+                    value.Value = data;
+                    q.ExecuteNonQuery();
+                }
+                q.Parameters.Clear();
+                q.CommandText = "SAVEPOINT filled";
+                q.ExecuteNonQuery();
+                CheckRows();
+                q.CommandText = "DELETE FROM Spans WHERE Id=17";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("Missing spilled row.");
+                q.CommandText = "ROLLBACK TO filled";
+                q.ExecuteNonQuery();
+                tx.Commit(CommitMode.Immediate);
+            }
+            q.Transaction = null;
+            db.Close();
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid spilled heap.");
+            db.Open();
+            CheckRows();
+        }
+        finally { File.Delete(path); }
     }
 
     static void FailedSpill()

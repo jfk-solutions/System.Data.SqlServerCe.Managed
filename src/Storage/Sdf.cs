@@ -616,13 +616,13 @@ internal sealed partial class Sdf
         return maps;
     }
 
-    void SaveDirectory(byte[] root, List<byte[]> leaves, Dictionary<int, byte[]>? maps)
+    void SaveDirectory(byte[] root, List<int> leaves, Dictionary<int, byte[]>? maps)
     {
         WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
         if (leaves.Count <= 32 && maps == null) return;
         Array.Clear(root, 24, 88);
         WriteInt32LittleEndian(root.AsSpan(20), 1);
-        SaveBitmaps(root, 3, maps ?? [], leaves.Select(p => Int(p, 4) & Mask));
+        SaveBitmaps(root, 3, maps ?? [], leaves);
     }
 
     internal void Save(Heap heap, bool deleting = false, HashSet<string>? path = null, bool updating = false,
@@ -633,18 +633,20 @@ internal sealed partial class Sdf
         if (deleting && path == null && heap.Name != null)
             CheckReferences(heap.Name, false, new(StringComparer.OrdinalIgnoreCase));
         int owner = Int(root, 4) & Mask;
-        var leaves = Leaves(owner).ToList();
+        var leaves = pages.LeafIds(owner).ToList();
         var bitmap = DirectoryBitmap(root, leaves);
+        int existing = leaves.Count;
+        byte[]? scratch = null;
 
         byte[] GetPage(int index)
         {
-            if (index == leaves.Count)
-            {
-                var page = AllocatePage(4, owner);
-                leaves.Add(page);
-                if (bitmap == null && index < 32) SetAddress(root, 3 + index, Int(page, 4) & Mask);
-            }
-            return leaves[index];
+            if (index < leaves.Count) return pages[leaves[index]];
+            var page = AllocatePage(4, owner, scratch);
+            scratch = null;
+            int id = Int(page, 4) & Mask;
+            leaves.Add(id);
+            if (bitmap == null && index < 32) SetAddress(root, 3 + index, id);
+            return page;
         }
 
         // Every continuation starts at slot zero of the next page. Keep ordinary
@@ -663,6 +665,13 @@ internal sealed partial class Sdf
         {
             WriteInt32LittleEndian(page.AsSpan(20), used << 12 | slots);
             Store(page);
+            // Allocation has already forked the image. Only recycle new
+            // pages after Store, including when a continuation is pending.
+            if (index >= existing)
+            {
+                pages.StoreView(leaves[index], Image, cipher, owner);
+                scratch = page;
+            }
             index++;
         }
 
@@ -709,7 +718,7 @@ internal sealed partial class Sdf
         heap.LongValues?.Save(heap);
         WriteInt32LittleEndian(root.AsSpan(112), leaves.Count == 0 ? 0 : 1);
         Array.Clear(root, 120, 88);
-        if (leaves.Count > 0) SetAddress(root, 39, Int(leaves[^1], 4) & Mask);
+        if (leaves.Count > 0) SetAddress(root, 39, leaves[^1]);
         ChangeRowCount(heap, heap.RowCount);
         RebuildIndexes(heap, pointers);
         Store(root);
