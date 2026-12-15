@@ -114,7 +114,11 @@ internal sealed partial class Sdf
             return buffer.IsView ? -buffer.Owner : Int(buffer.Memory.Span, 4) >> 20;
         }
 
-        internal ReadOnlyMemory<byte> ReadPage(int id) => buffers[id].Memory;
+        internal ReadOnlyMemory<byte> ReadPage(int id, ExtentCache.Sequential scan)
+        {
+            var buffer = buffers[id];
+            return buffer.Source is View view ? view.Scan(buffer.Physical, scan) : buffer.Memory;
+        }
 
         internal ReadOnlySpan<byte> Read(int id, bool point = false)
         {

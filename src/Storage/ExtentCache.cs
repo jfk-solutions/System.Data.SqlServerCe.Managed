@@ -193,23 +193,29 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
     internal ReadOnlyMemory<byte> PointPage(Record record, int start, int count)
     {
         if (record.Hash.Length != 0) return Get(record).AsMemory(start, count);
+        byte[]? page = null;
+        return MappedPage(record, start, count, ref page);
+    }
+
+    ReadOnlyMemory<byte> MappedPage(Record record, int start, int count, ref byte[]? page)
+    {
         lock (recent)
         {
             if (resident.TryGetValue(record, out var node)) return node.Value.Data.AsMemory(start, count);
             var view = chunks[(int)(record.Offset / Chunk)];
             view.Position = record.Offset % Chunk + start;
-            var bytes = GC.AllocateUninitializedArray<byte>(count);
-            view.ReadExactly(bytes.AsSpan());
-            return bytes;
+            if (page == null || page.Length != count) page = GC.AllocateUninitializedArray<byte>(count);
+            view.ReadExactly(page.AsSpan());
+            return page;
         }
     }
 
     // A forward reader consumes each leaf before moving to the next.
     // Reuse one private extent without evicting hot random-access pages.
-    internal sealed class Sequential
+    internal sealed class Sequential(bool sparse = false)
     {
         Record? current;
-        byte[]? scratch, decoded;
+        byte[]? scratch, decoded, mappedPage;
 
         internal ReadOnlyMemory<byte> Decode(ReadOnlyMemory<byte> page, PageCipher cipher)
         {
@@ -221,6 +227,10 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
 
         internal ReadOnlyMemory<byte> Page(ExtentCache cache, Record record, int start, int count)
         {
+            // Index ranges can skip most pages in each extent. Only mapped
+            // data permits a partial read. Spill records need a full hash check.
+            if (sparse && record.Hash.Length == 0)
+                return cache.MappedPage(record, start, count, ref mappedPage);
             if (!ReferenceEquals(current, record))
             {
                 current = null;

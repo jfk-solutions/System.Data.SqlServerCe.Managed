@@ -193,11 +193,12 @@ internal sealed partial class Sdf
                 if (!selected.TryGetValue(page, out var slots)) selected.Add(page, slots = []);
                 slots.Add(pointer & 4095);
             }
+            var scan = new ExtentCache.Sequential(sparse: true);
             foreach (int page in db.pages.Keys)
             {
                 if (!selected.Remove(page, out var slots)) continue;
                 // Keep one decoded page alive while consuming all matching slots.
-                var memory = db.pages.ReadPage(page);
+                var memory = db.pages.ReadPage(page, scan);
                 slots.Sort();
                 int previous = -1;
                 foreach (int slot in slots)

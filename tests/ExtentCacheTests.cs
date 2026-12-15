@@ -67,6 +67,16 @@ internal static class ExtentCacheTests
                     try { denied.Open(); throw new Exception("Peer reused another session's password."); }
                     catch (SqlCeException e) when (e.NativeError == 25028) { }
                 }
+                // Cross several extent boundaries through one range cursor.
+                // All returned payloads must be independent of its scratch pages.
+                using (var range = new SqlCeCommand("SELECT Id, Payload FROM Entries WHERE Id BETWEEN 13 AND 110", db))
+                using (var selected = range.ExecuteReader())
+                {
+                    for (int i = 13; i <= 110; i++)
+                        Check(selected.Read() && selected.GetInt32(0) == i &&
+                            BitConverter.ToInt32((byte[])selected[1]) == i, "Range reused a temporary page.");
+                    Check(!selected.Read(), "Extra range row.");
+                }
                 using var peer = new SqlCeConnection(cs);
                 peer.Open();
                 using var scan = new SqlCeCommand("SELECT Id, Payload FROM Entries", db);
