@@ -90,6 +90,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare table-level defaults, constraint removal and rollback with CE 4 in both directions after compaction.
 - [x] Compare primary-key changes under primary and GUID tracking, type changes, defaults, rollback and subsequent delete keys with CE 4.
 - [x] Check autocommit stamps and tombstones before and after reopening a session that first enabled tracking.
+- [x] Persist case sensitivity across create, reopen and compact and check text indexes in both providers.
 - [ ] Implement remaining creation options, DDL, generated values and change tracking.
 - [x] Batch 5,000 encrypted result-set inserts, check foreign keys and duplicates before commit, read pending changes and verify the resulting file natively.
 - [x] Opt in to cursor insert batching without an explicit transaction, compare disk visibility with the default and verify all flush boundaries.

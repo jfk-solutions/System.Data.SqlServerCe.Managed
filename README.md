@@ -484,6 +484,12 @@ SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
 
 `DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
 
+## Case-sensitive databases
+
+Add `Case Sensitive=True` when creating an SDF to allow values such as `abc` and `ABC` in the same unique text index. Table and column names remain case-insensitive. Reopening the file uses its stored setting. Check `GetDatabaseInfo()` to see the active value.
+
+`Compact(null)` preserves the setting. To change it, specify `Case Sensitive` in the destination connection string. A conversion to case-insensitive comparison fails with error 25016 if it would create duplicate keys. See [text index coverage](docs/storage.md#text-index-keys) for locale limits.
+
 ## Maintain a CE 4 database
 
 Close all connections first and keep a backup. `Shrink()` packs mapped pages in place, preserving logical IDs and encryption. `Verify(VerifyOption.Enhanced)` also decodes all table rows. It checks supported user indexes for missing or duplicate row pointers, key order, uniqueness and agreement with row values. For text outside the supported sort weights, verification checks the index structure and pointers without reconstructing the affected keys. This is not a full catalog or foreign key consistency check.
@@ -526,7 +532,7 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 ## Public database checks
 
-The [optional sample comparison](docs/storage.md#public-sample-databases) checks ten public SDF files, including Northwind, Chinook and three legacy upgrades. It compares all 34,865 rows across 94 user tables with Microsoft CE 4 reference digests. Counts include different revisions and schema variants. On Windows, add `-Provider $provider -RoundTrip` to test managed schema changes, native writes and managed reopen on disposable copies. Windows CI separately [replays randomized writes](docs/storage.md#randomized-transaction-comparison) with both providers.
+The [optional sample comparison](docs/storage.md#public-sample-databases) checks twelve public SDF files, including Northwind, Chinook and five legacy upgrades. It compares all 38,990 rows across 104 user tables with Microsoft CE 4 reference digests. Counts include different revisions and schema variants. On Windows, add `-Provider $provider -RoundTrip` to test managed schema changes, native writes and managed reopen on disposable copies. Windows CI separately [replays randomized writes](docs/storage.md#randomized-transaction-comparison) with both providers.
 
 ## LINQ to DB compatibility
 

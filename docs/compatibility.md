@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The [case-sensitive database tests](../tests/CaseSensitiveTests.cs) use both providers to create and reopen CE 4 files. They cover enhanced verification, unique indexes, equality, IN, LIKE, CHARINDEX, grouping, ordering, direct seeks, prefix ranges, case-only updates and duplicate detection during compact. The managed tests also exercise a password-protected file.
+
 The [mixed numeric suite](../tests/NumericComparison.cs) runs 372 expressions on CE 4 and the managed provider. It compares values, result types, schema precision and scale for successful queries and native error numbers for rejected expressions. Inputs include numeric(38,30), numeric(38,4), integer types, bit, money, real, float and Unicode text. The suite also compares binary casts, datetime ticks and floating-point bit patterns. A numeric cast to varbinary(19) can lose the most significant magnitude byte. This conversion is distinct from SDF row storage.
 
 For mixed bigint expressions the scale reported in the schema can differ from the returned scale. Adding a bigint value of 2 to numeric(38,30) reports scale 18 and returns 30 fractional digits in the tested case. Multiplication rounds at the result scale. Division truncates and can raise 25901 when the scaled numerator overflows.
