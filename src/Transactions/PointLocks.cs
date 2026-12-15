@@ -47,8 +47,9 @@ internal sealed partial class Sdf
     internal bool HasPrimaryIndex(string table) =>
         catalog.Any(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), table));
 
-    internal long? LockKey(string name, PointLock? point, out bool found, bool checkExistence = true)
+    internal long? LockKey(string name, PointLock? point, out bool found, out Heap? target, bool checkExistence = true)
     {
+        target = null;
         found = true;
         if (point == null || !HasTable(name)) return null;
         var heap = Table(name, false, indexOnly: true);
@@ -60,6 +61,7 @@ internal sealed partial class Sdf
             if (Short(descriptor, 15) != 2 || !Same(Name(descriptor, 0), name)) continue;
             var index = ReadIndex(descriptor, columns);
             if (!index.Primary || index.Parts.Length != 1 || index.Parts[0].Ordinal != i) continue;
+            target = heap;
             long value = point.Value.Key;
             if (!checkExistence || heap.IndexOwner == null) return value;
             // A missed seek can conflict with a pending delete, but it does

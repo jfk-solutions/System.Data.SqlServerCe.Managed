@@ -324,7 +324,7 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         CheckTransaction(tx);
         FlushDeferred();
-        if (pending == null) RefreshCommitted();
+        RefreshUpdates();
         var current = pending ?? database!;
         if (!write) return current;
         EnsureWritable();
@@ -356,11 +356,16 @@ public sealed partial class SqlCeConnection : DbConnection
         throw SqlCeException.Capacity(required > limit + 4 ? 0 : (int)required);
     }
 
-    internal void Apply(Sdf next)
+    internal void Apply(Sdf next, PointEdit? edit = null)
     {
         CheckSize(next.Length);
-        if (transaction == null) Publish(next.CommitImage(settings), consume: true);
-        else pending = next;
+        if (PointWriter && edit == null) throw new DBConcurrencyException("Missing row change.");
+        if (transaction == null) Publish(next.CommitImage(settings), consume: true, edit: edit);
+        else
+        {
+            if (edit != null) edits.Add(edit);
+            pending = next;
+        }
     }
 
     internal void Finish(SqlCeTransaction tx, bool commit, CommitMode mode)
@@ -391,6 +396,7 @@ public sealed partial class SqlCeConnection : DbConnection
     void ResetTransaction()
     {
         savepoints.Clear();
+        edits.Clear();
         reserved.Clear();
         reseeded.Clear();
         transactionIdentity = null;
@@ -449,7 +455,7 @@ public sealed partial class SqlCeConnection : DbConnection
         }
     }
 
-    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false)
+    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false, PointEdit? edit = null)
     {
         CheckSize(next.Length);
         var session = file!;
@@ -458,7 +464,23 @@ public sealed partial class SqlCeConnection : DbConnection
         Exception? retry;
         try
         {
-            lock (session.Shared) retry = PublishLocked(session.Shared, next, mode, moved);
+            lock (session.Shared)
+            {
+                if (session.PointWriter && session.Shared.Version != database!.Version)
+                {
+                    RefreshUpdates();
+                    if (edit != null)
+                    {
+                        next = WritableCopy(database!);
+                        next.Replay(edit);
+                    }
+                    else next = pending!;
+                    CheckSize(next.Length);
+                    next = next.PublishSnapshot(database!, mode, settings, consume,
+                        session.Shared.ShrinkThreshold, session.Shared.DatabaseLimit, out moved);
+                }
+                retry = PublishLocked(session.Shared, next, mode, moved);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

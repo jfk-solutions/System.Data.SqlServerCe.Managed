@@ -6,7 +6,7 @@ public sealed partial class SqlCeConnection
     // the first write, when a read-committed peer may still publish changes.
     sealed record Savepoint(string Name, Sdf? Image, decimal? Last,
         (string Name, long Id)? Target, Dictionary<long, IdentityCounter> Counters,
-        HashSet<long> Reseeded, Guid Context);
+        HashSet<long> Reseeded, Guid Context, int EditCount);
 
     readonly List<Savepoint> savepoints = [];
 
@@ -20,7 +20,7 @@ public sealed partial class SqlCeConnection
             pending?.FlushInserts();
             var copy = pending == null ? null : WritableCopy(pending);
             savepoints.Add(new(name, copy, transactionIdentity, transactionTarget, new(reserved),
-                new(reseeded), tx.TrackingContext));
+                new(reseeded), tx.TrackingContext, edits.Count));
             return;
         }
 
@@ -32,6 +32,7 @@ public sealed partial class SqlCeConnection
             // Retain writer ownership and all acquired locks. The baseline
             // was refreshed when this session obtained the writer lock.
             pending = point.Image == null ? null : WritableCopy(point.Image);
+            edits.RemoveRange(point.EditCount, edits.Count - point.EditCount);
             transactionIdentity = point.Last;
             transactionTarget = point.Target;
             reserved.Clear();

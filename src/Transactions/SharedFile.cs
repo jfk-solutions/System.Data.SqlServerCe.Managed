@@ -45,7 +45,7 @@ public sealed partial class SqlCeConnection
         internal readonly int Number;
         readonly string path;
         readonly bool writable;
-        internal bool Writing;
+        internal bool Writing, PointWriter;
         // An explicit transaction publishes on a separate session. Leave its
         // immutable snapshot for this connection's next normal refresh.
         internal Sdf? LocalCommit;
@@ -69,7 +69,7 @@ public sealed partial class SqlCeConnection
         {
             if (!Writing && !endTransaction) return;
             Shared.Locks.Release(Number, endTransaction);
-            Writing = false;
+            Writing = PointWriter = false;
         }
 
         ~Session()

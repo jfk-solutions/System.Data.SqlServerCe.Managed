@@ -15,6 +15,7 @@ if (args is ["--temp-limit"])
 if (args is ["--locks"])
 {
     LockEscalationTests.Run();
+    ParallelUpdateTests.Run();
     IsolationTests.Run();
     return;
 }
@@ -190,6 +191,7 @@ NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();
 LockEscalationTests.Run();
+ParallelUpdateTests.Run();
 EnlistmentTests.Run().GetAwaiter().GetResult();
 
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");

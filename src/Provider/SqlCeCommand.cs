@@ -752,7 +752,8 @@ internal sealed partial class Statement
                 throw Syntax();
         }
         string tableName = Identifier();
-        if (verb == "UPDATE" && Take("WITH"))
+        bool tableLock = verb == "UPDATE" && Take("WITH");
+        if (tableLock)
         {
             Require("(");
             Require("TABLOCK");
@@ -762,9 +763,10 @@ internal sealed partial class Statement
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
+        var writeKey = schemaOnly || tableLock || verb == "INSERT" ? null : WritePoint(verb == "DELETE");
         using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
-            point: verb == "INSERT" ? null : WritePoint(verb == "DELETE"));
+            point: writeKey);
         Sdf.Definition[]? triggers = null;
         if (!schemaOnly && verb == "INSERT")
         {
@@ -932,6 +934,8 @@ internal sealed partial class Statement
                     var updated = Update(hit.Values, hit.Record);
                     output?.Add(heap.Decode(updated));
                     db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, updated);
+                    connection.Apply(db, connection.PointWriter ? new PointEdit(tableName, writeKey!.Value, hit.Record, updated) : null);
+                    return (output?.Result, 1);
                 }
                 connection.Apply(db);
                 return (output?.Result, 1);
