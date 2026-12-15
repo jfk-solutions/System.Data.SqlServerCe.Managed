@@ -250,4 +250,5 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 
 ## Open reliability issues
 - [x] Exercise a Windows reader blocking replacement for 850 ms and a competing writer changing the source during retry. Check the on-disk contents after both outcomes.
-- [ ] Stress-test file replacement under contention. Windows access denied retries now check the file contents before retrying. The close/rename/reopen sequence still has a race window.
+- [x] Guard replacement and reopen against cooperating processes. Check immediate and deferred writer handoff, a blocked Windows rename and writer termination.
+- [ ] Stress-test file replacement under contention with external writers and alias paths. Windows access denied retries now check the file contents before retrying. The close/rename/reopen sequence still has a race window.

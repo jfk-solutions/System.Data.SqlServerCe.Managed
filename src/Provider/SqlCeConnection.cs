@@ -92,6 +92,7 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             try
             {
+                using var gate = new PublicationGate(filename, (int)Math.Max(0, deadline - Environment.TickCount64));
                 return new FileStream(filename, FileMode.Open, mode == "Read Only" ? FileAccess.Read : FileAccess.ReadWrite, share);
             }
             catch (IOException e) when (SharingViolation(e))

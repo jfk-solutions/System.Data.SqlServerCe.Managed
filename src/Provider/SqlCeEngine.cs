@@ -108,6 +108,8 @@ public sealed class SqlCeEngine : IDisposable
             throw new SqlCeException(new SqlCeError(25114, -2147217897,
                 $"File already exists. Try using a different database name. [ File name = {target} ]", [target, "", ""]));
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
+        using var gate = new SqlCeConnection.PublicationGate(Path.GetFullPath(source.DataSource),
+            source.FileAccessRetryTimeout * 1000);
         using var input = new FileStream(source.DataSource, FileMode.Open, FileAccess.Read, FileShare.None);
         if (input.Length > source.MaxDatabaseSize * 1024L * 1024)
             throw new InvalidOperationException("Maximum database size exceeded.");

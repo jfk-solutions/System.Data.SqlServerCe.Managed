@@ -125,7 +125,27 @@ internal static class PublicationTests
             {
                 var clock = Stopwatch.StartNew();
                 worker.StandardInput.WriteLine(deferred ? "defer" : "commit");
-                if (block) WaitForImage(worker, path).Dispose();
+                if (block)
+                {
+                    WaitForImage(worker, path).Dispose();
+                    // A plain writer can now open the original, but the provider
+                    // must retain ownership until it has reopened the new image.
+                    while (true)
+                    {
+                        try
+                        {
+                            using var probe = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                            break;
+                        }
+                        catch (IOException e) when ((e.HResult & 0xffff) == 32 && clock.ElapsedMilliseconds < 5000)
+                        {
+                            Thread.Sleep(5);
+                        }
+                    }
+                    using var second = new SqlCeConnection(Connection(path.ToUpperInvariant()) + ";File Access Retry Timeout=0");
+                    try { second.Open(); throw new Exception("Second writer entered during file replacement."); }
+                    catch (SqlCeException e) when (e.NativeError == 25035) { }
+                }
                 else Expect(worker, "committed");
                 if (waitForFlush)
                 {
@@ -195,6 +215,37 @@ internal static class PublicationTests
         }
     }
 
+    static void CheckHandoff(string path, bool deferred)
+    {
+        using var worker = Start(path);
+        try
+        {
+            Expect(worker, "pending");
+            using var next = new SqlCeConnection(Connection(path));
+            var opening = Task.Run(next.Open);
+            worker.StandardInput.WriteLine(deferred ? "defer" : "commit");
+            Expect(worker, "committed");
+            if (opening.IsCompletedSuccessfully) throw new Exception("Writer acquired before handoff.");
+            worker.StandardInput.WriteLine("exit");
+            if (!worker.WaitForExit(30000) || worker.ExitCode != 0) throw new Exception("Writer close failed.");
+            opening.GetAwaiter().GetResult();
+            using var tx = next.BeginTransaction();
+            using var update = new SqlCeCommand("UPDATE Journal SET Amount=14 WHERE Id=3 AND Amount=13", next, tx);
+            if (update.ExecuteNonQuery() != 1) throw new Exception("Writer did not inherit committed data.");
+            tx.Commit(CommitMode.Immediate);
+            next.Close();
+            using var engine = new SqlCeEngine(Connection(path));
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Invalid file after writer handoff.");
+            next.Open();
+            using var check = new SqlCeCommand("SELECT SUM(Amount) FROM Journal", next);
+            if (check.ExecuteScalar() is not 37) throw new Exception("Lost update across writer handoff.");
+        }
+        finally
+        {
+            if (!worker.HasExited) { worker.Kill(); worker.WaitForExit(); }
+        }
+    }
+
     internal static void Run()
     {
         var directory = Directory.CreateTempSubdirectory("ce-publication-");
@@ -214,6 +265,13 @@ internal static class PublicationTests
                 q.ExecuteNonQuery();
             }
             CheckSchedule(path);
+            foreach (bool deferred in new[] { false, true })
+            {
+                string handoff = Path.Combine(directory.FullName, "handoff.sdf");
+                File.Copy(path, handoff);
+                try { CheckHandoff(handoff, deferred); }
+                finally { File.Delete(handoff); }
+            }
             // Distinct nonzero inactive extents force multiple batches through
             // the spill file. The middle and final bytes must both be checked.
             const int extent = 65536;

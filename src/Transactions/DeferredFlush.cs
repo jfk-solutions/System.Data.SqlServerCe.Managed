@@ -80,6 +80,7 @@ public sealed partial class SqlCeConnection
         var original = shared.PendingFlush?.Original ?? shared.Version;
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
         using var replacement = new DatabaseImageFile(target, next, shared.Stream!);
+        using var gate = new PublicationGate(target, timeout * 1000);
         // Windows requires closing the target handle before replacing the file.
         shared.Stream!.Dispose();
         try
