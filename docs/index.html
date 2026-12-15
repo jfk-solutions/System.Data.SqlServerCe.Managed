@@ -84,9 +84,9 @@ dotnet run --project tests -c Release</code></pre></div>
 <p>The safe measurements use Read Write. The switch also works with Exclusive. Commits still default to deferred. Use <code>Commit(CommitMode.Immediate)</code> to wait for publication. Keep independent backups. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#safe-file-replacement">Storage and recovery details ↗</a></p>
 </aside>
 <details><summary>Benchmark downloads and reproduction</summary>
-<p><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/df9e9f4/benchmarks#homepage-measurements">Reproduce the benchmark ↗</a></p>
-<div class="links"><a id="measurements" href="providers-x86.csv?v=df9e9f4" download>Four providers · timings ↓ CSV</a><a id="exclusive-data" href="shadow-x86.csv?v=df9e9f4" download>Exclusive · timings ↓ CSV</a><a id="safe-data" href="safe-x86.csv?v=df9e9f4" download>Safe · timings ↓ CSV</a></div>
-<div class="links"><a id="memory-data" href="memory-x86.csv?v=df9e9f4" download>Four providers · memory ↓ CSV</a><a id="exclusive-memory" href="shadow-memory-x86.csv?v=df9e9f4" download>Exclusive · memory ↓ CSV</a><a id="safe-memory" href="safe-memory-x86.csv?v=df9e9f4" download>Safe · memory ↓ CSV</a></div>
+<p><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/1fda820/benchmarks#homepage-measurements">Reproduce the benchmark ↗</a></p>
+<div class="links"><a id="measurements" href="providers-x86.csv?v=1fda820" download>Four providers · timings ↓ CSV</a><a id="exclusive-data" href="shadow-x86.csv?v=1fda820" download>Exclusive · timings ↓ CSV</a><a id="safe-data" href="safe-x86.csv?v=1fda820" download>Safe · timings ↓ CSV</a></div>
+<div class="links"><a id="memory-data" href="memory-x86.csv?v=1fda820" download>Four providers · memory ↓ CSV</a><a id="exclusive-memory" href="shadow-memory-x86.csv?v=1fda820" download>Exclusive · memory ↓ CSV</a><a id="safe-memory" href="safe-memory-x86.csv?v=1fda820" download>Safe · memory ↓ CSV</a></div>
 </details>
 <div id="batch-writes">
 <h3>Ten writes in one transaction</h3>
@@ -96,9 +96,9 @@ dotnet run --project tests -c Release</code></pre></div>
 <h3>10 updates</h3>
 <figure>
 <figcaption>Median time including final close</figcaption>
-<div class="measure">Default<div class="track" style="--size:14.93%"></div><b>10.13 ms</b></div>
-<div class="measure">Exclusive<div class="track" style="--size:14.17%"></div><b>9.61 ms</b></div>
-<div class="measure">Safe<div class="track" style="--size:100.00%"></div><b>67.85 ms</b></div>
+<div class="measure">Default<div class="track" style="--size:17.33%"></div><b>12.66 ms</b></div>
+<div class="measure">Exclusive<div class="track" style="--size:14.10%"></div><b>10.31 ms</b></div>
+<div class="measure">Safe<div class="track" style="--size:100.00%"></div><b>73.09 ms</b></div>
 </figure>
 <p>Calling thread allocations · 1.80 MiB default, 1.80 MiB exclusive, 1.81 MiB safe</p>
 </article>
@@ -106,43 +106,48 @@ dotnet run --project tests -c Release</code></pre></div>
 <h3>10 deletes</h3>
 <figure>
 <figcaption>Median time including final close</figcaption>
-<div class="measure">Default<div class="track" style="--size:18.02%"></div><b>12.89 ms</b></div>
-<div class="measure">Exclusive<div class="track" style="--size:18.78%"></div><b>13.43 ms</b></div>
-<div class="measure">Safe<div class="track" style="--size:100.00%"></div><b>71.53 ms</b></div>
+<div class="measure">Default<div class="track" style="--size:19.76%"></div><b>15.51 ms</b></div>
+<div class="measure">Exclusive<div class="track" style="--size:22.55%"></div><b>17.70 ms</b></div>
+<div class="measure">Safe<div class="track" style="--size:100.00%"></div><b>78.47 ms</b></div>
 </figure>
 <p>Calling thread allocations · 2.41 MiB default, 2.41 MiB exclusive, 2.42 MiB safe</p>
 </article>
 </div>
 <p>Each run changes ten keys spread across a fresh copy with 256 KiB free. Each bar shows the median of nine runs. Default and exclusive use <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#shadow-commits">shadow commits</a> for eligible changes.</p>
-<div class="links"><a href="batch-default.csv?v=df9e9f4" download>Default ↓ CSV</a> <a href="batch-exclusive.csv?v=df9e9f4" download>Exclusive ↓ CSV</a> <a href="batch-safe.csv?v=df9e9f4" download>Safe ↓ CSV</a></div>
+<div class="links"><a href="batch-default.csv?v=1fda820" download>Default ↓ CSV</a> <a href="batch-exclusive.csv?v=1fda820" download>Exclusive ↓ CSV</a> <a href="batch-safe.csv?v=1fda820" download>Safe ↓ CSV</a></div>
 </div>
 <details><summary>Transaction memory · one million rows</summary>
-<p>With sequential integer keys, estimated live .NET memory grew by 21.89 MiB before commit. A separate insert run including commit and close peaked at 107.18 MiB of private process memory. Both figures are medians of three runs.</p>
-<div class="links"><a href="retained-x86.csv?v=df9e9f4" download>Live memory ↓ CSV</a></div>
+<p>With sequential integer keys, estimated live .NET memory grew by 21.28 MiB before commit. A separate insert run including commit and close peaked at 121.59 MiB of private process memory. Both figures are medians of three runs.</p>
+<div class="links"><a href="retained-x86.csv?v=1fda820" download>Live memory ↓ CSV</a></div>
+</details>
+<details><summary>Append 16 rows to a table with one million rows</summary>
+<p>Each run adds 16 sequential keys using one parameterized command in autocommit mode. Timing includes closing the last connection and flushing pending changes. The test reopens the file and verifies all 16 values and the total row count outside the timer. Values are medians of nine fresh copies with 256 KiB free.</p>
+<div class="probe-results"><table><thead><tr><th scope="col">Managed mode</th><th scope="col">Time (ms)</th><th scope="col">Calling thread allocations (MiB)</th></tr></thead><tbody><tr><th scope="row">Default</th><td>87.73</td><td>1.43</td></tr><tr><th scope="row">Exclusive</th><td>73.06</td><td>1.43</td></tr><tr><th scope="row">Safe</th><td>78.90</td><td>1.43</td></tr></tbody></table></div>
+<div class="links"><a href="append-default.csv?v=1fda820" download>Default ↓ CSV</a> <a href="append-exclusive.csv?v=1fda820" download>Exclusive ↓ CSV</a> <a href="append-safe.csv?v=1fda820" download>Safe ↓ CSV</a></div>
 </details>
 <details><summary>Open and commit on fresh copies · one million rows</summary>
 <p>Medians of nine runs in milliseconds. The update is the first SQL operation. Each write includes immediate commit.</p>
-<div class="probe-results"><table id="fresh-copies"><thead><tr><th scope="col">Provider</th><th scope="col">Open</th><th scope="col">Update</th><th scope="col">Delete</th></tr></thead><tbody><tr><th scope="row">Managed · default</th><td>20.37</td><td>15.85</td><td>1.92</td></tr><tr><th scope="row">Managed · exclusive</th><td>19.13</td><td>14.39</td><td>1.82</td></tr><tr><th scope="row">Managed · safe</th><td>20.24</td><td>55.49</td><td>55.62</td></tr><tr><th scope="row">Microsoft SQL CE 4</th><td>35.02</td><td>662.54</td><td>1.76</td></tr><tr><th scope="row">Microsoft.Data.Sqlite</th><td>1.37</td><td>7.62</td><td>1.85</td></tr><tr><th scope="row">System.Data.SQLite</th><td>1.04</td><td>7.84</td><td>1.91</td></tr></tbody></table></div>
-<div class="links"><a href="commits.csv?v=df9e9f4" download>All four providers ↓ CSV</a> <a href="exclusive-x86.csv?v=df9e9f4" download>Exclusive ↓ CSV</a> <a href="safe-commits.csv?v=df9e9f4" download>Safe ↓ CSV</a></div>
+<div class="probe-results"><table id="fresh-copies"><thead><tr><th scope="col">Provider</th><th scope="col">Open</th><th scope="col">Update</th><th scope="col">Delete</th></tr></thead><tbody><tr><th scope="row">Managed · default</th><td>21.88</td><td>15.35</td><td>1.94</td></tr><tr><th scope="row">Managed · exclusive</th><td>20.75</td><td>16.84</td><td>2.08</td></tr><tr><th scope="row">Managed · safe</th><td>19.05</td><td>59.14</td><td>61.70</td></tr><tr><th scope="row">Microsoft SQL CE 4</th><td>35.02</td><td>662.54</td><td>1.76</td></tr><tr><th scope="row">Microsoft.Data.Sqlite</th><td>1.37</td><td>7.62</td><td>1.85</td></tr><tr><th scope="row">System.Data.SQLite</th><td>1.04</td><td>7.84</td><td>1.91</td></tr></tbody></table></div>
+<div class="links"><a href="commits.csv?v=1fda820" download>All four providers ↓ CSV</a> <a href="exclusive-x86.csv?v=1fda820" download>Exclusive ↓ CSV</a> <a href="safe-commits.csv?v=1fda820" download>Safe ↓ CSV</a></div>
 </details>
 <details><summary>One-row commits by connection mode</summary>
 <p>Median milliseconds for one write on a million rows. The first pair follows the read workloads (three runs). The other pairs include final close on fresh copies with 256 KiB free (nine runs).</p>
 <p>For eligible writes in default and exclusive mode, the provider flushes and checks the new pages before switching roots, then flushes and checks the header. A power loss during the header write can require repair. Opt-in recovery can restore a partially written header when both generations validate and the new checksum survives. A recovered change may have gone unacknowledged. Keep a backup.</p>
-<div class="probe-results"><table><thead><tr><th scope="col">Workload</th><th scope="col">Default</th><th scope="col">Exclusive</th><th scope="col">Safe</th></tr></thead><tbody><tr><th scope="row">Immediate after reads · update</th><td>2.83</td><td>3.15</td><td>56.14</td></tr><tr><th scope="row">Immediate after reads · delete</th><td>1.64</td><td>2.04</td><td>54.41</td></tr><tr><th scope="row">Autocommit and close · update</th><td>5.90</td><td>5.99</td><td>59.14</td></tr><tr><th scope="row">Autocommit and close · delete</th><td>7.35</td><td>6.67</td><td>61.54</td></tr><tr><th scope="row">Immediate and close · update</th><td>6.01</td><td>6.40</td><td>60.49</td></tr><tr><th scope="row">Immediate and close · delete</th><td>6.54</td><td>6.47</td><td>62.24</td></tr></tbody></table></div>
-<div class="links"><a href="shadow-x86.csv?v=df9e9f4" download>Exclusive timings ↓ CSV</a> <a href="point-default.csv?v=df9e9f4" download>Default with close ↓ CSV</a> <a href="point-exclusive.csv?v=df9e9f4" download>Exclusive with close ↓ CSV</a> <a href="point-safe.csv?v=df9e9f4" download>Safe with close ↓ CSV</a></div>
+<div class="probe-results"><table><thead><tr><th scope="col">Workload</th><th scope="col">Default</th><th scope="col">Exclusive</th><th scope="col">Safe</th></tr></thead><tbody><tr><th scope="row">Immediate after reads · update</th><td>2.79</td><td>3.91</td><td>93.58</td></tr><tr><th scope="row">Immediate after reads · delete</th><td>1.78</td><td>2.11</td><td>63.48</td></tr><tr><th scope="row">Autocommit and close · update</th><td>7.10</td><td>6.24</td><td>67.70</td></tr><tr><th scope="row">Autocommit and close · delete</th><td>6.26</td><td>6.52</td><td>68.35</td></tr><tr><th scope="row">Immediate and close · update</th><td>5.75</td><td>6.46</td><td>68.71</td></tr><tr><th scope="row">Immediate and close · delete</th><td>6.57</td><td>6.69</td><td>65.00</td></tr></tbody></table></div>
+<div class="links"><a href="shadow-x86.csv?v=1fda820" download>Exclusive timings ↓ CSV</a> <a href="point-default.csv?v=1fda820" download>Default with close ↓ CSV</a> <a href="point-exclusive.csv?v=1fda820" download>Exclusive with close ↓ CSV</a> <a href="point-safe.csv?v=1fda820" download>Safe with close ↓ CSV</a></div>
 </details>
 <details><summary>Buffer size · one million rows</summary>
 <p>Median milliseconds over three runs with each buffer size.</p>
-<div class="probe-results"><table><thead><tr><th scope="col">Workload</th><th scope="col">4 MiB</th><th scope="col">64 MiB</th></tr></thead><tbody><tr><th scope="row">Insert</th><td>1330.17</td><td>1197.38</td></tr><tr><th scope="row">Scan</th><td>142.88</td><td>142.15</td></tr><tr><th scope="row">Open</th><td>21.11</td><td>50.40</td></tr><tr><th scope="row">Lookup</th><td>5.49</td><td>3.19</td></tr><tr><th scope="row">Range</th><td>3.76</td><td>3.40</td></tr><tr><th scope="row">Max</th><td>0.48</td><td>0.44</td></tr><tr><th scope="row">Count</th><td>0.18</td><td>0.17</td></tr><tr><th scope="row">Update</th><td>2.90</td><td>3.04</td></tr><tr><th scope="row">Delete</th><td>1.77</td><td>2.27</td></tr></tbody></table></div>
-<div class="links"><a href="cache-x86.csv?v=df9e9f4" download>Both buffer sizes ↓ CSV</a></div>
+<div class="probe-results"><table><thead><tr><th scope="col">Workload</th><th scope="col">4 MiB</th><th scope="col">64 MiB</th></tr></thead><tbody><tr><th scope="row">Insert</th><td>1345.55</td><td>1743.56</td></tr><tr><th scope="row">Scan</th><td>154.35</td><td>242.02</td></tr><tr><th scope="row">Open</th><td>14.34</td><td>72.98</td></tr><tr><th scope="row">Lookup</th><td>5.60</td><td>5.43</td></tr><tr><th scope="row">Range</th><td>4.74</td><td>3.85</td></tr><tr><th scope="row">Max</th><td>0.56</td><td>0.77</td></tr><tr><th scope="row">Count</th><td>0.18</td><td>0.29</td></tr><tr><th scope="row">Update</th><td>2.83</td><td>3.93</td></tr><tr><th scope="row">Delete</th><td>2.00</td><td>2.15</td></tr></tbody></table></div>
+<div class="links"><a href="cache-x86.csv?v=1fda820" download>Both buffer sizes ↓ CSV</a></div>
 </details>
 <details><summary>What the memory figures include</summary>
-<p>Managed memory measurements use revision <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/df9e9f4">df9e9f4</a>. Each database engine runs inside its benchmark process. Private memory covers committed private pages. Resident memory includes shared pages currently in RAM. Both include the runtime, benchmark code and database. Windows samples at entry and exit and periodically during the operation, so brief peaks can be missed. Each size starts a new process per provider. Later operations can reuse memory from earlier ones.</p>
+<p>Managed memory measurements use revision <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/1fda820">1fda820</a>. Each database engine runs inside its benchmark process. Private memory covers committed private pages. Resident memory includes shared pages currently in RAM. Both include the runtime, benchmark code and database. Windows samples at entry and exit and periodically during the operation, so brief peaks can be missed. Each size starts a new process per provider. Later operations can reuse memory from earlier ones.</p>
 <p>Managed allocations count cumulative bytes on the calling thread, including objects already collected. Both SQLite providers expose a separate high-water mark for their native allocator. The CE rows have no equivalent metric. Subtracting managed allocations from a process peak cannot reveal native allocation totals.</p>
 <div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#memory-comparison">Measurement method ↗</a><a href="https://www.sqlite.org/c3ref/memory_highwater.html">SQLite memory counters ↗</a></div>
 </details>
 <details><summary>Test setup and timing</summary>
-<p>Managed timings measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/df9e9f4">df9e9f4</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
+<p>Managed timings measured at <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/commit/1fda820">1fda820</a> on Windows ARM64, all four processes under x86 emulation. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework. SQL CE Managed, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 ran on .NET 10.0.15. Both SQLite providers reported SQLite 3.54.0.</p>
 <p>The default 4 MiB cache can use up to 64 MiB of additional <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">private paging space</a> per database.</p>
 <p>Each provider warmed up on 5,000 rows before three timed runs on fresh files at each size. Insert time includes preparation, one transaction and closing the connection. Scans verify every key and value. Rates divide the selected row count by the median time. Each chart has its own scale. The processes use different runtimes and storage engines. These timings apply to this machine and workload.</p>
 </details>
@@ -153,53 +158,53 @@ dotnet run --project tests -c Release</code></pre></div>
 <h3>Reads</h3>
 <figure>
 <figcaption><h4><span>1 file</span>Open database</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:1.69%"></div><b>0.55 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>32.60 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:1.74%"></div><b>0.63 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>36.24 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>5,000 rows</span>Table scan</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:5.37%"></div><b>1.31 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>24.38 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:4.83%"></div><b>1.19 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>24.70 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>50 queries</span>SQL lookup by ID</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:11.86%"></div><b>1.88 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>15.88 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:7.57%"></div><b>1.16 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>15.31 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>500 seeks</span>Index seek</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>4.05 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:63.58%"></div><b>2.58 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:93.34%"></div><b>4.53 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>4.86 ms</b></div>
 </figure>
 </article>
 <article>
 <h3>Writes</h3>
 <figure>
 <figcaption><h4><span>10 rows</span>Update in transaction</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:69.76%"></div><b>5.38 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>7.71 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:64.13%"></div><b>5.33 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>8.31 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>10 rows</span>Delete in transaction</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>3.51 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:57.72%"></div><b>2.03 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>2.59 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:70.18%"></div><b>1.82 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>2,000 rows</span>Insert · autocommit</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>209.02 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:20.68%"></div><b>43.23 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:100.00%"></div><b>193.85 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:22.28%"></div><b>43.20 ms</b></div>
 </figure>
 <figure>
 <figcaption><h4><span>2,000 rows</span>Insert · one transaction</h4></figcaption>
-<div class="measure">Managed<div class="track" style="--size:62.68%"></div><b>20.97 ms</b></div>
-<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>33.45 ms</b></div>
+<div class="measure">Managed<div class="track" style="--size:75.61%"></div><b>26.12 ms</b></div>
+<div class="measure">MS SQL CE<div class="track" style="--size:100.00%"></div><b>34.54 ms</b></div>
 </figure>
 </article>
 </div>
 <details><summary>Test setup and timing</summary>
 <p class="conditions">One warm-up and three timed runs per provider using the same client and fresh copies of a 5,000-row SDF. Managed ran on .NET 10.0.15 ARM64. Microsoft SQL CE 4.0.8876.1 ran on .NET Framework under x86 emulation. Insert times include closing the connection. Transactions include immediate commit. Runtime, emulation, caching and durability settings affect this comparison.</p>
 </details>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/df9e9f4/benchmarks">Reproduce the benchmark ↗</a><a href="benchmark-arm64.csv?v=df9e9f4" download>All medians and ranges ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/1fda820/benchmarks">Reproduce the benchmark ↗</a><a href="benchmark-arm64.csv?v=1fda820" download>All medians and ranges ↓ CSV</a></div>
 </details>
 </section>
 <section id="features">
