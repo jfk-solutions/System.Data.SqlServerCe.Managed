@@ -16,7 +16,7 @@ internal sealed partial class Sdf
 
     void MarkActive(Span<uint> bits)
     {
-        foreach (int physical in physicalPages.Values)
+        foreach (int physical in pages.Addresses)
             bits[physical >> 5] |= 1U << (physical & 31);
     }
 
@@ -73,7 +73,6 @@ internal sealed partial class Sdf
         catalog = previous.catalog;
         catalogPointers = previous.catalogPointers;
         pages = new SnapshotPages(previous.pages, writable: false);
-        physicalPages = new(previous.physicalPages);
         if (previous.activeAddresses is { } oldAddresses)
         {
             activeAddresses = new uint[(Length / Size + 31) / 32];
@@ -89,16 +88,15 @@ internal sealed partial class Sdf
             if (Int(page, 4) != (kind << 20 | id))
                 throw new InvalidDataException("Relocated page tag mismatch.");
             if (cipher != null && kind > 2) page = DecodePage(id, physical, kind);
-            pages.Install(id, page);
+            pages.Install(id, page, physical);
             if (activeAddresses != null)
             {
                 // Relocation destinations are disjoint from old active pages
                 // except for the header, which stays at address zero.
-                if (previous.physicalPages.TryGetValue(id, out int priorAddress))
+                if (previous.pages.TryPhysical(id, out int priorAddress))
                     activeAddresses[priorAddress >> 5] &= ~(1U << (priorAddress & 31));
                 activeAddresses[physical >> 5] |= 1U << (physical & 31);
             }
-            physicalPages[id] = physical;
         }
         foreach (var (id, physical) in moved)
         {
@@ -136,19 +134,19 @@ internal sealed partial class Sdf
         ReadOnlySpan<uint> occupied = local.IsEmpty ? committed.ActiveAddresses(words) : local;
         int mapOffset = -1;
         int[]? added = null;
-        if (physicalPages.Count != committed.physicalPages.Count)
+        if (pages.Count != committed.pages.Count)
         {
-            int delta = physicalPages.Count - committed.physicalPages.Count;
+            int delta = pages.Count - committed.pages.Count;
             if (delta < 1 || delta > pointOrder.Count) return Version;
-            added = pointOrder.Where(id => !committed.physicalPages.ContainsKey(id)).ToArray();
+            added = pointOrder.Where(id => !committed.pages.ContainsKey(id)).ToArray();
             if (added.Length != delta || added[0] < 1029) return Version;
             int mapId = 2 + (added[0] - 1027) / 1527;
-            if (!committed.physicalPages.TryGetValue(mapId, out mapOffset) || physicalPages[mapId] != mapOffset) return Version;
+            if (!committed.pages.TryPhysical(mapId, out mapOffset) || pages.Physical(mapId) != mapOffset) return Version;
             var expected = (byte[])committed.pages[mapId].Clone();
             foreach (int id in added)
             {
                 if (id < 1029 || 2 + (id - 1027) / 1527 != mapId ||
-                    !physicalPages.TryGetValue(id, out int address) || (occupied[address >> 5] & (1U << (address & 31))) != 0 ||
+                    !pages.TryPhysical(id, out int address) || (occupied[address >> 5] & (1U << (address & 31))) != 0 ||
                     Int(pages[id], 4) >> 20 is not (4 or 6)) return Version;
                 int slot = (id - 1027) % 1527;
                 if (Address(expected, slot) != 0) return Version;
@@ -169,8 +167,8 @@ internal sealed partial class Sdf
             if (offset == mapOffset || bytes.SequenceEqual(committed.Encoded(offset))) continue;
             int id = ReadInt32LittleEndian(bytes[4..]) & Mask;
             if (id < 1029 || !dirty.Remove(id) ||
-                added?.Contains(id) != true && (!committed.physicalPages.TryGetValue(id, out int old) || old != offset) ||
-                !physicalPages.TryGetValue(id, out int current) || current != offset) return Version;
+                added?.Contains(id) != true && (!committed.pages.TryPhysical(id, out int old) || old != offset) ||
+                !pages.TryPhysical(id, out int current) || current != offset) return Version;
         }
         if (dirty.Count != 0) return Version;
 
@@ -178,7 +176,7 @@ internal sealed partial class Sdf
         // list. Revisiting a map changes its counter but keeps its position.
         IEnumerable<int> sequence = mode == CommitMode.Immediate ? pointOrder : pointOrder.Order().ToArray();
         var maps = sequence.GroupBy(id => 2 + (id - 1027) / 1527).Reverse().ToArray();
-        int required = committed.physicalPages.Count + pointOrder.Count + maps.Length + 1;
+        int required = committed.pages.Count + pointOrder.Count + maps.Length + 1;
         long length = Math.Max(Length, ((required + 15L) / 16) * 16 * Size);
         if (length > capacity) return Version;
         // Only a disposable autocommit statement can surrender its private
@@ -216,7 +214,7 @@ internal sealed partial class Sdf
             int target = Reserve(occupied, ref next);
             locations.Add(id, target);
             // Copy encoded bytes, preserving page encryption and checksum.
-            int source = physicalPages[id];
+            int source = pages.Physical(id);
             if (patches != null) patches.Add(target, changes![source]);
             else Image.ReadPage(source).CopyTo(image!.WritePage(target));
             // Targets are disjoint from every old active address. Restore

@@ -127,6 +127,28 @@ internal static class ExtentCacheTests
                 db.Open();
                 using var verify = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id=370", db);
                 Check(BitConverter.ToInt32((byte[])verify.ExecuteScalar()!) == -1, "Reopen after shrink.");
+                // Relocated heap and index pages must stay writable after packing.
+                using (var edit = new SqlCeCommand("UPDATE Entries SET Payload=@p WHERE Id=369", db))
+                {
+                    edit.Parameters.AddWithValue("@p", BitConverter.GetBytes(-2));
+                    Check(edit.ExecuteNonQuery() == 1, "Missing packed row.");
+                }
+                db.Close();
+                Check(engine.Verify(VerifyOption.Enhanced), "Verification after editing packed pages.");
+                db.Open();
+                using (var packed = new SqlCeCommand("SELECT Id, Payload FROM Entries", db))
+                using (var rows = packed.ExecuteReader())
+                {
+                    var seen = new HashSet<int>();
+                    while (rows.Read())
+                    {
+                        int key = rows.GetInt32(0);
+                        var expected = key switch { 369 => -2, 370 => -1, _ => 3 };
+                        Check(seen.Add(key) && BitConverter.ToInt32((byte[])rows[1]) == expected,
+                            "Incorrect payload after packing and updating.");
+                    }
+                    Check(seen.SetEquals(Enumerable.Range(0, 384)), "Missing keys after packing.");
+                }
                 db.Close();
                 Check(!directory.EnumerateFiles("*.tmp").Any(), "Last close left temporary files.");
             }

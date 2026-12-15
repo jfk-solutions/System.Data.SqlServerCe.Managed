@@ -66,7 +66,7 @@ internal sealed partial class Sdf
     {
         if (threshold is 0 or 100) return 0;
         int total = (int)(Length / Size);
-        int required = physicalPages.Count + 16;
+        int required = pages.Count + 16;
         int target = (required + 15) & ~15;
         return target < total && (total - required) * 100 >= threshold * total ? target : 0;
     }
@@ -78,15 +78,15 @@ internal sealed partial class Sdf
         var source = Image;
         var output = source.Fork((long)target * Size);
         var occupied = new uint[(target + 31) / 32];
-        foreach (int address in physicalPages.Values)
+        foreach (int address in pages.Addresses)
             if (address < target) occupied[address >> 5] |= 1U << (address & 31);
 
         int free = 1;
         var relocated = new Dictionary<int, int>();
         var metadata = new Dictionary<int, byte[]>();
-        foreach (int id in physicalPages.Keys)
+        foreach (int id in pages.Keys)
         {
-            int from = physicalPages[id];
+            int from = pages.Physical(id);
             if (from < target) continue;
             while (free < target && (occupied[free >> 5] & (1U << (free & 31))) != 0) free++;
             if (free >= target) throw new InvalidDataException("No free page for automatic shrink.");
@@ -106,7 +106,7 @@ internal sealed partial class Sdf
         foreach (var (id, map) in metadata)
         {
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(map, Checksum(map));
-            map.CopyTo(output.WritePage(relocated.GetValueOrDefault(id, physicalPages[id])));
+            map.CopyTo(output.WritePage(relocated.GetValueOrDefault(id, pages.Physical(id))));
         }
         return new FileVersion(output, slots);
     }
@@ -116,11 +116,13 @@ internal sealed partial class Sdf
     internal PageImage PackPages()
     {
         int count = Math.Min((int)(Image.Length / Size), (pages.Count + 15) / 16 * 16);
-        Image = new PageImage((long)count * Size);
+        var output = new PageImage((long)count * Size);
+        // Keep source views bound to their original addresses until every
+        // page has been copied. Only the output uses the packed offsets.
+        var ids = pages.Keys.Order().ToArray();
         int physical = 0;
-        foreach (int id in pages.Keys.Order())
+        foreach (int id in ids)
         {
-            physicalPages[id] = physical;
             if (id == 1)
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(pages[0].AsSpan(44),
                     (Int(pages[0], 44) & ~Mask) | physical);
@@ -130,8 +132,9 @@ internal sealed partial class Sdf
                 SetAddress(pages[2 + (id - 1027) / 1527], (id - 1027) % 1527, physical);
             physical++;
         }
-        foreach (var page in pages.Values) Store(page);
-        return Image;
+        for (int i = 0; i < ids.Length; i++)
+            EncodePage(pages[ids[i]], output.WritePage(i));
+        return output;
     }
 
     // Reconstruct supported tables in dependency order. Never silently omit an

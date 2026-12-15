@@ -93,7 +93,7 @@ internal sealed partial class Sdf
         void Store(int id, byte[] page)
         {
             db.Store(page);
-            db.pages.StoreLargeValue(id, db.Image, db.cipher, db.physicalPages[id], Int(page, 4) >> 20);
+            db.pages.StoreLargeValue(id, db.Image, db.cipher, db.pages.Physical(id), Int(page, 4) >> 20);
         }
 
         internal byte[] Write(byte[] data)

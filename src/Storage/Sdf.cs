@@ -10,7 +10,6 @@ internal sealed partial class Sdf
     const int Size = 4096;
     const int Mask = 0xfffff;
     readonly SnapshotPages pages;
-    readonly PageDirectory<int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
     internal TextSort Collation => pages.CaseSensitive ? CatalogCollation | TextSort.CaseSensitive : CatalogCollation;
@@ -134,7 +133,6 @@ internal sealed partial class Sdf
             for (int i = 0; i < 1025 && capacity < limit; i++)
                 if (Address(root, i) != 0) capacity += 1 + 1527;
             pages.Reserve(Math.Min(capacity, limit));
-            physicalPages.Reserve(Math.Min(capacity, limit));
         }
         // A first point commit needs the occupied addresses. Capture them
         // while walking the maps instead of enumerating the directory again.
@@ -158,17 +156,14 @@ internal sealed partial class Sdf
                 int id = 1027 + i * 1527 + j;
                 if (physical >= Length / Size) throw new InvalidDataException("Page outside file.");
                 if (activeAddresses != null) activeAddresses[physical >> 5] |= 1U << (physical & 31);
-                if (previous != null && previous.physicalPages.TryGetValue(id, out int old) && old == physical)
+                if (previous != null && previous.pages.TryPhysical(id, out int old) && old == physical)
                 {
                     bool shared = committed != null && previous.committed != null &&
                         image.SharesExtent(previous.image, physical) &&
                         !committed.Pages.ContainsKey(physical) && !previous.committed.Pages.ContainsKey(physical);
                     if (shared && pages.RebindView(id, previous.pages, image, cipher, physical) ||
                         (shared || Encoded(physical).SequenceEqual(previous.Encoded(physical))) && pages.Reuse(id, previous.pages))
-                    {
-                        physicalPages.Add(id, physical);
                         continue;
-                    }
                 }
                 // Only verified plaintext pages can carry cached metadata.
                 // Match the logical ID before borrowing heap and index leaves.
@@ -176,7 +171,6 @@ internal sealed partial class Sdf
                 if (useViews && (info.Tag & Mask) == id &&
                     (info.Tag >> 20 == 4 || borrowIndexes && id > 1028 && info.Owner == -6))
                 {
-                    physicalPages.Add(id, physical);
                     pages.AddView(id, image, null, physical, info.Owner, info.Heads);
                     continue;
                 }
@@ -194,7 +188,6 @@ internal sealed partial class Sdf
                         page = decoded;
                     }
                     ValidatePage(page, id, physical, null);
-                    physicalPages.Add(id, physical);
                     int kind = Int(page, 4) >> 20;
                     int owner = kind == 4 ? Int(page, 16) & Mask : -kind;
                     int count = Int(page, 20) & 4095;
@@ -232,8 +225,7 @@ internal sealed partial class Sdf
     byte[] Load(int id, int physical, int? type = null)
     {
         var page = DecodePage(id, physical, type);
-        physicalPages.Add(id, physical);
-        pages.Add(id, page);
+        pages.Add(id, page, physical);
         return page;
     }
 
@@ -469,9 +461,14 @@ internal sealed partial class Sdf
 
     void Store(byte[] page)
     {
-        WriteUInt32LittleEndian(page, Checksum(page));
-        int offset = physicalPages[Int(page, 4) & Mask];
+        int offset = pages.Physical(Int(page, 4) & Mask);
         Span<byte> target = changes == null ? Image.WritePage(offset) : changes[offset] = new byte[Size];
+        EncodePage(page, target);
+    }
+
+    void EncodePage(byte[] page, Span<byte> target)
+    {
+        WriteUInt32LittleEndian(page, Checksum(page));
         page.CopyTo(target);
         if (Int(page, 4) >> 20 > 2) cipher?.Page(page, target, true);
     }
@@ -482,7 +479,7 @@ internal sealed partial class Sdf
 
     void ReservePages(int count)
     {
-        if (nextPhysical == 0) nextPhysical = physicalPages.Values.Max() + 1;
+        if (nextPhysical == 0) nextPhysical = pages.Addresses.Max() + 1;
         int required = checked(nextPhysical + Math.Max(0, count - released.Count));
         Image.Grow(((required + 15L) / 16) * 16 * Size);
     }
@@ -496,8 +493,7 @@ internal sealed partial class Sdf
         var page = scratch ?? new byte[Size];
         WriteInt32LittleEndian(page.AsSpan(4), kind << 20 | logical);
         WriteInt32LittleEndian(page.AsSpan(16), owner);
-        pages.Add(logical, page);
-        physicalPages.Add(logical, physical);
+        pages.Add(logical, page, physical);
         return page;
     }
 
@@ -512,12 +508,12 @@ internal sealed partial class Sdf
             {
                 map = NewPage(group + 2, 2, 0);
                 var root = pages[1];
-                SetAddress(root, group, physicalPages[group + 2]);
+                SetAddress(root, group, pages.Physical(group + 2));
                 Store(root);
             }
             if (Address(map, slot) != 0) continue;
             var page = NewPage(logical, kind, owner, scratch);
-            SetAddress(map, slot, physicalPages[logical]);
+            SetAddress(map, slot, pages.Physical(logical));
             WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
             Store(map);
             return page;
@@ -527,11 +523,11 @@ internal sealed partial class Sdf
 
     void ReleasePage(int id)
     {
-        if (nextPhysical == 0) nextPhysical = physicalPages.Values.Max() + 1;
+        if (nextPhysical == 0) nextPhysical = pages.Addresses.Max() + 1;
         if (id < 1029) throw new InvalidDataException("Invalid page release.");
         var map = pages[2 + (id - 1027) / 1527];
         int slot = (id - 1027) % 1527;
-        if (Address(map, slot) == 0 || !physicalPages.Remove(id, out int offset))
+        if (Address(map, slot) == 0 || !pages.TryPhysical(id, out int offset))
             throw new InvalidDataException("Page is already free.");
         SetAddress(map, slot, 0);
         WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) - 1);

@@ -46,7 +46,7 @@ internal sealed partial class Sdf
             }
         }
 
-        readonly record struct Buffer(object Source, int Address = 0, int Owner = 0)
+        readonly record struct Buffer(object Source, int Address, int Owner = 0)
         {
             // Physical addresses occupy 20 bits. Immutable heap views keep
             // the number of row heads plus one in the remaining bits.
@@ -82,18 +82,36 @@ internal sealed partial class Sdf
 
         internal byte[] Copy(int id) => buffers[id].Memory.ToArray();
 
-        internal void Install(int id, byte[] page)
+        internal void Install(int id, byte[] page, int physical)
         {
             if (writable) throw new InvalidOperationException();
-            buffers[id] = new(page);
+            buffers[id] = new(page, physical);
         }
 
         internal int Count => buffers.Count;
         internal void Reserve(int capacity) => buffers.Reserve(capacity);
         internal IEnumerable<int> Keys => buffers.Keys;
-        internal IEnumerable<byte[]> Values => Keys.Select(id => this[id]);
 
-        internal void Add(int id, byte[] page) => buffers.Add(id, new(page));
+        // Keep the physical address with both borrowed and detached data.
+        // Address-only operations must never materialize or decrypt a page.
+        internal int Physical(int id) => buffers[id].Physical;
+        internal bool ContainsKey(int id) => buffers.ContainsKey(id);
+        internal bool TryPhysical(int id, out int physical)
+        {
+            bool found = buffers.TryGetValue(id, out var buffer);
+            physical = buffer.Physical;
+            return found;
+        }
+
+        internal IEnumerable<int> Addresses
+        {
+            get
+            {
+                foreach (var buffer in buffers.Values) yield return buffer.Physical;
+            }
+        }
+
+        internal void Add(int id, byte[] page, int physical) => buffers.Add(id, new(page, physical));
         internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner, int heads) =>
             buffers.Add(id, new(owner == -6 ? new IndexLeaf(image) : view ??= new View(image, cipher),
                 physical | ((heads + 1) << 20), owner));
@@ -147,7 +165,7 @@ internal sealed partial class Sdf
             var copy = buffer.Memory.ToArray();
             if (writable)
             {
-                buffers[id] = new(copy);
+                buffers[id] = new(copy, buffer.Physical);
                 borrowed?.Remove(id);
             }
             return copy;

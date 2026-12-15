@@ -8,12 +8,12 @@ internal sealed partial class Sdf
     // new pages without publishing them before the other indexes succeed.
     sealed class PointReservations(Sdf db)
     {
-        readonly HashSet<int> occupied = db.physicalPages.Values.ToHashSet();
+        readonly HashSet<int> occupied = db.pages.Addresses.ToHashSet();
         int logical = 1026, address;
 
         internal (int Id, int Physical) Next()
         {
-            do { logical++; } while (logical <= Mask && db.physicalPages.ContainsKey(logical));
+            do { logical++; } while (logical <= Mask && db.pages.ContainsKey(logical));
             do { address++; } while (address < db.Length / Size && occupied.Contains(address));
             return (logical, address);
         }
@@ -35,8 +35,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(page.AsSpan(16), owner);
         return () =>
         {
-            physicalPages.Add(id, physical);
-            pages.Add(id, page);
+            pages.Add(id, page, physical);
             SetAddress(map, slot, physical);
             WriteInt32LittleEndian(map.AsSpan(4088), Int(map, 4088) + 1);
             Store(map);

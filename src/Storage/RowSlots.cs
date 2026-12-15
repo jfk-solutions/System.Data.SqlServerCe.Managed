@@ -151,7 +151,7 @@ internal sealed partial class Sdf
             // Store always replaces encoded arrays. Borrow them through an
             // immutable directory so only pages touched again need detaching.
             baseline = new SnapshotPages(cleanPages, writable: false);
-            foreach (var encoded in changes.Values)
+            foreach (var (physical, encoded) in changes)
             {
                 var page = encoded;
                 if (cipher != null)
@@ -159,11 +159,10 @@ internal sealed partial class Sdf
                     page = (byte[])encoded.Clone();
                     cipher.Page(encoded, page, false);
                 }
-                baseline.Install(Int(page, 4) & Mask, page);
+                baseline.Install(Int(page, 4) & Mask, page, physical);
             }
         }
         pages = new SnapshotPages(baseline, writable: true);
-        physicalPages = new(source.physicalPages);
         foreach (var row in source.catalog) catalog.Add((byte[])row.Clone());
         catalogPointers.AddRange(source.catalogPointers);
     }
@@ -176,13 +175,12 @@ internal sealed partial class Sdf
     internal sealed class SessionLayout(Sdf source)
     {
         readonly SnapshotPages pages = source.pages;
-        readonly PageDirectory<int> addresses = source.physicalPages;
         readonly uint[]? occupied = source.activeAddresses;
         readonly List<byte[]> catalog = source.catalog;
         readonly List<int> pointers = source.catalogPointers;
 
         internal Sdf Open(FileVersion version, SqlCeConnectionStringBuilder options) =>
-            new(version, options, pages, addresses, catalog, pointers) { activeAddresses = occupied };
+            new(version, options, pages, catalog, pointers) { activeAddresses = occupied };
     }
 
     internal static Sdf OpenSession(FileVersion version, SqlCeConnectionStringBuilder options)
@@ -194,7 +192,7 @@ internal sealed partial class Sdf
     }
 
     Sdf(FileVersion version, SqlCeConnectionStringBuilder options, SnapshotPages validated,
-        PageDirectory<int> addresses, List<byte[]> rows, List<int> pointers)
+        List<byte[]> rows, List<int> pointers)
     {
         // Authenticate each session, including peers of an encrypted database.
         cipher = PageCipher.Open(validated[0], options);
@@ -202,7 +200,6 @@ internal sealed partial class Sdf
         image = version.Base;
         slots = version.Slots;
         pages = validated;
-        physicalPages = addresses;
         catalog = rows;
         catalogPointers = pointers;
     }
@@ -216,7 +213,7 @@ internal sealed partial class Sdf
         foreach (int id in pointOrder)
         {
             // A changed allocation map, catalog or non-point write needs the loader.
-            if (id < 1029 || !physicalPages.TryGetValue(id, out int offset) ||
+            if (id < 1029 || !pages.TryPhysical(id, out int offset) ||
                 !changes.TryGetValue(offset, out var bytes) || (Int(bytes, 4) & Mask) != id ||
                 Int(bytes, 4) >> 20 is not (3 or 4 or 6)) return false;
             if (Int(bytes, 4) >> 20 == 4 && (Int(pages.Read(id), 16) & Mask) == 1027) return false;

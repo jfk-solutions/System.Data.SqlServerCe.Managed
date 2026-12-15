@@ -4,7 +4,7 @@ internal readonly record struct WorkLimit(int Megabytes, int Reserved);
 
 internal sealed partial class Sdf
 {
-    internal int ActivePageCount => physicalPages.Count;
+    internal int ActivePageCount => pages.Count;
 }
 
 public sealed partial class SqlCeConnection
