@@ -127,7 +127,7 @@ public static partial class Program
 
     // Append to an existing indexed table. Include final close so the
     // comparison covers publication even with deferred autocommit.
-    static void MeasureAppendClose(string directory, string input)
+    static void MeasureAppendClose(string directory, string input, bool transaction)
     {
         const int count = 16;
         Directory.CreateDirectory(directory);
@@ -143,17 +143,21 @@ public static partial class Program
                 using (var db = Connect(path))
                 {
                     db.Open();
-                    Measure("AppendAutoClose16", delegate {
-                        using (var q = Query(db, "INSERT INTO Entries (Id, Payload) VALUES (@id, @value)"))
+                    Measure(transaction ? "AppendTxClose16" : "AppendAutoClose16", delegate {
+                        using (var tx = transaction ? db.BeginTransaction() : null)
                         {
-                            var id = Parameter(q, "@id", DbType.Int32);
-                            var value = Parameter(q, "@value", DbType.String);
-                            for (int i = rows; i < rows + count; i++)
+                            using (var q = Query(db, "INSERT INTO Entries (Id, Payload) VALUES (@id, @value)", tx))
                             {
-                                id.Value = i;
-                                value.Value = Value(i);
-                                Check(q.ExecuteNonQuery() == 1);
+                                var id = Parameter(q, "@id", DbType.Int32);
+                                var value = Parameter(q, "@value", DbType.String);
+                                for (int i = rows; i < rows + count; i++)
+                                {
+                                    id.Value = i;
+                                    value.Value = Value(i);
+                                    Check(q.ExecuteNonQuery() == 1);
+                                }
                             }
+                            if (tx != null) Commit(tx);
                         }
                         db.Close();
                     });

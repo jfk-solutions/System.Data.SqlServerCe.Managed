@@ -250,11 +250,11 @@ public static partial class Program
             MeasureOpens(args[2], args[4]);
             return;
         }
-        if (args.Length == 5 && args[3] == "--append-close-from")
+        if (args.Length == 5 && (args[3] == "--append-close-from" || args[3] == "--append-tx-close-from"))
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);
             if (!Ce || rows < 1 || rows > int.MaxValue - 16) throw new ArgumentException("Expected a non-empty CE seed.");
-            MeasureAppendClose(args[2], args[4]);
+            MeasureAppendClose(args[2], args[4], args[3] == "--append-tx-close-from");
             return;
         }
         if (args.Length == 5 && (args[3] == "--point-close-from" || args[3] == "--batch-close-from"))
