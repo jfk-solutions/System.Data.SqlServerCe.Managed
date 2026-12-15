@@ -9,9 +9,9 @@ Version 1 keeps the SQL CE 4 file format. An extension such as `ROW_NUMBER()` co
 | File version | Open and update CE 4 files, including both CE 4 password modes | CE 3.5 SP2 needs a [supported upgrade](#legacy-upgrade). Other header versions and cipher combinations are rejected. |
 | Row decoding | Ordinary records, spanning rows, inline and external values | Unknown record flags, column arrangements or catalog layouts can prevent reads. |
 | File size | Tested an active heap page at the end of a 4,091 MiB SDF with both providers | `Max Database Size` defaults to 256 MiB and accepts 16 through 4,091 MiB. Opening reads the full file. Allow temporary disk space when the data exceeds the [cache budget](#snapshot-cache). |
-| Heap and large values | Inline directories and multiple bitmap groups, including empty leading slots | The writer supports up to 93 maps of 1,527 pages per individual IMAGE or NTEXT value (579,404,880 payload bytes). This is an encoding limit. Available memory may limit writes earlier. |
+| Heap and large values | Inline directories and multiple bitmap groups, including empty leading slots | A single IMAGE or NTEXT descriptor covers 93 maps of 1,527 pages each. [IMAGE boundary tests](#image-boundary) match Microsoft at 579,404,880 bytes. Memory and file limits may apply earlier. |
 | Index maintenance | Common multi-level indexes and supported column combinations | Unknown tree layouts, null policies, separator sizes and unrecognized index descriptors may prevent writes. |
-| Collation | Printable ASCII plus tested Latin and Cyrillic weights for LCIDs 1031 and 1033 | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
+| Collation | Printable ASCII plus tested Latin, Greek and Cyrillic weights in 12 locales | Indexed text and catalog identifiers need an encodable sort key. Other scripts or locale-specific weights may prevent a change even when a scan works. Ordinary unindexed Unicode text does not require an index key. |
 | Schema and rebuilds | Supported defaults, keys, [mutual foreign keys](#foreign-key-cycles), identity, rowversion and tracked tables | Unknown generated columns, unsupported constraints or an incomplete system catalog can block writes. |
 
 Use a copy to test the operations your application needs, including updates to indexed values, commit, close and reopen. A read-only scan cannot validate the write path. These limits describe the current implementation and can change as new native fixtures become available.
@@ -287,6 +287,14 @@ dotnet build src -c Release
 pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/System.Data.SqlServerCe.dll
 ```
 
+## IMAGE boundary
+
+The managed and Microsoft CE 4 providers each inserted a 579,404,880-byte IMAGE parameter. Each provider read the other file, checked a marker every 4,080 bytes and the final byte, and ran enhanced verification. At 579,404,881 bytes both rejected the insert with HRESULT `0x80030070` and left the table empty. The test covers parameterized IMAGE inserts. NTEXT uses the same descriptor in the managed writer.
+
+Run `dotnet run -c Release --project tests -- --image-boundary file.sdf write` with a fresh path. Use `read` on an existing test file or `reject` with a second fresh path. For Microsoft, compile [ImageBoundary.cs](../tests/ImageBoundary.cs) as an x64 .NET Framework executable referencing the CE 4 assembly and run it alongside the matching native libraries with the same path and action. Allow several GiB for memory and temporary files.
+
+Enhanced verification checks the heap directory against the actual leaf pages and compares the large-value directory with the pages referenced by rows. This detects inconsistent directories even when page checksums are valid.
+
 ## Legacy upgrade
 
 The Legacy.sdf fixture was generated using the [Microsoft SQL Server Compact 3.5 SP2 runtime](https://www.microsoft.com/en-us/download/details.aspx?id=5783) for x86 with LCID 1033. Its header contains 3505053 at offset 16 and 0x50003 at offset 48. The active maps, record layout and catalog descriptors for this example can be read using the shared page reader.
@@ -300,6 +308,8 @@ INSERT INTO Entries VALUES (1,42,1)
 ```
 
 Upgrade rebuilds the destination in dependency order, checks converted values, recreates keys and publishes a new image. The test verifies an encrypted copy and an in-place conversion. The CE 4 reference provider joins both tables and deletes the parent. The managed provider then checks the cascade after reopening.
+
+LegacyGreek.sdf was created by the x86 CE 3.5 SP2 runtime with LCID 1032. The table Cities has Id int IDENTITY PRIMARY KEY, Title nvarchar(32) NOT NULL and Payload image. The unique index IXCities orders Title DESC, Id ASC. The test upgrades a row containing Αθήνα and a 9,001-byte image, seeks ΑΘΉΝΑ and checks the final byte. Microsoft CE 4 then inserts Πάτρα and the managed reader checks the identity after reopening.
 
 LegacyGenerated.sdf was generated with the same runtime and locale using the statement below. The test checks that an invalid destination locale leaves the source unchanged. After a successful in-place upgrade, the managed and native providers each insert a row and check the identity, bit and text defaults.
 
@@ -353,11 +363,11 @@ CE index keys sort as unsigned byte strings. GUIDs are ordered by the last six b
 
 Fixed binary keys omit trailing zero padding. Variable binary keys preserve it. Both use blocks of eight bytes followed by a length or continuation byte. The empty key payload is encoded as 45 70 in hexadecimal. The typed index tests exercise actual table-direct seeks with both providers.
 
-### Latin text index keys
+### Text index keys
 
-For LCIDs 1031 and 1033, the provider generates two-byte primary weights and a separate accent level. A plain letter has accent weight 2. Trailing plain weights are omitted. An expansion such as ß contributes two primary weights. Precomposed Ä and A followed by U+0308 produce the same key. Prefix bounds end before the accent level. The implementation uses explicit CE weights to keep output independent of host ICU and Windows versions.
+For LCIDs 1031, 1032, 1033, 1040, 1043, 1046, 2055, 2057, 2070, 3079, 3081 and 4105, the provider generates two-byte primary weights and a separate accent level. A plain letter has accent weight 2. Trailing plain weights are omitted. An expansion such as ß contributes two primary weights. Precomposed Ä and A followed by U+0308 produce the same key. Prefix bounds end before the accent level. The implementation uses explicit CE weights to keep output independent of host ICU and Windows versions.
 
-Comparison probes covered Latin-1 and selected mixed strings in both locales, plus Latin Extended-A and selected combining marks in US English. Other scripts and locale-specific tailoring still need comparison. LIKE uses a separate matcher.
+[Cross-provider tests](../tests/TypedIndexTests.cs) cover mixed Latin strings, Cyrillic pairs and monotonic Greek, including final sigma, tonos and dialytika. Each provider creates databases for the other to query. French (1036) is excluded because Microsoft missed a whole-word seek with an accented key generated using these weights. Other scripts and locale-specific tailoring still need comparison. LIKE uses a separate matcher.
 
 ### Catalog text storage
 

@@ -209,7 +209,7 @@ dotnet run --project tests -c Release</code></pre></div>
 </div>
 <table class="matrix" aria-label="Provider feature comparison">
 <thead><tr><th scope="col">Feature</th>
-<th scope="col">SQL CE Managed<span>1c98937</span></th>
+<th scope="col">SQL CE Managed<span>488fade</span></th>
 <th scope="col">Microsoft SQL CE 4<span>4.0.8876.1</span></th>
 <th scope="col">Microsoft.Data.Sqlite<span>10.0.16</span></th>
 <th scope="col">System.Data.SQLite<span>2.0.5</span></th>
@@ -675,7 +675,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="Microsoft.Data.Sqlite">Snapshot in WAL mode</td>
 <td data-provider="System.Data.SQLite">Snapshot in WAL mode</td>
 </tr>
-<tr class="note"><td colspan="5">The SQL CE default uses SqlCeConnection.BeginTransaction(). SQL CE Managed supports savepoints through SQL commands inside an explicit transaction. The remaining isolation tests use DbConnection with default connection settings and private SQLite caches. After reading a primary key, we test an update to that row, an insert with a new key and an update to another existing row from a second connection. Busy and timeout mean the write could not commit during the read transaction. Managed RepeatableRead can lock individual keys for simple equality filters on an INT or BIGINT primary key. Broader queries can lock the entire table. <a href="transactions.csv?v=1c98937">Download the 34 observations ↓ CSV</a> <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#transaction-comparison">Reproduce the test ↗</a><br><br>Deferred SQL CE commits can be lost before the next flush. SQLite durability depends on journal mode, synchronization and storage. WAL allows readers alongside one writer.<div><a href="https://learn.microsoft.com/en-us/previous-versions/sql/compact/sql-server-compact-4.0/azf4aa60%28v%3Dvs.100%29">SQL CE commit modes ↗</a><a href="https://sqlite.org/lang_transaction.html">SQLite transactions ↗</a><a href="https://sqlite.org/wal.html">WAL ↗</a><a href="https://sqlite.org/pragma.html#pragma_synchronous">Synchronization ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The SQL CE default uses SqlCeConnection.BeginTransaction(). SQL CE Managed supports savepoints through SQL commands inside an explicit transaction. The remaining isolation tests use DbConnection with default connection settings and private SQLite caches. After reading a primary key, we test an update to that row, an insert with a new key and an update to another existing row from a second connection. Busy and timeout mean the write could not commit during the read transaction. Managed RepeatableRead can lock individual keys for simple equality filters on an INT or BIGINT primary key. Broader queries can lock the entire table. <a href="transactions.csv?v=488fade">Download the 34 observations ↓ CSV</a> <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#transaction-comparison">Reproduce the test ↗</a><br><br>Deferred SQL CE commits can be lost before the next flush. SQLite durability depends on journal mode, synchronization and storage. WAL allows readers alongside one writer.<div><a href="https://learn.microsoft.com/en-us/previous-versions/sql/compact/sql-server-compact-4.0/azf4aa60%28v%3Dvs.100%29">SQL CE commit modes ↗</a><a href="https://sqlite.org/lang_transaction.html">SQLite transactions ↗</a><a href="https://sqlite.org/wal.html">WAL ↗</a><a href="https://sqlite.org/pragma.html#pragma_synchronous">Synchronization ↗</a></div></td></tr></tbody>
 <tbody data-topic="recovery"><tr class="topic"><th scope="rowgroup" colspan="5">Recovery</th></tr>
 <tr><th scope="row">Committed row survived writer exit</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
@@ -728,36 +728,42 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">CE 3.5 SP2 files</th>
-<td data-provider="SQL CE Managed">Selected upgrades to CE 4</td>
+<td data-provider="SQL CE Managed">Upgrade tested with keys, defaults, tracking and Greek text</td>
 <td data-provider="Microsoft SQL CE 4">Upgrade to CE 4</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Text index keys</th>
-<td data-provider="SQL CE Managed">Tested characters in German and US English</td>
+<td data-provider="SQL CE Managed">Latin, Greek and Cyrillic samples in 12 locales</td>
 <td data-provider="Microsoft SQL CE 4">Native CE collations</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Heap page directory</th>
-<td data-provider="SQL CE Managed">Inline and multiple bitmap groups</td>
+<td data-provider="SQL CE Managed">Inline and up to 33 bitmap groups</td>
 <td data-provider="Microsoft SQL CE 4">Native CE layout</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
-<tr><th scope="row">Large text and binary values</th>
-<td data-provider="SQL CE Managed">Multiple groups · up to 579,404,880 bytes per value on write</td>
+<tr><th scope="row">IMAGE and NTEXT</th>
+<td data-provider="SQL CE Managed">Both supported</td>
+<td data-provider="Microsoft SQL CE 4">Both supported</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Largest tested IMAGE insert</th>
+<td data-provider="SQL CE Managed">579,404,880 bytes</td>
+<td data-provider="Microsoft SQL CE 4">579,404,880 bytes</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
+<tr><th scope="row">Catalog and index metadata</th>
+<td data-provider="SQL CE Managed">Unknown layouts can block reads or writes</td>
 <td data-provider="Microsoft SQL CE 4">Native CE layout</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
-<tr><th scope="row">Unsupported metadata</th>
-<td data-provider="SQL CE Managed">May block opening a table or writing its indexes</td>
-<td data-provider="Microsoft SQL CE 4">Native CE layout</td>
-<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
-<td data-provider="System.Data.SQLite">No SDF support</td>
-</tr>
-<tr class="note"><td colspan="5">Tested with an active page at the end of a mostly empty 4,091 MiB SDF. Max Database Size defaults to 256 MiB. The default 4 MiB cache uses temporary storage for larger snapshots. Opening still reads the full file. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">Cache settings ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">Each CE provider read the other’s largest IMAGE and rejected an insert one byte larger. Text tests cover selected keys. French accent ordering remains open. Both providers read an active page at the end of a mostly empty 4,091 MiB SDF. Max Database Size defaults to 256 MiB. The default 4 MiB cache uses temporary storage for larger snapshots. Opening still reads the full file. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">Cache settings ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
 <tbody data-topic="providers"><tr class="topic"><th scope="rowgroup" colspan="5">Providers</th></tr>
 <tr><th scope="row">Database file</th>
 <td data-provider="SQL CE Managed">SQL CE 4 · SDF subset</td>
@@ -801,9 +807,9 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">Feature checks on 14 December 2026 used SQL CE Managed 1c98937, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">Feature checks on 15 December 2026 used SQL CE Managed 488fade, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=1c98937" download>250 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=488fade" download>250 probe results ↓ CSV</a></div>
 </section>
 <script>
 {
