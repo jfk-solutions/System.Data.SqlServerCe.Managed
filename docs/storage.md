@@ -291,6 +291,32 @@ dotnet build src -c Release
 pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/System.Data.SqlServerCe.dll
 ```
 
+## Public sample databases
+
+[PublicSamples.ps1](../tests/PublicSamples.ps1) downloads ten pinned SDF samples on demand, checks each file's SHA-256 before opening it and removes the temporary download afterwards. No external SDF files are bundled. Run it from the repository root in PowerShell 7.
+
+```powershell
+./tests/PublicSamples.ps1
+# Optional live comparison on Windows with the x86 CE 4 runtime
+./tests/PublicSamples.ps1 -Provider $provider
+```
+
+| Upstream | Files | User tables | Rows |
+| --- | ---: | ---: | ---: |
+| [SQL CE Toolbox](https://github.com/ErikEJ/SqlCeToolbox/blob/b7317c7e7a00d04c11286db2e6c5a199e3fd9aa7/src/API/SqlCeScripting40/Tests/Northwind.sdf) including Northwind, composite keys and an empty add-in store | 3 | 15 | 3,309 |
+| [LINQ to DB](https://github.com/linq2db/linq2db/blob/7277b667f76e8a9767fb043337cbc509b0aa6493/Data/TestData.sdf) revisions | 2 | 26 | 156 |
+| [BLToolkit](https://github.com/igor-tkachev/bltoolkit/blob/f006d67db80a6de4958e2f2e46f44040a244b3f3/Data/BLToolkitData.sdf) revisions | 3 | 31 | 186 |
+| [Chinook](https://downloads.slashdb.com/chinook/) with and without auto-increment keys | 2 | 22 | 31,214 |
+| **Total including variants** | **10** | **94** | **34,865** |
+
+The managed scan matched Microsoft CE 4.0.8876.1 on all ten files. Seven files use CE 4. Both engines independently upgraded disposable copies of the three older files, including the empty store. Enhanced verification passed. Microsoft can initialize indexes on its own copy before the read-only scan. The managed test confirms the download stays byte-for-byte unchanged.
+
+The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. Chinook PlaylistTrack uses an explicit two-column order because unordered scans returned the same rows in different sequences. The other digests reflect the observed scan order for these particular files. These checks cover reads and selected upgrades. They do not establish write compatibility for every source schema.
+
+## Randomized transaction comparison
+
+After a Release build, run `./tests/RandomDml.ps1 -Provider $provider` on Windows with the x86 CE 4 assembly beside its native dependencies. The same compiled client replays parameterized writes on both engines, compares statements and transaction snapshots and reopens each file with the opposite provider. Windows CI uses seed 7729 with 3,000 operations. A second local run with `-Seed 67414 -Operations 5000` brought the total to 9,256 matching observations for 8,000 operations.
+
 ## IMAGE boundary
 
 The managed and Microsoft CE 4 providers each inserted a 579,404,880-byte IMAGE parameter. Each provider read the other file, checked a marker every 4,080 bytes and the final byte, and ran enhanced verification. At 579,404,881 bytes both rejected the insert with HRESULT `0x80030070` and left the table empty. The test covers parameterized IMAGE inserts. NTEXT uses the same descriptor in the managed writer.

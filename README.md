@@ -524,6 +524,10 @@ Run `dotnet run --project tests -- --contract` to print the differences against 
 
 The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/System.Data.SqlServerCe.dll` in Windows PowerShell against the Microsoft 4.0.8876.1 package. It includes 58 exported types with base classes, declared public methods (including property and event accessors), constructors, fields and constant values. The report is informational. Matching entries do not establish matching behavior, interface lists, attributes, assembly identity, parameter names or default values.
 
+## Public database checks
+
+The [optional sample comparison](docs/storage.md#public-sample-databases) checks ten public SDF files, including Northwind, Chinook and three legacy upgrades. It compares all 34,865 rows across 94 user tables with Microsoft CE 4 reference digests. Counts include different revisions and schema variants. Windows CI separately [replays randomized writes](docs/storage.md#randomized-transaction-comparison) with both providers.
+
 ## LINQ to DB compatibility
 
 The [comparison workflow](.github/workflows/linq2db.yml) runs the same [upstream tests](https://github.com/linq2db/linq2db/tree/bb2b8a4635e74223a6b091d5fd283696617eb15a/Tests/Linq) against Microsoft SQL CE 4 and the managed provider. The full run uses the upstream `SqlCe` configuration and excludes `SkipCI`. The focused run covers database creation and the two `SqlCeTests` fixtures. Both include cases with known upstream issues. Skips are reported separately.

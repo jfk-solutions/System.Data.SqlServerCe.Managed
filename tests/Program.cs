@@ -6,6 +6,12 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--sample", var sample])
+{
+    Console.WriteLine(PublicSample.Scan(sample));
+    return;
+}
+
 if (args is ["--schema", var schemaFile])
 {
     SchemaMetadataTests.Compare(schemaFile);
