@@ -110,6 +110,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Simulate partial writes to a full spill file, verify slot reuse and encrypted rollback, and retry an interrupted final flush.
 - [ ] Test power loss, crash recovery, disk full, additional file permissions and cross-process access on all platforms.
 - [x] Compact populated tables with mutual composite foreign keys and a three-table reference cycle. Verify constraints, update propagation and rollback in files exchanged with Microsoft SQL CE 4.
+- [x] Compare automatic shrink thresholds on the same CE 4 file, verify relocated encrypted payloads and retry a blocked shrink with an older reader open.
 - [x] Compact supported CE 4 tables, change encryption, relocate pages with Shrink and verify native cascade after reopening.
 - [x] Decode table rows during enhanced verification.
 - [x] Compare all three repair policies on a corrupt record, isolate a damaged IMAGE and rebuild a damaged index to an encrypted destination. Check native verification and subsequent writes.

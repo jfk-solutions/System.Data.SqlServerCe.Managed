@@ -126,7 +126,7 @@ Use a table-direct command or a single-table SELECT with ExecuteResultSet. Updat
 
 ## Current limits
 
-The tested path covers plain and password-protected CE 4.0 files (AES-128/SHA-256 and AES-256/SHA-512) with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. The builder checks numeric ranges and accepts Yes and No for Boolean options. Storage still rejects non-default values for Autoshrink Threshold, Default Lock Escalation and Temp File Max Size. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
+The tested path covers plain and password-protected CE 4.0 files (AES-128/SHA-256 and AES-256/SHA-512) with unindexed heap records, [mixed scalar types](docs/storage.md#scalar-types), nulls, projections, COUNT, MIN, MAX, SUM, AVG, compound filters, parameterized CRUD, commit and rollback. The connection string builder exposes the CE 4 options. The builder checks numeric ranges and accepts Yes and No for Boolean options. Storage still rejects non-default values for Default Lock Escalation and Temp File Max Size. SQL parsing, comparison semantics, public APIs and exception behavior are incomplete.
 
 **Encrypted files.** Use `Encryption Mode=Engine Default` with a password to create a mode 4 database. The default with a password alone is mode 3. Opening an existing file uses its header. As in Microsoft CE 4, `Compact(null)` rewrites a mode 4 file with mode 3. To retain mode 4, pass a destination connection string with a password and `Encryption Mode=Engine Default`. See [storage details](docs/storage.md#password-protected-files).
 
@@ -491,6 +491,8 @@ Add `Case Sensitive=True` when creating an SDF to allow values such as `abc` and
 Compaction preserves the setting unless you specify `Case Sensitive` in the destination connection string. With `Compact(null)`, the engine connection string supplies that option. A conversion to case-insensitive comparison fails with error 25016 if it would create duplicate keys. See [text index coverage](docs/storage.md#text-index-keys) for locale limits.
 
 ## Maintain a CE 4 database
+
+**Automatic shrinking** uses `Autoshrink Threshold=60` by default. Set it to `0` on the first connection to keep spare space for future writes. An immediate commit can shorten the file, while deferred writes reach disk on flush. See [automatic shrink](docs/storage.md#automatic-shrink) for the calculation and tests.
 
 **Choose the sort order before compacting.** Use `Locale Identifier=0` in the destination string to keep the stored locale. To retain it during `Compact(null)`, set the option on the engine. Without a locale option, compact uses the creation default, which may change the ordering of text keys. To select a specific locale across platforms, supply its numeric ID. Creating a new database with ID zero raises CE error 25033.
 

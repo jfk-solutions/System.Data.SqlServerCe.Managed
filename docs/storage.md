@@ -55,6 +55,14 @@ Staging and comparison consume adjacent anonymous extents directly while the map
 
 The budget applies to cached encoded extents. Page directories, indexes, query results, decoded values, pending writes and buffers still in use take additional memory. Full rewrites and large transactions can still require substantial working space. The [cache tests](../tests/ExtentCacheTests.cs) use 256 KiB with plain files and both CE 4 encryption modes. They exercise rollback, immediate commit, several heap rewrites, an older reader, verification and shrink. The [large directory test](../tests/VerifyLargeDirectories.ps1) checks retained managed memory separately from cumulative allocations.
 
+### Automatic shrink
+
+The first connection to a file sets `Autoshrink Threshold` for the shared session. The default is 60 percent. Zero disables automatic shrinking. A threshold of 100 cannot be reached while any page is in use. Opening and closing a file without writing leaves its size unchanged.
+
+The managed calculation reserves 16 pages (64 KiB) beyond the live page count. When the remaining free space meets the threshold, the writer rounds the required size up to a whole extent. A shorter image shares untouched extents with the previous generation. The writer copies active pages beyond the new end into vacant addresses, updates the affected maps and checksums, and keeps logical page IDs and encrypted payloads intact. Publication uses full file replacement even when shadow commits are enabled. Deferred commits publish to other local connections first and persist the shorter image at flush. This can change the physical addresses of pages and the amount of unused space in a database.
+
+[Cross-provider tests](../tests/AutoShrinkTests.cs) use copies of a Microsoft-created file with two 1 MiB values. With 269 active pages out of 544 after a deletion, both providers shrink at 47 percent and retain the original length at 48 percent. They also agree at 0 and 100. Further checks cover rollback, the first connection's setting, a deferred commit, an encrypted file spanning multiple maps and Microsoft enhanced verification. The managed tests keep an older reader open and exercise a blocked immediate commit on Windows. The reserve reflects observed thresholds. Exact final file sizes and page placement can differ from Microsoft CE.
+
 ### Large writes and unchanged payloads
 
 For tables without long-value columns, a pending insert batch keeps its first 2,048 new rows as separate records. Further records go into 64 KiB blocks with length prefixes. Each block holds complete records. Saving the table and rebuilding its indexes can read these blocks sequentially. A consumer that needs a mutable list expands the packed suffix. This representation exists only in memory.

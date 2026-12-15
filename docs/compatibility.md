@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-[Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Non-default automatic shrink, lock escalation and temporary file size settings remain unsupported by storage.
+[Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Storage implements [automatic shrink](storage.md#automatic-shrink). Non-default lock escalation and temporary file size settings remain unsupported.
 
 The tests compare SDF headers after creation and compact, including explicit LCIDs 127, 3072 and 4096. Accepting a locale ID does not imply full support for its text weights. A zero destination LCID preserves the stored locale during compact. Omitting the option uses the default for new files. The managed default uses the current .NET culture with a fallback to 1033 on invariant and custom cultures. Native CE used the Windows default even when the thread culture changed. Specify an explicit ID for predictable results. The tests also switch case sensitivity in both directions on an existing text primary key and verify the resulting index.
 
