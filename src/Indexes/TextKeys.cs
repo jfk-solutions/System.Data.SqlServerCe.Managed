@@ -1,5 +1,7 @@
 namespace System.Data.SqlServerCe;
 
+internal enum TextSort : byte { Fallback, Standard, French }
+
 internal sealed partial class Sdf
 {
     // CE 4 uses a separate accent level after the primary weights. Avoid
@@ -78,12 +80,12 @@ internal sealed partial class Sdf
         };
     }
 
-    internal static int CompareText(string left, string right, bool latin)
+    internal static int CompareText(string left, string right, TextSort collation)
     {
         left = left.TrimEnd(' ');
         right = right.TrimEnd(' ');
         if (left == right) return 0;
-        if (latin)
+        if (collation != TextSort.Fallback)
         {
             // Avoid allocating two keys on every comparison in ASCII joins and sorts.
             if (!left.AsSpan().ContainsAnyExceptInRange(' ', '~') &&
@@ -96,8 +98,8 @@ internal sealed partial class Sdf
                 }
                 return left.Length.CompareTo(right.Length);
             }
-            var a = TextKey(left, true);
-            var b = TextKey(right, true);
+            var a = TextKey(left, collation);
+            var b = TextKey(right, collation);
             if (a != null && b != null) return a.AsSpan().SequenceCompareTo(b);
             // Keep the fallback domain separate so ordering remains transitive
             // and equality agrees with hash-based grouping.
@@ -106,7 +108,7 @@ internal sealed partial class Sdf
         return StringComparer.OrdinalIgnoreCase.Compare(left, right);
     }
 
-    internal static byte[]? TextKey(string text, bool latin, bool prefix = false)
+    internal static byte[]? TextKey(string text, TextSort collation, bool prefix = false)
     {
         text = text.TrimEnd(' ');
         if (text.Length == 0) return prefix ? [0x45] : [0x45, 0x70];
@@ -124,7 +126,7 @@ internal sealed partial class Sdf
         {
             if (ch > '~')
             {
-                if (!latin) return null;
+                if (collation == TextSort.Fallback) return null;
                 if (ch == '\u00ad') continue;
                 if (ch is >= 'Ά' and <= 'ώ' && ch != '·')
                 {
@@ -192,7 +194,16 @@ internal sealed partial class Sdf
         }
         if (prefix) return key.ToArray();
         key.Add(1);
-        if (accents != null) key.AddRange(accents);
+        if (accents != null && collation == TextSort.French)
+        {
+            // French secondary weights run right to left. Expand the omitted
+            // plain suffix before reversing, then trim the plain prefix.
+            int letters = (key.Count - 3) / 2;
+            for (int i = letters; i > accents.Count; i--) key.Add(2);
+            int first = accents.FindIndex(weight => weight != 2);
+            for (int i = accents.Count - 1; i >= first; i--) key.Add(accents[i]);
+        }
+        else if (accents != null) key.AddRange(accents);
         key.AddRange([1, 1, 1, 0]);
         return key.ToArray();
     }

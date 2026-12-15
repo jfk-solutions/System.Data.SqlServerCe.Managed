@@ -49,7 +49,7 @@ internal sealed partial class Sdf
         var target = type with
         {
             Name = name, Nullable = nullable ?? (source.Identity == null),
-            Identity = source.Identity, Default = source.Default, LatinSort = source.LatinSort,
+            Identity = source.Identity, Default = source.Default, Collation = source.Collation,
             RowGuid = source.RowGuid && type.Code == CeType.UniqueIdentifier
         };
         bool change = source.Code != type.Code || source.Size != type.Size ||

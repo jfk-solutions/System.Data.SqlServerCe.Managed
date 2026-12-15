@@ -61,7 +61,7 @@ internal sealed partial class Statement
                 Take("DISTINCT");
                 var right = Part(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, "INTERSECT", db.LatinSort);
+                left = Combine(left, right, "INTERSECT", db.Collation);
             }
             return left;
         }
@@ -76,7 +76,7 @@ internal sealed partial class Statement
                 else Take("DISTINCT");
                 var right = Intersection(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, operation, db.LatinSort);
+                left = Combine(left, right, operation, db.Collation);
             }
             return left;
         }
@@ -99,7 +99,7 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result);
         if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
         bool ordered = Take("ORDER");
-        if (ordered) rows = OrderUnion(rows, first, types, db.LatinSort);
+        if (ordered) rows = OrderUnion(rows, first, types, db.Collation);
         var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null || derivedAlias != null, false);
         if (behavior.HasFlag(CommandBehavior.SchemaOnly)) return result;
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
@@ -113,7 +113,7 @@ internal sealed partial class Statement
         return result;
     }
 
-    static Branch Combine(Branch left, Branch right, string operation, bool latin)
+    static Branch Combine(Branch left, Branch right, string operation, TextSort collation)
     {
         var types = left.Types;
         var other = right.Types;
@@ -133,30 +133,30 @@ internal sealed partial class Statement
         var suffix = ConvertUnion(right.Rows, other, merged);
         var rows = operation switch
         {
-            "INTERSECT" => prefix.Intersect(suffix, new ValueComparer(latin)),
-            "EXCEPT" => prefix.Except(suffix, new ValueComparer(latin)),
-            "UNION" => prefix.Concat(suffix).Distinct(new ValueComparer(latin)),
+            "INTERSECT" => prefix.Intersect(suffix, new ValueComparer(collation)),
+            "EXCEPT" => prefix.Except(suffix, new ValueComparer(collation)),
+            "UNION" => prefix.Concat(suffix).Distinct(new ValueComparer(collation)),
             _ => prefix.Concat(suffix)
         };
         if (operation != "ALL")
-            rows = rows.OrderBy(row => row, Comparer<object[]>.Create((a, b) => CompareUnion(a, b, latin)));
+            rows = rows.OrderBy(row => row, Comparer<object[]>.Create((a, b) => CompareUnion(a, b, collation)));
         return new(left.Schema, merged, rows);
     }
 
     static Column[] UnionColumns(DataTable table) => table.Columns.Cast<DataColumn>()
         .Select(c => (Column)c.ExtendedProperties["Column"]!).ToArray();
 
-    static int CompareUnion(object[] a, object[] b, bool latin)
+    static int CompareUnion(object[] a, object[] b, TextSort collation)
     {
         for (int i = 0; i < a.Length; i++)
         {
-            int order = Compare(a[i], b[i], latin);
+            int order = Compare(a[i], b[i], collation);
             if (order != 0) return order;
         }
         return 0;
     }
 
-    IEnumerable<object[]> OrderUnion(IEnumerable<object[]> rows, DataTable table, Column[] types, bool latin)
+    IEnumerable<object[]> OrderUnion(IEnumerable<object[]> rows, DataTable table, Column[] types, TextSort collation)
     {
         Require("BY");
         IOrderedEnumerable<object[]>? sorted = null;
@@ -172,7 +172,7 @@ internal sealed partial class Statement
                 index = Resolve(Fields(table.TableName, types), item);
             bool desc = Take("DESC");
             if (!desc) Take("ASC");
-            var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, latin) : Compare(a, b, latin));
+            var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));
             sorted = sorted == null ? rows.OrderBy(r => r[index], comparer) : sorted.ThenBy(r => r[index], comparer);
         } while (Take(","));
         return sorted;

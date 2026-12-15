@@ -114,7 +114,7 @@ internal sealed partial class Statement
             spec.Order.Select(key => Bind(key.Key)).ToArray());
     }
 
-    static IEnumerable<Row> EvaluateWindows(IEnumerable<Row> source, List<WindowPlan> windows, bool latin)
+    static IEnumerable<Row> EvaluateWindows(IEnumerable<Row> source, List<WindowPlan> windows, TextSort collation)
     {
         var rows = source.Select(row =>
         {
@@ -125,16 +125,16 @@ internal sealed partial class Statement
         for (int i = 0; i < windows.Count; i++)
         {
             var window = windows[i];
-            if (window.Partition.Length == 0) FillWindow(rows, windows.Count - i, window, latin);
+            if (window.Partition.Length == 0) FillWindow(rows, windows.Count - i, window, collation);
             else
                 foreach (var group in rows.GroupBy(r => window.Partition.Select(p => p.Read(r.Values)).ToArray(),
-                             new ValueComparer(latin)))
-                    FillWindow(group.ToArray(), windows.Count - i, window, latin);
+                             new ValueComparer(collation)))
+                    FillWindow(group.ToArray(), windows.Count - i, window, collation);
         }
         foreach (var row in rows) yield return row;
     }
 
-    static void FillWindow(Row[] rows, int slot, WindowPlan plan, bool latin)
+    static void FillWindow(Row[] rows, int slot, WindowPlan plan, TextSort collation)
     {
         if (rows.Length == 0) return;
         var spec = plan.Spec;
@@ -144,8 +144,8 @@ internal sealed partial class Statement
         {
             for (int k = 0; k < keys.Length; k++)
             {
-                int cmp = spec.Order[k].Descending ? Compare(keys[k][y], keys[k][x], latin)
-                    : Compare(keys[k][x], keys[k][y], latin);
+                int cmp = spec.Order[k].Descending ? Compare(keys[k][y], keys[k][x], collation)
+                    : Compare(keys[k][x], keys[k][y], collation);
                 if (cmp != 0) return cmp;
             }
             return 0;
@@ -157,7 +157,7 @@ internal sealed partial class Statement
             return order == 0 ? x.CompareTo(y) : order;
         });
         var input = indices.Select(i => plan.Argument?.Read(rows[i].Values) ?? 1).ToArray();
-        var state = new WindowAggregate(plan, latin);
+        var state = new WindowAggregate(plan, collation);
         int rank = 0, dense = 0, end = 0, start = 0;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -203,10 +203,10 @@ internal sealed partial class Statement
     }
 
     // Frames advance monotonically. Add and remove each value at most once.
-    sealed class WindowAggregate(WindowPlan plan, bool latin)
+    sealed class WindowAggregate(WindowPlan plan, TextSort collation)
     {
         readonly SortedDictionary<object, int>? extrema = plan.Spec.Name is "MIN" or "MAX"
-            ? new(Comparer<object>.Create((a, b) => plan.Spec.Name == "MIN" ? Compare(a, b, latin) : Compare(b, a, latin)))
+            ? new(Comparer<object>.Create((a, b) => plan.Spec.Name == "MIN" ? Compare(a, b, collation) : Compare(b, a, collation)))
             : null;
         int count;
         NumericTotal numeric;

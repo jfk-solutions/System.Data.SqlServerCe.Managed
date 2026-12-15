@@ -81,7 +81,7 @@ internal sealed class IndexCursor
         var part = parts[index];
         var column = columns[part.Ordinal];
         byte[] bytes = prefix && value is string text
-            ? Sdf.TextKey(text, column.LatinSort, prefix: true) ?? throw new NotSupportedException("Unsupported prefix.")
+            ? Sdf.TextKey(text, column.Collation, prefix: true) ?? throw new NotSupportedException("Unsupported prefix.")
             : Sdf.KeyPart(value, column);
         if (part.Descending)
             for (int j = 0; j < bytes.Length; j++) bytes[j] ^= 255;

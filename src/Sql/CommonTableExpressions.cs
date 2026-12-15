@@ -43,7 +43,7 @@ internal sealed partial class Statement
             {
                 Require("UNION");
                 bool all = Take("ALL");
-                var seen = all ? null : new HashSet<object[]>(new ValueComparer(db.LatinSort));
+                var seen = all ? null : new HashSet<object[]>(new ValueComparer(db.Collation));
                 if (seen != null) rows = rows.Where(seen.Add).ToList();
                 var frontier = rows;
                 int start = position, firstParameter = parameterIndex;

@@ -734,7 +734,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Text index keys</th>
-<td data-provider="SQL CE Managed">Latin, Greek and Cyrillic samples in 12 locales</td>
+<td data-provider="SQL CE Managed">Latin, Greek and Cyrillic samples in 18 locales</td>
 <td data-provider="Microsoft SQL CE 4">Native CE collations</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
@@ -763,7 +763,7 @@ dotnet run --project tests -c Release</code></pre></div>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
-<tr class="note"><td colspan="5">Each CE provider read the other’s largest IMAGE and rejected an insert one byte larger. Text tests cover selected keys. French accent ordering remains open. Both providers read an active page at the end of a mostly empty 4,091 MiB SDF. Max Database Size defaults to 256 MiB. The default 4 MiB cache uses temporary storage for larger snapshots. Opening still reads the full file. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">Cache settings ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">Each CE provider read the other’s largest IMAGE and rejected an insert one byte larger. Text tests cover selected keys. Six French locales use right-to-left accent comparison. Both providers read an active page at the end of a mostly empty 4,091 MiB SDF. Max Database Size defaults to 256 MiB. The default 4 MiB cache uses temporary storage for larger snapshots. Opening still reads the full file. The managed SQL extensions keep the CE 4 file format.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#sdf-read-and-write-limits">Exact file limits ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/storage.md#snapshot-cache">Cache settings ↗</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/migration.md">Migration guide ↗</a></div></td></tr></tbody>
 <tbody data-topic="providers"><tr class="topic"><th scope="rowgroup" colspan="5">Providers</th></tr>
 <tr><th scope="row">Database file</th>
 <td data-provider="SQL CE Managed">SQL CE 4 · SDF subset</td>

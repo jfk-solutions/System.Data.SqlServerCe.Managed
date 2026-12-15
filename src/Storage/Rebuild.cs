@@ -26,7 +26,7 @@ internal sealed partial class Sdf
                     var index = indexes[j];
                     // Unknown sort weights still permit structural and pointer checks.
                     bool known = !index.Parts.Any(p => values[p.Ordinal] is string text &&
-                        text.Any(ch => ch is < ' ' or > '~') && TextKey(text, heap.Columns[p.Ordinal].LatinSort) == null);
+                        text.Any(ch => ch is < ' ' or > '~') && TextKey(text, heap.Columns[p.Ordinal].Collation) == null);
                     expected[j].Add(pointers[i], known ? IndexBytes(index, heap.Columns, values) : null);
                 }
             }

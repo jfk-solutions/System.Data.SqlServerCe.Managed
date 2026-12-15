@@ -142,7 +142,7 @@ internal sealed partial class Statement
             {
                 object best = DBNull.Value;
                 foreach (var value in values)
-                    if (best is DBNull || (Function == "MAX" ? Compare(value, best, Result.LatinSort) > 0 : Compare(value, best, Result.LatinSort) < 0))
+                    if (best is DBNull || (Function == "MAX" ? Compare(value, best, Result.Collation) > 0 : Compare(value, best, Result.Collation) < 0))
                         best = value;
                 return best;
             }
@@ -261,7 +261,7 @@ internal sealed partial class Statement
         return new(expression, bound, ordinal < 0 ? new Field("", bound.Column) : input[ordinal], ordinal);
     }
 
-    sealed class GroupPlan(Field[] input, GroupKey[] keys, bool latin)
+    sealed class GroupPlan(Field[] input, GroupKey[] keys, TextSort collation)
     {
         readonly List<Aggregate> aggregates = [];
         // Outer fields are constant for an invocation of a correlated query.
@@ -345,7 +345,7 @@ internal sealed partial class Statement
                 else yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
                 yield break;
             }
-            foreach (var group in source.GroupBy(row => keys.Select(k => k.Value.Read(row.Values)).ToArray(), new ValueComparer(latin)))
+            foreach (var group in source.GroupBy(row => keys.Select(k => k.Value.Read(row.Values)).ToArray(), new ValueComparer(collation)))
                 yield return Project(group.Key, group);
         }
     }

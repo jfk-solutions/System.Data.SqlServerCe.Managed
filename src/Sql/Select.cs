@@ -178,7 +178,7 @@ internal sealed partial class Statement
 
     // Scan predicates compare byte strings as though the shorter value
     // were zero-padded. A varbinary index distinguishes trailing zeroes.
-    static int ComparePredicate(object a, object b, bool latin, bool binaryKey)
+    static int ComparePredicate(object a, object b, TextSort collation, bool binaryKey)
     {
         if (!binaryKey && a is byte[] x && b is byte[] y)
             return x.AsSpan().TrimEnd((byte)0).SequenceCompareTo(y.AsSpan().TrimEnd((byte)0));
@@ -186,7 +186,7 @@ internal sealed partial class Statement
         if (b is DateTime && a is string) a = DateValue(a).Value;
         if (a is Guid && b is string right) b = GuidOperand(right, false);
         if (b is Guid && a is string left) a = GuidOperand(left, true);
-        return Compare(a, b, latin);
+        return Compare(a, b, collation);
     }
 
     static Guid GuidOperand(string text, bool first)
@@ -199,11 +199,11 @@ internal sealed partial class Statement
             [left, right, ""]));
     }
 
-    static int Compare(object a, object b, bool latin)
+    static int Compare(object a, object b, TextSort collation)
     {
         if (a is DBNull) return b is DBNull ? 0 : -1;
         if (b is DBNull) return 1;
-        if (a is string x && b is string y) return Sdf.CompareText(x, y, latin);
+        if (a is string x && b is string y) return Sdf.CompareText(x, y, collation);
         if (a is Guid left && b is Guid right) return new SqlTypes.SqlGuid(left).CompareTo(new SqlTypes.SqlGuid(right));
         if (a is byte[] bytes && b is byte[] other) return bytes.AsSpan().SequenceCompareTo(other);
         if (a is SqlTypes.SqlDecimal || b is SqlTypes.SqlDecimal)
@@ -487,7 +487,7 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(Func<object[], object> read, bool negate, bool latin, bool binaryKey)
+        internal Test Membership(Func<object[], object> read, bool negate, TextSort collation, bool binaryKey)
         {
             if (!correlated) Choices = Choices.ToArray();
             return row =>
@@ -498,7 +498,7 @@ internal sealed partial class Statement
                 foreach (object choice in Choices)
                 {
                     if (value is DBNull || choice is DBNull) result = null;
-                    else if (ComparePredicate(value, choice, latin, binaryKey) == 0) return !negate;
+                    else if (ComparePredicate(value, choice, collation, binaryKey) == 0) return !negate;
                 }
                 return result;
             };
@@ -610,7 +610,7 @@ internal sealed partial class Statement
             var bound = BindScalar(ReadScalar(), fields, plan);
             read = bound.Read;
             nullLiteral = bound.NullLiteral;
-            column = bound.Column with { LatinSort = db.LatinSort };
+            column = bound.Column with { Collation = db.Collation };
         }
         else
         {
@@ -640,8 +640,8 @@ internal sealed partial class Statement
                 object value = read(row);
                 if (value is DBNull) return null;
                 object low = lower(row), high = upper(row);
-                bool? above = low is DBNull ? null : ComparePredicate(value, low, column.LatinSort, binaryKey) >= 0;
-                bool? below = high is DBNull ? null : ComparePredicate(value, high, column.LatinSort, binaryKey) <= 0;
+                bool? above = low is DBNull ? null : ComparePredicate(value, low, column.Collation, binaryKey) >= 0;
+                bool? below = high is DBNull ? null : ComparePredicate(value, high, column.Collation, binaryKey) <= 0;
                 return (above & below) ^ negate;
             };
         }
@@ -676,13 +676,13 @@ internal sealed partial class Statement
                     {
                         object item = choice(row);
                         if (item is DBNull) result = null;
-                        else if (ComparePredicate(value, item, db.LatinSort, binaryKey) == 0) return !negate;
+                        else if (ComparePredicate(value, item, db.Collation, binaryKey) == 0) return !negate;
                     }
                     return result;
                 };
             }
             Require(")");
-            return query.Membership(read, negate, db.LatinSort, binaryKey);
+            return query.Membership(read, negate, db.Collation, binaryKey);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -707,7 +707,7 @@ internal sealed partial class Statement
         {
             object value = read(row), right = operand(row);
             if (value is DBNull || right is DBNull) return null;
-            int cmp = ComparePredicate(value, right, column.LatinSort, binaryKey && op is not ("!=" or "<>"));
+            int cmp = ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"));
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
@@ -818,7 +818,7 @@ internal sealed partial class Statement
             Require("BY");
             do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
-        plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.LatinSort) : null;
+        plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.Collation) : null;
         var windows = new List<WindowPlan>();
         foreach (var (item, alias, compute, window) in projection)
         {
@@ -879,7 +879,7 @@ internal sealed partial class Statement
                 "A HAVING clause must have a GROUP BY clause (implicit or explicit).", ["", "", ""]));
         if (windows.Count != 0)
         {
-            rows = EvaluateWindows(rows, windows, db.LatinSort);
+            rows = EvaluateWindows(rows, windows, db.Collation);
             // Ranking is a property of the complete row set. It cannot be
             // recomputed from one bookmark after an updatable cursor edit.
             source = new(source.Fields, rows, null);
@@ -923,8 +923,8 @@ internal sealed partial class Statement
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
-                bool latin = db.LatinSort;
-                var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, latin) : Compare(a, b, latin));
+                TextSort collation = db.Collation;
+                var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));
                 sorted = sorted == null ? rows.OrderBy(r => read(r.Values), comparer)
                     : sorted.ThenBy(r => read(r.Values), comparer);
             } while (Take(","));
@@ -962,7 +962,7 @@ internal sealed partial class Statement
         if (collect != null)
         {
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
-            if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
+            if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));
             collect(projected.Take(limit));
             return result;
         }
@@ -975,7 +975,7 @@ internal sealed partial class Statement
         {
             if (!query.IsApply && indices.Count != 1) throw Syntax();
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
-            if (distinct) projected = projected.Distinct(new ValueComparer(db.LatinSort));
+            if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));
             projected = projected.Skip(offset).Take(limit);
             query.Choices = query.IsApply ? projected : projected.Select(values => values[0]);
             return result;
@@ -1025,7 +1025,7 @@ internal sealed partial class Statement
             }
         }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
-        var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.LatinSort)) : null;
+        var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
         foreach (var row in rows)
         {
@@ -1041,10 +1041,10 @@ internal sealed partial class Statement
         return result;
     }
 
-    sealed class ValueComparer(bool latin) : IEqualityComparer<object[]>
+    sealed class ValueComparer(TextSort collation) : IEqualityComparer<object[]>
     {
         public bool Equals(object[]? a, object[]? b) => a != null && b != null &&
-            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second, latin) == 0);
+            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second, collation) == 0);
 
         public int GetHashCode(object[] values)
         {
@@ -1052,7 +1052,7 @@ internal sealed partial class Statement
             foreach (var value in values)
                 if (value is string text)
                 {
-                    if (latin && Sdf.TextKey(text, true) is { } key) hash.AddBytes(key);
+                    if (collation != TextSort.Fallback && Sdf.TextKey(text, collation) is { } key) hash.AddBytes(key);
                     else hash.Add(text.TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
                 }
                 else hash.Add(StructuralComparisons.StructuralEqualityComparer.GetHashCode(value));

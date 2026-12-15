@@ -348,7 +348,7 @@ internal sealed partial class Sdf
     internal static byte[] KeyPart(object value, Column column)
     {
         if (value is DBNull) return [5];
-        if (value is string text) return TextKey(text, column.LatinSort)
+        if (value is string text) return TextKey(text, column.Collation)
             ?? throw new NotSupportedException("Unsupported index sort weight.");
         if (value is Guid guid)
         {

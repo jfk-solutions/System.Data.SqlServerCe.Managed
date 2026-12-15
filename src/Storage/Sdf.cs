@@ -13,8 +13,12 @@ internal sealed partial class Sdf
     readonly PageDirectory<int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
-    internal bool LatinSort => pages.Locale is 1031 or 1032 or 1033 or 1040 or 1043 or 1046
-        or 2055 or 2057 or 2070 or 3079 or 3081 or 4105;
+    internal TextSort Collation => pages.Locale switch
+    {
+        1031 or 1032 or 1033 or 1040 or 1043 or 1046 or 2055 or 2057 or 2070 or 3079 or 3081 or 4105 => TextSort.Standard,
+        1036 or 2060 or 3084 or 4108 or 5132 or 6156 => TextSort.French,
+        _ => TextSort.Fallback
+    };
     PageImage image;
     internal PageImage Image
     {
@@ -371,7 +375,7 @@ internal sealed partial class Sdf
             .OrderBy(r => Short(r, 25))
             .Select(r => new Column(Name(r, 1), (CeType)Short(r, 45), Short(r, 47), Short(r, 53),
                 (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r),
-                LatinSort)).ToArray();
+                Collation)).ToArray();
         if (pointWrite && CanWriteLocally(name, columns)) indexOnly = true;
         var heap = new Heap(columns, indexOnly ? [] : Records(owner, pointers), write ? root : null)
         {
