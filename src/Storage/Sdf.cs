@@ -122,6 +122,7 @@ internal sealed partial class Sdf
             previous = null;
         bool useViews = !writable && (committed != null && cipher == null ||
             image.Cache is { } cache && image.Length > (long)cache.Capacity * PageImage.Extent);
+        bool borrowIndexes = !writable && cipher == null && committed != null && previous == null;
         Span<byte> decoded = stackalloc byte[Size];
         var root = LoadMetadata(1, Int(header, 44) & Mask, 1, options.DataSource);
         for (int i = 0; i < 1025; i++)
@@ -147,11 +148,13 @@ internal sealed partial class Sdf
                         continue;
                     }
                 }
-                if (committed?.Pages.ContainsKey(physical) != true &&
-                    (useViews && Int(image.ReadPage(physical), 4) >> 20 is 4 or 5 or 9 ||
-                     writable && Int(image.ReadPage(physical), 4) >> 20 is 5 or 9))
+                scoped ReadOnlySpan<byte> page = default;
+                if ((useViews || writable) && committed?.Pages.ContainsKey(physical) != true)
+                    page = image.ReadPage(physical);
+                int encodedKind = page.IsEmpty ? -1 : Int(page, 4) >> 20;
+                if (encodedKind is 5 or 9 || useViews && encodedKind == 4 ||
+                    borrowIndexes && encodedKind == 6 && id > 1028 && Int(page, 16) >>> 12 == 0)
                 {
-                    scoped ReadOnlySpan<byte> page = image.ReadPage(physical);
                     if (cipher != null)
                     {
                         page[..16].CopyTo(decoded);

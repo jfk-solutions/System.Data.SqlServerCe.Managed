@@ -10,7 +10,7 @@ internal sealed partial class Sdf
     {
         // A view holds a page address, never an array from the eviction list.
         // Remember the owner so scanning a table skips unrelated extents.
-        sealed class View(PageImage image, PageCipher? cipher)
+        class View(PageImage image, PageCipher? cipher)
         {
             internal ReadOnlyMemory<byte> Read(int physical, bool point = false)
             {
@@ -19,6 +19,24 @@ internal sealed partial class Sdf
                 var decoded = encoded.ToArray();
                 cipher.Page(encoded.Span, decoded, false);
                 return decoded;
+            }
+        }
+
+        // A large index often has thousands of leaves, but a seek uses only
+        // one. Open has already checked each page against the immutable image.
+        // Cache its private array on first read for repeated index traversals.
+        sealed class IndexLeaf(PageImage image) : View(image, null)
+        {
+            byte[]? cached;
+
+            internal byte[] Materialize(int physical)
+            {
+                if (Volatile.Read(ref cached) is { } ready) return ready;
+                var page = Read(physical, point: true);
+                // A cold mapped point read already owns an exact-size array.
+                var bytes = System.Runtime.InteropServices.MemoryMarshal.TryGetArray(page, out var segment) &&
+                    segment.Array is { Length: Size } array ? array : page.ToArray();
+                return Interlocked.CompareExchange(ref cached, bytes, null) ?? bytes;
             }
         }
 
@@ -70,7 +88,8 @@ internal sealed partial class Sdf
 
         internal void Add(int id, byte[] page) => buffers.Add(id, new(page));
         internal void AddView(int id, PageImage image, PageCipher? cipher, int physical, int owner, int heads) =>
-            buffers.Add(id, new(view ??= new View(image, cipher), physical | ((heads + 1) << 20), owner));
+            buffers.Add(id, new(owner == -6 ? new IndexLeaf(image) : view ??= new View(image, cipher),
+                physical | ((heads + 1) << 20), owner));
 
         // New long-value pages are immutable once their descriptor is built.
         // Keep only their addresses, including during an uncommitted batch.
@@ -111,6 +130,7 @@ internal sealed partial class Sdf
         byte[] Detach(int id, Buffer buffer)
         {
             if (!buffer.IsView && (!writable || !IsBorrowed(id, buffer))) return (byte[])buffer.Source;
+            if (!writable && buffer.Source is IndexLeaf leaf) return leaf.Materialize(buffer.Physical);
             var copy = buffer.Memory.ToArray();
             if (writable)
             {

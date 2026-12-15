@@ -158,10 +158,12 @@ static class RepairTests
             try { engine.Repair(null, RepairOption.RecoverAllPossibleRows); throw new Exception("Ignored damaged header."); }
             catch (InvalidDataException) { }
             Check(broken.SequenceEqual(File.ReadAllBytes(source)), "Damaged header changed during repair.");
-            broken = Damage(leaf);
-            using (var damaged = new SqlCeConnection(cs))
+            // Open must check even an index leaf that no query has visited.
+            foreach (int offset in new[] { FindPage(pristine, 6), leaf })
             {
-                try { damaged.Open(); throw new Exception("Open accepted a corrupt heap page."); }
+                broken = Damage(offset);
+                using var damaged = new SqlCeConnection(cs);
+                try { damaged.Open(); throw new Exception("Open accepted a corrupt page at " + offset); }
                 catch (InvalidDataException) { }
             }
             foreach (var target in new string?[] { null, destination })
