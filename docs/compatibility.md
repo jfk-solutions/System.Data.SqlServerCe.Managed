@@ -129,6 +129,10 @@ The managed provider allows overlapping SQL updates with one simple non-key assi
 
 A transaction can also delete a different key after a peer has staged a simple update. Both commit orders preserve the change and the deletion. In the reverse sequence, Microsoft blocks the update on the index page touched by the delete. The managed provider reserves the entire primary index against subsequent writers until the deleting transaction ends. This can cause extra waits on multi-page indexes.
 
+A single-row `INSERT ... VALUES` can follow a pending update or overlap an insert into another eligible table. Both commit orders preserve the insert and the update. Inserting a key that a peer is updating returns duplicate key error 25016. Once an insert has reserved the primary index, another insert or update on the same table waits. As with deletes, this reservation covers every page of the index. Tables with identity columns and databases with the managed view or trigger catalog use the exclusive writer for inserts.
+
+The managed test inserts 9,000 rows, observes three commits on another table and rolls back an extra insert to a savepoint. After an immediate commit, both providers perform enhanced verification and check every key and value in the resulting file. The transaction retains the encoded rows for replay, sharing the packed blocks used for large batches. SQL expressions and defaults are evaluated only once.
+
 The provider uses one writer per file for other statements and for tables with secondary indexes, foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
 ## 0.1.0-preview.5
