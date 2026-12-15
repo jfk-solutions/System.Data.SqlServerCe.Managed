@@ -14,6 +14,7 @@ static class BatchKeyTests
             db.Open();
             PreparedValues(db);
             IntegerRanges(db);
+            ExistingKeys(db);
             PackedSuffix(db);
             PackedHeaders(db);
             using var cmd = db.CreateCommand();
@@ -221,6 +222,59 @@ static class BatchKeyTests
             if (!rows.Read() || rows.GetInt32(0) != i || !Equals(rows.GetValue(1), Value(i)))
                 throw new Exception("Packed record changed at row " + i);
         if (rows.Read()) throw new Exception("Extra packed header row.");
+    }
+
+    static void ExistingKeys(SqlCeConnection db)
+    {
+        using var q = db.CreateCommand();
+        q.CommandText = "CREATE TABLE ExistingKeys(Id bigint PRIMARY KEY)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO ExistingKeys VALUES(@id)";
+        var id = q.Parameters.AddWithValue("@id", 0L);
+        void Add(long key)
+        {
+            id.Value = key;
+            if (q.ExecuteNonQuery() != 1) throw new Exception("Missing insert.");
+        }
+        void Duplicate(long key)
+        {
+            try { Add(key); throw new Exception("Duplicate key accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25016) { }
+        }
+        using (var tx = db.BeginTransaction())
+        {
+            q.Transaction = tx;
+            for (int i = 0; i < 2500; i++) Add(2L * i);
+            tx.Commit();
+        }
+        foreach (bool rollback in new[] { true, false })
+        {
+            using var tx = db.BeginTransaction();
+            q.Transaction = tx;
+            Add(long.MaxValue);
+            Duplicate(long.MaxValue);
+            Duplicate(0);
+            Duplicate(2500);
+            Duplicate(4998);
+            Add(2499);
+            Duplicate(2499);
+            Add(long.MinValue);
+            // Force a rewrite with both uncompressed and packed pending rows.
+            for (int i = 0; i < 3000; i++) Add(5000L + i);
+            if (rollback) tx.Rollback();
+            else tx.Commit(CommitMode.Immediate);
+        }
+        q.Transaction = null;
+        db.Close();
+        db.Open();
+        q.CommandText = "SELECT Id FROM ExistingKeys ORDER BY Id";
+        using var result = q.ExecuteReader();
+        var expected = Enumerable.Range(0, 2500).Select(i => 2L * i)
+            .Concat(Enumerable.Range(5000, 3000).Select(i => (long)i))
+            .Concat(new[] { long.MinValue, 2499L, long.MaxValue }).OrderBy(i => i);
+        foreach (long key in expected)
+            if (!result.Read() || result.GetInt64(0) != key) throw new Exception("Incorrect batch key.");
+        if (result.Read()) throw new Exception("Unexpected batch key.");
     }
 
     static void PackedSuffix(SqlCeConnection db)

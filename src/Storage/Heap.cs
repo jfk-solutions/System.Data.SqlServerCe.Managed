@@ -91,15 +91,48 @@ internal sealed class Heap
 {
     internal Sdf.LargeValues? LongValues { get; init; }
     internal string? Name { get; init; }
-    internal int? IndexOwner { get; init; }
+    internal int? IndexOwner { get; private set; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;
     internal readonly int RowVersionOrdinal;
-    readonly List<byte[]> rows;
+    List<byte[]> rows;
     PackedRows? packed;
     internal bool HasPackedRows => packed != null;
 
-    internal int RowCount => rows.Count + (packed?.Count ?? 0);
+    int deferredCount;
+    Func<List<byte[]>>? loadPrefix;
+    internal int RowCount => deferredCount + rows.Count + (packed?.Count ?? 0);
+
+    // Keep the original rows on disk while staging a short append. A scan
+    // or a full rewrite needs them in front of both staged row buffers.
+    internal void LoadBatchRows(List<byte[]> records)
+    {
+        IndexOwner = null;
+        rows = records;
+        ExpandOlderRows();
+    }
+
+    internal void DeferPrefix(int count, Func<List<byte[]>> load)
+    {
+        IndexOwner = null;
+        deferredCount = count;
+        loadPrefix = load;
+    }
+
+    void LoadPrefix()
+    {
+        if (loadPrefix == null) return;
+        var prefix = loadPrefix();
+        if (prefix.Count != deferredCount) throw new InvalidDataException("Table row count mismatch.");
+        for (int i = 0; i < prefix.Count; i++) prefix[i] = ExpandOlderRow(prefix[i]);
+        prefix.AddRange(rows);
+        rows = prefix;
+        deferredCount = 0;
+        loadPrefix = null;
+    }
+
+    internal ReadOnlySpan<byte[]> AppendedRows(int originalCount) =>
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rows)[(originalCount - deferredCount)..];
 
     // General readers and mutators require individual arrays. Only expand
     // the packed suffix if such a consumer actually asks for the list.
@@ -107,6 +140,7 @@ internal sealed class Heap
     {
         get
         {
+            LoadPrefix();
             if (packed == null) return rows;
             rows.EnsureCapacity(RowCount);
             var cursor = new PackedRows.Cursor(packed);
@@ -120,7 +154,7 @@ internal sealed class Heap
     {
         // Keep short batches eligible for local append. Larger batches
         // exceed the slot count of any one CE page and use Save instead.
-        if (rows.Count - originalCount < 2048 || LongValues != null) rows.Add(record);
+        if (deferredCount + rows.Count - originalCount < 2048 || LongValues != null) rows.Add(record);
         else (packed ??= new(record.AsSpan(0, bitStart).ToArray())).Add(record);
     }
 
@@ -154,7 +188,11 @@ internal sealed class Heap
         }
     }
 
-    internal RowReader ReadRows() => new(this);
+    internal RowReader ReadRows()
+    {
+        LoadPrefix();
+        return new(this);
+    }
 
     internal ref struct RowReader(Heap heap)
     {
@@ -256,8 +294,9 @@ internal sealed class Heap
         }
     }
 
-    internal Heap(Column[] columns, List<byte[]> rows, byte[]? root)
+    internal Heap(Column[] columns, List<byte[]> rows, byte[]? root, int? indexOwner = null)
     {
+        IndexOwner = indexOwner;
         Columns = columns;
         RowVersionOrdinal = Array.FindIndex(columns, c => c.Code == CeType.RowVersion);
         this.rows = rows;

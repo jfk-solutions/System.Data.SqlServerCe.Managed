@@ -423,9 +423,9 @@ internal sealed partial class Sdf
                 (r[13] & 16) != 0, r[49], r[50], Identity.Read(r, root), ReadDefault(r), (r[13] & 1) != 0, IsRowGuid(r),
                 Collation)).ToArray();
         if (pointWrite && CanWriteLocally(name, columns)) indexOnly = true;
-        var heap = new Heap(columns, indexOnly ? [] : Records(owner, pointers), write ? root : null)
+        var heap = new Heap(columns, indexOnly ? [] : Records(owner, pointers), write ? root : null, indexOnly ? owner : null)
         {
-            Name = name, IndexOwner = indexOnly ? owner : null,
+            Name = name,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
         heap.ExpandOlderRows();

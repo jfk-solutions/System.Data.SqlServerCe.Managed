@@ -69,15 +69,19 @@ internal sealed partial class Sdf
             return keyValues;
         }
 
-        internal InsertBatch(Heap heap)
+        internal readonly long? ExistingMaximum;
+
+        internal InsertBatch(Heap heap, long? existingMaximum = null)
         {
             Heap = heap;
-            OriginalCount = heap.Rows.Count;
+            OriginalCount = heap.RowCount;
+            ExistingMaximum = existingMaximum;
             if (heap.Indexes is [{ Unique: true, Parts: [var part] }] &&
                 heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt })
             {
                 Integers = new(part.Ordinal);
-                foreach (var row in heap.Rows) Integers.Add(heap.IntegerKey(row, part.Ordinal));
+                if (existingMaximum == null)
+                    foreach (var row in heap.Rows) Integers.Add(heap.IntegerKey(row, part.Ordinal));
                 return;
             }
             var unique = heap.Indexes.Where(ix => ix.Unique).ToArray();
@@ -102,7 +106,21 @@ internal sealed partial class Sdf
         if (failedFlush || image.WriteFailed) throw new InvalidOperationException("The transaction must be rolled back.");
         if (!batches.TryGetValue(name, out var batch))
         {
-            batch = new InsertBatch(Table(name, true));
+            var heap = Table(name, true, pointWrite: repair == null);
+            long? maximum = null;
+            if (heap.IndexOwner is int owner)
+            {
+                int count = Int(heap.Root!, 388);
+                if (count >= 1024 && heap.Indexes is [{ Primary: true, Unique: true, Parts: [var part] }] &&
+                    heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt } &&
+                    IndexExtreme(heap, part.Ordinal, true) is { } high && high is int or long)
+                {
+                    maximum = Convert.ToInt64(high);
+                    heap.DeferPrefix(count, () => Records(owner));
+                }
+                else heap.LoadBatchRows(Records(owner));
+            }
+            batch = new InsertBatch(heap, maximum);
             batches.Add(name, batch);
         }
         return batch;
@@ -142,6 +160,12 @@ internal sealed partial class Sdf
         if (batch.Integers is { } integers)
         {
             long key = heap.IntegerKey(row, integers.Ordinal);
+            // The index excludes this batch. Only keys within the original
+            // range need a seek. IntegerKeys covers all staged duplicates.
+            if (batch.ExistingMaximum is long high && key <= high &&
+                ContainsKey(heap.Indexes[0], heap.Columns,
+                    heap.Columns[integers.Ordinal].Code == CeType.Int ? (object)(int)key : key))
+                throw SqlCeException.Duplicate(heap.Name!, heap.Indexes[0].Name);
             if (batch.References.Count != 0)
             {
                 if (integers.Contains(key)) throw SqlCeException.Duplicate(heap.Name!, heap.Indexes[0].Name);
@@ -207,7 +231,7 @@ internal sealed partial class Sdf
                 if (!batch.Dirty) continue;
                 var heap = batch.Heap;
                 if (heap.HasPackedRows || batch.OriginalCount != Int(heap.Root!, 388) || !CanWriteLocally(heap.Name!, heap.Columns) ||
-                    !TryAppend(heap, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(heap.Rows)[batch.OriginalCount..]))
+                    !TryAppend(heap, heap.AppendedRows(batch.OriginalCount)))
                     Save(heap);
             }
             batches.Clear();

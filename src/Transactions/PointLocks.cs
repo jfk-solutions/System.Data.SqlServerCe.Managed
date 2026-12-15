@@ -70,15 +70,21 @@ internal sealed partial class Sdf
             found = false;
             if (columns[i].Code == CeType.Int && value is < int.MinValue or > int.MaxValue) return value;
             object bound = columns[i].Code == CeType.Int ? (object)(int)value : value;
-            var cursor = new IndexCursor(index.Name, index.Parts, columns,
-                new KeyRange(DbRangeOptions.Match, [bound], null)) { SingleLookup = true };
-            foreach (var leaf in IndexLeaves(pages[index.Page], range: cursor))
-            {
-                var (lower, upper) = PointBounds(leaf, cursor, branch: false);
-                if (upper > lower) { found = true; break; }
-            }
+            found = ContainsKey(index, columns, bound);
             return value;
         }
         return null;
+    }
+
+    bool ContainsKey(TableIndex index, Column[] columns, object bound)
+    {
+        var cursor = new IndexCursor(index.Name, index.Parts, columns,
+            new KeyRange(DbRangeOptions.Match, [bound], null)) { SingleLookup = true };
+        foreach (var leaf in IndexLeaves(pages[index.Page], range: cursor))
+        {
+            var (lower, upper) = PointBounds(leaf, cursor, branch: false);
+            if (upper > lower) return true;
+        }
+        return false;
     }
 }
