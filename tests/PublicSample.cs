@@ -67,9 +67,17 @@ public static class PublicSample
                     q.ExecuteNonQuery();
                 }
                 string table = "", id = "", column = "";
-                if (tables.Contains("Person")) { table = "Person"; id = "PersonID"; column = "FirstName"; }
+                if (tables.Contains("StaffUnit")) { table = "Person"; id = "ID"; column = "Name"; }
+                else if (tables.Contains("Person")) { table = "Person"; id = "PersonID"; column = "FirstName"; }
                 else if (tables.Contains("Artist")) { table = "Artist"; id = "ArtistId"; column = "Name"; }
-                else if (tables.Contains("Products")) { table = "Products"; id = "ProductID"; column = "ProductName"; }
+                else if (tables.Contains("Products"))
+                {
+                    table = "Products";
+                    q.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='Products' AND COLUMN_NAME='Product ID'";
+                    bool spaced = Convert.ToInt32(q.ExecuteScalar()) == 1;
+                    id = spaced ? "[Product ID]" : "ProductID";
+                    column = spaced ? "Product Name" : "ProductName";
+                }
                 else if (tables.Contains("Owner"))
                 {
                     q.CommandText = "UPDATE Owner SET OwnerId1=OwnerId1" + (restore ? "-1" : "+1");
