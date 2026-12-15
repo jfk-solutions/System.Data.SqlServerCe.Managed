@@ -62,6 +62,35 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void DeleteAfterUpdate(string cs, bool deleteFirst)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE T SET V=100 WHERE Id=1");
+                Exec(b, y, "DELETE FROM T WHERE Id=2");
+                if (deleteFirst) { y.Commit(); x.Commit(); }
+                else { x.Commit(); y.Commit(); }
+            }
+            using (var q = new SqlCeCommand("SELECT COUNT(*) FROM T", a))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 1 && Read(a, null, 1) == 100, "delete lost update");
+            Exec(a, null, "INSERT INTO T VALUES(2,0)");
+            using (var tx = a.BeginTransaction())
+            {
+                Exec(a, tx, "DELETE FROM T WHERE Id=2");
+                try { Exec(b, null, "UPDATE T SET V=1 WHERE Id=1"); throw new Exception("Expected index conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "delete timeout"); }
+                tx.Rollback();
+            }
+            Check(Read(a, null, 2) == 0, "delete rollback");
+        }
+    }
+
     static void Rollback(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -185,6 +214,8 @@ public static class ParallelUpdateTests
             Pair(cs,false);
             Pair(cs,true);
             Rollback(cs);
+            DeleteAfterUpdate(cs, false);
+            DeleteAfterUpdate(cs, true);
 #if NET
             SavepointsAndCommits(cs);
 #endif

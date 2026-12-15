@@ -33,6 +33,7 @@ public sealed partial class SqlCeConnection
         {
             HashSet<long>? keys = [];
             internal bool Serializable { get; private set; }
+            internal bool IndexChanged;
             internal bool Escalated { get; private set; }
             int retryAt;
 
@@ -68,10 +69,11 @@ public sealed partial class SqlCeConnection
         readonly Dictionary<int, Dictionary<string, Footprint>> writers = [];
         int exclusiveWriter;
 
-        Footprint? OtherWrite(int session, string table, long? key)
+        Footprint? OtherWrite(int session, string table, long? key, bool writing = false)
         {
             foreach (var (number, tables) in writers)
-                if (number != session && tables.TryGetValue(table, out var changes) && changes.Overlaps(key))
+                if (number != session && tables.TryGetValue(table, out var changes) &&
+                    (changes.Overlaps(key) || writing && changes.IndexChanged))
                     return changes;
             return null;
         }
@@ -192,10 +194,10 @@ public sealed partial class SqlCeConnection
                     bool found = true;
                     Heap? targetHeap = null;
                     long? key = upgrading ? null : current.LockKey(table, point, out found, out targetHeap, owner.transaction != null);
-                    bool share = !delete && key != null && exclusiveWriter == 0 &&
+                    bool share = key != null && exclusiveWriter == 0 &&
                         current.CanMergeUpdates(table, targetHeap!);
                     if (writers.Count > (session.Writing ? 1 : 0) &&
-                        (!share || OtherWrite(session.Number, table, key) != null))
+                        (!share || OtherWrite(session.Number, table, key, writing: true) != null))
                     {
                         Wait(session, deadline, table, "u lock (x blocks)");
                         continue;
@@ -230,6 +232,9 @@ public sealed partial class SqlCeConnection
                     if (found)
                     {
                         var writes = For(written, table);
+                        // Deleting an index entry blocks subsequent writers on
+                        // its page. Conservatively reserve the entire index.
+                        writes.IndexChanged |= delete;
                         if (upgrading) writes.Escalate();
                         else if (key is long value && owner.transaction != null) Retain(session, table, value, writes);
                         else writes.Add(key);

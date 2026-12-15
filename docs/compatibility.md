@@ -127,6 +127,8 @@ The comparison covers INT and BIGINT primary keys, rollback, commit, blocked pro
 
 The managed provider allows overlapping SQL updates with one simple non-key assignment and an equality filter on a single INT or BIGINT primary key. It uses a per-session list of encoded row changes. When another session commits, it looks up each row again, checks the previous bytes and applies the saved replacement to the latest image. Publication stays serialized. Managed tests also exercise simultaneous commits, rolling back to a savepoint after a peer commit and switching to a table-wide update.
 
+A transaction can also delete a different key after a peer has staged a simple update. Both commit orders preserve the change and the deletion. In the reverse sequence, Microsoft blocks the update on the index page touched by the delete. The managed provider reserves the entire primary index against subsequent writers until the deleting transaction ends. This can cause extra waits on multi-page indexes.
+
 The provider uses one writer per file for other statements and for tables with secondary indexes, foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
 ## 0.1.0-preview.5

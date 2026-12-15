@@ -2,7 +2,7 @@ namespace System.Data.SqlServerCe;
 
 // Keep the encoded before/after pair. Re-evaluating the SET expression at
 // commit could produce a different value from the one seen by this session.
-internal sealed record PointEdit(string Table, PointLock Key, byte[] Before, byte[] After);
+internal sealed record PointEdit(string Table, PointLock Key, byte[] Before, byte[]? After);
 
 internal sealed partial class Sdf
 {
@@ -23,10 +23,11 @@ internal sealed partial class Sdf
         object key = heap.Columns[ordinal].Code == CeType.Int ? (object)checked((int)edit.Key.Key) : edit.Key.Key;
         var lookup = Lookup(heap, ordinal, new KeyRange(DbRangeOptions.Match, [key], null))
             ?? throw new DBConcurrencyException("Primary index changed during update.");
-        var hit = ScanIndex(heap, lookup, bookmarks: false).SingleOrDefault();
+        var hit = ScanIndex(heap, lookup, bookmarks: edit.After == null).SingleOrDefault();
         if (hit.Values == null || !hit.Record.AsSpan().SequenceEqual(edit.Before))
             throw new DBConcurrencyException("Row changed during update.");
-        SaveIndexedUpdate(heap, hit.Pointer, hit.Values, edit.After);
+        if (edit.After == null) SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
+        else SaveIndexedUpdate(heap, hit.Pointer, hit.Values, edit.After);
     }
 }
 

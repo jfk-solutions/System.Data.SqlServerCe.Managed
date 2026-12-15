@@ -924,6 +924,7 @@ internal sealed partial class Statement
             {
                 var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
                 if (hit.Values == null || !matches(hit.Values)) return (output?.Result, 0);
+                byte[]? updated = null;
                 if (verb == "DELETE")
                 {
                     output?.Add(hit.Values);
@@ -931,13 +932,11 @@ internal sealed partial class Statement
                 }
                 else
                 {
-                    var updated = Update(hit.Values, hit.Record);
+                    updated = Update(hit.Values, hit.Record);
                     output?.Add(heap.Decode(updated));
                     db.SaveIndexedUpdate(heap, hit.Pointer, hit.Values, updated);
-                    connection.Apply(db, connection.PointWriter ? new PointEdit(tableName, writeKey!.Value, hit.Record, updated) : null);
-                    return (output?.Result, 1);
                 }
-                connection.Apply(db);
+                connection.Apply(db, connection.PointWriter ? new PointEdit(tableName, writeKey!.Value, hit.Record, updated) : null);
                 return (output?.Result, 1);
             }
             if (heap.IndexOwner != null) heap = db.Table(tableName, true);

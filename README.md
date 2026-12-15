@@ -335,7 +335,7 @@ Use one enlisted connection per transaction. Distributed promotion and simultane
 
 ### File access and locking
 
-Two transactions in the same process can update different rows on the same page. This works for simple updates such as `UPDATE T SET V=V+1 WHERE Id=@id` with a single INT or BIGINT primary key. The provider merges the encoded changes at commit. A competing update to the same key waits. See [parallel updates](docs/compatibility.md#parallel-updates) for the exact limits.
+Two transactions in the same process can update different rows on the same page. This works for simple updates such as `UPDATE T SET V=V+1 WHERE Id=@id` with a single INT or BIGINT primary key. The provider merges the encoded changes at commit. A competing update to the same key waits. A peer can delete a different key after the update. That delete reserves the primary index against later writes until commit or rollback. See [parallel updates](docs/compatibility.md#parallel-updates) for the exact limits.
 
 Other writes reserve the file for one writer through commit or rollback. Opt-in cursor batches hold that reservation until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
