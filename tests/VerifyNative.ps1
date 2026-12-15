@@ -105,6 +105,9 @@ Write-Output 'Native verification, read and write of managed window results pass
 [RowVersionTests]::Change("$Database.rv.sdf")
 [RowVersionTests]::Create("$Database.rv-native.sdf")
 [ApiMetadata]::Export("$Database.api.txt")
+Add-Type -Path "$PSScriptRoot/ConnectionOptionTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[ConnectionOptionTests]::Run()
 Add-Type -Path "$PSScriptRoot/BuilderTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [IO.File]::WriteAllText("$Database.builder.txt", [BuilderTests]::Run())

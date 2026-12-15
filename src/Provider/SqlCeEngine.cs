@@ -16,7 +16,17 @@ public enum VerifyOption { Default, Enhanced }
 public sealed class SqlCeEngine : IDisposable
 {
     bool disposed;
-    public string LocalConnectionString { get; set; } = "";
+    string connectionString = "";
+    public string LocalConnectionString
+    {
+        get => connectionString;
+        set
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(SqlCeEngine));
+            _ = new SqlCeConnectionStringBuilder(value ?? "");
+            connectionString = value ?? "";
+        }
+    }
 
     public SqlCeEngine() { }
     public SqlCeEngine(string connectionString) => LocalConnectionString = connectionString;
@@ -153,5 +163,9 @@ public sealed class SqlCeEngine : IDisposable
         catch (SqlCeException e) when (e.NativeError == 25028) { return false; }
     }
 
-    public void Dispose() => disposed = true;
+    public void Dispose()
+    {
+        connectionString = "";
+        disposed = true;
+    }
 }

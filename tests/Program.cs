@@ -121,6 +121,7 @@ Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
 ParameterTests.Run();
 BatchKeyTests.Run();
+ConnectionOptionTests.Run();
 FileAccessTests.Run();
 if (args is not ["--after-native", _])
 {

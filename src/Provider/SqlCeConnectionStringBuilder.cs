@@ -127,16 +127,23 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
                     "EXCLUSIVE" => "Exclusive", "SHARED READ" => "Shared Read",
                     _ => throw new ArgumentException("Invalid Mode value.")
                 };
-            if (key == "Max Buffer Size" && (int)converted is < 256 or > 262140)
-                throw new ArgumentException("The specified value for the parameter Max Buffer Size is invalid. " +
-                    "The valid range of the value for the parameter is from 256 to 262140.");
-            if (key == "Flush Interval" && (int)converted is < 1 or > 1000)
-                throw new ArgumentException("The specified value for the parameter Flush Interval is invalid. " +
-                    "The valid range of the value for the parameter is from 1 to 1000.");
-            if (key == "Default Lock Timeout" && (int)converted < 0)
-                throw new ArgumentException("Default Lock Timeout must be non-negative.");
-            if (key == "File Access Retry Timeout" && (int)converted is < 0 or > 30)
-                throw new ArgumentException("File Access Retry Timeout must be between 0 and 30 seconds.");
+            if (converted is int number)
+            {
+                var (min, max) = key switch
+                {
+                    "Autoshrink Threshold" => (0, 100),
+                    "Default Lock Escalation" => (50, int.MaxValue),
+                    "Default Lock Timeout" or "Locale Identifier" => (0, int.MaxValue),
+                    "File Access Retry Timeout" => (0, 30),
+                    "Flush Interval" => (1, 1000),
+                    "Max Buffer Size" => (256, 262140),
+                    "Max Database Size" or "Temp File Max Size" => (16, 4091),
+                    _ => throw new InvalidOperationException(key)
+                };
+                if (number < min || number > max)
+                    throw new ArgumentException($"The specified value for the parameter {key} is invalid. " +
+                        $"The valid range of the value for the parameter is from {min} to {max}.");
+            }
             base[key] = converted;
         }
     }
@@ -144,10 +151,20 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     static object ConvertOption(string key, object value) => Defaults[key] switch
     {
         int => Convert.ToInt32(value, CultureInfo.InvariantCulture),
+        bool when value is string text => ParseBoolean(text),
         bool => Convert.ToBoolean(value, CultureInfo.InvariantCulture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
     };
 
+
+    static bool ParseBoolean(string text)
+    {
+        if (bool.TryParse(text, out bool result)) return result;
+        var trimmed = text.AsSpan().Trim();
+        if (trimmed.Equals("yes", StringComparison.OrdinalIgnoreCase)) return true;
+        if (trimmed.Equals("no", StringComparison.OrdinalIgnoreCase)) return false;
+        return bool.Parse(text);
+    }
 
     internal string ExpandedDataSource()
     {
@@ -171,7 +188,6 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     {
         if (Password.Length > 40 || Password.Contains('\0')) throw new ArgumentException("Invalid password length or character.");
         if (Encrypt && EncryptionMode == null && Password.Length == 0) throw new ArgumentException("Encryption requires a password.");
-        if (MaxDatabaseSize is < 16 or > 4091) throw new ArgumentOutOfRangeException(nameof(MaxDatabaseSize));
         foreach (string key in Defaults.Keys)
             if (ShouldSerialize(key) && key is not ("Data Source" or "Case Sensitive" or "Locale Identifier" or "Password" or "Encrypt Database" or "Encryption Mode" or "Persist Security Info" or "Max Database Size"
                 or "Enlist" or "Mode" or "Max Buffer Size" or "Flush Interval" or "Default Lock Timeout" or "File Access Retry Timeout" or "Temp File Directory") &&
