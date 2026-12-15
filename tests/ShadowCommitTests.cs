@@ -180,7 +180,7 @@ internal static class ShadowCommitTests
 
     // Inject a write that reports success with incorrect contents. The
     // normal FileStream and all flushes still operate on a disposable SDF.
-    sealed class DamagedWrite(string path, bool header)
+    sealed class DamagedWrite(string path, bool header, int prefix = 4, bool fail = false)
         : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
     {
         internal bool Injected;
@@ -192,7 +192,11 @@ internal static class ShadowCommitTests
                 return;
             }
             Injected = true;
-            if (header) base.Write(buffer[..4]);
+            if (header)
+            {
+                base.Write(buffer[..prefix]);
+                if (fail) throw new IOException("Injected header failure.");
+            }
             else
             {
                 var copy = buffer.ToArray();
@@ -202,7 +206,7 @@ internal static class ShadowCommitTests
         }
     }
 
-    static void CheckReadback(string seed, string mode, bool header)
+    static void CheckReadback(string seed, string mode, bool header, int prefix = 4, bool fail = false)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         string cs = "Data Source=" + path + ";Mode=Exclusive" + mode;
@@ -212,29 +216,65 @@ internal static class ShadowCommitTests
             using (var db = new SqlCeConnection(cs))
             {
                 db.Open();
-                using var fault = Inject(db, () => new DamagedWrite(path, header));
+                using var fault = Inject(db, () => new DamagedWrite(path, header, prefix, fail));
                 using var tx = db.BeginTransaction();
                 using var q = new SqlCeCommand("UPDATE Items SET V=99 WHERE Id=7", db, tx);
                 if (q.ExecuteNonQuery() != 1) throw new Exception("Missing readback test row.");
                 try { tx.Commit(CommitMode.Immediate); throw new Exception("Damaged write was acknowledged."); }
-                catch (IOException e) when (fault.Injected && e.Message.Contains("readback")) { }
+                catch (IOException e) when (fault.Injected && e.Message.Contains(fail ? "Injected header failure" : "readback")) { }
                 tx.Rollback();
                 try { db.BeginTransaction(); throw new Exception("Reused faulted session."); }
                 catch (System.Data.DBConcurrencyException) { }
             }
             using var engine = new SqlCeEngine(cs);
-            if (header)
-            {
-                if (engine.Verify()) throw new Exception("Torn selector verified.");
-                engine.Repair(null, RepairOption.RecoverAllPossibleRows);
-            }
-            else if (!File.ReadAllBytes(seed).AsSpan(0, 4096).SequenceEqual(File.ReadAllBytes(path).AsSpan(0, 4096)))
-                throw new Exception("Changed header after failed data readback.");
+            bool complete = header && prefix == 512;
+            if (!complete && !File.ReadAllBytes(seed).AsSpan(0, 4096).SequenceEqual(File.ReadAllBytes(path).AsSpan(0, 4096)))
+                throw new Exception("Previous header was not preserved.");
             if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Unreadable recovery image.");
             using var reopened = new SqlCeConnection(cs);
             reopened.Open();
             using var read = new SqlCeCommand("SELECT V FROM Items WHERE Id=7", reopened);
-            if (!Equals(read.ExecuteScalar(), header ? 99 : 0)) throw new Exception("Wrong recovered generation.");
+            if (!Equals(read.ExecuteScalar(), complete ? 99 : 0)) throw new Exception("Wrong recovered generation.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    sealed class HeaderFault(string path, bool unrelated)
+        : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+    {
+        internal int Attempts;
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Position != 0) { base.Write(buffer); return; }
+            if (++Attempts > 1) throw new IOException("Restore failed.");
+            base.Write(buffer[..4]);
+            if (unrelated) { Position = 100; WriteByte((byte)(buffer[100] ^ 1)); }
+        }
+    }
+
+    static void CheckHeaderFault(string seed, string mode, bool unrelated)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        File.Copy(seed, path);
+        try
+        {
+            using var db = new SqlCeConnection("Data Source=" + path + ";Mode=Exclusive" + mode);
+            db.Open();
+            var stream = Inject(db, () => new HeaderFault(path, unrelated));
+            using var tx = db.BeginTransaction();
+            using var cmd = new SqlCeCommand("UPDATE Items SET V=99 WHERE Id=7", db, tx);
+            if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing header test row.");
+            try { tx.Commit(CommitMode.Immediate); throw new Exception("Accepted damaged header."); }
+            catch (IOException e)
+            {
+                if (unrelated)
+                {
+                    if (stream.Attempts != 1 || !e.Message.Contains("readback")) throw;
+                }
+                else if (stream.Attempts != 2 || e.InnerException is not AggregateException errors ||
+                    errors.InnerExceptions.Count != 2 || !errors.InnerExceptions[0].Message.Contains("readback") ||
+                    errors.InnerExceptions[1].Message != "Restore failed.") throw;
+            }
         }
         finally { File.Delete(path); }
     }
@@ -457,6 +497,11 @@ internal static class ShadowCommitTests
                         Interrupt(path, mode, phase, output != null);
                     CheckReadback(path, mode, false);
                     CheckReadback(path, mode, true);
+                    CheckReadback(path, mode, true, 1);
+                    CheckReadback(path, mode, true, 44, fail: true);
+                    CheckReadback(path, mode, true, 512, fail: true);
+                    CheckHeaderFault(path, mode, unrelated: true);
+                    CheckHeaderFault(path, mode, unrelated: false);
                     CheckDeferred(path, mode, multiple: false, timer: false);
                     CheckDeferred(path, mode, multiple: true, timer: false);
                     CheckDeferred(path, mode, multiple: false, timer: true);
