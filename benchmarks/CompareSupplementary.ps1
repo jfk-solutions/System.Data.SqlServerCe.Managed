@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 $exe = "$PSScriptRoot/Providers/bin/Release/net10.0/win-x86/Providers.exe"
 $d = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $seed = Join-Path $d ("seed-" + [guid]::NewGuid() + ".sdf")
-function Invoke-ManagedProbe([string]$Path, [string[]]$Options) {
-    & $exe Managed 1000000 $Path @Options
+function Invoke-ManagedProbe([string]$Path, [string[]]$Options, [int]$Rows = 1000000) {
+    & $exe Managed $Rows $Path @Options
     if ($LASTEXITCODE) { throw "Probe failed with $Options" }
 }
 
@@ -50,6 +50,17 @@ try {
             if ($policy -eq 'exclusive') { $options += '--shadow' }
             Invoke-ManagedProbe $d $options | Set-Content "$d/$mode-$policy.csv" -Encoding ascii
         }
+    }
+} finally {
+    if (Test-Path -LiteralPath $seed) { Remove-Item -LiteralPath $seed }
+}
+try {
+    Invoke-ManagedProbe $seed @('--create-commit-seed') 2000000
+    foreach ($policy in 'default','exclusive','safe') {
+        $options = @('--opens-from',$seed)
+        if ($policy -eq 'safe') { $options += '--safe' }
+        if ($policy -eq 'exclusive') { $options += '--shadow' }
+        Invoke-ManagedProbe $d $options 2000000 | Set-Content "$d/open-large-$policy.csv" -Encoding ascii
     }
 } finally {
     if (Test-Path -LiteralPath $seed) { Remove-Item -LiteralPath $seed }

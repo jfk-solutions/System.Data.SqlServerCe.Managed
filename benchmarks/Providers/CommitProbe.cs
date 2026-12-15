@@ -9,7 +9,7 @@ public static partial class Program
 {
     // Reopen after the last handle closes, then attach to the open file.
     // OS caches remain warm. Keep correctness checks outside both timers.
-    static void MeasureOpens(string directory, string input)
+    static void MeasureOpens(string directory, string input, bool exclusive)
     {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, Guid.NewGuid() + (Ce ? ".sdf" : ".db"));
@@ -20,13 +20,14 @@ public static partial class Program
             allocations = true;
             for (run = 0; run <= 20; run++)
             using (var first = Connect(path))
-            using (var peer = Connect(path))
+            using (var peer = exclusive ? null : Connect(path))
             {
                 Measure("Open", first.Open);
-                Measure("OpenPeer", peer.Open);
+                if (peer != null) Measure("OpenPeer", peer.Open);
                 string sql = "SELECT Payload FROM Entries WHERE Id = " + (rows - 1);
                 using (var q = Query(first, sql)) Check((string)q.ExecuteScalar() == Value(rows - 1));
-                using (var q = Query(peer, sql)) Check((string)q.ExecuteScalar() == Value(rows - 1));
+                if (peer != null)
+                    using (var q = Query(peer, sql)) Check((string)q.ExecuteScalar() == Value(rows - 1));
             }
         }
         finally { File.Delete(path); }
