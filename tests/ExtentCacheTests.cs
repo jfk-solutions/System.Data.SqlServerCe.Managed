@@ -219,7 +219,82 @@ internal static class ExtentCacheTests
         }
         StorageFailureTests.Run();
         MixedBacking();
+        MappedBoundary();
         Console.WriteLine("Bounded plain and encrypted snapshot caches passed.");
+    }
+
+    static void MappedBoundary()
+    {
+        const int count = 16640;
+        const long boundary = 65536L + 64L * 1024 * 1024;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            string cs = $"Data Source={path};Max Buffer Size=4096;Autoshrink Threshold=0";
+            using var engine = new SqlCeEngine(cs);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "CREATE TABLE BoundaryRows (Id int PRIMARY KEY, Payload varbinary(3200))";
+            cmd.ExecuteNonQuery();
+            using (var tx = db.BeginTransaction())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT BoundaryRows VALUES (@id, @p)";
+                var id = cmd.Parameters.AddWithValue("@id", 0);
+                var bytes = new byte[3200];
+                var payload = cmd.Parameters.AddWithValue("@p", bytes);
+                for (int i = 0; i < count; i++)
+                {
+                    id.Value = i;
+                    BitConverter.TryWriteBytes(bytes, i);
+                    payload.Value = bytes;
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            db.Close();
+            cmd.Transaction = null;
+            cmd.Parameters.Clear();
+            Check(new FileInfo(path).Length > boundary, "Missing file-backed tail.");
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            db.Open();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check(allocated < 16 * 1024 * 1024, $"Opening the mixed heap allocated {allocated} bytes.");
+            cmd.CommandText = "SELECT Id, Payload FROM BoundaryRows";
+            using (var reader = cmd.ExecuteReader())
+            {
+                for (int i = 0; i < count; i++)
+                    Check(reader.Read() && reader.GetInt32(0) == i && BitConverter.ToInt32((byte[])reader[1]) == i,
+                        "Incorrect record across the mapped boundary.");
+                Check(!reader.Read(), "Unexpected record at end of mixed heap.");
+            }
+            db.Close();
+            // The final mapped page and the first page read through scratch
+            // both require active-page validation, even after a successful open.
+            foreach (long offset in new[] { boundary - 4096, boundary })
+            {
+                int checksum;
+                using (var file = File.Open(path, FileMode.Open, FileAccess.ReadWrite))
+                {
+                    file.Position = offset;
+                    checksum = file.ReadByte();
+                    file.Position = offset;
+                    file.WriteByte((byte)(checksum ^ 1));
+                }
+                try { db.Open(); throw new Exception("Corrupt boundary page accepted."); }
+                catch (InvalidDataException) { }
+                catch (SqlCeException e) when (e.NativeError == 25156) { }
+                using var restore = File.OpenWrite(path);
+                restore.Position = offset;
+                restore.WriteByte((byte)checksum);
+            }
+            db.Open();
+            cmd.CommandText = "SELECT Id FROM BoundaryRows WHERE Id=16639";
+            Check(Equals(cmd.ExecuteScalar(), count - 1), "Missing final indexed record.");
+        }
+        finally { File.Delete(path); }
     }
 
     // Cover a snapshot larger than the anonymous paging limit. Distinct

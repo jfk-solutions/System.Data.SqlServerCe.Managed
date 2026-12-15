@@ -113,7 +113,13 @@ internal sealed partial class Sdf
                 "Database upgrade is not required, the database is already in a compatible format. " +
                 $"[ Db name = {options.DataSource} ]", [options.DataSource, "", ""]));
         cipher = PageCipher.Open(header, options);
-        using var mapped = committed != null && previous == null ? image.CaptureMappedInput(cipher == null && committed.Pages.IsEmpty) : null;
+        int rootPhysical = Int(header, 44) & Mask;
+        // The first extent is already resident. A large sparse file can
+        // have very few allocation maps despite its physical length.
+        var root = rootPhysical < 16 ? LoadMetadata(1, rootPhysical, 1, options.DataSource) : null;
+        using var mapped = committed != null && previous == null
+            ? image.CaptureMappedInput(cipher == null && committed.Pages.IsEmpty,
+                Length <= 64L * 1024 * 1024 || root != null && HasDensePrefix(root)) : null;
 
         // The password has been verified independently for this snapshot.
         // Never reuse decoded bytes across a change of encryption parameters.
@@ -123,7 +129,7 @@ internal sealed partial class Sdf
             image.Cache is { } cache && image.Length > (long)cache.Capacity * PageImage.Extent);
         bool borrowIndexes = !writable && cipher == null && committed != null && previous == null;
         Span<byte> decoded = stackalloc byte[Size];
-        var root = LoadMetadata(1, Int(header, 44) & Mask, 1, options.DataSource);
+        root ??= LoadMetadata(1, rootPhysical, 1, options.DataSource);
         // Avoid repeated dictionary growth on the initial map walk. Bound the
         // estimate for sparse files and never size from an unverified page ID.
         if (committed != null && previous == null && Length >= 256 * Size)
@@ -217,6 +223,15 @@ internal sealed partial class Sdf
                 ValidateCatalog();
             }
         }
+    }
+
+    static bool HasDensePrefix(byte[] root)
+    {
+        // Ten consecutive maps span about 60 MiB of logical pages.
+        // This is only a read-ahead hint. Validate every map below.
+        for (int i = 0; i < 10; i++)
+            if (Address(root, i) == 0) return false;
+        return true;
     }
 
     static int Address(ReadOnlySpan<byte> map, int slot) =>

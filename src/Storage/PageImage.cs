@@ -35,14 +35,14 @@ internal sealed class PageImage
 
     // Only the first session can borrow direct spans during validation.
     // The persistent snapshot retains record addresses after this scope.
-    internal IDisposable? CaptureMappedInput(bool checkPages)
+    internal IDisposable? CaptureMappedInput(bool checkPages, bool reserve)
     {
         if (Cache == null || Cache.Active || blocks.Length < 2 || blocks[1] is not FileStream stream ||
-            Length <= (long)Cache.Capacity * Extent || Length > 64L * 1024 * 1024) return null;
+            Length <= (long)Cache.Capacity * Extent) return null;
         var read = new InitialRead(this);
         try
         {
-            int complete = (int)(Length / Extent), reserved = 0;
+            int complete = reserve ? (int)(Length / Extent) : 0, reserved = 0;
             for (int first = 1; first < complete; first += ExtentCache.ExtentsPerChunk)
             {
                 int count = Math.Min(complete - first, ExtentCache.ExtentsPerChunk);
@@ -67,24 +67,46 @@ internal sealed class PageImage
     // Only the complete extents after the first one were filled by Load.
     // The unused prefix and tail of a pooled array may contain stale entries.
     internal CheckedPage Prechecked(int physical) => opening is { Checked: { } valid } read &&
-        physical >= Extent / Size && physical < read.CheckedEnd ? valid[physical] : default;
+        physical >= Extent / Size && physical < read.MappedEnd ? valid[physical] : default;
 
     sealed class InitialRead(PageImage image) : IDisposable
     {
         internal readonly List<IMemoryOwner<byte>> Chunks = new(16);
         internal CheckedPage[]? Checked;
-        internal int CheckedEnd;
+        internal int MappedEnd;
+        int current = -1;
+        byte[]? scratch;
+
+        // Only the synchronous map walk borrows this span. The cache owns
+        // a separate copy before the next extent can overwrite scratch.
+        internal ReadOnlySpan<byte> Page(int physical)
+        {
+            if (physical < MappedEnd)
+            {
+                const int chunk = ExtentCache.ExtentsPerChunk * Extent;
+                int offset = (physical - Extent / Size) * Size;
+                return Chunks[offset / chunk].Memory.Span.Slice(offset % chunk, Size);
+            }
+            int index = physical / (Extent / Size);
+            if (current == index) return scratch.AsSpan(Within(physical), Size);
+            if (image.blocks[index] is FileStream input && image.loaded >= image.Cache!.Capacity)
+            {
+                current = -1;
+                var data = image.Capture(index, input, ref scratch, false);
+                if (data == scratch) current = index;
+                return data.AsSpan(Within(physical), Size);
+            }
+            return image.Block(physical).AsSpan(Within(physical), Size);
+        }
 
         internal void Load(FileStream stream, int count, bool checkPages)
         {
+            MappedEnd = (count + 1) * (Extent / Size);
             if (count == 0) return;
             var handle = stream.SafeFileHandle;
             const int chunk = ExtentCache.ExtentsPerChunk * Extent;
             if (checkPages && Chunks.Count >= 2 && Environment.ProcessorCount > 1)
-            {
-                CheckedEnd = (count + 1) * (Extent / Size);
-                Checked = ArrayPool<CheckedPage>.Shared.Rent(CheckedEnd);
-            }
+                Checked = ArrayPool<CheckedPage>.Shared.Rent(MappedEnd);
 
             void ReadChunk(int i)
             {
@@ -288,13 +310,7 @@ internal sealed class PageImage
     internal static int Within(int physical) => physical % 16 * Size;
     internal ReadOnlySpan<byte> ReadPage(int physical)
     {
-        if (opening != null && physical >= 16)
-        {
-            int offset = (physical - 16) * Size;
-            const int chunk = ExtentCache.ExtentsPerChunk * Extent;
-            if (offset / chunk < opening.Chunks.Count)
-                return opening.Chunks[offset / chunk].Memory.Span.Slice(offset % chunk, Size);
-        }
+        if (opening != null && physical >= Extent / Size) return opening.Page(physical);
         return Block(physical).AsSpan(Within(physical), Size);
     }
 
