@@ -209,7 +209,7 @@ public sealed partial class SqlCeConnection
 
         // Recreate savepoint images from the same commit as the live view.
         // Leave the original transaction intact if replay or allocation fails.
-        var latest = new Sdf(version, settings);
+        var latest = Sdf.OpenSession(version, settings);
         var next = WritableCopy(latest);
         var points = savepoints.ToArray();
         int applied = 0;

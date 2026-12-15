@@ -61,6 +61,12 @@ internal static class ExtentCacheTests
                     Check(!directory.EnumerateFiles("*.tmp").Any(), "Failed open left a cache file.");
                 }
                 db.Open();
+                if (password.Length != 0)
+                {
+                    using var denied = new SqlCeConnection(cs.Replace("CacheTest123", "wrong"));
+                    try { denied.Open(); throw new Exception("Peer reused another session's password."); }
+                    catch (SqlCeException e) when (e.NativeError == 25028) { }
+                }
                 using var peer = new SqlCeConnection(cs);
                 peer.Open();
                 using var scan = new SqlCeCommand("SELECT Id, Payload FROM Entries", db);

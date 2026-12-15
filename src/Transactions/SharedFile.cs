@@ -153,7 +153,7 @@ public sealed partial class SqlCeConnection
                         shared.TempFileLimit = string.IsNullOrEmpty(settings.TempFilePath) ? 0 : settings.TempFileMaxSize;
                     }
                     Sdf snapshot;
-                    try { snapshot = new Sdf(shared.Version, settings); }
+                    try { snapshot = Sdf.OpenSession(shared.Version, settings); }
                     catch (SqlCeException error) when (error.NativeError == 25017 && shared.Users == 0 &&
                         mode == "Exclusive" && AppContext.TryGetSwitch(
                             "System.Data.SqlServerCe.Managed.RecoverShadowCommits", out bool recover) && recover)
@@ -214,7 +214,7 @@ public sealed partial class SqlCeConnection
         if (database!.Version == version) return;
         CheckSize(version.Base.Length);
         var local = Interlocked.Exchange(ref file.LocalCommit, null);
-        database = local?.Version == version ? local : new Sdf(version, settings);
+        database = local?.Version == version ? local : Sdf.OpenSession(version, settings);
     }
 
     // Writer ownership belongs to the session, not a thread. A transaction

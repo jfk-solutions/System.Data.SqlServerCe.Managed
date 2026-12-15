@@ -77,6 +77,7 @@ internal sealed class FileVersion(PageImage original, ImmutableDictionary<string
     internal readonly PageImage Base = original;
     internal readonly ImmutableDictionary<int, byte[]> Pages = replacements ?? ImmutableDictionary<int, byte[]>.Empty;
     PageImage? materialized;
+    internal Sdf.SessionLayout? Layout;
 
     internal PageImage Image
     {
@@ -169,6 +170,41 @@ internal sealed partial class Sdf
 
     ImmutableDictionary<string, RowSlots> slots =
         ImmutableDictionary.Create<string, RowSlots>(StringComparer.OrdinalIgnoreCase);
+
+    // A version owns exactly one immutable set of validated page addresses.
+    // Keep transaction buffers, reader state and query bindings session-local.
+    internal sealed class SessionLayout(Sdf source)
+    {
+        readonly SnapshotPages pages = source.pages;
+        readonly PageDirectory<int> addresses = source.physicalPages;
+        readonly List<byte[]> catalog = source.catalog;
+        readonly List<int> pointers = source.catalogPointers;
+
+        internal Sdf Open(FileVersion version, SqlCeConnectionStringBuilder options) =>
+            new(version, options, pages, addresses, catalog, pointers);
+    }
+
+    internal static Sdf OpenSession(FileVersion version, SqlCeConnectionStringBuilder options)
+    {
+        if (Volatile.Read(ref version.Layout) is { } layout) return layout.Open(version, options);
+        var snapshot = new Sdf(version, options);
+        Interlocked.CompareExchange(ref version.Layout, new SessionLayout(snapshot), null);
+        return snapshot;
+    }
+
+    Sdf(FileVersion version, SqlCeConnectionStringBuilder options, SnapshotPages validated,
+        PageDirectory<int> addresses, List<byte[]> rows, List<int> pointers)
+    {
+        // Authenticate each session, including peers of an encrypted database.
+        cipher = PageCipher.Open(validated[0], options);
+        committed = version;
+        image = version.Base;
+        slots = version.Slots;
+        pages = validated;
+        physicalPages = addresses;
+        catalog = rows;
+        catalogPointers = pointers;
+    }
 
     internal Sdf(FileVersion version, SqlCeConnectionStringBuilder options, Sdf? previous = null, bool writable = false) :
         this(version.Base, options, previous: previous, writable: writable, version: writable ? null : version) => slots = version.Slots;

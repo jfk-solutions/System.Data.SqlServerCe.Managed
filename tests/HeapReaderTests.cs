@@ -83,6 +83,17 @@ static class HeapReaderTests
             db.Open();
             opening = GC.GetAllocatedBytesForCurrentThread() - opening;
             Check(opening < length + 384 * 1024, $"Open allocated {opening} bytes for a {length}-byte file.");
+            void CheckPeer(int key, string? expected)
+            {
+                using var peer = new SqlCeConnection(cs);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                peer.Open();
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(allocated < 64 * 1024, $"Peer rebuilt an open file ({allocated} bytes).");
+                using var read = new SqlCeCommand($"SELECT Payload FROM Entries WHERE Id={key}", peer);
+                Check(Equals(read.ExecuteScalar(), expected), "Peer attached to the wrong generation.");
+            }
+            CheckPeer(5, new string('界', 500));
             using (var point = new SqlCeCommand("SELECT [B] FROM Entries WHERE Id = @id;", db))
             {
                 var id = point.Parameters.AddWithValue("@id", 1);
@@ -137,6 +148,7 @@ static class HeapReaderTests
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
                 Check(bytes < length, $"Deferred commit allocated {bytes} bytes for a {length}-byte file.");
             }
+            CheckPeer(5, "saved");
             // Include the prior deferred write in an immediate checkpoint.
             // A second checkpoint must also compare a sparse original correctly.
             foreach (int id in new[] { 95, 750 })
@@ -151,9 +163,11 @@ static class HeapReaderTests
                 tx.Commit(CommitMode.Immediate);
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
                 Check(bytes < length, $"Immediate commit allocated {bytes} bytes for a {length}-byte file.");
+                CheckPeer(id, "persisted");
             }
             using (var change = new SqlCeCommand("DELETE FROM Entries WHERE Id=500", db))
                 Check(change.ExecuteNonQuery() == 1, "Delete while reading.");
+            CheckPeer(500, null);
             var keys = new HashSet<int>();
             var buffer = new byte[4];
             var values = new object[3];

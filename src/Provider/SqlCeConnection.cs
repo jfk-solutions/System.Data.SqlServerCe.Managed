@@ -478,7 +478,7 @@ public sealed partial class SqlCeConnection : DbConnection
                     {
                         // Autocommit and counter-only rollback never need to
                         // reconstruct a transaction's abandoned private rows.
-                        baseline = new Sdf(session.Shared.Version, settings);
+                        baseline = Sdf.OpenSession(session.Shared.Version, settings);
                         next = WritableCopy(baseline);
                         edit.Replay(next);
                     }

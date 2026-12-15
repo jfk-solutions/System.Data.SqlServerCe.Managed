@@ -54,7 +54,11 @@ internal sealed partial class Sdf
             moved = null;
         }
         if (version.Pages.IsEmpty && version.Base != previous.image) version.Base.Seal();
-        return moved == null ? new Sdf(version, settings, previous) : new Sdf(previous, version, moved);
+        var snapshot = moved == null ? new Sdf(version, settings, previous) : new Sdf(previous, version, moved);
+        // A peer that observes this commit can use the same validated page
+        // directory as the publishing connection, including relocated pages.
+        Interlocked.CompareExchange(ref version.Layout, new SessionLayout(snapshot), null);
+        return snapshot;
     }
 
     // Only the publishing connection knows the full set of changed addresses.
