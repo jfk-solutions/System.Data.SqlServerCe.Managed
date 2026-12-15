@@ -1,6 +1,7 @@
 # System.Data.SqlServerCe.Managed
 
-[![NuGet local preview](https://img.shields.io/badge/NuGet-local%20preview-004880?logo=nuget)](#local-nuget-preview)
+[![Release](https://img.shields.io/github/v/release/jfk-solutions/System.Data.SqlServerCe.Managed)](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/latest)
+[![NuGet](https://img.shields.io/nuget/v/System.Data.SqlServerCe.Managed?logo=nuget)](https://www.nuget.org/packages/System.Data.SqlServerCe.Managed/)
 [![.NET 8+](https://img.shields.io/badge/.NET-8%2B-512BD4?logo=dotnet)](src/System.Data.SqlServerCe.csproj)
 [![Interoperability tests](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/workflows/interop.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-087965)](LICENSE)
@@ -10,23 +11,33 @@
 
 A fully managed implementation of SQL Server Compact for .NET, targeting Windows, Linux and macOS. The goal is to replace the reference to System.Data.SqlServerCe while keeping existing namespaces, application code and SDF files.
 
-**Experimental.** Compatibility is in development. Use disposable copies of databases. See the [implementation plan](docs/roadmap.md) for release criteria.
+**1.0 supports a subset of SQL CE 4 behavior.** Validate your schema and queries on a copy before migrating. Keep backups. Review the [compatibility matrix](docs/compatibility.md) and [write modes](docs/storage.md#shadow-commits) before enabling writes.
 
-## Local NuGet preview
+## Install
 
-Build the experimental package from the repository root with a .NET 8 or later SDK.
+Remove the original provider reference. Add the package to a .NET 8 or later project.
+
+```sh
+dotnet add package System.Data.SqlServerCe.Managed --version 1.0.0
+```
+
+For offline installation, download the package from [GitHub Releases](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/tag/v1.0.0) and pass its directory with `--source`.
+
+## Build a local package
+
+Build the package from the repository root with a .NET 8 or later SDK.
 
 ```sh
 dotnet pack src/System.Data.SqlServerCe.csproj -c Release
 ```
 
-Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the preview version is `0.1.0-preview.5`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
+Use `src/bin/Release` as a local NuGet feed. The package ID is `System.Data.SqlServerCe.Managed` and the version is `1.0.0`. The library retains the assembly name `System.Data.SqlServerCe`. See the [migration guide](docs/migration.md), [compatibility matrix](docs/compatibility.md) and [package-only example](samples/PackageClient/Program.cs).
 
 ## Release automation
 
 Publishing a GitHub release runs the [release workflow](.github/workflows/release.yml). Tags such as `1.2.3` and `v1.2.3-preview.1` set the NuGet version. Use a prerelease suffix for a GitHub prerelease. The assembly version stays at `4.0.0.0`. The workflow runs the interoperability matrix, verifies the packaged client on .NET 8 and 10 and uploads the tested package as a workflow artifact. Only the publish job can request a short-lived NuGet credential.
 
-Before the first release, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) on NuGet.org for user `jogibear9988`, owner `jfk-solutions`, repository `System.Data.SqlServerCe.Managed` and workflow `release.yml`. Leave the environment empty. Confirm package ID availability before publishing.
+For automated publishing, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) on NuGet.org for user `jogibear9988`, owner `jfk-solutions`, repository `System.Data.SqlServerCe.Managed` and workflow `release.yml`. Leave the environment empty. Confirm package ID availability before publishing.
 
 ## Source layout
 

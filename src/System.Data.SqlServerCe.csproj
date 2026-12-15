@@ -3,10 +3,9 @@
   <PropertyGroup>
     <AssemblyVersion>4.0.0.0</AssemblyVersion>
     <PackageId>System.Data.SqlServerCe.Managed</PackageId>
-    <VersionPrefix>0.1.0</VersionPrefix>
-    <VersionSuffix>preview.5</VersionSuffix>
+    <VersionPrefix>1.0.0</VersionPrefix>
     <Authors>System.Data.SqlServerCe.Managed contributors</Authors>
-    <Description>Experimental managed SQL Server Compact provider for .NET 8 and later. Read and write supported SDF files using the System.Data.SqlServerCe namespace.</Description>
+    <Description>Fully managed SQL Server Compact provider for .NET 8 and later. Read and write supported SDF files using the System.Data.SqlServerCe namespace.</Description>
     <PackageTags>sqlce;sdf;ado.net;sql-server-compact</PackageTags>
     <RepositoryUrl>https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

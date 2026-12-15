@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-## Unreleased
+## 1.0.0
 
 [Connection option tests](../tests/ConnectionOptionTests.cs) check the lower and upper bounds of all nine integer options, invalid assignments through typed properties and the indexer, engine and connection constructors, Boolean spellings and disposal. Builder validation and storage support are separate. Storage implements [automatic shrink](storage.md#automatic-shrink). The [temporary space tests](../tests/TempFileLimitTests.cs) compare the first connection’s size settings, indexed and unindexed sorts, DISTINCT and GROUP BY. See [query workspace limits](storage.md#temporary-query-space) for differences in allocation and query planning.
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
-<meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Build a local preview and check compatibility.">
+<meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Install version 1.0 and check compatibility.">
 <link rel="stylesheet" href="site.css?v=modes3">
 </head>
 <body>
@@ -15,10 +15,10 @@
 <main>
 <section class="hero">
 <div>
-<small><i></i> Experimental preview &nbsp; / &nbsp; .NET 8+</small>
+<small><i></i> Version 1.0.0 &nbsp; / &nbsp; .NET 8+</small>
 <h1>SQL Server Compact<br>in <em>managed C#.</em></h1>
 <p>Read and write supported <code>.sdf</code> files without installing a native database engine. Keep the <code>System.Data.SqlServerCe</code> namespace in your application.</p>
-<div class="links"><a class="button" href="#start">Build the preview ↓</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Check compatibility ↗</a></div>
+<div class="links"><a class="button" href="#start">Install the package ↓</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Check compatibility ↗</a></div>
 </div>
 <svg viewBox="0 0 460 400" role="img" aria-label="Illustration of stacked pages in an SDF file">
 <defs>
@@ -44,14 +44,11 @@
 </section>
 <div class="light">
 <section id="start">
-<div><small>01 &nbsp; / &nbsp; Quickstart</small><h2>Try it locally</h2>
-<p>With Git and a .NET 8 SDK installed, clone the repository and build a local NuGet package. The last command runs the managed tests on disposable databases.</p>
+<div><small>01 &nbsp; / &nbsp; Quickstart</small><h2>Install with NuGet</h2>
+<p>Remove the original provider reference in your .NET 8 or later project. Test your schema and queries on a copy before migrating. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/tag/v1.0.0">Release notes and offline package ↗</a></p>
 <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/samples/PackageClient">Explore the sample client ↗</a></div>
 <div class="terminal"><div>Shell <button hidden>Copy commands</button></div>
-<pre tabindex="0"><code>git clone https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed.git
-cd System.Data.SqlServerCe.Managed
-dotnet pack src/System.Data.SqlServerCe.csproj -c Release
-dotnet run --project tests -c Release</code></pre></div>
+<pre tabindex="0"><code>dotnet add package System.Data.SqlServerCe.Managed --version 1.0.0</code></pre></div>
 </section>
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>

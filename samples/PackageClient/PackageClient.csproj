@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[0.1.0-preview.5]" />
+    <PackageReference Include="System.Data.SqlServerCe.Managed" Version="[1.0.0]" />
   </ItemGroup>
 </Project>
