@@ -221,16 +221,16 @@ foreach ($size in 65536, 4096) {
 }
 ```
 
-These [separate measurements](../docs/cache-x86.csv) used provider revision `0c581a3` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
+These [separate measurements](../docs/cache-x86.csv) used provider revision `0f61157` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
 
 | One million rows | 4 MiB (default) | 64 MiB |
 | --- | ---: | ---: |
-| Insert and close | 1,650.50 ms | 1,461.67 ms |
-| Open | 21.30 ms | 57.13 ms |
-| Scan | 188.86 ms | 163.33 ms |
-| 100 primary key queries | 5.49 ms | 2.90 ms |
-| Update and commit | 4.11 ms | 3.72 ms |
-| Delete and commit | 1.99 ms | 2.05 ms |
+| Insert and close | 1,318.93 ms | 1,428.11 ms |
+| Open | 19.15 ms | 57.84 ms |
+| Scan | 162.16 ms | 160.37 ms |
+| 100 primary key queries | 5.39 ms | 5.42 ms |
+| Update and commit | 3.49 ms | 3.39 ms |
+| Delete and commit | 2.26 ms | 2.09 ms |
 
 The snapshot can also use private paging space. Neither buffer setting changes the SDF format or skips commit checks.
 
@@ -269,11 +269,11 @@ Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql
     Set-Content -Encoding ascii memory-x86.csv
 ```
 
-[All 432 observations](../docs/memory-x86.csv) at `0c581a3` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+[All 432 observations](../docs/memory-x86.csv) at `0f61157` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
 
 | Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
 | --- | ---: | ---: | ---: | ---: |
-| SQL CE Managed | 239.85 | 117.12 | 183.92 | — |
+| SQL CE Managed | 239.84 | 142.06 | 200.73 | — |
 | Microsoft SQL CE 4 | 156.40 | 24.45 | 49.73 | — |
 | Microsoft.Data.Sqlite | 274.66 | 16.82 | 48.52 | 2.06 |
 | System.Data.SQLite | 179.29 | 22.41 | 57.89 | 2.06 |
