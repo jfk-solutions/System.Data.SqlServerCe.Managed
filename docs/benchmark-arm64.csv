@@ -1,28 +1,28 @@
 Provider,Workload,MedianMs,MinMs,MaxMs
-Microsoft CE 4,Open (1),40.3468,35.3398,40.9326
-Microsoft CE 4,Scan (5000),27.4772,13.4483,32.7879
-Microsoft CE 4,SelectById (50),18.214,15.5359,20.9583
-Microsoft CE 4,IndexSeek (500),3.2094,2.7753,3.6872
-Microsoft CE 4,InsertTransaction (2000),18.4798,18.2834,18.5987
-Microsoft CE 4,InsertDefault (20),0.6214,0.5687,0.6601
-Microsoft CE 4,UpdateTransaction (10),9.053,8.1431,9.3106
-Microsoft CE 4,DeleteTransaction (10),1.9965,1.6535,2.072
-Microsoft CE 4,InsertDefaultAndClose (20),18.7686,18.6061,19.0051
-Microsoft CE 4,InsertIntervalAndClose (20),18.5932,17.7208,34.5045
-Managed,Open (1),0.6243,0.5913,0.7986
-Managed,Scan (5000),1.1121,1.084,3.9985
-Managed,SelectById (50),1.5466,1.0754,2.5228
-Managed,IndexSeek (500),4.7871,4.1211,8.1727
-Managed,InsertTransaction (2000),21.7931,20.422,26.5306
-Managed,InsertDefault (20),10.4905,9.4947,11.339
-Managed,UpdateTransaction (10),5.7043,5.66,17.2068
-Managed,DeleteTransaction (10),2.9344,2.4417,3.1645
-Managed,InsertOptIn (2000),23.1474,19.9492,26.7582
-Managed,InsertDefaultAndClose (20),12.3589,11.6126,12.8693
-Managed,InsertIntervalAndClose (20),13.078,12.1041,15.5796
-Managed,InsertSyncAndClose (20),21.816,21.211,24.6762
-Microsoft CE 4,BulkDefaultAndClose (2000),43.3775,25.5617,43.9667
-Microsoft CE 4,BulkTransactionAndClose (2000),34.0147,33.3355,35.249
-Managed,BulkDefaultAndClose (2000),230.9337,192.6871,233.0131
-Managed,BulkTransactionAndClose (2000),23.921,19.4523,27.4579
-Managed,BulkOptInAndClose (2000),20.1755,19.826,22.3573
+Microsoft CE 4,Open (1),32.6049,32.5408,32.871
+Microsoft CE 4,Scan (5000),24.3789,11.447,37.447
+Microsoft CE 4,SelectById (50),15.8826,14.5677,17.7711
+Microsoft CE 4,IndexSeek (500),2.5761,2.5638,3.6676
+Microsoft CE 4,InsertTransaction (2000),16.7572,15.0473,35.9333
+Microsoft CE 4,InsertDefault (20),0.6145,0.5766,0.9245
+Microsoft CE 4,UpdateTransaction (10),7.7127,7.5136,8.2973
+Microsoft CE 4,DeleteTransaction (10),2.0285,1.5281,3.5859
+Microsoft CE 4,InsertDefaultAndClose (20),17.5764,16.6205,19.3112
+Microsoft CE 4,InsertIntervalAndClose (20),17.0967,15.8783,21.1506
+Managed,Open (1),0.5511,0.5405,0.5674
+Managed,Scan (5000),1.3081,1.0916,3.9138
+Managed,SelectById (50),1.8838,0.8976,2.1486
+Managed,IndexSeek (500),4.0518,3.8869,5.8079
+Managed,InsertTransaction (2000),16.7872,14.6441,22.2434
+Managed,InsertDefault (20),8.9652,7.953,9.9896
+Managed,UpdateTransaction (10),5.3801,4.4911,12.3636
+Managed,DeleteTransaction (10),3.5142,1.9074,3.5896
+Managed,InsertOptIn (2000),24.6937,17.6415,25.5094
+Managed,InsertDefaultAndClose (20),11.4626,10.3161,11.5181
+Managed,InsertIntervalAndClose (20),11.6457,11.5455,11.8897
+Managed,InsertSyncAndClose (20),18.9452,17.643,23.1909
+Microsoft CE 4,BulkDefaultAndClose (2000),43.2332,43.0062,43.3306
+Microsoft CE 4,BulkTransactionAndClose (2000),33.4546,22.8761,36.7531
+Managed,BulkDefaultAndClose (2000),209.0185,177.3184,237.2422
+Managed,BulkTransactionAndClose (2000),20.9696,17.785,26.1187
+Managed,BulkOptInAndClose (2000),19.5257,17.7305,23.8862
