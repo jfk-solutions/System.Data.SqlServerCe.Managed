@@ -83,6 +83,7 @@ internal sealed partial class Sdf
         }
 
         internal int Count => buffers.Count;
+        internal void Reserve(int capacity) => buffers.Reserve(capacity);
         internal IEnumerable<int> Keys => buffers.Keys;
         internal IEnumerable<byte[]> Values => Keys.Select(id => this[id]);
 

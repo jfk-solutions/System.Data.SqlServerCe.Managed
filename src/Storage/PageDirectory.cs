@@ -24,6 +24,7 @@ internal sealed partial class Sdf
         }
 
         internal int Count => entries.Count;
+        internal void Reserve(int capacity) => entries.EnsureCapacity(capacity);
         internal IEnumerable<int> Keys => entries.Keys;
         internal IEnumerable<T> Values
         {

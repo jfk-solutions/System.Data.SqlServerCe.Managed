@@ -125,6 +125,17 @@ internal sealed partial class Sdf
         bool borrowIndexes = !writable && cipher == null && committed != null && previous == null;
         Span<byte> decoded = stackalloc byte[Size];
         var root = LoadMetadata(1, Int(header, 44) & Mask, 1, options.DataSource);
+        // Avoid repeated dictionary growth on the initial map walk. Bound the
+        // estimate for sparse files and never size from an unverified page ID.
+        if (committed != null && previous == null && Length >= 256 * Size)
+        {
+            int limit = (int)Math.Min(Length / Size, 16384);
+            int capacity = 2; // Header and root
+            for (int i = 0; i < 1025 && capacity < limit; i++)
+                if (Address(root, i) != 0) capacity += 1 + 1527;
+            pages.Reserve(Math.Min(capacity, limit));
+            physicalPages.Reserve(Math.Min(capacity, limit));
+        }
         for (int i = 0; i < 1025; i++)
         {
             int address = Address(root, i);
