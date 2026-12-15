@@ -2,6 +2,7 @@ using System;
 using System.Data;
 using System.Data.SqlServerCe;
 using System.Data.SqlTypes;
+using System.IO;
 
 public static class ParameterMetadataTests
 {
@@ -45,6 +46,52 @@ public static class ParameterMetadataTests
         Check(inferred, 0, 0);
         var configured = new SqlCeParameter { Precision = 8, Scale = 3, Value = 2.1m };
         Check(configured, 8, 3);
+
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            string cs = "Data Source=" + path;
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                Project(db, 1.005m, 8, 2, 1.01m);
+                Project(db, -1.005m, 8, 2, -1.01m);
+                Project(db, 42, 8, 2, 42.00m);
+                Project(db, DBNull.Value, 38, 0, DBNull.Value);
+                Project(db, SqlDecimal.Null, 38, 0, DBNull.Value);
+                try
+                {
+                    Project(db, 999999.995m, 8, 2, DBNull.Value);
+                    throw new Exception("Accepted decimal overflow after rounding.");
+                }
+                catch (SqlCeException e)
+                {
+                    if (e.NativeError != 26306 || e.HResult != -2147467259) throw;
+                }
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void Project(SqlCeConnection db, object input, int precision, int scale, object expected)
+    {
+        using (var q = new SqlCeCommand("SELECT @p AS Amount", db))
+        {
+            var p = q.Parameters.Add("@p", SqlDbType.Decimal);
+            p.Precision = 8;
+            p.Scale = 2;
+            p.Value = input;
+            using (var r = q.ExecuteReader())
+            {
+                Check(p, 8, 2);
+                var row = r.GetSchemaTable().Rows[0];
+                if ((short)row["NumericPrecision"] != precision || (short)row["NumericScale"] != scale ||
+                    !r.Read() || !Equals(r.GetValue(0), expected) ||
+                    (expected != DBNull.Value && r.GetSqlDecimal(0).Scale != scale))
+                    throw new Exception("Projected decimal metadata or value for " + input);
+            }
+        }
     }
 
     static void Check(SqlCeParameter p, int precision, int scale)

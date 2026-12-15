@@ -134,14 +134,21 @@ internal sealed partial class Statement
                     _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
                 };
                 byte precision = parameter.Precision, scale = parameter.Scale;
-                if (code == CeType.Numeric && precision == 0 && value is decimal or SqlTypes.SqlDecimal)
-                {
-                    var numeric = AsNumeric(value);
-                    precision = numeric.Precision;
-                    scale = numeric.Scale;
-                }
+                // CE describes a decimal NULL as numeric(38,0), even when
+                // the parameter itself still reports explicit precision and scale.
+                if (code == CeType.Numeric && value is DBNull) (precision, scale) = (38, 0);
                 var declared = new Column("", code, size, 0, true, precision, scale);
-                return new("value", [], Constant: new(declared, ConvertValue(value, declared)), Parameter: true, Target: declared);
+                if (code == CeType.Numeric && value is not DBNull)
+                {
+                    if (scale > precision)
+                        throw new ArgumentException($"Precision value '{precision}' is either less than 0 or greater than the maximum allowed precision of 38.");
+                    // Coerce before arithmetic so the expression sees the same
+                    // rounded value as a direct projection of this parameter.
+                    try { value = NumericValue(AsNumeric(value), declared); }
+                    catch (Exception e) when (e is OverflowException or SqlTypes.SqlTypeException) { throw ConversionError(); }
+                }
+                else value = ConvertValue(value, declared);
+                return new("value", [], Constant: new(declared, value), Parameter: true, Target: declared);
             }
             if (value is SqlTypes.SqlDecimal wide)
                 return new("value", [], Constant: new(new("", CeType.Numeric, 19, 0, true, wide.Precision, wide.Scale), wide), Parameter: true);
