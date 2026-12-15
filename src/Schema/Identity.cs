@@ -189,6 +189,9 @@ public sealed partial class SqlCeConnection
     }
 
     decimal? sessionIdentity, transactionIdentity;
+    // The index owner persists reservations made by waiters. When this
+    // statement resumes, use its assigned value without advancing again.
+    (long Id, long Assigned)? waitingIdentity;
     internal object LastIdentity => (object?)(transaction == null ? sessionIdentity : transactionIdentity) ?? DBNull.Value;
 
     // A failed statement still consumes its identity. Publish just the counter
@@ -204,7 +207,8 @@ public sealed partial class SqlCeConnection
             else
             {
                 var copy = owner.Snapshot(owner.transaction, true);
-                if (copy.RestoreCounters(new() { [db.IdentityId(heap.Name!)] = next })) owner.Apply(copy);
+                var counters = new Dictionary<long, IdentityCounter> { [db.IdentityId(heap.Name!)] = next };
+                if (copy.RestoreCounters(counters)) owner.Apply(copy, owner.PointWriter ? new CounterEdit(counters) : null);
             }
         }
     }
@@ -230,16 +234,19 @@ public sealed partial class SqlCeConnection
             return null;
         }
         var counter = IdentityCounter.Read(heap.Root!, column.Code);
-        var next = counter.Advance(column.Identity!.Increment);
-        long value = counter.Value;
+        long increment = column.Identity!.Increment;
+        long id = transaction == null && waitingIdentity == null ? 0 : db.IdentityId(heap.Name!);
+        var waiting = waitingIdentity;
+        waitingIdentity = null;
+        bool assigned = waiting?.Id == id;
+        var next = transaction != null && PointWriter
+            ? file!.Shared.Locks.AdvanceIdentity(file.Number, heap.Name!, id, ref counter, increment, assigned)
+            : assigned ? counter : counter.Advance(increment);
+        long value = assigned ? waiting!.Value.Assigned : counter.Value;
         values[i] = column.Code == CeType.Int ? (object)checked((int)value) : value;
         next.Write(heap.Root!);
         RecordIdentity(value);
-        if (transaction != null)
-        {
-            long id = db.IdentityId(heap.Name!);
-            if (!reseeded.Contains(id)) reserved[id] = next;
-        }
+        if (transaction != null && !reseeded.Contains(id)) reserved[id] = next;
         return new(this, db, heap, next);
     }
 }

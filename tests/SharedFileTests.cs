@@ -211,6 +211,8 @@ static class SharedFileTests
                 try { other.ExecuteNonQuery(); throw new Exception("Overwrote uncommitted changes."); }
                 catch (SqlCeLockTimeoutException e) when (e.NativeError == 25090 &&
                     e.Errors[0].ErrorParameters[0] == "Events") { }
+                using var identity = new SqlCeCommand("SELECT @@IDENTITY", second);
+                Check(identity.ExecuteScalar() is 2m, "Timed-out insert did not reserve the second identity.");
                 Task.Run(() => tx.Commit()).GetAwaiter().GetResult();
             }
             write.Transaction = null;
@@ -222,7 +224,7 @@ static class SharedFileTests
                 write.Transaction = tx;
                 write.CommandText = "UPDATE Events SET Payload=30 WHERE Payload=20";
                 Check(write.ExecuteNonQuery() == 1, "Stale writer snapshot.");
-                using var read = new SqlCeCommand("SELECT Payload FROM Events WHERE Id=2", second);
+                using var read = new SqlCeCommand("SELECT Payload FROM Events WHERE Id=3", second);
                 Check((int)read.ExecuteScalar()! == 20, "Uncommitted change visible.");
                 tx.Rollback();
                 Check((int)read.ExecuteScalar()! == 20, "Rollback changed committed image.");
@@ -256,7 +258,7 @@ static class SharedFileTests
             Reject(cs, 25035);
             Reject(readOnly, 25035);
             using var check = new SqlCeCommand("SELECT MAX(Id) FROM Events", exclusive);
-            Check((int)check.ExecuteScalar()! == 42, "Persisted identity sequence mismatch.");
+            Check((int)check.ExecuteScalar()! == 43, "Persisted identity sequence mismatch.");
         }
         finally { File.Delete(path); }
     }

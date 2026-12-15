@@ -34,6 +34,7 @@ public sealed partial class SqlCeConnection
             HashSet<long>? keys = [];
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
+            internal Sequence? Identity;
             internal HashSet<string>? Secondary;
             internal bool Escalated { get; private set; }
             int retryAt;
@@ -57,6 +58,86 @@ public sealed partial class SqlCeConnection
             }
 
             internal bool Overlaps(long? key) => keys == null || key == null || keys.Contains(key.Value);
+        }
+
+        // A timed-out insert can consume a value while another session
+        // owns the index. Keep only the counter, never a connection reference.
+        internal enum CounterBoundary { Commit, Rollback, Save, Restore, Upgrade }
+
+        sealed class Sequence(long id, long increment)
+        {
+            internal readonly long Id = id, Increment = increment;
+            internal IdentityCounter Next;
+            internal bool Gap;
+            internal IdentityCounter? External;
+        }
+
+        internal IdentityCounter AdvanceIdentity(int session, string table, long id, ref IdentityCounter current, long increment, bool alreadyReserved)
+        {
+            lock (this)
+            {
+                var writes = writers[session][table];
+                if (writes.Identity is { Gap: true } gap) current = gap.Next;
+                var next = alreadyReserved ? current : current.Advance(increment);
+                var sequence = writes.Identity ??= new(id, increment);
+                sequence.Next = next;
+                sequence.Gap = false;
+                return sequence.Next;
+            }
+        }
+
+        void ReserveBeforeWait(SqlCeConnection owner, string table)
+        {
+            foreach (var (number, tables) in writers)
+            {
+                if (number == owner.file!.Number || !tables.TryGetValue(table, out var changes) ||
+                    changes.Identity is not { } sequence) continue;
+                var target = owner.transaction == null ? owner.sessionTarget : owner.transactionTarget;
+                if (target?.Id == sequence.Id) return;
+                var counter = sequence.Next;
+                sequence.Next = counter.Advance(sequence.Increment);
+                sequence.Gap = true;
+                sequence.External = sequence.Next;
+                owner.waitingIdentity = (sequence.Id, counter.Value);
+                owner.RecordIdentity(counter.Value);
+                return;
+            }
+        }
+
+        internal void FinishIdentities(SqlCeConnection owner, CounterBoundary boundary)
+        {
+            bool changed = false;
+            lock (this)
+            {
+                if (!writers.TryGetValue(owner.file!.Number, out var tables)) return;
+                foreach (var writes in tables.Values)
+                {
+                    if (writes.Identity is not { } sequence) continue;
+                    // Rolling back a local savepoint cannot reclaim an ID
+                    // already handed to a different transaction.
+                    if (sequence.External is { } external)
+                    {
+                        foreach (var point in owner.savepoints)
+                        {
+                            point.Counters[sequence.Id] = external;
+                            (point.External ??= [])[sequence.Id] = external;
+                        }
+                        sequence.External = null;
+                    }
+                    if (sequence.Gap && boundary != CounterBoundary.Restore)
+                    {
+                        owner.reserved[sequence.Id] = sequence.Next;
+                        changed = true;
+                    }
+                    if (boundary != CounterBoundary.Save) writes.Identity = null;
+                    else sequence.Gap = false;
+                }
+            }
+            if (changed && boundary != CounterBoundary.Rollback)
+            {
+                owner.pending!.FlushInserts();
+                owner.pending.RestoreCounters(owner.reserved);
+            }
         }
 
         static Footprint For(Dictionary<string, Footprint> tables, string table)
@@ -200,6 +281,7 @@ public sealed partial class SqlCeConnection
         internal void Write(SqlCeConnection owner, string table, bool insert, bool delete, PointLock? point = null, bool singleInsert = false)
         {
             var session = owner.file!;
+            owner.waitingIdentity = null;
             lock (this)
             {
                 long deadline = Environment.TickCount64 + owner.settings.DefaultLockTimeout;
@@ -229,6 +311,7 @@ public sealed partial class SqlCeConnection
                             ? InsertBlocked(session.Number, table)
                             : OtherWrite(session.Number, table, key, writing: true, delete: delete) != null)))
                     {
+                        if (singleInsert && owner.waitingIdentity == null) ReserveBeforeWait(owner, table);
                         Wait(session, deadline, table, "u lock (x blocks)");
                         continue;
                     }
@@ -256,7 +339,11 @@ public sealed partial class SqlCeConnection
                     }
                     if (!writers.TryGetValue(session.Number, out var written))
                         writers.Add(session.Number, written = new(StringComparer.OrdinalIgnoreCase));
-                    if (!share) exclusiveWriter = session.Number;
+                    if (!share)
+                    {
+                        if (session.PointWriter && owner.reserved.Count != 0) FinishIdentities(owner, CounterBoundary.Upgrade);
+                        exclusiveWriter = session.Number;
+                    }
                     session.PointWriter = share;
                     session.Writing = true;
                     if (found)

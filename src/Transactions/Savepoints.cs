@@ -6,7 +6,10 @@ public sealed partial class SqlCeConnection
     // the first write, when a read-committed peer may still publish changes.
     sealed record Savepoint(string Name, Sdf? Image, decimal? Last,
         (string Name, long Id)? Target, Dictionary<long, IdentityCounter> Counters,
-        HashSet<long> Reseeded, Guid Context, int EditCount);
+        HashSet<long> Reseeded, Guid Context, int EditCount)
+    {
+        internal Dictionary<long, IdentityCounter>? External;
+    }
 
     readonly List<Savepoint> savepoints = [];
 
@@ -17,6 +20,7 @@ public sealed partial class SqlCeConnection
         if (Cursors.Any()) throw new InvalidOperationException("Close active cursors before changing savepoints.");
         if (operation == "SAVEPOINT")
         {
+            if (PointWriter && reserved.Count != 0) file!.Shared.Locks.FinishIdentities(this, TableLocks.CounterBoundary.Save);
             pending?.FlushInserts();
             var copy = pending == null ? null : WritableCopy(pending);
             savepoints.Add(new(name, copy, transactionIdentity, transactionTarget, new(reserved),
@@ -29,9 +33,15 @@ public sealed partial class SqlCeConnection
         if (operation == "ROLLBACK")
         {
             var point = savepoints[index];
+            if (PointWriter) file!.Shared.Locks.FinishIdentities(this, TableLocks.CounterBoundary.Restore);
             // Retain writer ownership and all acquired locks. The baseline
             // was refreshed when this session obtained the writer lock.
             pending = point.Image == null ? null : WritableCopy(point.Image);
+            if (point.External != null)
+            {
+                pending ??= WritableCopy(database!);
+                pending.RestoreCounters(point.External);
+            }
             edits.RemoveRange(point.EditCount, edits.Count - point.EditCount);
             transactionIdentity = point.Last;
             transactionTarget = point.Target;

@@ -148,6 +148,25 @@ public static class ParallelUpdateTests
     }
 
 #if NET
+    static void IdentitySavepoint(string cs)
+    {
+        using var a = new SqlCeConnection(cs);
+        using var b = new SqlCeConnection(cs);
+        a.Open();
+        b.Open();
+        const string add = "INSERT INTO WaitingRows(V) VALUES(8)";
+        using var x = a.BeginTransaction();
+        Exec(a, x, "SAVEPOINT initial");
+        Exec(a, x, add);
+        CheckIndexTimeout(b, add);
+        Check(LastId(b, null) == 26, "peer reservation after savepoint");
+        Exec(a, x, add);
+        Exec(a, x, "ROLLBACK TO initial");
+        Exec(a, x, add);
+        Check(LastId(a, x) == 29, "savepoint reclaimed peer reservation");
+        x.Commit();
+    }
+
     static void PackedInserts(string cs)
     {
         using var a = new SqlCeConnection(cs);
@@ -268,6 +287,124 @@ public static class ParallelUpdateTests
         catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "index timeout"); }
     }
 
+    static long LastId(SqlCeConnection db, SqlCeTransaction tx)
+    {
+        using (var q = new SqlCeCommand("SELECT @@IDENTITY", db, tx)) return Convert.ToInt64(q.ExecuteScalar());
+    }
+
+    static void ParallelIdentity(string cs)
+    {
+        const string add = "INSERT INTO SerialRows(V) VALUES(8)";
+        const string down = "INSERT INTO DownRows(V) VALUES(7)";
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE SerialRows(Id int IDENTITY(1,1) PRIMARY KEY,V int)");
+            Exec(a, null, "CREATE TABLE DownRows(Id bigint IDENTITY(5000000000,-2) PRIMARY KEY,V int)");
+            Exec(a, null, add);
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE SerialRows SET V=9 WHERE Id=1");
+                Exec(b, y, add);
+                Check(LastId(b, y) == 2, "staged identity");
+                x.Commit();
+                y.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, add);
+                Exec(b, y, down);
+                Check(LastId(a, x) == 3 && LastId(b, y) == 5000000000L, "independent identities");
+                x.Commit();
+                y.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, add);
+                Check(LastId(a, x) == 4, "first reservation");
+                try { Exec(b, y, add); throw new Exception("Expected identity timeout."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "identity timeout"); }
+                Check(LastId(b, y) == 5, "timeout did not consume identity");
+                Exec(a, x, add);
+                Check(LastId(a, x) == 6, "timed out identity reused");
+                y.Rollback();
+                x.Commit(CommitMode.Immediate);
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, add);
+                CheckIndexTimeout(b, add);
+                Check(LastId(b, null) == 8, "timed out autocommit");
+                x.Rollback();
+            }
+        }
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            Exec(db, null, add);
+            Check(LastId(db, null) == 9, "reservation lost on reopen");
+            Exec(db, null, down);
+            Check(LastId(db, null) == 4999999998L, "descending reservation lost");
+            VerifyIdentityRows(db);
+        }
+    }
+
+    static void WaitingIdentity(string cs)
+    {
+        const string add = "INSERT INTO WaitingRows(V) VALUES(8)";
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        using (var started = new System.Threading.ManualResetEventSlim())
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE WaitingRows(Id int IDENTITY(11,3) PRIMARY KEY,V int)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, add);
+                long assigned = 0;
+#if NET
+                Exception? failure = null;
+#else
+                Exception failure = null;
+#endif
+                var worker = new System.Threading.Thread(() =>
+                {
+                    started.Set();
+                    try { Exec(b, null, add); assigned = LastId(b, null); }
+                    catch (Exception ex) { failure = ex; }
+                });
+                worker.Start();
+                started.Wait();
+                bool completed = worker.Join(150);
+                Exec(a, x, add);
+                long second = LastId(a, x);
+                x.Commit();
+                worker.Join();
+                Check(!completed && failure == null, "insert did not wait: " + failure);
+                Check(assigned == 14 && second == 17, "waiting identity " + assigned + " / " + second);
+                Exec(a, null, add);
+                Check(LastId(a, null) == 20, "waiting identity advanced twice");
+            }
+        }
+    }
+
+    static void VerifyIdentityRows(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,V FROM SerialRows ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            foreach (int id in new[] { 1, 3, 4, 6, 9 })
+                Check(r.Read() && r.GetInt32(0) == id && r.GetInt32(1) == (id == 1 ? 9 : 8), "identity row");
+            Check(!r.Read(), "unexpected identity row");
+        }
+    }
+
     static void SecondaryIndexes(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -378,6 +515,7 @@ public static class ParallelUpdateTests
         using (var db = new SqlCeConnection(cs))
         {
             db.Open();
+            VerifyIdentityRows(db);
             VerifyIndexes(db);
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
@@ -409,8 +547,10 @@ public static class ParallelUpdateTests
                 Exec(db,null,"INSERT T VALUES (1,0)");
                 Exec(db,null,"INSERT T VALUES (2,0)");
             }
+            ParallelIdentity(cs);
+            WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             SecondaryIndexes(cs);
-            UniqueAfterWait(cs);
+            UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);
             Pair(cs,true);
             Rollback(cs);
@@ -419,6 +559,7 @@ public static class ParallelUpdateTests
             DeleteAfterUpdate(cs, false);
             DeleteAfterUpdate(cs, true);
 #if NET
+            IdentitySavepoint(cs);
             SavepointsAndCommits(cs);
             PackedInserts(cs);
             VerifyPacked(path);

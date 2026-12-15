@@ -344,7 +344,9 @@ public sealed partial class SqlCeConnection : DbConnection
         }
         db.AcceptTrackedInsert(heap);
         int ordinal = db.SaveInsert(heap, row);
-        Apply(db, PointWriter ? new SingleInsert(heap.Name!, row) : null);
+        IdentityCounter? counter = PointWriter && Array.Find(heap.Columns, c => c.Identity != null) is { } identity
+            ? IdentityCounter.Read(heap.Root!, identity.Code) : null;
+        Apply(db, PointWriter ? new SingleInsert(heap.Name!, row, counter) : null);
         return ordinal;
     }
 
@@ -373,6 +375,8 @@ public sealed partial class SqlCeConnection : DbConnection
     {
         if (transaction != tx) throw new InvalidOperationException();
         if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
+        if (PointWriter && reserved.Count != 0)
+            file!.Shared.Locks.FinishIdentities(this, commit ? TableLocks.CounterBoundary.Commit : TableLocks.CounterBoundary.Rollback);
         if (commit && pending != null)
         {
             pending.FlushInserts();
@@ -382,7 +386,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (!commit && reserved.Count != 0 && file != null)
         {
             var restored = database!.CopyForWrite(settings);
-            if (restored.RestoreCounters(reserved)) Publish(restored);
+            if (restored.RestoreCounters(reserved)) Publish(restored, edit: new CounterEdit(reserved));
         }
         ResetTransaction();
         if (parent != null)
@@ -467,20 +471,28 @@ public sealed partial class SqlCeConnection : DbConnection
         {
             lock (session.Shared)
             {
-                if (session.PointWriter && session.Shared.Version != database!.Version)
+                var baseline = database!;
+                if (session.PointWriter && session.Shared.Version != baseline.Version)
                 {
-                    RefreshUpdates();
                     if (edit != null)
                     {
-                        next = WritableCopy(database!);
+                        // Autocommit and counter-only rollback never need to
+                        // reconstruct a transaction's abandoned private rows.
+                        baseline = new Sdf(session.Shared.Version, settings);
+                        next = WritableCopy(baseline);
                         edit.Replay(next);
                     }
-                    else next = pending!;
+                    else
+                    {
+                        RefreshUpdates();
+                        baseline = database!;
+                        next = pending!;
+                    }
                     CheckSize(next.Length);
-                    next = next.PublishSnapshot(database!, mode, settings, consume,
+                    next = next.PublishSnapshot(baseline, mode, settings, consume,
                         session.Shared.ShrinkThreshold, session.Shared.DatabaseLimit, out moved);
                 }
-                retry = PublishLocked(session.Shared, next, mode, moved);
+                retry = PublishLocked(session.Shared, baseline.Version, next, mode, moved);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -491,9 +503,9 @@ public sealed partial class SqlCeConnection : DbConnection
         if (retry != null) ReportWrite(retry, recovered: true);
     }
 
-    Exception? PublishLocked(SharedFile shared, Sdf next, CommitMode mode, Dictionary<int, int>? moved)
+    Exception? PublishLocked(SharedFile shared, FileVersion expected, Sdf next, CommitMode mode, Dictionary<int, int>? moved)
     {
-        if (shared.Faulted || shared.Version != database!.Version)
+        if (shared.Faulted || shared.Version != expected)
             throw new DBConcurrencyException("Database changed during write.");
 
         bool shadow = moved != null && settings.FileMode == "Exclusive" &&
