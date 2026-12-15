@@ -177,6 +177,19 @@ The unencrypted loader checks mapped chunks in parallel. Staged and original fil
 
 [SQLite WAL](https://www.sqlite.org/wal.html) can append changes sequentially and checkpoint them later. A native CE reader must be able to open the published SDF on its own. The managed provider therefore keeps deferred page changes in memory and publishes a complete SDF at flush. Include the last close in throughput measurements to capture that cost. Changing the on-disk write strategy requires independent interruption and recovery tests.
 
+## Homepage measurements
+
+Run these commands sequentially in PowerShell 7 with the x86 Microsoft provider. Use a fresh output directory. The supplementary probes use the x86 build from CompareProviders and the ARM64 dotnet host for the additional CE workloads.
+
+```powershell
+$p = 'C:/path/to/x86/System.Data.SqlServerCe.dll'
+$d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+./benchmarks/CompareProviders.ps1 -Provider $p | Set-Content "$d/providers-x86.csv" -Encoding ascii
+./benchmarks/CompareProviders.ps1 -Provider $p -Memory | Set-Content "$d/memory-x86.csv" -Encoding ascii
+./benchmarks/CompareProviders.ps1 -Provider $p -Sizes 1000000 -Commits | Set-Content "$d/commits.csv" -Encoding ascii
+./benchmarks/CompareSupplementary.ps1 -Provider $p -OutputDirectory $d
+```
+
 ## Four-provider SQL comparison
 
 On Windows with PowerShell 7, the .NET 10 SDK, the .NET 10 x86 runtime, .NET Framework 4.8 and the CE 4 x86 runtime, run the following from the repository root. Supply the original assembly in a private folder with its native dependencies.
@@ -208,18 +221,18 @@ foreach ($size in 65536, 4096) {
 }
 ```
 
-These [separate measurements](../docs/cache-x86.csv) used provider revision `beed354` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
+These [separate measurements](../docs/cache-x86.csv) used provider revision `2ff983d` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
 
 | One million rows | 4 MiB (default) | 64 MiB |
 | --- | ---: | ---: |
-| Insert and close | 5,403 ms | 4,188 ms |
-| Open | 179 ms | 67 ms |
-| Scan | 287 ms | 143 ms |
-| 100 primary key queries | 35.3 ms | 7.31 ms |
-| Update and commit | 659 ms | 80 ms |
-| Delete and commit | 771 ms | 79 ms |
+| Insert and close | 9,744.25 ms | 8,052.26 ms |
+| Open | 234.11 ms | 173.61 ms |
+| Scan | 883.49 ms | 481.29 ms |
+| 100 primary key queries | 15.13 ms | 20.16 ms |
+| Update and commit | 247.27 ms | 108.41 ms |
+| Delete and commit | 244.25 ms | 164.16 ms |
 
-The larger cache can hold the encoded snapshot for this table. With a smaller budget, staging and checking a complete file can reload the same extents from temporary storage several times. The trade-off is additional memory per open database. A larger table can exceed either budget. Neither setting changes the SDF format or skips commit checks.
+The snapshot can also use private paging space. Neither buffer setting changes the SDF format or skips commit checks.
 
 ### Exclusive shadow commit comparison
 
@@ -249,14 +262,14 @@ Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql
     Set-Content -Encoding ascii memory-x86.csv
 ```
 
-[All 432 observations](../docs/memory-x86.csv) at `50fb4cb` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+[All 432 observations](../docs/memory-x86.csv) at `2ff983d` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
 
 | Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
 | --- | ---: | ---: | ---: | ---: |
-| SQL CE Managed | 744.09 | 124.51 | 198.98 | — |
-| Microsoft SQL CE 4 | 156.40 | 23.75 | 49.48 | — |
-| Microsoft.Data.Sqlite | 274.66 | 17.54 | 49.59 | 2.06 |
-| System.Data.SQLite | 179.29 | 22.59 | 58.68 | 2.06 |
+| SQL CE Managed | 770.81 | 126.36 | 200.21 | — |
+| Microsoft SQL CE 4 | 156.40 | 24.33 | 49.85 | — |
+| Microsoft.Data.Sqlite | 274.66 | 17.19 | 48.47 | 2.06 |
+| System.Data.SQLite | 179.29 | 22.32 | 57.79 | 2.06 |
 
 - `CallerAllocated` counts cumulative [.NET allocations on the calling thread](https://learn.microsoft.com/en-us/dotnet/api/system.gc.getallocatedbytesforcurrentthread), including temporary objects and client work such as value generation.
 - `RuntimeAllocatedEstimate` covers more threads. Modern .NET uses `GC.GetTotalAllocatedBytes(true)`. The Framework build uses [AppDomain monitoring](https://learn.microsoft.com/en-us/dotnet/api/system.appdomain.monitoringtotalallocatedmemorysize), which can report zero over short intervals. The chart uses the consistent calling-thread counter.

@@ -120,10 +120,7 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 #batch-writes p, #batch-writes figcaption { font-size:15px; max-width:none; margin:4px 0 12px }
 #batch-writes a { font-size:15px; color:#086554 }
 #batch-writes .charts { margin:18px 0 14px; gap:16px }
-#batch-writes article h3 { display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; align-items:center }
-#batch-writes article span { background:#e2f2eb; color:#104e41; padding:4px 10px; border-radius:20px; font-size:14px; letter-spacing:0 }
 #batch-writes figure { margin:0 0 14px; padding-top:4px; border:0 }
-#batch-writes .measure { grid-template-columns:52px 1fr 86px }
 #batch-writes .track::before { background:#92a7a1 }
 #batch-writes .measure + .measure .track::before { background:#008263 }
 #performance .legacy { margin-top:26px; border-top:1px solid #ccdad4; padding-top:20px }
@@ -193,3 +190,8 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
   #feature-count { margin-left:auto }
   #feature-filter button { font-size:14px; padding:9px 5px }
 }
+.probe-results { max-width:760px; overflow-x:auto; margin:16px 0 }
+.probe-results table { width:100%; border-collapse:collapse; background:white; font-size:15px; font-variant-numeric:tabular-nums }
+.probe-results th,.probe-results td { padding:10px 12px; text-align:right; border-bottom:1px solid #d5e0dc }
+.probe-results th:first-child { text-align:left }
+.probe-results thead { color:white; background:#103d34 }

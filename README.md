@@ -447,25 +447,23 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `50fb4cb`. Each provider ran three times after warm-up.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `2ff983d`. Each provider ran three times after warm-up.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 2,246.62 ms | 25,253.70 ms | 1,341.00 ms | 1,447.33 ms |
-| Scan and verify all rows | 239.39 ms | 758.89 ms | 519.42 ms | 477.92 ms |
-| Open | 26.75 ms | 10.25 ms | 0.51 ms | 1.01 ms |
-| 100 primary key queries | 8.12 ms | 7.32 ms | 4.22 ms | 5.47 ms |
-| Range of 1,000 rows | 4.89 ms | 399.70 ms | 0.77 ms | 0.94 ms |
-| MAX(Id) | 0.87 ms | 0.69 ms | 0.14 ms | 0.49 ms |
-| COUNT(*) | 0.14 ms | 291.91 ms | 30.55 ms | 30.37 ms |
-| Update one row and commit | 52.65 ms | 1.84 ms | 2.69 ms | 2.81 ms |
-| Delete one row and commit | 49.16 ms | 2.36 ms | 2.10 ms | 1.83 ms |
+| Insert in one transaction and close | 2,604.41 ms | 37,763.54 ms | 1,805.83 ms | 1,572.87 ms |
+| Scan and verify all rows | 255.99 ms | 1,040.43 ms | 809.36 ms | 742.48 ms |
+| Open | 34.27 ms | 18.60 ms | 0.93 ms | 1.73 ms |
+| 100 primary key queries | 8.93 ms | 9.47 ms | 7.94 ms | 9.93 ms |
+| Range of 1,000 rows | 5.69 ms | 459.66 ms | 0.91 ms | 1.26 ms |
+| MAX(Id) | 0.62 ms | 0.88 ms | 0.20 ms | 0.45 ms |
+| COUNT(*) | 0.15 ms | 325.29 ms | 46.24 ms | 49.66 ms |
+| Update one row and commit | 60.31 ms | 2.15 ms | 2.73 ms | 3.96 ms |
+| Delete one row and commit | 52.29 ms | 2.15 ms | 2.04 ms | 2.55 ms |
 
-The [transaction comparison](benchmarks/README.md#transaction-memory-and-point-commits) at `9eb77f5` measured 36.29 MiB of live managed growth before a million-row commit and a 124.09 MiB private process peak. Single-row updates and deletes allocated fewer bytes on the calling thread. Immediate commit times varied across experiments.
+In the [memory run](docs/memory-x86.csv) at `2ff983d`, inserting one million rows allocated 770.81 MiB on the calling thread. Observed private memory peaked at 126.36 MiB.
 
-In the separate memory run at `50fb4cb`, inserting one million rows allocated 744.09 MiB on the calling thread. Observed private memory peaked at 124.51 MiB. A separate [native ARM64 comparison](benchmarks/README.md#managed-allocation-comparison) measured a 70.9% reduction in calling-thread allocations after optimizing the insert path.
-
-A [separate comparison on fresh copies](benchmarks/README.md#opening-and-committing-on-a-fresh-copy) runs the update before any queries. The table above measures both writes after scans and lookups.
+A [separate comparison on fresh copies](docs/commits.csv) runs the update before any queries. The table above measures both writes after scans and lookups.
 
 The default immediate commit stages and verifies the entire file. In a [separate run](docs/shadow-x86.csv) before adding readback checks with experimental [exclusive shadow commits](docs/storage.md#exclusive-shadow-commits), the update took 3.71 ms and the delete took 2.39 ms. This option requires an isolated copy and carries a risk of a torn header during power loss.
 
