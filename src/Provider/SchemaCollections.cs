@@ -26,7 +26,7 @@ internal sealed partial class Sdf
     [
         new("Locale Identifier", Int(pages[0], 40).ToString(CultureInfo.InvariantCulture)),
         new("Encryption Mode", cipher?.Mode ?? ""),
-        new("Case Sensitive", bool.FalseString)
+        new("Case Sensitive", pages.CaseSensitive.ToString())
     ];
 }
 

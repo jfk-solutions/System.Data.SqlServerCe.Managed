@@ -346,6 +346,10 @@ internal sealed partial class Statement
             "GETDATE" => new("", CeType.DateTime, 8, 0, true),
             _ => new("", CeType.NVarChar, 8000, 0, true)
         };
+        // CHARINDEX follows the database's case setting. REPLACE always
+        // matches exact characters, even in a case-insensitive database.
+        var search = name == "CHARINDEX" && (scalarDatabase?.Collation & TextSort.CaseSensitive) == TextSort.CaseSensitive
+            ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         object Evaluate(object[] row)
         {
             if (name == "NEWID") return Guid.NewGuid();
@@ -416,7 +420,7 @@ internal sealed partial class Statement
             if (name == "CHARINDEX")
             {
                 int start = Math.Max(1, Convert.ToInt32(third, CultureInfo.InvariantCulture)) - 1;
-                return text.Length == 0 || start > other.Length ? 0 : other.IndexOf(text, start, StringComparison.OrdinalIgnoreCase) + 1;
+                return text.Length == 0 || start > other.Length ? 0 : other.IndexOf(text, start, search) + 1;
             }
             if (other.Length == 0) return text;
             string replacement = Convert.ToString(third, CultureInfo.InvariantCulture)!;

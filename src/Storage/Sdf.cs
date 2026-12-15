@@ -13,7 +13,8 @@ internal sealed partial class Sdf
     readonly PageDirectory<int> physicalPages = new();
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
-    internal TextSort Collation => pages.Locale switch
+    internal TextSort Collation => pages.CaseSensitive ? CatalogCollation | TextSort.CaseSensitive : CatalogCollation;
+    TextSort CatalogCollation => pages.Locale switch
     {
         1031 or 1032 or 1033 or 1040 or 1043 or 1046 or 1059 or 2055 or 2057 or 2070 or 3079 or 3081 or 4105 => TextSort.Standard,
         1036 or 2060 or 3084 or 4108 or 5132 or 6156 => TextSort.French,
@@ -50,7 +51,7 @@ internal sealed partial class Sdf
     bool PartialRecovery => repair is RepairOption.RecoverAllPossibleRows or RepairOption.DeleteCorruptedRows;
     bool DiscardPage(int id) => repair == RepairOption.DeleteCorruptedRows && damaged.Contains(id);
 
-    internal static PageImage Empty(int locale, SqlCeConnectionStringBuilder options)
+    internal static PageImage Empty(int locale, SqlCeConnectionStringBuilder options, bool? caseSensitive = null)
     {
         // CE 4 starts with one 64 KiB extent. Pages 5 through 15 are free.
         var image = new PageImage(16 * Size);
@@ -70,7 +71,7 @@ internal sealed partial class Sdf
 
         // Format version, initial counters, locale, root address and CE 4 defaults.
         Initialize(0, 0, 0, (0x10, 4_000_000), (0x14, 1), (0x18, 1), (0x20, 1),
-            (0x28, locale), (0x2c, 1), (0x30, 4), (0x34, 0x122ac),
+            (0x28, locale), (0x2c, 1), (0x30, 4), (0x34, 0x122ac), (0x38, (caseSensitive ?? options.CaseSensitive) ? 4 : 0),
             (0x40, 0x3f), (0x44, 0x24a), (0x48, 0x040a000f),
             (0xac, 0x60502), (0xb0, 1), (0xc0, 1), (0x224, 1));
         Initialize(1, 1, 1, (16, 2), (4088, 1));

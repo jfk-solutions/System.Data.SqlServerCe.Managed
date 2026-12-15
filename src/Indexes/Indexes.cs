@@ -68,6 +68,9 @@ internal sealed partial class Sdf
         SaveCatalog(Int(pages[0], 24));
     }
 
+    // CE stores the comparison flags on every key part, including numeric columns.
+    int IndexComparisonFlags => pages.CaseSensitive ? 0x30000 : 0x30001;
+
     void AddKey(string table, List<Column> columns, KeyDefinition key, int ordinal, ref int objectId, bool system = false)
     {
         var prefix = key.Primary ? "PK" : "UQ";
@@ -91,7 +94,7 @@ internal sealed partial class Sdf
             if (id < 0) throw new ArgumentException("Unknown key column.");
             var c = columns[id];
             WriteInt32LittleEndian(parts.AsSpan(20 * i), id | (key.Descending?[i] == true ? 4096 : 0) | (int)c.Code << 14);
-            WriteInt32LittleEndian(parts.AsSpan(20 * i + 8), 0x30001);
+            WriteInt32LittleEndian(parts.AsSpan(20 * i + 8), IndexComparisonFlags);
             WriteSingleLittleEndian(stats.AsSpan(72 + i * 8), 1f);
             if (i == 0)
             {

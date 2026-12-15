@@ -2,7 +2,8 @@ namespace System.Data.SqlServerCe;
 
 internal enum TextSort : byte
 {
-    Fallback, Standard, French, CyrillicShortI, Ukrainian, Swedish, Danish, Norwegian, Icelandic
+    Fallback, Standard, French, CyrillicShortI, Ukrainian, Swedish, Danish, Norwegian, Icelandic,
+    CaseSensitive = 128
 }
 
 internal sealed partial class Sdf
@@ -138,10 +139,12 @@ internal sealed partial class Sdf
         left = left.TrimEnd(' ');
         right = right.TrimEnd(' ');
         if (left == right) return 0;
+        bool sensitive = (collation & TextSort.CaseSensitive) != 0;
+        var sort = collation & ~TextSort.CaseSensitive;
         if (collation != TextSort.Fallback)
         {
             // Avoid allocating two keys on every comparison in ASCII joins and sorts.
-            if (collation is not (TextSort.Danish or TextSort.Norwegian) &&
+            if (sort is not (TextSort.Danish or TextSort.Norwegian) &&
                 !left.AsSpan().ContainsAnyExceptInRange(' ', '~') &&
                 !right.AsSpan().ContainsAnyExceptInRange(' ', '~'))
             {
@@ -150,6 +153,9 @@ internal sealed partial class Sdf
                     int order = Primary(left[i]) - Primary(right[i]);
                     if (order != 0) return order;
                 }
+                // Case breaks ties only after comparing every primary weight.
+                // CE puts ASCII lowercase first, opposite to ordinal order.
+                if (sensitive && left.Length == right.Length) return string.CompareOrdinal(right, left);
                 return left.Length.CompareTo(right.Length);
             }
             var a = TextKey(left, collation);
@@ -159,7 +165,7 @@ internal sealed partial class Sdf
             // and equality agrees with hash-based grouping.
             if (a != null || b != null) return a == null ? 1 : -1;
         }
-        return StringComparer.OrdinalIgnoreCase.Compare(left, right);
+        return sensitive ? string.CompareOrdinal(left, right) : StringComparer.OrdinalIgnoreCase.Compare(left, right);
     }
 
     internal static byte[]? TextKey(string text, TextSort collation, bool prefix = false)
@@ -167,6 +173,27 @@ internal sealed partial class Sdf
         text = text.TrimEnd(' ');
         if (text.Length == 0) return prefix ? [0x45] : [0x45, 0x70];
         var key = new List<byte>(text.Length * 2 + 7) { 0x45, 0x71 };
+        bool sensitive = !prefix && (collation & TextSort.CaseSensitive) != 0;
+        collation &= ~TextSort.CaseSensitive;
+        List<byte>? cases = null;
+        // The tertiary level carries one weight per primary, so an expansion
+        // such as Æ contributes two capitals. Omit trailing default weights.
+        void RecordCase(char ch, int width = 1, bool doubleA = false)
+        {
+            byte weight = ch switch
+            {
+                'ς' => 0x0a,
+                'ª' or 'º' or '¹' or '²' or '³' => 0x0e,
+                'ĸ' when collation == TextSort.Danish => 0x1a,
+                'A' when doubleA => 0x1a,
+                _ => char.IsUpper(ch) ? (byte)0x12 : (byte)2
+            };
+            if (weight == 2) return;
+            cases ??= [];
+            int position = (key.Count - 2) / 2 - width;
+            while (cases.Count < position) cases.Add(2);
+            for (int j = 0; j < width; j++) cases.Add(weight);
+        }
         List<byte>? accents = null;
         void RecordAccent(int accent)
         {
@@ -187,11 +214,18 @@ internal sealed partial class Sdf
                 {
                     key.Add(0x0e);
                     key.Add((byte)nordic.Weight);
+                    if (sensitive) RecordCase(ch, doubleA: end > i && text[end] == 'A');
                     RecordAccent(nordic.Accent);
                     i = end;
                     continue;
                 }
-                if (collation == TextSort.Danish && ch == 'ĸ') continue;
+                if (collation == TextSort.Danish && ch == 'ĸ')
+                {
+                    key.Add(0x0e);
+                    key.Add(0x89);
+                    if (sensitive) RecordCase(ch);
+                    continue;
+                }
             }
             if (ch > '~')
             {
@@ -210,6 +244,7 @@ internal sealed partial class Sdf
                     if (letter is < 'Α' or > 'Ω' or '\u03a2') return null;
                     key.Add(0x0f);
                     key.Add((byte)(2 * (letter - 'Α' + 1 + (letter is >= 'Ν' and <= 'Ρ' ? 1 : 0))));
+                    if (sensitive) RecordCase(ch);
                     RecordAccent(ch switch
                     {
                         'ΐ' or 'ΰ' => 31, 'Ϊ' or 'ϊ' or 'Ϋ' or 'ϋ' => 19,
@@ -244,10 +279,12 @@ internal sealed partial class Sdf
                         if (index == 25 || ukrainian && index is 7 or 44)
                         {
                             key.Add(index switch { 25 => 0x2a, 7 => 0x28, _ => 0x89 });
+                            if (sensitive) RecordCase(ch);
                             continue;
                         }
                     }
                     key.Add(primary[index]);
+                    if (sensitive) RecordCase(ch);
                     RecordAccent(index switch
                     {
                         0 or 13 => 15, 1 or 7 => 19, 3 or 12 => 14, 14 or 25 => 21, _ => 2
@@ -262,6 +299,7 @@ internal sealed partial class Sdf
                         key.Add((byte)(w >> 8));
                         key.Add((byte)w);
                     }
+                    if (sensitive) RecordCase(ch, item.Letters.Length);
                     RecordAccent(item.Accent);
                     continue;
                 }
@@ -276,6 +314,7 @@ internal sealed partial class Sdf
             if (weight == 0) return null;
             key.Add((byte)(weight >> 8));
             key.Add((byte)weight);
+            if (sensitive) RecordCase(ch);
             if (ch is 'Ŧ' or 'ŧ') RecordAccent(30);
         }
         if (prefix) return key.ToArray();
@@ -290,7 +329,9 @@ internal sealed partial class Sdf
             for (int i = accents.Count - 1; i >= first; i--) key.Add(accents[i]);
         }
         else if (accents != null) key.AddRange(accents);
-        key.AddRange([1, 1, 1, 0]);
+        key.Add(1);
+        if (cases != null) key.AddRange(cases);
+        key.AddRange([1, 1, 0]);
         return key.ToArray();
     }
 }

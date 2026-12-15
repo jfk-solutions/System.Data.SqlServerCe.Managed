@@ -53,6 +53,7 @@ internal sealed partial class Sdf
             ? inherited.TryGetValue(id, out var original) && original == page
             : borrowed?.Contains(id) == true;
 
+        internal bool CaseSensitive => (Int(buffers[0].Memory.Span, 56) & 4) != 0;
         internal int Locale => Int(buffers[0].Memory.Span, 40);
 
         internal byte[] Copy(int id) => buffers[id].Memory.ToArray();

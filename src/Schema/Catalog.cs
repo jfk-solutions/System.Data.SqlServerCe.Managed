@@ -373,7 +373,7 @@ internal sealed partial class Sdf
     }
 
     byte[] CatalogSortKey(string name) =>
-        TextKey(name, Collation) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
+        TextKey(name, CatalogCollation) ?? throw new NotSupportedException("Unsupported catalog sort weight.");
 
     List<(int Pointer, byte[] Key)> CatalogEntries(List<int> pointers)
     {

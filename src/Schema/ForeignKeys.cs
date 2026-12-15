@@ -63,7 +63,7 @@ internal sealed partial class Sdf
                     "The data types of the columns in the relationship do not match.", ["", "", ""]));
             int offset = parts + 20 * i;
             WriteInt32LittleEndian(record.AsSpan(offset), id | (int)columns[id].Code << 14);
-            WriteInt32LittleEndian(record.AsSpan(offset + 8), 0x30001);
+            WriteInt32LittleEndian(record.AsSpan(offset + 8), IndexComparisonFlags);
         }
         // A single statement may reach a dependent table through only one path.
         foreach (bool delete in new[] { false, true })

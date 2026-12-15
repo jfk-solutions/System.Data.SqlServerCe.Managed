@@ -6,6 +6,13 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+if (args is ["--case-sensitive", var casePath])
+{
+    CaseSensitiveTests.Create("Data Source=" + casePath);
+    CaseSensitiveTests.Compact("Data Source=" + casePath);
+    return;
+}
+
 if (args is ["--sample-write", var originalSample, var sampleCopy])
 {
     Console.WriteLine(PublicSample.WriteCopy(originalSample, sampleCopy));
@@ -211,6 +218,8 @@ if (args is ["--after-native", var nativePath])
     InsertSelectTests.Verify(nativePath + ".copy-native.sdf");
     ReferenceActionTests.Exercise(nativePath + ".refs.sdf", 3);
     ReferenceActionTests.Exercise(nativePath + ".native-refs.sdf", 2);
+    CaseSensitiveTests.Verify("Data Source=" + nativePath + ".case-managed.sdf");
+    CaseSensitiveTests.Compact("Data Source=" + nativePath + ".case-native.sdf");
     foreach (int locale in TypedIndexTests.Locales)
     {
         string connection = "Data Source=" + nativePath + ".native-" + locale + ".sdf";
@@ -296,6 +305,19 @@ if (args is ["--after-native", var nativePath])
     Check((int)schemaQuery.ExecuteScalar()! == 4, "Drop native standalone index.");
     Console.WriteLine("Managed reopen after native DDL and DML passed.");
     return;
+}
+
+foreach (string password in new[] { "", ";Password=CaseTest12" })
+{
+    string file = args.Length == 0 || password.Length != 0
+        ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".case-managed.sdf";
+    try
+    {
+        string cs = "Data Source=" + file + password;
+        CaseSensitiveTests.Create(cs);
+        CaseSensitiveTests.Compact(cs);
+    }
+    finally { if (args.Length == 0 || password.Length != 0) File.Delete(file); }
 }
 
 foreach (int locale in TypedIndexTests.Locales)

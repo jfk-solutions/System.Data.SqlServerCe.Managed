@@ -532,7 +532,7 @@ internal sealed partial class Statement
         return _ => value;
     }
 
-    static bool? Like(object value, object pattern, object? escape)
+    static bool? Like(object value, object pattern, object? escape, bool caseSensitive)
     {
         char? marker = null;
         if (escape != null)
@@ -566,7 +566,11 @@ internal sealed partial class Statement
                 }
                 else if (c == '%') { retry = next; start = pos; continue; }
                 else if (c == '_') { pos++; continue; }
-                if (char.ToUpperInvariant(c) == char.ToUpperInvariant(text[pos])) { pos++; continue; }
+                if (c == text[pos] || !caseSensitive && char.ToUpperInvariant(c) == char.ToUpperInvariant(text[pos]))
+                {
+                    pos++;
+                    continue;
+                }
             }
             if (retry < 0) return false;
             pos = ++start;
@@ -650,7 +654,8 @@ internal sealed partial class Statement
             var text = new Column("", CeType.NVarChar, 4000, 0, true);
             var pattern = Operand(fields, text, plan);
             var escape = Take("ESCAPE") ? Operand(fields, text, plan) : null;
-            return row => Like(read(row), pattern(row), escape?.Invoke(row)) ^ negate;
+            bool caseSensitive = (db.Collation & TextSort.CaseSensitive) != 0;
+            return row => Like(read(row), pattern(row), escape?.Invoke(row), caseSensitive) ^ negate;
         }
         if (Take("IN"))
         {
@@ -1053,7 +1058,7 @@ internal sealed partial class Statement
                 if (value is string text)
                 {
                     if (collation != TextSort.Fallback && Sdf.TextKey(text, collation) is { } key) hash.AddBytes(key);
-                    else hash.Add(text.TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
+                    else hash.Add(text.TrimEnd(' '), (collation & TextSort.CaseSensitive) != 0 ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
                 }
                 else hash.Add(StructuralComparisons.StructuralEqualityComparer.GetHashCode(value));
             return hash.ToHashCode();

@@ -912,6 +912,11 @@ Copy-Item -LiteralPath "$Database.tracking.sdf" -Destination "$Database.tracking
 [TrackingTests]::Write("Data Source=$Database.tracking-native.sdf")
 Write-Output 'Native change tracking metadata, context and tombstones passed.'
 
+Add-Type -Path "$PSScriptRoot/CaseSensitiveTests.cs" -ReferencedAssemblies @(
+    (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
+[CaseSensitiveTests]::Verify("Data Source=$Database.case-managed.sdf")
+[CaseSensitiveTests]::Create("Data Source=$Database.case-native.sdf")
+[CaseSensitiveTests]::Compact("Data Source=$Database.case-native.sdf")
 Add-Type -Path "$PSScriptRoot/TypedIndexTests.cs" -ReferencedAssemblies @(
     (Resolve-Path $Provider).Path, 'System.Data.dll', 'System.Xml.dll')
 [TypedIndexTests]::CheckUpgrade("Data Source=$Database.greek.sdf", 2, $true)

@@ -97,6 +97,9 @@ public sealed class SqlCeEngine : IDisposable
             destination = new SqlCeConnectionStringBuilder(source.ConnectionString);
             destination.Remove("Encryption Mode");
         }
+        // An open option cannot change the comparison mode of the source.
+        // Only a destination connection string can request a new mode.
+        if (connectionString == null && !shrink) destination.Remove("Case Sensitive");
         destination.ValidateStorageOptions();
         destination.CheckEncryptionPassword();
         CheckWritable(destination);
