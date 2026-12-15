@@ -13,7 +13,10 @@ internal sealed class PageImage
     // During open, unread slots refer to the input. After open each slot is
     // null for a zero extent, a byte array or a shared immutable cache record.
     object?[] blocks;
-    bool[] owned;
+    // A read can lend a span or memory beyond the next cache eviction.
+    // Only private blocks that have never been lent may be recycled.
+    enum Ownership : byte { Shared, Private, Lent }
+    Ownership[] ownership;
     Queue<int>? dirty;
     internal bool WriteFailed { get; private set; }
     internal long Length { get; private set; }
@@ -24,7 +27,7 @@ internal sealed class PageImage
             throw new InvalidDataException("Invalid SDF length.");
         Length = length;
         blocks = new object[(length + Extent - 1) / Extent];
-        owned = new bool[blocks.Length];
+        ownership = new Ownership[blocks.Length];
     }
 
     int loaded;
@@ -199,11 +202,13 @@ internal sealed class PageImage
         return data;
     }
 
-    void Spill(int index)
+    byte[]? Spill(int index)
     {
         var data = (byte[])blocks[index]!;
         blocks[index] = data.AsSpan().ContainsAnyExcept((byte)0) ? Cache!.Add(data) : null;
-        owned[index] = false;
+        bool reusable = ownership[index] == Ownership.Private;
+        ownership[index] = Ownership.Shared;
+        return reusable ? data : null;
     }
 
     // Only private images can be sealed. A failed publication can retry
@@ -230,7 +235,7 @@ internal sealed class PageImage
         var copy = new PageImage(length) { Cache = Cache };
         Array.Copy(blocks, copy.blocks, copy.blocks.Length);
         dirty = null;
-        Array.Clear(owned);
+        Array.Clear(ownership);
         return copy;
     }
 
@@ -243,7 +248,7 @@ internal sealed class PageImage
         {
             int capacity = Math.Max(count, blocks.Length * 2);
             Array.Resize(ref blocks, capacity);
-            Array.Resize(ref owned, capacity);
+            Array.Resize(ref ownership, capacity);
         }
         Length = length;
     }
@@ -253,14 +258,23 @@ internal sealed class PageImage
     internal bool SharesExtent(PageImage other, int physical) =>
         ReferenceEquals(blocks[physical / 16], other.blocks[physical / 16]);
 
-    internal byte[] Block(int physical) => blocks[physical / 16] switch
+    internal byte[] Block(int physical)
     {
-        null => Zero,
-        byte[] bytes => bytes,
-        ExtentCache.Record record => Cache!.Get(record),
-        FileStream input => Load(physical / 16, input),
-        _ => throw new InvalidOperationException()
-    };
+        int i = physical / 16;
+        if (blocks[i] is byte[] bytes)
+        {
+            if (ownership[i] == Ownership.Private) ownership[i] = Ownership.Lent;
+            return bytes;
+        }
+        return blocks[i] switch
+        {
+            null => Zero,
+            ExtentCache.Record record => Cache!.Get(record),
+            FileStream input => Load(i, input),
+            _ => throw new InvalidOperationException()
+        };
+    }
+
     internal ReadOnlyMemory<byte> ScanPage(int physical, ExtentCache.Sequential scan) =>
         blocks[physical / 16] is ExtentCache.Record record
             ? scan.Page(Cache!, record, Within(physical), Size)
@@ -294,20 +308,29 @@ internal sealed class PageImage
         RequireWritable();
         int i = physical / 16;
         if ((uint)physical >= Length / Size) throw new InvalidDataException("Page outside file.");
-        if (!owned[i])
+        if (ownership[i] == Ownership.Shared)
         {
             try
             {
                 // A caller finishes writing before requesting its next span.
                 // Keep one bounded window of dirty extents per working image.
+                byte[]? spare = null;
                 if (Cache != null)
                 {
                     dirty ??= new();
-                    if (dirty.Count == Cache.Capacity) Spill(dirty.Dequeue());
+                    if (dirty.Count == Cache.Capacity) spare = Spill(dirty.Dequeue());
                     dirty.Enqueue(i);
                 }
-                blocks[i] = (byte[])Block(physical).Clone();
-                owned[i] = true;
+                // Spill copied the entire old extent to the backing store.
+                // Initialize all sixteen pages, including any unwritten gaps.
+                if (spare == null) blocks[i] = (byte[])Block(physical).Clone();
+                else
+                {
+                    if (blocks[i] == null) Array.Clear(spare);
+                    else Block(physical).CopyTo(spare, 0);
+                    blocks[i] = spare;
+                }
+                ownership[i] = Ownership.Private;
             }
             catch
             {

@@ -1,4 +1,5 @@
 using System.Data.SqlServerCe;
+using System.Reflection;
 
 internal static class ExtentCacheTests
 {
@@ -7,8 +8,53 @@ internal static class ExtentCacheTests
         if (!success) throw new Exception(message);
     }
 
+    delegate Span<byte> WritePage(int physical);
+
+    static void DirtyExtents()
+    {
+        const int extent = 65536, count = 64;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(SqlCeConnection).Assembly.GetType("System.Data.SqlServerCe.PageImage")!;
+        var open = type.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var path = Path.GetTempFileName();
+        using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096,
+            FileOptions.DeleteOnClose);
+        file.SetLength(count * extent);
+        file.Position = 9 * extent + 77;
+        file.WriteByte(39);
+        var options = new SqlCeConnectionStringBuilder { MaxBufferSize = 256 };
+        var image = open.Invoke(null, [file, options])!;
+        using var cache = (IDisposable)type.GetProperty("Cache", instance)!.GetValue(image)!;
+        var write = type.GetMethod("WritePage", instance)!.CreateDelegate<WritePage>(image);
+        var block = type.GetMethod("Block", instance)!;
+        var read = block.CreateDelegate<Func<int, byte[]>>(image);
+
+        write(0).Fill(17);
+        var lent = read(0);
+        write(16).Fill(31);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 2; i < count; i++) write(16 * i + 1).Fill((byte)i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(allocated < 16 * extent, $"Dirty cache allocated {allocated} bytes for a four-extent window.");
+        Check(!lent.AsSpan(0, 4096).ContainsAnyExcept((byte)17), "An outstanding read was recycled.");
+        Check(read(16)[0] == 31 && read(16 * 9)[77] == 39, "Spill lost an existing page.");
+        for (int i = 2; i < count; i++)
+        {
+            var bytes = read(16 * i);
+            Check(bytes[0] == 0 && bytes[4096] == i && bytes[^1] == 0, "Stale bytes after dirty eviction.");
+        }
+
+        write(0)[0] = 71;
+        var fork = type.GetMethod("Fork", instance, Type.EmptyTypes)!.Invoke(image, null)!;
+        var snapshot = block.CreateDelegate<Func<int, byte[]>>(fork);
+        for (int i = 0; i < count; i++) write(16 * i)[0] = 99;
+        Check(snapshot(0)[0] == 71 && snapshot(16)[0] == 31, "Subsequent spills changed the fork.");
+        Check(read(0)[0] == 99 && read(0)[1] == 17, "Rewriting a spilled page lost unchanged bytes.");
+    }
+
     internal static void Run()
     {
+        DirtyExtents();
         foreach (int value in new[] { 255, 262141 })
         {
             try
