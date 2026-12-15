@@ -262,6 +262,115 @@ public static class ParallelUpdateTests
         finally { File.Delete(path); }
     }
 
+    static void CheckIndexTimeout(SqlCeConnection db, string sql)
+    {
+        try { Exec(db, null, sql); throw new Exception("Missing index conflict for " + sql); }
+        catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "index timeout"); }
+    }
+
+    static void SecondaryIndexes(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE MultiIndex(Id int PRIMARY KEY, X int, Y int, V int)");
+            Exec(a, null, "CREATE UNIQUE INDEX IX_X ON MultiIndex(X)");
+            Exec(a, null, "CREATE INDEX IX_Y ON MultiIndex(Y DESC,Id)");
+            Exec(a, null, "INSERT INTO MultiIndex VALUES(1,1,1,1)");
+            Exec(a, null, "INSERT INTO MultiIndex VALUES(2,2,2,2)");
+            for (int i = 0; i < 2; i++)
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE MultiIndex SET X=X+10 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE MultiIndex SET X=12 WHERE Id=2");
+                CheckIndexTimeout(b, "DELETE FROM MultiIndex WHERE Id=2");
+                CheckIndexTimeout(b, "INSERT INTO MultiIndex VALUES(3,3,3,3)");
+                Exec(b, y, "UPDATE MultiIndex SET Y=Y+10 WHERE Id=2");
+                if (i == 0) { x.Commit(); y.Commit(); }
+                else { y.Commit(); x.Commit(); }
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE MultiIndex SET X=X WHERE Id=1");
+                Exec(b, null, "UPDATE MultiIndex SET X=42 WHERE Id=2");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE MultiIndex SET V=3 WHERE Id=1");
+                Exec(b, null, "INSERT INTO MultiIndex VALUES(3,3,3,3)");
+                x.Commit();
+            }
+            VerifyIndexes(a);
+        }
+    }
+
+    static void UniqueAfterWait(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString))
+        using (var started = new System.Threading.ManualResetEventSlim())
+        {
+            a.Open();
+            b.Open();
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE MultiIndex SET X=77 WHERE Id=1");
+#if NET
+                Exception? failure = null;
+#else
+                Exception failure = null;
+#endif
+                var worker = new System.Threading.Thread(() =>
+                {
+                    started.Set();
+                    try { Exec(b, null, "UPDATE MultiIndex SET X=77 WHERE Id=2"); }
+                    catch (Exception ex) { failure = ex; }
+                });
+                worker.Start();
+                started.Wait();
+                bool completed = worker.Join(75);
+                x.Commit();
+                worker.Join();
+                Check(!completed, "unique update did not wait");
+                var duplicate = failure as SqlCeException;
+                Check(duplicate != null && duplicate.NativeError == 25016, "unique conflict after wait: " + failure);
+            }
+            Exec(a, null, "UPDATE MultiIndex SET X=21 WHERE Id=1");
+            VerifyIndexes(b);
+        }
+    }
+
+    static void VerifyIndexes(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,X,Y,V FROM MultiIndex ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == 21 && r.GetInt32(2) == 1 && r.GetInt32(3) == 3, "unique index");
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 42 && r.GetInt32(2) == 22 && r.GetInt32(3) == 2, "composite index");
+            Check(r.Read() && r.GetInt32(0) == 3 && !r.Read(), "indexed insert");
+        }
+        using (var q = new SqlCeCommand("MultiIndex", db))
+        {
+            q.CommandType = CommandType.TableDirect;
+            q.IndexName = "IX_X";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Seek(DbSeekOptions.FirstEqual, 21) && r.Read() && r.GetInt32(0) == 1, "unique seek");
+                Check(!r.Seek(DbSeekOptions.FirstEqual, 1), "stale unique entry");
+            }
+            q.IndexName = "IX_Y";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Seek(DbSeekOptions.FirstEqual, 22, 2) && r.Read() && r.GetInt32(0) == 2, "composite seek");
+                Check(!r.Seek(DbSeekOptions.FirstEqual, 2, 2), "stale composite entry");
+            }
+        }
+    }
+
     public static void VerifyPacked(string path)
     {
         string cs = "Data Source=" + path;
@@ -269,6 +378,7 @@ public static class ParallelUpdateTests
         using (var db = new SqlCeConnection(cs))
         {
             db.Open();
+            VerifyIndexes(db);
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
             using (var rows = q.ExecuteReader())
@@ -299,6 +409,8 @@ public static class ParallelUpdateTests
                 Exec(db,null,"INSERT T VALUES (1,0)");
                 Exec(db,null,"INSERT T VALUES (2,0)");
             }
+            SecondaryIndexes(cs);
+            UniqueAfterWait(cs);
             Pair(cs,false);
             Pair(cs,true);
             Rollback(cs);

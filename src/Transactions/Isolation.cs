@@ -34,6 +34,7 @@ public sealed partial class SqlCeConnection
             HashSet<long>? keys = [];
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
+            internal HashSet<string>? Secondary;
             internal bool Escalated { get; private set; }
             int retryAt;
 
@@ -69,11 +70,11 @@ public sealed partial class SqlCeConnection
         readonly Dictionary<int, Dictionary<string, Footprint>> writers = [];
         int exclusiveWriter;
 
-        Footprint? OtherWrite(int session, string table, long? key, bool writing = false)
+        Footprint? OtherWrite(int session, string table, long? key, bool writing = false, bool delete = false)
         {
             foreach (var (number, tables) in writers)
                 if (number != session && tables.TryGetValue(table, out var changes) &&
-                    (changes.Overlaps(key) || writing && changes.IndexChanged))
+                    (changes.Overlaps(key) || writing && changes.IndexChanged || delete && changes.Secondary != null))
                     return changes;
             return null;
         }
@@ -82,8 +83,24 @@ public sealed partial class SqlCeConnection
         {
             foreach (var (number, tables) in writers)
                 if (number != session && tables.TryGetValue(table, out var changes) &&
-                    (changes.IndexChanged || changes.Escalated)) return true;
+                    (changes.IndexChanged || changes.Secondary != null || changes.Escalated)) return true;
             return false;
+        }
+
+        internal void ReserveIndexes(Session session, string table, List<string> indexes, int timeout)
+        {
+            lock (this)
+            {
+                long deadline = Environment.TickCount64 + timeout;
+                // The row is already locked. Reserve the complete set together
+                // so a composite key and an overlapping index cannot race.
+                while (writers.Any(pair => pair.Key != session.Number &&
+                    pair.Value.TryGetValue(table, out var peer) &&
+                    (peer.IndexChanged || peer.Secondary?.Overlaps(indexes) == true)))
+                    Wait(session, deadline, table, "u lock (x blocks)");
+                var changes = writers[session.Number][table];
+                (changes.Secondary ??= new(StringComparer.OrdinalIgnoreCase)).UnionWith(indexes);
+            }
         }
 
         Footprint Held(int session, string table)
@@ -210,7 +227,7 @@ public sealed partial class SqlCeConnection
                     if (writers.Count > (session.Writing ? 1 : 0) &&
                         (!share || (singleInsert
                             ? InsertBlocked(session.Number, table)
-                            : OtherWrite(session.Number, table, key, writing: true) != null)))
+                            : OtherWrite(session.Number, table, key, writing: true, delete: delete) != null)))
                     {
                         Wait(session, deadline, table, "u lock (x blocks)");
                         continue;

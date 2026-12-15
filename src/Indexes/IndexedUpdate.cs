@@ -4,14 +4,21 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    internal void SaveIndexedUpdate(Heap heap, int pointer, object[] original, byte[] replacement)
+    internal static List<string>? ChangedIndexes(Heap heap, object[] original, byte[] replacement)
     {
         // Compare the stored values after encoding (including rounding and
         // fixed-width padding). An unchanged index key keeps its row pointer.
         object[] stored = heap.Decode(replacement);
-        if (heap.Indexes.All(ix => IndexBytes(ix, heap.Columns, original).AsSpan()
-                .SequenceEqual(IndexBytes(ix, heap.Columns, stored))) &&
-            TryReplaceSlot(heap.Root!, pointer, replacement)) return;
+        List<string>? changed = null;
+        foreach (var ix in heap.Indexes)
+            if (!IndexBytes(ix, heap.Columns, original).AsSpan().SequenceEqual(IndexBytes(ix, heap.Columns, stored)))
+                (changed ??= []).Add(ix.Name);
+        return changed;
+    }
+
+    internal void SaveIndexedUpdate(Heap heap, int pointer, byte[] replacement, bool keysChanged)
+    {
+        if (!keysChanged && TryReplaceSlot(heap.Root!, pointer, replacement)) return;
 
         // A key change or unsupported page split needs the regular
         // writer. Reuse the evaluated row even for non-deterministic SETs.

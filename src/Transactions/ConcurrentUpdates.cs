@@ -39,9 +39,7 @@ internal sealed partial class Sdf
     internal bool CanMergeUpdates(string table, Heap heap)
     {
         if (table.StartsWith("__", StringComparison.Ordinal)) return false;
-        // Secondary index pages can conflict even for distinct primary keys.
-        return heap.RowVersionOrdinal < 0 && CanWriteLocally(table, heap.Columns) &&
-            !catalog.Any(r => Short(r, 15) == 2 && Short(r, 59) != 1 && Same(Name(r, 0), table));
+        return heap.RowVersionOrdinal < 0 && CanWriteLocally(table, heap.Columns);
     }
 
     internal void Replay(PointEdit edit)
@@ -57,7 +55,7 @@ internal sealed partial class Sdf
         if (hit.Values == null || !hit.Record.AsSpan().SequenceEqual(edit.Before))
             throw new DBConcurrencyException("Row changed during update.");
         if (edit.After == null) SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
-        else SaveIndexedUpdate(heap, hit.Pointer, hit.Values, edit.After);
+        else SaveIndexedUpdate(heap, hit.Pointer, edit.After, ChangedIndexes(heap, hit.Values, edit.After) != null);
     }
 }
 
@@ -65,6 +63,13 @@ public sealed partial class SqlCeConnection
 {
     readonly List<IRowEdit> edits = [];
     internal bool PointWriter => file?.PointWriter == true;
+
+    internal bool ReserveIndexes(string table, List<string> indexes)
+    {
+        var session = file!;
+        session.Shared.Locks.ReserveIndexes(session, table, indexes, settings.DefaultLockTimeout);
+        return database!.Version != session.Shared.Version;
+    }
 
     void RefreshUpdates()
     {
