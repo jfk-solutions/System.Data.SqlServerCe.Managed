@@ -75,7 +75,10 @@ internal sealed partial class Sdf
         pages = new SnapshotPages(previous.pages, writable: false);
         physicalPages = new(previous.physicalPages);
         if (previous.activeAddresses is { } oldAddresses)
-            activeAddresses = (uint[])oldAddresses.Clone();
+        {
+            activeAddresses = new uint[(Length / Size + 31) / 32];
+            oldAddresses.CopyTo(activeAddresses, 0);
+        }
         foreach (var (id, physical) in moved)
         {
             // Store and Place have already sealed these private patches with
@@ -181,7 +184,7 @@ internal sealed partial class Sdf
         // Only a disposable autocommit statement can surrender its private
         // encoded image. A failed explicit commit must remain retryable.
         bool reuse = added == null && !sparse && consume && Length == length && Image != committed.Image;
-        var patches = sparse && length == Length ? new Dictionary<int, byte[]>() : null;
+        var patches = sparse && (length == Length || Length % PageImage.Extent == 0) ? new Dictionary<int, byte[]>() : null;
         var image = patches != null ? null : reuse ? Image : committed.Image.Fork();
         image?.Grow(length);
         int next = 1;
@@ -248,6 +251,12 @@ internal sealed partial class Sdf
             locations.Add(0, 0);
             moved = locations;
         }
-        return origin!.Replace(slots, patches);
+        var result = origin!.Replace(slots, patches);
+        if (length == Length) return result;
+        // Only whole extents are appended. No bytes from a previously
+        // shortened extent can become visible in the new free space.
+        var expanded = result.Base.Fork();
+        expanded.Grow(length);
+        return new FileVersion(expanded, slots, result.Pages);
     }
 }

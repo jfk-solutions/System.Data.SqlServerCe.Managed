@@ -243,11 +243,13 @@ internal static class ShadowCommitTests
         : FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
     {
         internal long Bytes;
+        internal int Writes;
         internal volatile int Flushes;
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             base.Write(buffer);
             Bytes += buffer.Length;
+            Writes++;
         }
 
         public override void Flush(bool flushToDisk)
@@ -283,6 +285,8 @@ internal static class ShadowCommitTests
             db.Close();
             if (multiple ? stream.Bytes != 0 : stream.Flushes != 2 || stream.Bytes <= 512 || stream.Bytes >= new FileInfo(seed).Length)
                 throw new Exception("Unexpected deferred publication path.");
+            if (!multiple && stream.Writes >= 1 + (stream.Bytes - 512) / 4096)
+                throw new Exception("Adjacent shadow pages were written individually.");
             if (!multiple)
             {
                 string staged = path + ".staged.sdf";
@@ -360,6 +364,60 @@ internal static class ShadowCommitTests
     static string ShadowPath(string prefix, string mode) =>
         prefix + ".shadow" + (mode == "" ? 0 : mode.Contains("Default") ? 4 : 3) + ".sdf";
 
+    static void CheckGrowth(string mode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string control = path + ".control.sdf";
+        string Options(string file) => "Data Source=" + file + ";Mode=Exclusive" + mode;
+        try
+        {
+            using var engine = new SqlCeEngine(Options(path));
+            engine.CreateDatabase();
+            using (var db = new SqlCeConnection(Options(path)))
+            {
+                db.Open();
+                using var tx = db.BeginTransaction();
+                using var cmd = new SqlCeCommand("CREATE TABLE Wide (Id int PRIMARY KEY, V int, Pad nchar(512))", db, tx);
+                cmd.ExecuteNonQuery();
+                cmd.CommandText = "INSERT INTO Wide VALUES (@id,0,'x')";
+                var id = cmd.Parameters.AddWithValue("@id", 1);
+                for (int i = 1; i <= 128; i++)
+                {
+                    id.Value = i;
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit(CommitMode.Immediate);
+            }
+            File.Copy(path, control);
+            long length = new FileInfo(path).Length;
+            foreach (bool fast in new[] { false, true })
+            {
+                AppContext.SetSwitch(Switch, fast);
+                using var db = new SqlCeConnection(Options(fast ? path : control));
+                db.Open();
+                var handle = Handle(db);
+                using var tx = db.BeginTransaction();
+                using var cmd = new SqlCeCommand("UPDATE Wide SET V=1 WHERE Id=@id", db, tx);
+                var id = cmd.Parameters.AddWithValue("@id", 1);
+                for (int i = 1; i <= 128; i += 2)
+                {
+                    id.Value = i;
+                    if (cmd.ExecuteNonQuery() != 1) throw new Exception("Missing wide row.");
+                }
+                tx.Commit(CommitMode.Immediate);
+                if (ReferenceEquals(handle, Handle(db)) != fast || Handle(db).Length <= length)
+                    throw new Exception("Unexpected growth path.");
+            }
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(File.ReadAllBytes(control)) ||
+                !engine.Verify(VerifyOption.Enhanced)) throw new Exception("Incorrect expanded image.");
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(control);
+        }
+    }
+
     internal static void Run(string? output)
     {
         string prefix = output ?? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -368,6 +426,7 @@ internal static class ShadowCommitTests
         {
             foreach (var mode in Modes)
             {
+                CheckGrowth(mode);
                 string path = ShadowPath(prefix, mode);
                 string control = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
                 if (File.Exists(path)) throw new IOException("Shadow test requires a fresh file.");

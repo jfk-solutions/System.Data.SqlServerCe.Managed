@@ -13,7 +13,7 @@ public sealed partial class SqlCeConnection
         const int pageSize = 4096, headerSize = 512;
         var stream = shared.Stream!;
         if (new FileInfo(target).LinkTarget != null) throw new NotSupportedException("Cannot replace symbolic links.");
-        if (stream.Length != next.Base.Length) throw new DBConcurrencyException("Database size changed.");
+        if (stream.Length != original.Base.Length) throw new DBConcurrencyException("Database size changed.");
         var header = next.Pages[0];
         var prior = original.Pages.TryGetValue(0, out var patch)
             ? patch.AsSpan() : original.Base.ReadPage(0);
@@ -36,22 +36,51 @@ public sealed partial class SqlCeConnection
         // repair on devices without power-safe sector writes.
         try
         {
-            foreach (int address in moved.Values)
+            const int maxRun = 16;
+            int capacity = Math.Min(maxRun, moved.Count - 1);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(capacity * pageSize);
+            try
             {
-                if (address == 0) continue;
-                stream.Position = (long)address * pageSize;
-                stream.Write(next.Pages[address]);
+                if (next.Base.Length > original.Base.Length)
+                    stream.SetLength(next.Base.Length);
+                Transfer(false);
+                stream.Flush(true);
+                Transfer(true);
             }
-            stream.Flush(true);
-            // Detect incomplete writes visible through the file system
-            // before switching roots. Readback cannot bypass device caches.
-            foreach (int address in moved.Values)
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+
+            // The planner fills free addresses in order. Never span a gap:
+            // a page between two runs may still belong to the live root.
+            void Transfer(bool verify)
             {
-                if (address == 0) continue;
-                stream.Position = (long)address * pageSize;
-                stream.ReadExactly(current);
-                if (!current.SequenceEqual(next.Pages[address]))
-                    throw new IOException("Shadow page readback failed.");
+                int first = 0, count = 0;
+                foreach (int address in moved.Values)
+                {
+                    if (address == 0) continue;
+                    if (count != 0 && (address != first + count || count == capacity))
+                    {
+                        TransferRun(first, count, verify);
+                        count = 0;
+                    }
+                    if (count++ == 0) first = address;
+                }
+                if (count != 0) TransferRun(first, count, verify);
+            }
+
+            void TransferRun(int first, int count, bool verify)
+            {
+                stream.Position = (long)first * pageSize;
+                var bytes = buffer.AsSpan(0, count * pageSize);
+                if (verify) stream.ReadExactly(bytes);
+                for (int i = 0; i < count; i++)
+                {
+                    var page = bytes.Slice(i * pageSize, pageSize);
+                    var expected = next.Pages[first + i];
+                    if (!verify) expected.CopyTo(page);
+                    else if (!page.SequenceEqual(expected))
+                        throw new IOException("Shadow page readback failed.");
+                }
+                if (!verify) stream.Write(bytes);
             }
             stream.Position = 0;
             stream.Write(header.AsSpan(0, headerSize));
