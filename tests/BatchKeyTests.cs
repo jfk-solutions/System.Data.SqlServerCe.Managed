@@ -12,6 +12,7 @@ static class BatchKeyTests
             engine.CreateDatabase();
             using var db = new SqlCeConnection(cs);
             db.Open();
+            PreparedValues(db);
             IntegerRanges(db);
             PackedSuffix(db);
             using var cmd = db.CreateCommand();
@@ -62,6 +63,56 @@ static class BatchKeyTests
             if (rows.Read()) throw new Exception("Failed statement persisted.");
         }
         finally { File.Delete(path); }
+    }
+
+    static void PreparedValues(SqlCeConnection db)
+    {
+        using var ddl = db.CreateCommand();
+        using var insert = new SqlCeCommand("INSERT INTO [Bindings] ([B], A) VALUES (@b, @a);", db);
+        foreach (bool reversed in new[] { false, true })
+        {
+            if (reversed)
+            {
+                ddl.CommandText = "DROP TABLE Bindings";
+                ddl.ExecuteNonQuery();
+            }
+            ddl.CommandText = reversed
+                ? "CREATE TABLE Bindings(B int, A int, C int DEFAULT 7)"
+                : "CREATE TABLE Bindings(A int, B int, C int DEFAULT 7)";
+            ddl.ExecuteNonQuery();
+            using var tx = db.BeginTransaction();
+            insert.Transaction = tx;
+            for (int i = 1; i <= 3; i++)
+            {
+                insert.Parameters.Clear();
+                insert.Parameters.AddWithValue("@a", i);
+                insert.Parameters.AddWithValue("@b", i * 10);
+                if (insert.ExecuteNonQuery() != 1) throw new Exception("Repeated INSERT failed.");
+            }
+            tx.Commit();
+            insert.Transaction = null;
+            ddl.CommandText = "SELECT A, B, C FROM Bindings ORDER BY A";
+            using var result = ddl.ExecuteReader();
+            for (int i = 1; i <= 3; i++)
+                if (!result.Read() || result.GetInt32(0) != i || result.GetInt32(1) != i * 10 || result.GetInt32(2) != 7)
+                    throw new Exception("Stale parameter, column ordinal or default.");
+        }
+        using var last = db.BeginTransaction();
+        insert.Transaction = last;
+        insert.CommandText = "INSERT INTO Bindings (A, B) VALUES (?, ?)";
+        for (int i = 4; i <= 5; i++)
+        {
+            insert.Parameters[0].Value = i;
+            insert.Parameters[1].Value = i * 10;
+            insert.ExecuteNonQuery();
+        }
+        insert.CommandText = "INSERT INTO Bindings (A, B) VALUES (?, 60)";
+        insert.Parameters[0].Value = 6;
+        insert.Parameters.RemoveAt(1);
+        insert.ExecuteNonQuery();
+        last.Commit();
+        ddl.CommandText = "SELECT COUNT(*) FROM Bindings WHERE B = A * 10";
+        if (Convert.ToInt32(ddl.ExecuteScalar()) != 6) throw new Exception("Incorrect positional INSERT binding.");
     }
 
     static void IntegerRanges(SqlCeConnection db)

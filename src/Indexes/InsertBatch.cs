@@ -112,6 +112,11 @@ internal sealed partial class Sdf
     {
         var batch = GetBatch(name);
         if (batch.Bound) return batch.Heap;
+        return BindInsertTable(name, batch);
+    }
+
+    Heap BindInsertTable(string name, InsertBatch batch)
+    {
         var references = new List<Reference>();
         foreach (var fk in catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2 && Same(Name(r, 0), name)))
         {

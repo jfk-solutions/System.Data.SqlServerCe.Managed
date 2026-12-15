@@ -18,6 +18,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
     CommandType type = CommandType.Text;
     UpdateRowSource rowSource = UpdateRowSource.Both;
     IReadOnlyList<string>? tokens;
+    internal Statement.InsertPlan? PreparedInsert;
     bool disposed;
 
     [AllowNull]
@@ -30,6 +31,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             if (text == value) return;
             text = value;
             tokens = null;
+            PreparedInsert = null;
         }
     }
 
@@ -61,6 +63,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             if (type == value) return;
             type = value;
             tokens = null;
+            PreparedInsert = null;
         }
     }
     public override bool DesignTimeVisible
@@ -160,6 +163,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             Parameters.Clear();
             text = "";
             tokens = null;
+            PreparedInsert = null;
             indexName = null;
             Range = null;
         }
@@ -240,8 +244,7 @@ internal sealed partial class Statement
         tokens = command.Tokens();
     }
 
-    // Cache lexical input only. Binding, ordinals and timestamps belong to
-    // each execution, including a retry after a failed parameter conversion.
+    // Parameter values and timestamps always belong to the current execution.
     internal static IReadOnlyList<string> Tokenize(string sql, CommandType type)
     {
         string text = sql.Trim();
@@ -759,10 +762,16 @@ internal sealed partial class Statement
             Require("TABLOCK");
             Require(")");
         }
-        if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
+        var plan = verb == "INSERT" ? command.PreparedInsert : null;
+        if (plan != null)
+        {
+            names = plan.Names;
+            position = plan.Values;
+        }
+        else if (verb == "INSERT" && !StartsQuery() && Take("(")) { names = Names(); Require(")"); }
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
-        bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
+        bool extended = verb == "INSERT" && plan == null && !copy && ExtendedInsert(out conflict);
         var writeKey = schemaOnly || tableLock || verb == "INSERT" ? null : WritePoint(verb == "DELETE");
         using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
@@ -784,6 +793,20 @@ internal sealed partial class Statement
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
             db.Table(tableName, true, indexOnly: verb == "UPDATE" && connection.PointWriter, pointWrite: !conflict);
+        if (batch && plan != null && ReferenceEquals(plan.Columns, heap.Columns))
+        {
+            var values = new object[heap.Columns.Length];
+            int token = plan.Values + 2;
+            foreach (int i in plan.Targets)
+            {
+                values[i] = AssignmentValue(ParameterValue(tokens[token]), heap.Columns[i], parameter: true);
+                token += 2;
+            }
+            for (int i = 0; i < values.Length; i++)
+                values[i] ??= DefaultValue(heap.Columns[i]);
+            return AppendRow(connection, db, heap, values, true, null);
+        }
+        int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
         Dictionary<int, Func<object[], object>>? assignments = null;
@@ -898,18 +921,8 @@ internal sealed partial class Statement
             var row = new object[heap.Columns.Length];
             for (int i = 0; i < row.Length; i++)
                 row[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
-            using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
-            using var reservation = connection.GenerateIdentity(db, heap, row);
-            if (reservation != null)
-                foreach (int i in changes.Keys)
-                    if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
-            db.Stamp(heap, row, true);
-            var encoded = heap.Encode(row);
-            connection.ProtectParents(db, heap, encoded);
-            connection.Insert(db, heap, encoded, null);
-            reservation?.Accept();
-            allocations?.Accept();
-            return (null, 1);
+            if (batch) PrepareInsert(heap.Columns, names, valuesPosition);
+            return AppendRow(connection, db, heap, row, batch, changes);
         }
         else
         {
@@ -968,5 +981,45 @@ internal sealed partial class Statement
             connection.Apply(db);
         }
         return (output?.Result, affected);
+    }
+
+    // Cache only a validated, single VALUES tuple. The command discards the
+    // plan with its tokens. Rebinding after DDL requires the new column array.
+    internal sealed record InsertPlan(List<string>? Names, int Values, Column[] Columns, int[] Targets);
+
+    void PrepareInsert(Column[] columns, List<string>? names, int start)
+    {
+        int count = names?.Count ?? columns.Length;
+        for (int i = 0; i < count; i++)
+        {
+            int token = start + 2 + i * 2;
+            if (tokens[token][0] is not ('@' or '?') || tokens[token + 1] is not ("," or ")")) return;
+        }
+        var targets = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            int ordinal = names == null ? i : Array.FindIndex(columns, c => Same(c.Name, names[i]));
+            // Explicit identity values depend on the session's IDENTITY_INSERT setting.
+            if (columns[ordinal].Identity != null) return;
+            targets[i] = ordinal;
+        }
+        command.PreparedInsert = new(names, start, columns, targets);
+    }
+
+    static (DataTable? Result, int Affected) AppendRow(SqlCeConnection connection, Sdf db, Heap heap,
+        object[] row, bool batch, Dictionary<int, object?>? changes)
+    {
+        using var allocations = batch ? heap.LongValues?.BeginInsert() : null;
+        using var reservation = connection.GenerateIdentity(db, heap, row);
+        if (reservation != null && changes != null)
+            foreach (int i in changes.Keys)
+                if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
+        db.Stamp(heap, row, true);
+        var encoded = heap.Encode(row);
+        connection.ProtectParents(db, heap, encoded);
+        connection.Insert(db, heap, encoded, null);
+        reservation?.Accept();
+        allocations?.Accept();
+        return (null, 1);
     }
 }

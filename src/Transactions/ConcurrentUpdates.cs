@@ -43,6 +43,12 @@ internal sealed partial class Sdf
             links = batch.ParentLinks;
             return true;
         }
+        return BindMergeInsert(table, batch, out links);
+    }
+
+    bool BindMergeInsert(string table, InsertBatch? batch, out List<ParentLink>? links)
+    {
+        links = null;
         if (!HasTable(table) || HasTable(ObjectTable)) return false;
         var heap = Table(table, false, indexOnly: true);
         if (!CanMergeRows(table, heap, null, false, out links)) return false;
