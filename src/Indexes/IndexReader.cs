@@ -9,11 +9,11 @@ internal sealed partial class Sdf
         return pages[Int(descriptor, 55)];
     }
 
-    internal IEnumerable<object[]>? SelectRange(Heap heap, IndexCursor cursor)
+    internal IndexReader? SelectRange(Heap heap, IndexCursor cursor)
     {
         var reader = new IndexReader(this, heap, cursor, false, null);
         // Prefer a sequential scan to sorting a large fraction of the table.
-        return reader.RangeCount > Math.Max(1024, RowCount(heap) / 4) ? null : reader.HeapOrder();
+        return reader.RangeCount > Math.Max(1024, RowCount(heap) / 4) ? null : reader;
     }
 
     // The committed image stays valid when subsequent writes publish a new image.
@@ -196,18 +196,26 @@ internal sealed partial class Sdf
             foreach (int page in db.pages.Keys)
             {
                 if (!selected.Remove(page, out var slots)) continue;
+                // Keep one decoded page alive while consuming all matching slots.
+                var memory = db.pages.ReadPage(page);
                 slots.Sort();
                 int previous = -1;
                 foreach (int slot in slots)
                 {
                     if (previous == slot) throw new InvalidDataException("Duplicate index pointer.");
                     previous = slot;
-                    var record = db.IndexedRecord(heap.IndexOwner!.Value, page << 12 | slot);
-                    yield return heap.Decode(heap.ExpandOlderRow(record));
+                    yield return DecodeRecord(memory, page << 12 | slot);
                 }
                 if (selected.Count == 0) yield break;
             }
             throw new InvalidDataException("Missing record page.");
+        }
+
+        object[] DecodeRecord(ReadOnlyMemory<byte> page, int pointer)
+        {
+            int owner = heap.IndexOwner!.Value;
+            var head = RecordPart(page.Span, owner, pointer & 4095, true);
+            return heap.DecodeRange(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer));
         }
 
         internal bool HasRows => start < end;

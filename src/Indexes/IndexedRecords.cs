@@ -67,10 +67,11 @@ internal sealed partial class Sdf
         return count;
     }
 
-    ReadOnlySpan<byte> RecordPart(int owner, int pointer, bool head, bool point = false)
+    ReadOnlySpan<byte> RecordPart(int owner, int pointer, bool head, bool point = false) =>
+        RecordPart(pages.Read(pointer >>> 12, point), owner, pointer & 4095, head);
+
+    static ReadOnlySpan<byte> RecordPart(ReadOnlySpan<byte> page, int owner, int index, bool head)
     {
-        int id = pointer >>> 12, index = pointer & 4095;
-        var page = pages.Read(id, point);
         if (page.IsEmpty || Int(page, 4) >> 20 != 4 || (Int(page, 16) & Mask) != owner)
             throw new InvalidDataException("Invalid record page or owner.");
         int count = SlotCount(page);

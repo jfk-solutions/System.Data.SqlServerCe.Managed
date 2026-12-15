@@ -458,7 +458,11 @@ internal sealed class Heap
         foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
     }
 
-    object[] Decode(byte[] row, bool storage)
+    internal object[] DecodeRange(ReadOnlySpan<byte> row) =>
+        row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length
+            ? Decode(ExpandOlderRow(row.ToArray())) : Decode(row, false);
+
+    object[] Decode(ReadOnlySpan<byte> row, bool storage)
     {
         CheckLayout(row);
         var values = new object[Columns.Length];

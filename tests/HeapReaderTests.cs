@@ -55,6 +55,22 @@ static class HeapReaderTests
         }
         q.Parameters["@first"].Value = 15;
         q.Parameters["@end"].Value = 21;
+        q.CommandText = "SELECT TOP (3) B, Id AS K, Id" + bounds + " AND Id <> 16";
+        using (var range = q.ExecuteReader(CommandBehavior.SequentialAccess))
+        {
+            q.Parameters["@first"].Value = 20;
+            var saved = new object[3];
+            Check(range.Read() && range.GetValues(saved) == 3 && range["K"] is 15, "Range metadata and first key.");
+            foreach (int i in new[] { 17, 18 })
+                Check(range.Read() && BitConverter.ToInt32((byte[])range[0]) == i &&
+                    range.GetInt32(1) == i && range.GetSqlInt32(2).Value == i, "Projected range alias.");
+            Check(!range.Read() && !range.Read() && saved[1] is 15 && saved[2] is 15 &&
+                BitConverter.ToInt32((byte[])saved[0]) == 15, "Range buffer escaped or TOP ignored.");
+        }
+        q.Parameters["@first"].Value = 15;
+        q.CommandText = "SELECT Id" + bounds;
+        using (var one = q.ExecuteReader(CommandBehavior.SingleRow))
+            Check(one.Read() && one.GetInt32(0) == 15 && !one.Read(), "SingleRow range.");
         q.CommandText = "SELECT B, Id, Id+1, B" + bounds + " ORDER BY Id DESC";
         using (var projected = q.ExecuteReader())
         {

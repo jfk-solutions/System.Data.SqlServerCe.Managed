@@ -42,10 +42,14 @@ public class SqlCeDataReader : DbDataReader
 
     Sdf.IndexReader? stream;
     Sdf.HeapReader? scan;
+    List<object[]>? rangeRows;
+    int rangeIndex;
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close, CommandBehavior behavior = CommandBehavior.Default)
     {
         this.table = table;
+        rangeRows = table.ExtendedProperties["RangeRows"] as List<object[]>;
+        if (rangeRows != null) table.ExtendedProperties.Remove("RangeRows");
         scan = table.ExtendedProperties["HeapReader"] as Sdf.HeapReader;
         if (scan != null) table.ExtendedProperties.Remove("HeapReader");
         stream = table.ExtendedProperties["IndexReader"] as Sdf.IndexReader;
@@ -161,10 +165,14 @@ public class SqlCeDataReader : DbDataReader
         // SingleRow stops before moving off the returned record.
         if (IsCommandBehavior(CommandBehavior.SingleRow) && (streamed != null || onRow)) return false;
         BeforeMove();
-        if (scan != null || stream != null)
+        if (scan != null || stream != null || rangeRows != null)
         {
             streamed = null;
-            if (scan != null) streamed = scan.Read();
+            if (rangeRows != null)
+            {
+                if (rangeIndex < rangeRows.Count) streamed = rangeRows[rangeIndex++];
+            }
+            else if (scan != null) streamed = scan.Read();
             else
             {
                 lock (stream!.Gate)
@@ -216,6 +224,7 @@ public class SqlCeDataReader : DbDataReader
     internal void CloseFromConnection()
     {
         streamed = null;
+        rangeRows = null;
         scan?.Dispose();
         scan = null;
         stream = null;

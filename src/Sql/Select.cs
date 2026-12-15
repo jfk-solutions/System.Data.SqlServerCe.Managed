@@ -767,6 +767,7 @@ internal sealed partial class Statement
         if (query != null) source = query.Bind(source);
         var rows = source.Rows;
         IndexCursor? point = null;
+        int? rangeCount = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -780,7 +781,10 @@ internal sealed partial class Statement
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
                 }
                 else if (db.SelectRange(heap, cursor) is { } matches)
-                    rows = matches.Select(values => new Row(values, -1));
+                {
+                    rangeCount = matches.RangeCount;
+                    rows = matches.HeapOrder().Select(values => new Row(values, -1));
+                }
             }
             predicate = Predicate(db, source.Fields, depth, !forResultSet && query == null && !insertSource ? Lookup : null);
             rows = rows.Where(row => predicate(row.Values));
@@ -1091,8 +1095,11 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
-        // DataTable copies each field into column storage. Only DISTINCT
-        // retains the projection array as a key across iterations.
+        // Keep bounded forward ranges in their native row arrays. Evaluate
+        // predicates here, before parameters or the connection can change.
+        List<object[]>? batch = null;
+        if (stream && !ordered && rangeCount is <= 4096 && plan == null && computed.Count == 0)
+            result.ExtendedProperties["RangeRows"] = batch = new List<object[]>(Math.Min(rangeCount.Value, limit));
         bool identity = true;
         for (int i = 0; i < indices.Count; i++)
             if (indices[i] != i) { identity = false; break; }
@@ -1104,11 +1111,18 @@ internal sealed partial class Statement
             {
                 values = projectionBuffer ??= new object[readers.Length];
                 for (int i = 0; i < readers.Length; i++) values[i] = readers[i](row.Values);
-                if (seen != null) projectionBuffer = null;
+                // Only DataTable copies the projected fields on insertion.
+                if (seen != null || batch != null) projectionBuffer = null;
             }
             distinctWork?.Track(values);
             if (seen != null && !seen.Add(values)) continue;
             if (offset > 0) { offset--; continue; }
+            if (batch != null)
+            {
+                batch.Add(values);
+                if (batch.Count == limit) break;
+                continue;
+            }
             binding?.Rows.Add(input != null ? input.Rows[row.Index] :
                 new SourceRow(db.Bookmarks(result.TableName).Id(row.Index), row.Record ?? source.Heap!.Rows[row.Index]));
             var added = result.Rows.Add(values);
