@@ -111,10 +111,16 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 #plot article div + div { margin-top:10px }
 #plot article div::after { content:""; display:block; margin-top:3px; height:7px; border-radius:5px; background:linear-gradient(to right,var(--provider) var(--extent),#edf1ef var(--extent)) }
 #plot article div:nth-of-type(1) { --provider:#008263 }
-#plot article div:nth-of-type(2) { --provider:#7761ba }
-#plot article div:nth-of-type(3) { --provider:#237bc0 }
-#plot article div:nth-of-type(4) { --provider:#c07a19 }
-#plot article div:nth-of-type(5) { --provider:#116574 }
+#plot article div:nth-of-type(2) { --provider:#116574 }
+#plot article div:nth-of-type(3) { --provider:#519581 }
+#plot article div:nth-of-type(4) { --provider:#7761ba; border-top:1px solid #d5e0dc; margin-top:14px; padding-top:14px }
+#plot article div:nth-of-type(5) { --provider:#237bc0 }
+#plot article div:nth-of-type(6) { --provider:#c07a19 }
+#fresh-copies tbody tr:nth-child(4) > * { border-top:2px solid #9db8ae }
+#write-modes { background:#e2f2eb; border-radius:14px; padding:20px clamp(16px,3vw,28px); margin:24px 0; scroll-margin-top:16px }
+#write-modes h3 { margin:0 }
+#write-modes p { max-width:none; font-size:16px; margin:10px 0 0 }
+#write-modes pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#103c33; color:white; padding:16px; border-radius:8px; margin:14px 0 }
 #plot b { float:right; font:15px/1.5 Consolas,monospace; color:var(--ink) }
 #batch-writes { margin:32px 0 24px; padding-top:24px; border-top:1px solid #ccdad4; scroll-margin-top:12px }
 #batch-writes > h3 { font-size:clamp(23px,3vw,30px); letter-spacing:-.03em; margin:0 }
@@ -122,8 +128,9 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 #batch-writes a { font-size:15px; color:#086554 }
 #batch-writes .charts { margin:18px 0 14px; gap:16px }
 #batch-writes figure { margin:0 0 14px; padding-top:4px; border:0 }
-#batch-writes .track::before { background:#92a7a1 }
-#batch-writes .measure + .measure .track::before { background:#008263 }
+#batch-writes .track::before { background:#008263 }
+#batch-writes .measure:nth-of-type(2) .track::before { background:#116574 }
+#batch-writes .measure:nth-of-type(3) .track::before { background:#519581 }
 #performance .legacy { margin-top:26px; border-top:1px solid #ccdad4; padding-top:20px }
 @media(max-width:1020px) { #plot { grid-template-columns:repeat(2,minmax(0,1fr)) } }
 @media(max-width:680px) {

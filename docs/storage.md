@@ -123,6 +123,22 @@ The [failure tests](../tests/StorageFailureTests.cs) impose a quota on a tempora
 
 An additional Windows test holds a real file handle that blocks replacement of the SDF during an opt-in result set batch. It closes the cursor in one trial and the connection in another. Once the handle is released, repeating the close must publish the rows exactly once. The retry retains the writer slot and applies only after insert preparation succeeds and while the session is healthy.
 
+## Safe file replacement
+
+Set the switch once at process startup before opening connections. It defaults to off.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SafeFileReplacement", true);
+```
+
+With this switch on, the provider writes a complete temporary SDF beside the database, flushes it, checks the staged and original files, replaces the original and verifies the reopened file. The active file header is never overwritten in place during commit. The SDF format is unchanged. Allow free space for the staged file. Even a one-row change can involve the entire database.
+
+This policy applies to both `Mode=Read Write` and `Mode=Exclusive` and takes precedence over `InPlaceShadowCommits=true`. The older `System.Data.SqlServerCe.Managed.InPlaceShadowCommits` switch set to `false` at startup still forces replacement. Shared Read already uses replacement.
+
+The switch controls publication, independently of transaction timing. A deferred commit still uses the flush interval (ten seconds by default). A deferred change queued with safe replacement enabled retains that requirement until flushed. Enabling the switch before a pending flush also forces replacement. Use `transaction.Commit(CommitMode.Immediate)` when the caller must wait for publication.
+
+Replacement reduces exposure to a torn header. Power-loss behavior also depends on filesystem and device guarantees. Keep independent backups and close connections before copying an SDF. Enabling this policy does not repair existing damage or enable [automatic recovery](#opt-in-recovery-on-exclusive-open).
+
 <a id="exclusive-shadow-commits"></a>
 
 ## Shadow commits
@@ -138,7 +154,7 @@ cmd.ExecuteNonQuery();
 tx.Commit(CommitMode.Immediate);
 ```
 
-To require full file replacement, call `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false)` before opening connections. This setting applies process-wide. `Mode=Shared Read` always uses replacement. Keep external writers and replacements away from the open database. Windows permits concurrent raw readers in `Read Write`. A file copy during writes can mix different generations. Close all connections before copying a database. Unix locks are advisory. Length and timestamp checks can detect some path changes but cannot guarantee file identity. Page-level publication applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Page-level writes can append whole 64 KiB extents. Shrinks and full rewrites use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
+Use [safe file replacement](#safe-file-replacement) to disable page-level publication. `Mode=Shared Read` always uses replacement. Keep external writers and replacements away from the open database. Windows permits concurrent raw readers in `Read Write`. A file copy during writes can mix different generations. Close all connections before copying a database. Unix locks are advisory. Length and timestamp checks can detect some path changes but cannot guarantee file identity. Page-level publication applies to eligible immediate writes and to one deferred generation flushed by the timer or the last close. A second commit before that flush may reuse pages still referenced by the on-disk root. The provider then stages the entire file. Page-level writes can append whole 64 KiB extents. Shrinks and full rewrites use staged publication. The fast path requires consecutive revisions, a matching new root revision and header changes confined to the checksum, revision and root address.
 
 1. Compare file length and the current header with the committed snapshot.
 2. Write data and maps to inactive pages, call `Flush(true)` and read each changed page back. A mismatch stops the commit while the old header still selects the previous generation.

@@ -1,7 +1,9 @@
 // The benchmark emits unquoted identifiers and invariant decimal numbers.
 const sizes = [5000, 50000, 100000, 1000000];
 const providers = {
-  Managed: 'SQL CE Managed',
+  Managed: 'Managed · default',
+  Exclusive: 'Managed · exclusive',
+  Safe: 'Managed · safe',
   CE4: 'Microsoft SQL CE 4',
   'Microsoft.Data.Sqlite': 'Microsoft.Data.Sqlite',
   'System.Data.SQLite': 'System.Data.SQLite'
@@ -52,12 +54,11 @@ function render(size) {
   for (const button of controls.children)
     button.setAttribute('aria-pressed', Number(button.value) === size);
   const seriesLabels = Object.entries(providers);
-  if (timing) seriesLabels.push(['Exclusive', 'Managed · exclusive']);
   const charts = [];
   const rates = {};
   for (const [work, [name, description]] of Object.entries(workloads)) {
     const series = seriesLabels.map(([key, label]) => {
-      if (field === 'SqliteHeapPeak' && (key === 'CE4' || key === 'Managed'))
+      if (field === 'SqliteHeapPeak' && key !== 'Microsoft.Data.Sqlite' && key !== 'System.Data.SQLite')
         return { label, value: null };
       const runs = samples.get([field, key, size, work].join());
       if (runs?.length !== 3 || !runs.every(ms => Number.isFinite(ms) && ms >= 0))
@@ -118,7 +119,8 @@ async function loadSamples(id, fields, provider) {
 async function loadBenchmarks() {
   await Promise.all([
     loadSamples('#measurements', ['Milliseconds']),
-    loadSamples('#exclusive-data', ['Milliseconds'], 'Exclusive')
+    loadSamples('#exclusive-data', ['Milliseconds'], 'Exclusive'),
+    loadSamples('#safe-data', ['Milliseconds'], 'Safe')
   ]);
   for (const size of sizes) {
     const button = element('button', size.toLocaleString('en-US'));
@@ -128,7 +130,12 @@ async function loadBenchmarks() {
   }
   render(selectedSize);
   try {
-    await loadSamples('#memory-data', Object.keys(notes).slice(1));
+    const fields = Object.keys(notes).slice(1);
+    await Promise.all([
+      loadSamples('#memory-data', fields),
+      loadSamples('#exclusive-memory', fields, 'Exclusive'),
+      loadSamples('#safe-memory', fields, 'Safe')
+    ]);
     metric.addEventListener('change', () => render(selectedSize));
     metric.disabled = false;
   } catch {

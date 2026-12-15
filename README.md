@@ -345,7 +345,17 @@ Exclusive mode requires sole access. Shared Read permits one writer and Read Onl
 
 The default `Mode=Read Write` and `Mode=Exclusive` both use [shadow commits](docs/storage.md#shadow-commits) for eligible point writes. The provider flushes and checks the new pages before switching roots, then flushes and checks the header. Other connections in the same process see the committed snapshot. **Close all connections before copying an SDF for backup.** A concurrent file copy can mix generations. A power loss during the header write can require repair. [Opt-in exclusive recovery](docs/storage.md#opt-in-recovery-on-exclusive-open) can restore a verified new generation, including an unacknowledged change.
 
-To force full file replacement, set `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.InPlaceShadowCommits", false)` before opening connections. This path also handles unsupported page layouts, full rewrites, shrink operations and multiple pending deferred generations. The provider flushes and validates a temporary image, checks the original contents and access rules, then verifies the replacement after reopening. Forced termination can leave a sibling `.tmp` file. The provider does not promote such files on restart. Avoid simultaneous writers in other processes and multiple paths to the same file.
+### Safe file replacement
+
+To avoid overwriting the active header in place, set this process-wide switch once at startup before opening any connections.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.SafeFileReplacement", true);
+```
+
+The switch is off by default. It applies to both Read Write and Exclusive. Allow disk space for another complete database and expect slower small writes. The default `Commit()` still defers disk publication. Use `transaction.Commit(CommitMode.Immediate)` to wait for it. Keep independent backups. See [storage guarantees and limitations](docs/storage.md#safe-file-replacement).
+
+Full replacement also handles unsupported page layouts, full rewrites, shrink operations and multiple pending deferred generations. The provider flushes and validates a temporary image, checks the original contents and access rules, then verifies the replacement after reopening. Forced termination can leave a sibling `.tmp` file. The provider does not promote such files on restart. Avoid simultaneous writers in other processes and multiple paths to the same file.
 
 On Windows, staged writes create the temporary image with the source file's discretionary access control list. New databases and separate destination files use the destination directory defaults. On Unix, new databases and separate copies request mode `0600`. In-place writes restore the nine ordinary Unix permission bits from the open database. The Unix behavior still needs platform verification. Replacement can change file identity, ownership, group, extended ACLs and other metadata. Use a private database directory. Managed processes using the same full path and mutex namespace coordinate opens and replacements. External writers can still change a file between the last check and rename. Keep verified backups.
 
@@ -447,25 +457,25 @@ The [feature comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe
 
 The [interactive comparison](https://jfk-solutions.github.io/System.Data.SqlServerCe.Managed/#performance) covers SQL CE Managed, Microsoft SQL CE 4, Microsoft.Data.Sqlite and System.Data.SQLite at four table sizes up to one million rows. Download the [timings](docs/providers-x86.csv) and [memory measurements](docs/memory-x86.csv), see [how memory is counted](benchmarks/README.md#memory-comparison) or [run the SQL benchmarks](benchmarks/README.md#four-provider-sql-comparison).
 
-Median times at one million rows on Windows ARM64 under x86 emulation, revision `fde54f6`. Each provider ran three times after warm-up. Host load varied between runs.
+Median times at one million rows on Windows ARM64 under x86 emulation, revision `b88ec8a`. Each provider ran three times after warm-up. Host load varied between runs.
 
 | Workload | Managed | Microsoft SQL CE 4 | Microsoft.Data.Sqlite | System.Data.SQLite |
 | --- | ---: | ---: | ---: | ---: |
-| Insert in one transaction and close | 2,712.35 ms | 31,631.31 ms | 2,497.18 ms | 2,059.12 ms |
-| Scan and verify all rows | 427.99 ms | 959.24 ms | 926.68 ms | 733.30 ms |
-| Open | 38.81 ms | 10.73 ms | 1.09 ms | 1.52 ms |
-| 100 primary key queries | 19.17 ms | 10.34 ms | 8.42 ms | 10.08 ms |
-| Range of 1,000 rows | 19.82 ms | 472.57 ms | 1.37 ms | 1.95 ms |
-| MAX(Id) | 1.20 ms | 0.97 ms | 0.39 ms | 0.66 ms |
-| COUNT(*) | 0.37 ms | 360.78 ms | 53.39 ms | 49.40 ms |
-| Update one row and commit | 4.95 ms | 2.24 ms | 3.33 ms | 4.10 ms |
-| Delete one row and commit | 2.71 ms | 1.56 ms | 2.22 ms | 2.52 ms |
+| Insert in one transaction and close | 1,710.53 ms | 28,216.42 ms | 1,901.16 ms | 1,913.13 ms |
+| Scan and verify all rows | 178.53 ms | 813.73 ms | 765.68 ms | 712.25 ms |
+| Open | 31.02 ms | 9.76 ms | 1.05 ms | 1.54 ms |
+| 100 primary key queries | 7.26 ms | 8.61 ms | 6.21 ms | 8.65 ms |
+| Range of 1,000 rows | 9.18 ms | 444.89 ms | 1.16 ms | 1.58 ms |
+| MAX(Id) | 0.88 ms | 0.81 ms | 0.45 ms | 0.56 ms |
+| COUNT(*) | 0.19 ms | 325.87 ms | 44.56 ms | 47.45 ms |
+| Update one row and commit | 3.75 ms | 2.19 ms | 2.45 ms | 2.60 ms |
+| Delete one row and commit | 2.00 ms | 1.42 ms | 1.80 ms | 1.94 ms |
 
-In the [memory run](docs/memory-x86.csv) at `fde54f6`, inserting one million rows allocated 290.16 MiB on the calling thread. Observed private memory peaked at 124.43 MiB.
+In the [memory run](docs/memory-x86.csv) at `b88ec8a`, inserting one million rows allocated 243.53 MiB on the calling thread. Observed private memory peaked at 147.23 MiB.
 
 A [separate comparison on fresh copies](docs/commits.csv) runs the update before any queries. The table above measures both writes after scans and lookups.
 
-The main measurements use the default connection mode. The [exclusive run](docs/shadow-x86.csv) sets `Mode=Exclusive` and requires sole access. Both modes use the same eligibility checks for page-level writes.
+The main measurements use the default connection mode. The [exclusive run](docs/shadow-x86.csv) sets `Mode=Exclusive` and requires sole access. Both modes use the same eligibility checks for page-level writes. The [safe run](docs/safe-x86.csv) uses Read Write with [safe file replacement](#safe-file-replacement).
 
 The [local comparison](benchmarks/README.md) runs one compiled client with both providers. It measures opening, scanning, SQL point queries, direct index seeks, inserts and updates on separate copies of the same database. For repeated lookups, put an equality condition on a unique integer or GUID column first in the WHERE clause. For selective ranges, start with a predicate such as `Id >= @first AND Id < @end` on a leading integer index column. For related writes, use an explicit transaction to publish the changes together.
 

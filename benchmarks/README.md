@@ -221,30 +221,37 @@ foreach ($size in 65536, 4096) {
 }
 ```
 
-These [separate measurements](../docs/cache-x86.csv) used provider revision `fde54f6` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
+These [separate measurements](../docs/cache-x86.csv) used provider revision `b88ec8a` on Windows ARM64 under x86 emulation. The 64 MiB run came first. Each column gives the median of three runs.
 
 | One million rows | 4 MiB (default) | 64 MiB |
 | --- | ---: | ---: |
-| Insert and close | 2,238.44 ms | 2,114.58 ms |
-| Open | 27.97 ms | 102.46 ms |
-| Scan | 399.63 ms | 300.35 ms |
-| 100 primary key queries | 9.53 ms | 9.31 ms |
-| Update and commit | 5.87 ms | 5.42 ms |
-| Delete and commit | 2.71 ms | 3.03 ms |
+| Insert and close | 1,240.31 ms | 1,280.14 ms |
+| Open | 17.86 ms | 50.76 ms |
+| Scan | 146.34 ms | 160.30 ms |
+| 100 primary key queries | 5.48 ms | 2.85 ms |
+| Update and commit | 3.00 ms | 3.01 ms |
+| Delete and commit | 1.87 ms | 2.17 ms |
 
 The snapshot can also use private paging space. Neither buffer setting changes the SDF format or skips commit checks.
 
-### Exclusive shadow commit comparison
+### Managed write modes
 
-At `059e922` the [default run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/providers-x86.csv) took 67.78 ms for an update and 61.51 ms for a delete. The [exclusive run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/d8c3e89/docs/shadow-x86.csv) took 3.21 ms and 2.17 ms respectively. These are medians of three timed runs on Windows ARM64 under x86 emulation.
+The homepage groups three managed runs. Each uses a separate process, the same workload and the same SDF format. Compare the medians across the three runs per size. Memory is measured separately.
 
-Run the same one-million-row workload first with the default publication policy and then with [exclusive access](../docs/storage.md#shadow-commits). The second command sets both the switch and exclusive connection mode. These samples are separate from the four-provider comparison. Both commands include the immediate commit in the update and delete timings and verify values after reopening.
+| Mode | Connection and publication | Timing | Memory |
+| --- | --- | --- | --- |
+| Default | Read Write, eligible page commits | [CSV](../docs/providers-x86.csv) | [CSV](../docs/memory-x86.csv) |
+| Exclusive | Exclusive, eligible page commits | [CSV](../docs/shadow-x86.csv) | [CSV](../docs/shadow-memory-x86.csv) |
+| Safe | Read Write, [full file replacement](../docs/storage.md#safe-file-replacement) | [CSV](../docs/safe-x86.csv) | [CSV](../docs/safe-memory-x86.csv) |
+
+Run the following commands separately. Append `--memory` to measure memory. The update and delete timers include immediate commit. The separate point and batch probes also include final close.
 
 ```powershell
 dotnet build benchmarks/Providers -c Release -r win-x86
 $exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
 & $exe Managed 1000000 $env:TEMP
 & $exe Managed 1000000 $env:TEMP --shadow
+& $exe Managed 1000000 $env:TEMP --safe
 ```
 
 ### Publication with a spilled snapshot
@@ -262,14 +269,14 @@ Use the same prerequisites and inputs as the [SQL comparison](#four-provider-sql
     Set-Content -Encoding ascii memory-x86.csv
 ```
 
-[All 432 observations](../docs/memory-x86.csv) at `fde54f6` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
+[All 432 observations](../docs/memory-x86.csv) at `b88ec8a` use bytes. The table shows medians in MiB for one million inserts including commit and close on Windows ARM64 under x86 emulation. Each provider and size has its own process. All four engines are embedded. The process includes the database, client, runtime and sampler. Each iteration starts with a fresh file, but caches and heap space can survive earlier operations.
 
 | Provider | Calling thread allocated | Private peak observed | Working set peak observed | SQLite allocator peak |
 | --- | ---: | ---: | ---: | ---: |
-| SQL CE Managed | 290.16 | 124.43 | 197.71 | — |
-| Microsoft SQL CE 4 | 156.40 | 24.29 | 49.88 | — |
-| Microsoft.Data.Sqlite | 274.66 | 17.38 | 48.77 | 2.06 |
-| System.Data.SQLite | 179.29 | 22.48 | 57.95 | 2.06 |
+| SQL CE Managed | 243.53 | 147.23 | 197.21 | — |
+| Microsoft SQL CE 4 | 156.40 | 24.45 | 49.73 | — |
+| Microsoft.Data.Sqlite | 274.66 | 16.82 | 48.52 | 2.06 |
+| System.Data.SQLite | 179.29 | 22.41 | 57.89 | 2.06 |
 
 - `CallerAllocated` counts cumulative [.NET allocations on the calling thread](https://learn.microsoft.com/en-us/dotnet/api/system.gc.getallocatedbytesforcurrentthread), including temporary objects and client work such as value generation.
 - `RuntimeAllocatedEstimate` covers more threads. Modern .NET uses `GC.GetTotalAllocatedBytes(true)`. The Framework build uses [AppDomain monitoring](https://learn.microsoft.com/en-us/dotnet/api/system.appdomain.monitoringtotalallocatedmemorysize), which can report zero over short intervals. The chart uses the consistent calling-thread counter.
