@@ -15,6 +15,7 @@ static class BatchKeyTests
             PreparedValues(db);
             IntegerRanges(db);
             PackedSuffix(db);
+            PackedHeaders(db);
             using var cmd = db.CreateCommand();
             cmd.CommandText = "CREATE TABLE Nodes(Id int PRIMARY KEY, Code int UNIQUE, Parent int, " +
                 "Label nvarchar(32), CONSTRAINT FK_Node FOREIGN KEY(Parent) REFERENCES Nodes(Id))";
@@ -175,6 +176,51 @@ static class BatchKeyTests
         Insert(2, 1, 25016);
         Insert(4, long.MinValue);
         next.Rollback();
+    }
+
+    static void PackedHeaders(SqlCeConnection db)
+    {
+        // Cross multiple packed blocks with varying NULL masks, same-length
+        // payloads, and both compressed and wide Unicode fields.
+        const int count = 12000;
+        static object Value(int i) => (i % 31) switch
+        {
+            0 => DBNull.Value,
+            1 => "",
+            2 => "界" + i,
+            _ => i.ToString("D8")
+        };
+        using var q = db.CreateCommand();
+        q.CommandText = "CREATE TABLE Headers(Id int PRIMARY KEY, Payload nvarchar(32))";
+        q.ExecuteNonQuery();
+        using (var tx = db.BeginTransaction())
+        {
+            q.Transaction = tx;
+            q.CommandText = "INSERT Headers VALUES(@id,@payload)";
+            var id = q.Parameters.AddWithValue("@id", 0);
+            var text = q.Parameters.AddWithValue("@payload", "");
+            q.Prepare();
+            for (int i = 0; i < count; i++)
+            {
+                id.Value = i;
+                text.Value = Value(i);
+                q.ExecuteNonQuery();
+            }
+            text.Value = "rejected";
+            try { q.ExecuteNonQuery(); throw new Exception("Duplicate packed header accepted."); }
+            catch (SqlCeException e) when (e.NativeError == 25016) { }
+            tx.Commit(CommitMode.Immediate);
+            q.Transaction = null;
+        }
+        db.Close();
+        db.Open();
+        q.Parameters.Clear();
+        q.CommandText = "SELECT Id, Payload FROM Headers ORDER BY Id";
+        using var rows = q.ExecuteReader();
+        for (int i = 0; i < count; i++)
+            if (!rows.Read() || rows.GetInt32(0) != i || !Equals(rows.GetValue(1), Value(i)))
+                throw new Exception("Packed record changed at row " + i);
+        if (rows.Read()) throw new Exception("Extra packed header row.");
     }
 
     static void PackedSuffix(SqlCeConnection db)

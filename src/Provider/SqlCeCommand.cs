@@ -1040,7 +1040,7 @@ internal sealed partial class Statement
             foreach (int i in changes.Keys)
                 if (heap.Columns[i].Identity != null) throw Identity.ReadOnly(heap.Columns[i], false);
         db.Stamp(heap, row, true);
-        var encoded = heap.Encode(row);
+        var encoded = heap.Encode(row, batch: batch);
         connection.ProtectParents(db, heap, encoded);
         connection.Insert(db, heap, encoded, null);
         reservation?.Accept();

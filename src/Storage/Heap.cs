@@ -121,7 +121,7 @@ internal sealed class Heap
         // Keep short batches eligible for local append. Larger batches
         // exceed the slot count of any one CE page and use Save instead.
         if (rows.Count - originalCount < 2048 || LongValues != null) rows.Add(record);
-        else (packed ??= new()).Add(record);
+        else (packed ??= new(record.AsSpan(0, bitStart).ToArray())).Add(record);
     }
 
     // Retain only the appended suffix for a concurrent commit. A savepoint
@@ -163,31 +163,53 @@ internal sealed class Heap
         internal ReadOnlySpan<byte> Next() => position < heap.rows.Count ? heap.rows[position++] : suffix.Next();
     }
 
-    // Private to a pending transaction. Each 64 KiB block is a sequence
-    // of length-prefixed records. No record crosses a block boundary.
-    sealed class PackedRows
+    // Private to a pending transaction. No record crosses a 64 KiB block.
+    // Small rows often share the whole header and NULL mask. The high bit
+    // of the length marks those rows, leaving complete rows for other masks
+    // and large values where reconstruction would cost more than it saves.
+    sealed class PackedRows(byte[] prefix)
     {
+        readonly byte[] header = prefix;
+        const int SharedHeader = 0x8000;
+        const int MaxSharedRow = 512;
         readonly List<byte[]> blocks = [];
         int used;
+        byte[]? temporary;
+
+        // Only the synchronous SQL batch append borrows this buffer. Add
+        // copies the bytes before the next execution can overwrite them.
+        internal byte[] Prepare(ReadOnlySpan<byte> row)
+        {
+            if (temporary == null || temporary.Length != row.Length)
+                temporary = new byte[row.Length];
+            row.CopyTo(temporary);
+            return temporary;
+        }
+
         internal int Count { get; private set; }
 
         internal void Add(byte[] row)
         {
-            if (blocks.Count == 0 || used + 2 + row.Length > PageImage.Extent)
+            bool shared = row.Length <= MaxSharedRow && row.AsSpan().StartsWith(header);
+            var body = row.AsSpan(shared ? header.Length : 0);
+            if (blocks.Count == 0 || used + 2 + body.Length > PageImage.Extent)
             {
                 blocks.Add(new byte[PageImage.Extent]);
                 used = 0;
             }
             var destination = blocks[^1].AsSpan(used);
-            WriteUInt16LittleEndian(destination, checked((ushort)row.Length));
-            row.CopyTo(destination[2..]);
-            used += row.Length + 2;
+            WriteUInt16LittleEndian(destination, checked((ushort)(row.Length | (shared ? SharedHeader : 0))));
+            body.CopyTo(destination[2..]);
+            used += body.Length + 2;
             Count++;
         }
 
         internal struct Cursor(PackedRows? source)
         {
             int block, offset;
+            byte[]? scratch;
+
+            // Readers consume the current span before asking for the next row.
             internal ReadOnlySpan<byte> Next()
             {
                 var bytes = source!.blocks[block];
@@ -198,8 +220,22 @@ internal sealed class Heap
                     offset = 0;
                 }
                 int length = ReadUInt16LittleEndian(bytes.AsSpan(offset));
-                offset += length + 2;
-                return bytes.AsSpan(offset - length, length);
+                offset += 2;
+                if ((length & SharedHeader) == 0)
+                {
+                    offset += length;
+                    return bytes.AsSpan(offset - length, length);
+                }
+                length &= ~SharedHeader;
+                if (scratch == null)
+                {
+                    scratch = new byte[MaxSharedRow];
+                    source.header.CopyTo(scratch, 0);
+                }
+                int remaining = length - source.header.Length;
+                bytes.AsSpan(offset, remaining).CopyTo(scratch.AsSpan(source.header.Length));
+                offset += remaining;
+                return scratch.AsSpan(0, length);
             }
         }
     }
@@ -499,12 +535,12 @@ internal sealed class Heap
         Equals(original, value) ||
         original is byte[] bytes && value is byte[] other && bytes.AsSpan().SequenceEqual(other);
 
-    internal byte[] Encode(object[] values, byte[]? previous = null, object[]? original = null)
+    internal byte[] Encode(object[] values, byte[]? previous = null, object[]? original = null, bool batch = false)
     {
-        // The returned record owns its bytes. Small variable rows need only
-        // one allocation and the header, null fields and padding start at zero.
+        // The header, null fields and padding start at zero. Packed inserts
+        // immediately copy the result. Other callers own their record.
         byte[]? buffer = null;
-        Span<byte> row = payload != directory && encodeCapacity <= 512
+        Span<byte> row = (payload != directory || batch && packed != null) && encodeCapacity <= 512
             ? stackalloc byte[encodeCapacity] : (buffer = new byte[encodeCapacity]);
         if (buffer == null) row.Clear();
         bool hasVariable = false;
@@ -568,6 +604,7 @@ internal sealed class Heap
         if (!hasVariable && (previous == null || previous.Length == directory))
             end = directory;
         CheckLength(end);
+        if (batch && packed != null && buffer == null) return packed.Prepare(row[..end]);
         return buffer != null && end == buffer.Length ? buffer : row[..end].ToArray();
     }
 }
