@@ -139,7 +139,11 @@ Tables with secondary indexes support the same operations. A point update compar
 
 The shared test covers a unique index and a descending composite index. When two sessions assign the same unique value to different rows, the second waits for the first to commit and then reports duplicate key error 25016. Both providers seek the new keys and check that the old keys are absent. Microsoft also checks the final rows and runs enhanced verification on the managed file. Locks still cover a whole affected index, so writes to different pages of that index may wait longer than on Microsoft CE.
 
-The provider uses one writer per file for other statements and for tables with foreign keys, large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
+A foreign key does not by itself require an exclusive writer. Two sessions can change ordinary columns on different parent and child rows, even with ON UPDATE CASCADE. For a single INT or BIGINT foreign key referencing the primary key, an insert into a child table or a change to the reference protects the new parent row. A concurrent update of that parent waits. The old parent remains available, and assigning NULL takes no new parent lock. An explicit transaction holds the lock until commit or rollback. An autocommit statement releases it when the statement ends.
+
+The two-connection comparison covers concurrent changes to parent and child rows, a child insert, reassignment, rollback, timeout in both directions and rejection of an unknown parent with error 25026. A subsequent parent key change cascades to the merged rows. Microsoft reads the resulting join from the managed file. Parent key changes, deletes on related tables, self-references and writes that require composite foreign key validation still use the exclusive writer.
+
+The provider uses one writer per file for other statements and for tables with large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
 ## 0.1.0-preview.5
 
