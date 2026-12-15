@@ -319,7 +319,7 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 
 ## Public sample databases
 
-[PublicSamples.ps1](../tests/PublicSamples.ps1) downloads twelve pinned SDF samples on demand, checks each file's SHA-256 before opening it and removes the temporary download afterwards. No external SDF files are bundled. Run it from the repository root in PowerShell 7.
+[PublicSamples.ps1](../tests/PublicSamples.ps1) downloads fifteen pinned SDF samples on demand, checks each file's SHA-256 before opening it and removes the temporary download afterwards. No external SDF files are bundled. Run it from the repository root in PowerShell 7.
 
 ```powershell
 ./tests/PublicSamples.ps1
@@ -336,11 +336,13 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 | [BLToolkit](https://github.com/igor-tkachev/bltoolkit/blob/f006d67db80a6de4958e2f2e46f44040a244b3f3/Data/BLToolkitData.sdf) revisions | 3 | 31 | 186 |
 | [Chinook](https://downloads.slashdb.com/chinook/) with and without auto-increment keys | 2 | 22 | 31,214 |
 | [MiniSqlQuery](https://github.com/ClusterReply/minisqlquery-old/tree/127cab76c1e81c53c05a3cdf495ee793d8515a31/trunk/TestDatabases) including a second Northwind schema and sqlce-test | 2 | 10 | 4,125 |
-| **Total including variants** | **12** | **104** | **38,990** |
+| [Depropanizer](https://github.com/jamestjat/sqlce/blob/c4362d519f8002d9b627f956f6b2fb60efedcbcc/data/Depropanizer.sdf) | 1 | 98 | 5,422 |
+| WebMatrix [Movies](https://github.com/kazinoup/WebMatrixTutorial_Movies/blob/4fcabad5daf581c85733dafc31bd42023a073bbb/App_Data/movies.sdf) and [Movie List](https://github.com/zzhong1/MovieList/blob/3cd0d825212c54ac83eff1ea040dbfa6780e9f4b/App_Data/Movie%20List.sdf) | 2 | 2 | 11 |
+| **Total including variants** | **15** | **204** | **44,423** |
 
-The managed scan matched Microsoft CE 4.0.8876.1 on all twelve files. Seven files use CE 4. Both engines independently upgraded disposable copies of the five older files, including the empty store. Enhanced verification passed. Microsoft can initialize indexes on its own copy before the read-only scan. The managed test confirms the download stays byte-for-byte unchanged.
+The managed scan matched Microsoft CE 4.0.8876.1 on all fifteen files. Ten files use CE 4. Both engines independently upgraded disposable copies of the five older files, including the empty store. Enhanced verification passed. Microsoft can initialize indexes on its own copy before the read-only scan. The managed test confirms the download stays byte-for-byte unchanged.
 
-The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. Chinook PlaylistTrack uses an explicit two-column order because unordered scans returned the same rows in different sequences. The other digests reflect the observed scan order for these particular files. The optional `-RoundTrip` test starts from a new copy of each download. The managed provider creates a helper table, updates a text column in ten databases or a composite key in one and commits immediately. The empty store exercises only the helper table. Microsoft verifies and reads the changed data, restores the original values and drops the helper table. Both providers then scan all user tables again. The twelve final digests match the initial values. This covers selected writes and DDL. It does not imply identical physical page layouts.
+The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. For each table it sorts SHA-256 row digests and keeps duplicates. This allows different scan orders for queries without ORDER BY, as observed in Chinook and Depropanizer. The optional `-RoundTrip` test starts from a new copy of each download. The managed provider creates a helper table, updates a text column in twelve databases or a composite key in one and commits immediately. The empty store and Depropanizer exercise only the helper table. Microsoft verifies and reads the changed data, restores the original values and drops the helper table. Both providers then scan all user tables again. The fifteen final digests match the initial values. This covers selected writes and DDL. It does not imply identical physical page layouts.
 
 The earlier LINQ to DB file uses US English with header value `0x60101` at offset 172. Its catalog stores the primary weights `0D19` and `0D1A` for digits 1 and 2 in column names. A CE 4 schema change regenerated those weights as `0D1A` and `0D1C`. The managed writer recognizes the older variant only when the complete column key matches. The [offline regression](../tests/CatalogWeightTests.cs) also checks rejection of an unknown weight and a mismatched header.
 

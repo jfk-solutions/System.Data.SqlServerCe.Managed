@@ -69,6 +69,7 @@ public static class PublicSample
                 string table = "", id = "", column = "";
                 if (tables.Contains("StaffUnit")) { table = "Person"; id = "ID"; column = "Name"; }
                 else if (tables.Contains("Person")) { table = "Person"; id = "PersonID"; column = "FirstName"; }
+                else if (tables.Contains("Favorites")) { table = "Favorites"; id = "ID"; column = "Name"; }
                 else if (tables.Contains("Artist")) { table = "Artist"; id = "ArtistId"; column = "Name"; }
                 else if (tables.Contains("Products"))
                 {
@@ -83,7 +84,7 @@ public static class PublicSample
                     q.CommandText = "UPDATE Owner SET OwnerId1=OwnerId1" + (restore ? "-1" : "+1");
                     if (q.ExecuteNonQuery() != 1) throw new Exception("Expected one composite key change.");
                 }
-                else if (tables.Count != (restore ? 1 : 0)) throw new Exception("Unrecognized sample.");
+                else if (!tables.Contains("AutoStepDependency") && tables.Count != (restore ? 1 : 0)) throw new Exception("Unrecognized sample.");
 
                 if (table != "")
                 {
@@ -160,29 +161,37 @@ public static class PublicSample
                 q.CommandText = "SELECT COUNT(*) FROM " + label;
                 int count = Convert.ToInt32(q.ExecuteScalar()), seen = 0;
                 q.CommandText = "SELECT * FROM " + label;
-                // Chinook has a composite key and different valid scan plans.
-                if (table == "PlaylistTrack") q.CommandText += " ORDER BY PlaylistId, TrackId";
+                // SQL does not prescribe scan order. Sort typed row hashes while retaining duplicates.
                 output.Write(table);
+                output.Write(count);
+                var hashes = new List<string>();
                 using (var r = q.ExecuteReader())
+                using (var buffer = new MemoryStream())
+                using (var row = new BinaryWriter(buffer))
+                using (var sha = SHA256.Create())
                 while (r.Read())
                 {
                     seen++;
+                    buffer.SetLength(0);
                     for (int i = 0; i < r.FieldCount; i++)
                     {
                         object value = r.GetValue(i);
-                        output.Write(value.GetType().Name);
+                        row.Write(value.GetType().Name);
                         if (value is byte[])
                         {
                             var bytes = (byte[])value;
-                            output.Write(bytes.Length);
-                            output.Write(bytes);
+                            row.Write(bytes.Length);
+                            row.Write(bytes);
                         }
-                        else if (value is double) output.Write((double)value);
-                        else if (value is float) output.Write((float)value);
-                        else if (value is DateTime) output.Write(((DateTime)value).Ticks);
-                        else output.Write(Convert.ToString(value, CultureInfo.InvariantCulture) ?? "");
+                        else if (value is double) row.Write((double)value);
+                        else if (value is float) row.Write((float)value);
+                        else if (value is DateTime) row.Write(((DateTime)value).Ticks);
+                        else row.Write(Convert.ToString(value, CultureInfo.InvariantCulture) ?? "");
                     }
+                    hashes.Add(Convert.ToBase64String(sha.ComputeHash(buffer.GetBuffer(), 0, (int)buffer.Length)));
                 }
+                hashes.Sort(StringComparer.Ordinal);
+                foreach (string digest in hashes) output.Write(digest);
                 if (seen != count) throw new InvalidDataException("Count mismatch in " + label);
                 rows += seen;
             }
