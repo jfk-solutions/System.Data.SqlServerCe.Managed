@@ -43,7 +43,7 @@ try {
     Invoke-ManagedProbe $seed @('--create-commit-seed')
     $file = [IO.File]::OpenWrite($seed)
     try { $file.SetLength($file.Length + 256KB); $file.Flush($true) } finally { $file.Dispose() }
-    foreach ($mode in 'point','batch') {
+    foreach ($mode in 'point','batch','append') {
         foreach ($policy in 'default','exclusive','safe') {
             $options = @("--$mode-close-from",$seed)
             if ($policy -eq 'safe') { $options += '--safe' }

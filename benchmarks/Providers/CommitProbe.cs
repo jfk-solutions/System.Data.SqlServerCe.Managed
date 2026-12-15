@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
@@ -118,6 +119,51 @@ public static partial class Program
                             Check((string)q.ExecuteScalar() == (delete ? null : "changed"));
                     using (var q = Query(db, "SELECT COUNT(*) FROM Entries"))
                         Check(Convert.ToInt32(q.ExecuteScalar()) == rows - (delete ? ids.Length : 0));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+    }
+
+    // Append to an existing indexed table. Include final close so the
+    // comparison covers publication even with deferred autocommit.
+    static void MeasureAppendClose(string directory, string input)
+    {
+        const int count = 16;
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, Guid.NewGuid() + ".sdf");
+        Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+        allocations = true;
+        for (run = 0; run <= 9; run++)
+        {
+            File.Copy(input, path);
+            try
+            {
+                using (var copy = File.OpenWrite(path)) copy.Flush(true);
+                using (var db = Connect(path))
+                {
+                    db.Open();
+                    Measure("AppendAutoClose16", delegate {
+                        using (var q = Query(db, "INSERT INTO Entries (Id, Payload) VALUES (@id, @value)"))
+                        {
+                            var id = Parameter(q, "@id", DbType.Int32);
+                            var value = Parameter(q, "@value", DbType.String);
+                            for (int i = rows; i < rows + count; i++)
+                            {
+                                id.Value = i;
+                                value.Value = Value(i);
+                                Check(q.ExecuteNonQuery() == 1);
+                            }
+                        }
+                        db.Close();
+                    });
+                }
+                using (var db = Connect(path))
+                {
+                    db.Open();
+                    Read(db, rows, count, true);
+                    using (var q = Query(db, "SELECT COUNT(*) FROM Entries"))
+                        Check(Convert.ToInt32(q.ExecuteScalar()) == rows + count);
                 }
             }
             finally { File.Delete(path); }

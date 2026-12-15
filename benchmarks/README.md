@@ -244,7 +244,9 @@ The homepage groups three managed runs. Each uses a separate process, the same w
 | Exclusive | Exclusive, eligible page commits | [CSV](../docs/shadow-x86.csv) | [CSV](../docs/shadow-memory-x86.csv) |
 | Safe | Read Write, [full file replacement](../docs/storage.md#safe-file-replacement) | [CSV](../docs/safe-x86.csv) | [CSV](../docs/safe-memory-x86.csv) |
 
-Run the following commands separately. Append `--memory` to measure memory. The update and delete timers include immediate commit. The separate point and batch probes also include final close.
+Run the following commands separately. Append `--memory` to measure memory. The update and delete timers include immediate commit. The separate point, batch and append probes also include final close.
+
+The append probe runs one warm-up and nine measured copies per managed mode. Each starts with one million rows and 256 KiB of extra space. The timer covers command creation, 16 parameterized autocommit inserts with sequential keys and closing the last connection. Reopening, checking all 16 keys and payloads and checking the final count are outside the timer. To repeat a single series, use `--append-close-from` with the same seed as `--batch-close-from`.
 
 ```powershell
 dotnet build benchmarks/Providers -c Release -r win-x86
