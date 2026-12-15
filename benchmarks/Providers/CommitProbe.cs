@@ -81,17 +81,19 @@ public static partial class Program
         Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
         allocations = true;
         for (run = 0; run <= 9; run++)
-        for (int step = 0; step < (batch ? 2 : 4); step++)
+        for (int step = 0; step < (batch ? 2 : 5); step++)
         {
-            int variant = batch ? (run + step) % 2 * 2 + 1 : (run + step) % 4;
-            bool delete = variant >= 2, immediate = variant % 2 == 1;
+            int variant = batch ? (run + step) % 2 * 2 + 1 : (run + step) % 5;
+            bool last = variant == 4;
+            bool delete = variant >= 2, immediate = last || variant % 2 == 1;
             string name = (delete ? "Delete" : "Update") + (immediate ? "Immediate" : "Auto") + "Close";
+            if (last) name += "Last";
             if (batch) name += "10";
             var ids = new int[batch ? 10 : 1];
             var statements = new string[ids.Length];
             for (int i = 0; i < ids.Length; i++)
             {
-                ids[i] = batch ? 1 + i * (rows / 10) : 7;
+                ids[i] = batch ? 1 + i * (rows / 10) : last ? rows - 1 : 7;
                 statements[i] = (delete ? "DELETE FROM Entries WHERE Id = " : "UPDATE Entries SET Payload = 'changed' WHERE Id = ") + ids[i];
             }
             File.Copy(input, path);

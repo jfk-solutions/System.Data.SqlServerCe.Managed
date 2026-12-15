@@ -88,6 +88,8 @@ One warm-up and nine measured iterations each start from a fresh copy of the sam
 
 The [point-close results](point-close-x86.csv) use the same prepared 1,000,000-row SDF for every series. The timer includes command creation, one write, command disposal, transaction commit and disposal when explicit, and the last connection close. Each operation gets a separate flushed copy. Opening and verification are outside the timer. The client checks the affected row and total count after reopening.
 
+The current `--point-close-from` probe also runs `DeleteImmediateCloseLast` on a separate fresh copy. It deletes the final key (`rows - 1`) to exercise the full heap directory walk. Compare it with `DeleteImmediateClose` at key 7. Both include an immediate commit and final close. The probe rotates the five operations, discards one warm-up per operation and verifies the row count and key after reopening.
+
 | Provider and series | Update auto | Delete auto | Update immediate | Delete immediate |
 | --- | ---: | ---: | ---: | ---: |
 | Managed exclusive, before (A) | 56.96 | 60.88 | 6.01 | 6.71 |
