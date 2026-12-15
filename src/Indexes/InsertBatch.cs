@@ -55,6 +55,7 @@ internal sealed partial class Sdf
         internal readonly List<Reference> References = [];
         internal bool Dirty;
         internal bool Bound;
+        internal bool Mergeable;
         int[]? keyColumns;
         object[]? keyValues;
 

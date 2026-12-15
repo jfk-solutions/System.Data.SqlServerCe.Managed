@@ -338,12 +338,13 @@ public sealed partial class SqlCeConnection : DbConnection
         if (transaction != null || db == deferred)
         {
             db.StageInsert(heap, row, values);
+            if (PointWriter) heap.RecordInsert(edits, row);
             db.AcceptTrackedInsert(heap);
             return heap.RowCount - 1;
         }
         db.AcceptTrackedInsert(heap);
         int ordinal = db.SaveInsert(heap, row);
-        Apply(db);
+        Apply(db, PointWriter ? new SingleInsert(heap.Name!, row) : null);
         return ordinal;
     }
 
@@ -356,7 +357,7 @@ public sealed partial class SqlCeConnection : DbConnection
         throw SqlCeException.Capacity(required > limit + 4 ? 0 : (int)required);
     }
 
-    internal void Apply(Sdf next, PointEdit? edit = null)
+    internal void Apply(Sdf next, IRowEdit? edit = null)
     {
         CheckSize(next.Length);
         if (PointWriter && edit == null) throw new DBConcurrencyException("Missing row change.");
@@ -455,7 +456,7 @@ public sealed partial class SqlCeConnection : DbConnection
         }
     }
 
-    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false, PointEdit? edit = null)
+    void Publish(Sdf next, CommitMode mode = CommitMode.Deferred, bool consume = false, IRowEdit? edit = null)
     {
         CheckSize(next.Length);
         var session = file!;
@@ -472,7 +473,7 @@ public sealed partial class SqlCeConnection : DbConnection
                     if (edit != null)
                     {
                         next = WritableCopy(database!);
-                        next.Replay(edit);
+                        edit.Replay(next);
                     }
                     else next = pending!;
                     CheckSize(next.Length);

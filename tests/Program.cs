@@ -191,7 +191,7 @@ NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();
 LockEscalationTests.Run();
-ParallelUpdateTests.Run();
+ParallelUpdateTests.Run(args.Length == 1 ? args[0] + ".parallel.sdf" : "");
 EnlistmentTests.Run().GetAwaiter().GetResult();
 
 var builder = new SqlCeConnectionStringBuilder("DataSource='a;b';LCID=1033;Encrypt=false");

@@ -1,11 +1,41 @@
 namespace System.Data.SqlServerCe;
 
+internal interface IRowEdit
+{
+    void Replay(Sdf db);
+}
+
 // Keep the encoded before/after pair. Re-evaluating the SET expression at
 // commit could produce a different value from the one seen by this session.
-internal sealed record PointEdit(string Table, PointLock Key, byte[] Before, byte[]? After);
+internal sealed record PointEdit(string Table, PointLock Key, byte[] Before, byte[]? After) : IRowEdit
+{
+    public void Replay(Sdf db)
+    {
+        db.FlushInserts();
+        db.Replay(this);
+    }
+}
+
+internal sealed record SingleInsert(string Table, byte[] Record) : IRowEdit
+{
+    public void Replay(Sdf db) => db.SaveInsert(db.Table(Table, true, pointWrite: true), Record);
+}
 
 internal sealed partial class Sdf
 {
+    internal bool CanMergeInsert(string table)
+    {
+        if (batches.TryGetValue(table, out var batch) && batch.Mergeable) return true;
+        if (!HasTable(table) || HasTable(ObjectTable)) return false;
+        var heap = Table(table, false, indexOnly: true);
+        if (!CanMergeUpdates(table, heap) || heap.Columns.Any(c => c.Identity != null)) return false;
+        var primary = catalog.FirstOrDefault(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), table));
+        if (primary == null || ReadIndex(primary, heap.Columns).Parts is not [var part] ||
+            heap.Columns[part.Ordinal].Code is not (CeType.Int or CeType.BigInt)) return false;
+        if (batch != null) batch.Mergeable = true;
+        return true;
+    }
+
     internal bool CanMergeUpdates(string table, Heap heap)
     {
         if (table.StartsWith("__", StringComparison.Ordinal)) return false;
@@ -33,7 +63,7 @@ internal sealed partial class Sdf
 
 public sealed partial class SqlCeConnection
 {
-    readonly List<PointEdit> edits = [];
+    readonly List<IRowEdit> edits = [];
     internal bool PointWriter => file?.PointWriter == true;
 
     void RefreshUpdates()
@@ -51,11 +81,13 @@ public sealed partial class SqlCeConnection
         for (int i = 0; i < points.Length; i++)
         {
             if (points[i].Image == null) continue;
-            while (applied < points[i].EditCount) next.Replay(edits[applied++]);
+            while (applied < points[i].EditCount) edits[applied++].Replay(next);
+            next.FlushInserts();
             points[i] = points[i] with { Image = next };
             next = WritableCopy(next);
         }
-        while (applied < edits.Count) next.Replay(edits[applied++]);
+        while (applied < edits.Count) edits[applied++].Replay(next);
+        next.FlushInserts();
         CheckSize(next.Length);
         for (int i = 0; i < points.Length; i++) savepoints[i] = points[i];
         database = latest;

@@ -124,6 +124,36 @@ internal sealed class Heap
         else (packed ??= new()).Add(record);
     }
 
+    // Retain only the appended suffix for a concurrent commit. A savepoint
+    // flushes the batch, so later appends always use a different heap.
+    AppendEdit? appended;
+
+    internal void RecordInsert(List<IRowEdit> edits, byte[] row)
+    {
+        if (appended == null || (appended.Suffix != null && appended.Suffix != packed))
+        {
+            appended = new AppendEdit(Name!);
+            edits.Add(appended);
+        }
+        if (packed == null) appended.Rows.Add(row);
+        else appended.Suffix = packed;
+    }
+
+    sealed class AppendEdit(string table) : IRowEdit
+    {
+        internal readonly List<byte[]> Rows = [];
+        internal PackedRows? Suffix;
+
+        public void Replay(Sdf db)
+        {
+            var target = db.InsertTable(table);
+            foreach (var row in Rows) db.StageInsert(target, row);
+            if (Suffix == null) return;
+            var cursor = new PackedRows.Cursor(Suffix);
+            for (int i = 0; i < Suffix.Count; i++) db.StageInsert(target, cursor.Next().ToArray());
+        }
+    }
+
     internal RowReader ReadRows() => new(this);
 
     internal ref struct RowReader(Heap heap)

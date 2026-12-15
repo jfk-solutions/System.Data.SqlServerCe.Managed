@@ -766,7 +766,7 @@ internal sealed partial class Statement
         var writeKey = schemaOnly || tableLock || verb == "INSERT" ? null : WritePoint(verb == "DELETE");
         using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
-            point: writeKey);
+            point: writeKey, singleInsert: verb == "INSERT" && !copy && !extended);
         Sdf.Definition[]? triggers = null;
         if (!schemaOnly && verb == "INSERT")
         {

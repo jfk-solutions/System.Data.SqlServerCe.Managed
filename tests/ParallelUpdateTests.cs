@@ -91,6 +91,43 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void InsertAfterUpdate(string cs, bool insertFirst)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "UPDATE T SET V=0 WHERE Id=1");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE T SET V=V+1 WHERE Id=1");
+                try { Exec(b, y, "INSERT INTO T VALUES(1,111)"); throw new Exception("Expected duplicate."); }
+                catch (SqlCeException ex) { Check(ex.NativeError == 25016, "duplicate while updated"); }
+                Exec(b, y, "INSERT INTO T VALUES(3,30)");
+                Exec(b, y, "INSERT INTO T VALUES(4,40)");
+                if (insertFirst) { y.Commit(); x.Commit(); }
+                else { x.Commit(); y.Commit(); }
+            }
+            Check(Read(a, null, 1) == 1 && Read(a, null, 3) == 30 && Read(a, null, 4) == 40, "insert lost update");
+            Exec(a, null, "DELETE FROM T WHERE Id>2");
+            using (var tx = a.BeginTransaction())
+            {
+                Exec(a, tx, "INSERT INTO T VALUES(3,30)");
+                try { Exec(b, null, "INSERT INTO T VALUES(4,40)"); throw new Exception("Expected insert conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "insert timeout"); }
+                try { Exec(b, null, "UPDATE T SET V=5 WHERE Id=1"); throw new Exception("Expected update conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "update timeout"); }
+                Exec(b, null, "INSERT INTO OtherRows VALUES(1,10)");
+                tx.Rollback();
+            }
+            using (var q = new SqlCeCommand("SELECT V FROM OtherRows WHERE Id=1", a))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 10, "rollback affected other table");
+            Exec(a, null, "DELETE FROM OtherRows");
+        }
+    }
+
     static void Rollback(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -111,6 +148,36 @@ public static class ParallelUpdateTests
     }
 
 #if NET
+    static void PackedInserts(string cs)
+    {
+        using var a = new SqlCeConnection(cs);
+        using var b = new SqlCeConnection(cs);
+        a.Open();
+        b.Open();
+        using (var tx = a.BeginTransaction())
+        {
+            using var insert = new SqlCeCommand("INSERT INTO OtherRows VALUES(@id,@v)", a, tx);
+            var id = insert.Parameters.Add("@id", SqlDbType.Int);
+            var value = insert.Parameters.Add("@v", SqlDbType.Int);
+            for (int i = 1; i <= 9000; i++)
+            {
+                id.Value = i;
+                value.Value = i * 2;
+                insert.ExecuteNonQuery();
+            }
+            Exec(b, null, "UPDATE T SET V=71 WHERE Id=1");
+            Check(Read(a, tx, 1) == 71, "packed rebase missed peer");
+            Exec(a, tx, "SAVEPOINT packed");
+            Exec(a, tx, "INSERT INTO OtherRows VALUES(9001,1)");
+            Exec(b, null, "UPDATE T SET V=72 WHERE Id=1");
+            Check(Read(a, tx, 1) == 72, "pending insert missed peer");
+            Exec(a, tx, "ROLLBACK TO packed");
+            Exec(a, tx, "UPDATE OtherRows SET V=99 WHERE Id=1");
+            Exec(b, null, "UPDATE T SET V=73 WHERE Id=1");
+            tx.Commit(CommitMode.Immediate);
+        }
+    }
+
     static void SavepointsAndCommits(string cs)
     {
         using var a = new SqlCeConnection(cs);
@@ -195,7 +262,27 @@ public static class ParallelUpdateTests
         finally { File.Delete(path); }
     }
 
-    public static void Run()
+    public static void VerifyPacked(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs)) Check(engine.Verify(VerifyOption.Enhanced), "packed verify");
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            Check(Read(db, null, 1) == 73, "packed commit lost peer");
+            using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
+            using (var rows = q.ExecuteReader())
+            {
+                for (int i = 1; i <= 9000; i++)
+                    Check(rows.Read() && rows.GetInt32(0) == i && rows.GetInt32(1) == (i == 1 ? 99 : i * 2), "packed value");
+                Check(!rows.Read(), "packed rollback");
+            }
+        }
+    }
+
+    public static void Run() { Run(""); }
+
+    public static void Run(string export)
     {
         EncryptedText(false);
         EncryptedText(true);
@@ -208,16 +295,22 @@ public static class ParallelUpdateTests
             {
                 db.Open();
                 Exec(db,null,"CREATE TABLE T (Id int PRIMARY KEY, V int)");
+                Exec(db,null,"CREATE TABLE OtherRows (Id int PRIMARY KEY, V int)");
                 Exec(db,null,"INSERT T VALUES (1,0)");
                 Exec(db,null,"INSERT T VALUES (2,0)");
             }
             Pair(cs,false);
             Pair(cs,true);
             Rollback(cs);
+            InsertAfterUpdate(cs, false);
+            InsertAfterUpdate(cs, true);
             DeleteAfterUpdate(cs, false);
             DeleteAfterUpdate(cs, true);
 #if NET
             SavepointsAndCommits(cs);
+            PackedInserts(cs);
+            VerifyPacked(path);
+            if (export.Length != 0) File.Copy(path, export, true);
 #endif
             using (var e = new SqlCeEngine(cs)) Check(e.Verify(VerifyOption.Enhanced), "verify");
         }

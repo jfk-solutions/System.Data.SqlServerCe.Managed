@@ -78,6 +78,14 @@ public sealed partial class SqlCeConnection
             return null;
         }
 
+        bool InsertBlocked(int session, string table)
+        {
+            foreach (var (number, tables) in writers)
+                if (number != session && tables.TryGetValue(table, out var changes) &&
+                    (changes.IndexChanged || changes.Escalated)) return true;
+            return false;
+        }
+
         Footprint Held(int session, string table)
         {
             if (!readers.TryGetValue(session, out var tables))
@@ -172,7 +180,7 @@ public sealed partial class SqlCeConnection
             }
         }
 
-        internal void Write(SqlCeConnection owner, string table, bool insert, bool delete, PointLock? point = null)
+        internal void Write(SqlCeConnection owner, string table, bool insert, bool delete, PointLock? point = null, bool singleInsert = false)
         {
             var session = owner.file!;
             lock (this)
@@ -194,10 +202,15 @@ public sealed partial class SqlCeConnection
                     bool found = true;
                     Heap? targetHeap = null;
                     long? key = upgrading ? null : current.LockKey(table, point, out found, out targetHeap, owner.transaction != null);
-                    bool share = key != null && exclusiveWriter == 0 &&
-                        current.CanMergeUpdates(table, targetHeap!);
+                    bool share = exclusiveWriter == 0 && !upgrading && (singleInsert
+                        ? current.CanMergeInsert(table)
+                        : key != null && current.CanMergeUpdates(table, targetHeap!));
+                    // A plain insert can follow in-place edits. A competing
+                    // change to the index itself must wait for publication.
                     if (writers.Count > (session.Writing ? 1 : 0) &&
-                        (!share || OtherWrite(session.Number, table, key, writing: true) != null))
+                        (!share || (singleInsert
+                            ? InsertBlocked(session.Number, table)
+                            : OtherWrite(session.Number, table, key, writing: true) != null)))
                     {
                         Wait(session, deadline, table, "u lock (x blocks)");
                         continue;
@@ -232,9 +245,9 @@ public sealed partial class SqlCeConnection
                     if (found)
                     {
                         var writes = For(written, table);
-                        // Deleting an index entry blocks subsequent writers on
+                        // Changing an index entry blocks subsequent writers on
                         // its page. Conservatively reserve the entire index.
-                        writes.IndexChanged |= delete;
+                        writes.IndexChanged |= delete || insert;
                         if (upgrading) writes.Escalate();
                         else if (key is long value && owner.transaction != null) Retain(session, table, value, writes);
                         else writes.Add(key);

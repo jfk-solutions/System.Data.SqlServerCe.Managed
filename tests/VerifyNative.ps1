@@ -114,6 +114,7 @@ Add-Type -Path "$PSScriptRoot/LockEscalationTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/ParallelUpdateTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParallelUpdateTests]::Run()
+[ParallelUpdateTests]::VerifyPacked("$Database.parallel.sdf")
 Add-Type -Path "$PSScriptRoot/TempFileLimitTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [TempFileLimitTests]::Run()
