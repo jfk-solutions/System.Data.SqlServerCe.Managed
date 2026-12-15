@@ -101,6 +101,8 @@ Several indexed updates or deletes in one explicit transaction can share the sam
 
 The [failure tests](../tests/StorageFailureTests.cs) impose a quota on a temporary stream. They interrupt a write after 53 bytes and check that a retry reuses the same 64 KiB slot within the quota. A second test interrupts an encrypted IMAGE insert, rolls back and verifies the entire 1,100,000-byte value after retry. A third test interrupts the read of a spilled extent during final close. It checks the original file, removal of the staging file, one FlushFailure notification and persistence after retrying Close. These tests simulate I/O errors and do not require filling a volume.
 
+An additional Windows test holds a real file handle that blocks replacement of the SDF during an opt-in result set batch. It closes the cursor in one trial and the connection in another. Once the handle is released, repeating the close must publish the rows exactly once. The retry retains the writer slot and applies only after insert preparation succeeds and while the session is healthy.
+
 ## Exclusive shadow commits
 
 For disposable working copies on trusted local storage, opt in before opening a database.

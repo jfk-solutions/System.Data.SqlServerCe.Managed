@@ -151,6 +151,44 @@ static class StorageFailureTests
         if (failures != 1) throw new Exception("Expected exactly one close failure notification.");
     }
 
+    static void RetryCursorBatch(string cs, string path)
+    {
+        const string option = "System.Data.SqlServerCe.Managed.BatchResultSetInserts";
+        AppContext.TryGetSwitch(option, out bool original);
+        try
+        {
+            AppContext.SetSwitch(option, true);
+            using var db = new SqlCeConnection(cs + ";File Access Retry Timeout=1");
+            db.Open();
+            using var query = new SqlCeCommand("SELECT Id, Payload FROM Samples", db);
+            foreach (int id in new[] { 1, 2 })
+            {
+                using var cursor = query.ExecuteResultSet(ResultSetOptions.Updatable);
+                var row = cursor.CreateRecord();
+                row.SetValues(new object[] { id, new byte[] { (byte)id } });
+                cursor.Insert(row);
+                using (var block = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    try
+                    {
+                        if (id == 1) cursor.Close();
+                        else db.Close();
+                        throw new Exception("Batch published despite blocked replacement.");
+                    }
+                    catch (IOException e) when ((e.HResult & 65535) is 32 or 33) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                if (db.State != System.Data.ConnectionState.Open) throw new Exception("Cannot retry batch close.");
+                if (id == 1) cursor.Close();
+                db.Close();
+                db.Open();
+                using var count = new SqlCeCommand("SELECT COUNT(*) FROM Samples", db);
+                if (!Equals(count.ExecuteScalar(), id)) throw new Exception("Retry lost or duplicated a batch.");
+            }
+        }
+        finally { AppContext.SetSwitch(option, original); }
+    }
+
     internal static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -170,6 +208,12 @@ static class StorageFailureTests
             File.Copy(path, copy);
             try { RetryFinalClose(cs.Replace(path, copy), copy); }
             finally { File.Delete(copy); }
+            if (OperatingSystem.IsWindows())
+            {
+                File.Copy(path, copy);
+                try { RetryCursorBatch(cs.Replace(path, copy), copy); }
+                finally { File.Delete(copy); }
+            }
             RollbackFailedSpill(cs, path + ".tmp");
         }
         finally { File.Delete(path); }

@@ -160,6 +160,9 @@ public sealed partial class SqlCeConnection : DbConnection
     void CloseSession()
     {
         if (file == null || reportingCloseFailure) return;
+        // A cursor batch still owns its writer. Keep both cursor and session
+        // live until a retryable publication has actually succeeded.
+        FlushDeferred();
         try
         {
             CloseCursors();
@@ -178,7 +181,6 @@ public sealed partial class SqlCeConnection : DbConnection
             {
                 if (parent == null) transaction?.Rollback();
                 else transaction?.CloseWithConnection();
-                FlushDeferred();
             }
         }
         finally
@@ -264,18 +266,38 @@ public sealed partial class SqlCeConnection : DbConnection
     // to the inserting cursor until a read, command or close publishes it.
     internal void FlushDeferred(object? owner = null)
     {
-        if (deferred == null || owner != null && deferredOwner != owner) return;
-        var image = deferred;
-        deferred = null;
+        if (deferred == null) return;
+        if (deferredOwner == null) throw new InvalidOperationException("Cursor publication in progress.");
+        if (owner != null && deferredOwner != owner) return;
+        var batch = deferredOwner;
         deferredOwner = null;
         try
         {
-            image.FlushInserts();
-            CheckSize(image.Length);
-            // The opt-in cursor batch promises disk publication at its boundary.
-            Publish(image.CommitImage(settings), CommitMode.Immediate);
+            deferred.FlushInserts();
+            CheckSize(deferred.Length);
+            var ready = deferred.CommitImage(settings);
+            try
+            {
+                // The opt-in cursor batch promises disk publication at its boundary.
+                Publish(ready, CommitMode.Immediate);
+            }
+            catch (Exception error) when ((error is IOException or UnauthorizedAccessException) &&
+                file is { Shared.Faulted: false })
+            {
+                // Only retry a complete image on a still-valid session. A failed
+                // insert flush or an uncertain on-disk generation cannot be replayed.
+                deferredOwner = batch;
+                throw;
+            }
         }
-        finally { file?.Release(); }
+        finally
+        {
+            if (deferredOwner == null)
+            {
+                deferred = null;
+                file?.Release();
+            }
+        }
     }
 
     internal Sdf ForInsert(SqlCeTransaction? tx, object? owner = null)

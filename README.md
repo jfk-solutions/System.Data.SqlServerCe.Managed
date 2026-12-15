@@ -427,7 +427,7 @@ If a precompiled client repeatedly calls SqlCeResultSet.Insert without a transac
 AppContext.SetSwitch("System.Data.SqlServerCe.Managed.BatchResultSetInserts", true);
 ```
 
-This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor and handle errors from disposal. Publishing the batch writes the file synchronously, including any earlier deferred commits. The last batch can be lost on process termination or a failed flush. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
+This process-wide switch defaults to false. With batching enabled, consecutive inserts through one cursor share a private image until cursor movement, another command on the connection, transaction start, cursor disposal or connection close. Close the cursor and handle errors from disposal. Publishing the batch writes the file synchronously, including any earlier deferred commits. If a temporary I/O or access error prevents replacement after batch preparation and the session remains usable, remove the obstruction and retry the failed close without reinserting the rows. The batch keeps the writer slot during this interval. A process exit, failed batch preparation or an unusable session can still lose the batch. This mode changes durability and is intended for isolated working copies. Explicit transactions remain independent of this switch.
 
 ## Measuring performance
 
