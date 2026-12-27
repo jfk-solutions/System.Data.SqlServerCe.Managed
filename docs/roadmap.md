@@ -132,6 +132,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Bind InfoMessage and FlushFailure from a precompiled client. Test diagnostics after temporary and persistent Windows sharing failures.
 - [x] Match the public transaction-in-progress exception, map synthetic CE error 25126 and compare the serialized error collection field.
 - [x] Compare numeric option boundaries, Boolean aliases, invalid engine assignments and locale and case changes during compact with CE 4.
+- [x] Match connection string builder behavior for boxed Boolean values, rejected numeric assignments, unchanged options after conversion failures and removal through aliases or unknown keys.
 - [x] Compare temporary workspace limits for ORDER BY, DISTINCT and GROUP BY, first-open settings and error 25104 with CE 4.
 - [ ] Extend temporary page accounting to concurrent operators, complex expressions, joins and windows. Bound resident memory for large sorts.
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.

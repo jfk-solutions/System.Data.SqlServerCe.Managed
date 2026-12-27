@@ -112,8 +112,8 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
         }
         set
         {
+            if (value == null) { Remove(keyword); return; }
             string key = Canonical(keyword);
-            if (value == null) { Remove(key); return; }
             var converted = ConvertOption(key, value);
             if (key == "Encryption Mode")
                 converted = ((string)converted).ToUpperInvariant() switch
@@ -154,7 +154,9 @@ public sealed class SqlCeConnectionStringBuilder : DbConnectionStringBuilder
     {
         int => Convert.ToInt32(value, CultureInfo.InvariantCulture),
         bool when value is string text => ParseBoolean(text),
-        bool => Convert.ToBoolean(value, CultureInfo.InvariantCulture),
+        bool when value is bool => value,
+        // CE 4 rejects boxed numbers and other non-string objects with this exception.
+        bool => throw new NullReferenceException(),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
     };
 

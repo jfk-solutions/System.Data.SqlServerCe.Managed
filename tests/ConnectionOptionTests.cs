@@ -158,6 +158,17 @@ public static class ConnectionOptionTests
             Check(b.ConnectionString == key + "=False", key);
             try { b[key] = "1"; throw new Exception("Accepted numeric boolean."); }
             catch (FormatException) { }
+            foreach (object invalid in new object[] { 0, 1, -1, 1L, 1.0, DBNull.Value, new object() })
+            {
+                try { b[key] = invalid; throw new Exception("Accepted non-boolean object for " + key); }
+                catch (NullReferenceException) { }
+                Check(b.ConnectionString == key + "=False", key);
+            }
+            b[key] = true;
+            b["Unknown Option"] = null;
+            Check(b.ConnectionString == key + "=True", key);
+            b[key == "Encrypt Database" ? "Encrypt" : key] = null;
+            Check(!b.ShouldSerialize(key) && b.ConnectionString == "", key);
         }
         const string original = "DataSource=a.sdf;Case Sensitive=yes";
         var engine = new SqlCeEngine(original);
