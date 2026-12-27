@@ -161,15 +161,15 @@ const counts = {
 };
 
 const queryCases = {
-  Ids: ['C# objects · ID only', '100,000 objects without text'],
-  Ascii: ['C# objects · short text', '100,000 IDs and 10-character ASCII strings'],
-  Unicode: ['C# objects · multilingual', '100,000 IDs and 64-character strings'],
+  Ids: ['C# objects Â· ID only', '100,000 objects without text'],
+  Ascii: ['C# objects Â· short text', '100,000 IDs and 10-character ASCII strings'],
+  Unicode: ['C# objects Â· multilingual', '100,000 IDs and 64-character strings'],
   Ordered: ['Filter and sort', '50,000 objects with both strings in descending ID order'],
   MembershipRows: ['IN subquery', '256 objects with both strings'],
   CorrelatedRows: ['Correlated EXISTS', '64 objects from 128 candidate keys'],
   AntiRows: ['NOT EXISTS', '64 objects with no match across a NULL boundary'],
-  HitRows: ['Composite index · hit', '4 objects with both strings'],
-  MissRows: ['Composite index · miss', 'Empty array after searching 20,001 candidate keys'],
+  HitRows: ['Composite index Â· hit', '4 objects with both strings'],
+  MissRows: ['Composite index Â· miss', 'Empty array after searching 20,001 candidate keys'],
   Groups: ['GROUP BY + HAVING', 'Count and find both extremes in 10 groups'],
 };
 
