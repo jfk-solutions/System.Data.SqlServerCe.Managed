@@ -1218,8 +1218,13 @@ internal sealed partial class Statement
 
     sealed class ValueComparer(TextSort collation) : IEqualityComparer<object[]>
     {
-        public bool Equals(object[]? a, object[]? b) => a != null && b != null &&
-            a.Length == b.Length && a.Zip(b).All(pair => Compare(pair.First, pair.Second, collation) == 0);
+        public bool Equals(object[]? a, object[]? b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+                if (Compare(a[i], b[i], collation) != 0) return false;
+            return true;
+        }
 
         public int GetHashCode(object[] values)
         {

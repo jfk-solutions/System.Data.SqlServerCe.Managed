@@ -396,7 +396,9 @@ internal sealed partial class Statement
             var work = indexed ? null : new WorkTable(tempLimit);
             object[] GroupValues(Row row)
             {
-                var values = keys.Select(k => k.Value.Read(row.Values)).ToArray();
+                var values = new object[keys.Length];
+                for (int i = 0; i < keys.Length; i++)
+                    values[i] = keys[i].Value.Read(row.Values);
                 return work?.Track(values) ?? values;
             }
             // Sort the distinct keys while retaining input order within each group.
