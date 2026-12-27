@@ -116,7 +116,7 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 .benchmark-grid article div:nth-of-type(4) { --provider:#7761ba; border-top:1px solid #d5e0dc; margin-top:14px; padding-top:14px }
 .benchmark-grid article div:nth-of-type(5) { --provider:#237bc0 }
 .benchmark-grid article div:nth-of-type(6) { --provider:#c07a19 }
-#fresh-copies tbody tr:nth-child(4) > * { border-top:2px solid #9db8ae }
+:is(#fresh-copies, #range-reads) tbody tr:nth-child(4) > * { border-top:2px solid #9db8ae }
 #write-modes { background:#e2f2eb; border-radius:14px; padding:20px clamp(16px,3vw,28px); margin:24px 0; scroll-margin-top:16px }
 #write-modes h3 { margin:0 }
 #write-modes p { max-width:none; font-size:16px; margin:10px 0 0 }
@@ -130,9 +130,10 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 :is(#query-plot, #count-plot) pre { background:#103c33; color:white; padding:14px; margin:12px 0; border-radius:8px; font-size:14px }
 :is(#query-plot, #count-plot) code { line-height:1.55 }
 :is(#query-plot, #count-plot) details p { margin:0 }
-#batch-writes { margin:32px 0 24px; padding-top:24px; border-top:1px solid #ccdad4; scroll-margin-top:12px }
-#batch-writes > h3 { font-size:clamp(23px,3vw,30px); letter-spacing:-.03em; margin:0 }
-#batch-writes p, #batch-writes figcaption { font-size:15px; max-width:none; margin:4px 0 12px }
+#range-reads { width:100% }
+:is(#range-reads, #batch-writes) { margin:32px 0 24px; padding-top:24px; border-top:1px solid #ccdad4; scroll-margin-top:12px }
+:is(#range-reads, #batch-writes) > h3 { font-size:clamp(23px,3vw,30px); letter-spacing:-.03em; margin:0 }
+:is(#range-reads, #batch-writes) p, #batch-writes figcaption { font-size:15px; max-width:none; margin:4px 0 12px }
 #batch-writes a { font-size:15px; color:#086554 }
 #batch-writes .charts { margin:18px 0 14px; gap:16px }
 #batch-writes figure { margin:0 0 14px; padding-top:4px; border:0 }

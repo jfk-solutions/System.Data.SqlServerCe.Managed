@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Install version 1.0 and check compatibility.">
-<link rel="stylesheet" href="site.css?v=queries4">
+<link rel="stylesheet" href="site.css?v=ranges6">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -54,7 +54,7 @@
 <small>02 &nbsp; / &nbsp; Performance</small>
 <h2>SQL Server Compact vs. SQLite</h2>
 <p>Measured 27 December 2026 on Windows ARM64 under x86 emulation. Each chart below shows the median of three runs. Timing and memory use separate runs. System load varied. Hover over a bar to see all three samples.</p>
-<p><a href="#complex-queries">Complex SQL queries ↓</a> · <a href="#batch-writes">Ten writes in one transaction ↓</a> · <a href="#write-modes">Choose a write mode ↓</a></p>
+<p><a href="#range-reads">Repeated range reads ↓</a> · <a href="#complex-queries">Complex SQL queries ↓</a> · <a href="#batch-writes">Ten writes in one transaction ↓</a> · <a href="#write-modes">Choose a write mode ↓</a></p>
 <p><strong>Read time includes C# materialization.</strong> Every provider fills an array with one object per row for scans and ranges. Each object holds an integer ID and a ten-character string. Lookups return an array of 100 strings. Timing and allocation measurements include creating and filling these arrays.</p>
 <div class="chart-tools">
 <label for="metric">Measure
@@ -87,6 +87,35 @@
 <div class="links"><a id="measurements" href="providers-x86.csv?v=7646dd4" download>Four providers · timings ↓ CSV</a><a id="exclusive-data" href="shadow-x86.csv?v=7646dd4" download>Exclusive · timings ↓ CSV</a><a id="safe-data" href="safe-x86.csv?v=7646dd4" download>Safe · timings ↓ CSV</a></div>
 <div class="links"><a id="memory-data" href="memory-x86.csv?v=7646dd4" download>Four providers · memory ↓ CSV</a><a id="exclusive-memory" href="shadow-memory-x86.csv?v=7646dd4" download>Exclusive · memory ↓ CSV</a><a id="safe-memory" href="safe-memory-x86.csv?v=7646dd4" download>Safe · memory ↓ CSV</a></div>
 </details>
+<section id="range-reads" aria-labelledby="range-title">
+<h3 id="range-title">Repeated range queries on one million rows</h3>
+<p>Median milliseconds to fill a C# array with IDs and strings. Each query moves the starting key forward by 100. The connection stays open throughout the series. The main chart above measures a single range after a full scan.</p>
+<div class="probe-results"><table><thead><tr><th scope="col">Provider</th><th scope="col">10 rows</th><th scope="col">100 rows</th><th scope="col">1,000 rows</th><th scope="col">4,000 rows</th></tr></thead><tbody>
+<tr><th scope="row">Managed · default</th><td>0.265</td><td>0.313</td><td>0.796</td><td>2.369</td></tr>
+<tr><th scope="row">Managed · exclusive</th><td>0.246</td><td>0.299</td><td>0.782</td><td>2.398</td></tr>
+<tr><th scope="row">Managed · safe</th><td>0.243</td><td>0.282</td><td>0.761</td><td>2.212</td></tr>
+<tr><th scope="row">Microsoft SQL CE 4</th><td>0.150</td><td>0.284</td><td>1.609</td><td>5.846</td></tr>
+<tr><th scope="row">Microsoft.Data.Sqlite</th><td>0.049</td><td>0.102</td><td>0.635</td><td>2.370</td></tr>
+<tr><th scope="row">System.Data.SQLite</th><td>0.054</td><td>0.103</td><td>0.604</td><td>2.565</td></tr>
+</tbody></table></div>
+<details><summary>Calling-thread allocations per query in KiB</summary>
+<div class="probe-results"><table><thead><tr><th scope="col">Provider</th><th scope="col">10 rows</th><th scope="col">100 rows</th><th scope="col">1,000 rows</th><th scope="col">4,000 rows</th></tr></thead><tbody>
+<tr><th scope="row">Managed · default</th><td>17.88</td><td>26.32</td><td>110.83</td><td>392.51</td></tr>
+<tr><th scope="row">Managed · exclusive</th><td>17.88</td><td>26.32</td><td>110.83</td><td>392.51</td></tr>
+<tr><th scope="row">Managed · safe</th><td>17.88</td><td>26.32</td><td>110.83</td><td>392.51</td></tr>
+<tr><th scope="row">Microsoft SQL CE 4</th><td>2.39</td><td>8.37</td><td>68.14</td><td>267.36</td></tr>
+<tr><th scope="row">Microsoft.Data.Sqlite</th><td>1.33</td><td>6.25</td><td>55.47</td><td>219.53</td></tr>
+<tr><th scope="row">System.Data.SQLite</th><td>1.61</td><td>6.54</td><td>55.75</td><td>219.82</td></tr>
+</tbody></table></div>
+<p>Includes the array, row objects, strings and temporary .NET allocations on the calling thread. Native allocations are excluded.</p>
+</details>
+<details><summary>SQL and measurement method</summary>
+<pre><code>SELECT Id, Payload FROM Entries
+WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
+<p>This example returns 1,000 objects. Each configuration runs in a fresh process for each of three rounds on Windows ARM64 under x86 emulation. The starting provider rotates between rounds. Each width gets 15 warm-ups and 101 measured reads per round, giving 303 samples per cell. Every key and string is checked after measurement. All CE clients read the same SDF. Each SQLite provider reads its own identically populated file.</p>
+</details>
+<div class="links"><a href="ranges-x86.csv?v=1f11a0a" download>All 7,272 samples ↓ CSV</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/1f11a0a/benchmarks#repeated-range-reads">Reproduce range reads ↗</a></div>
+</section>
 <section id="complex-queries" aria-labelledby="query-title">
 <small>Query performance &nbsp; / &nbsp; 100,000 rows</small>
 <h2 id="query-title">Complex SQL and C# materialization</h2>
