@@ -31,6 +31,53 @@ public static class UnionTests
         catch (SqlCeException e) { Check(e.NativeError == code, sql + " error " + e.NativeError); }
     }
 
+    // Keep the failure stage in the reference. A field failure lets the reader
+    // continue, while a sort can fail before the first row is available.
+    static void TraceChain(SqlCeCommand q, TextWriter lines, ResultSetOptions? options)
+    {
+        lines.Write("{0} {1} ", q.CommandText, options.HasValue ? options.ToString() : "reader");
+        string stage = "open";
+        try
+        {
+            using (var r = options.HasValue ? q.ExecuteResultSet(options.Value) : q.ExecuteReader())
+            {
+                stage = "read";
+                while (r.Read())
+                {
+                    lines.Write("{0}=", r.GetInt32(0));
+                    try { lines.Write("{0} ", r.GetInt32(1)); }
+                    catch (SqlCeException e) { lines.Write("field({0},{1}) ", e.NativeError, e.HResult); }
+                }
+                lines.WriteLine("end");
+            }
+        }
+        catch (SqlCeException e) { lines.WriteLine("{0}({1},{2})", stage, e.NativeError, e.HResult); }
+    }
+
+    static void TraceChains(SqlCeCommand q, TextWriter lines)
+    {
+        string[] patterns = { "{0}{1}{2}{3}{4}{5}{6}", "({0}{1}{2}){3}({4}{5}{6})",
+            "{0}{1}({2}{3}{4}{5}{6})", "({0}{1}{2}{3}{4}){5}{6}", "{0}{1}({2}{3}({4}{5}{6}))" };
+        var ops = new[] { " UNION ", " UNION ALL " };
+        for (int bad = 0; bad < 4; bad++)
+        {
+            var terms = new[] { "SELECT 1 AS id,1 AS v", "SELECT 2 AS id,2 AS v",
+                "SELECT 4 AS id,4 AS v", "SELECT 1 AS id,1 AS v" };
+            terms[bad] = "SELECT 3 AS id,'bad' AS v";
+            foreach (string a in ops)
+            foreach (string b in ops)
+            foreach (string c in ops)
+            foreach (string pattern in patterns)
+            {
+                q.CommandText = string.Format(pattern, terms[0], a, terms[1], b, terms[2], c, terms[3]);
+                TraceChain(q, lines, null);
+                TraceChain(q, lines, ResultSetOptions.None);
+                TraceChain(q, lines, ResultSetOptions.Scrollable);
+                TraceChain(q, lines, ResultSetOptions.Updatable);
+            }
+        }
+    }
+
     public static void CompareTypes(string reference, bool export)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -84,6 +131,7 @@ public static class UnionTests
                     }
                     catch (SqlCeException ex) { lines.WriteLine("{0} {1}", ex.NativeError, ex.HResult); }
                 }
+                TraceChains(q, lines);
                 if (export) File.WriteAllText(reference, lines.ToString());
                 else
                 {
@@ -117,6 +165,14 @@ public static class UnionTests
     {
         const string first = "SELECT 1 AS id,1 AS v";
         const string bad = "SELECT 2,'bad'";
+        string mixed = first + " UNION " + first + " UNION ALL " + bad;
+        q.CommandText = mixed;
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1 && r.Read() && r.GetInt32(0) == 2, "Mixed branch rows");
+            ConversionFailure(() => r.GetInt32(1), 26306, true);
+            Check(!r.Read(), "Mixed branch duplicate");
+        }
         q.CommandText = first + " UNION ALL " + bad;
         Check(Equals(q.ExecuteScalar(), 1), "Scalar accessed an unused UNION field.");
         using (var r = q.ExecuteReader())
@@ -137,7 +193,8 @@ public static class UnionTests
             Check(r.Read() && r.Read(), "Read before overflow.");
             ConversionFailure(() => r.GetByte(0), 25901, true);
         }
-        foreach (var sql in new[] { first + " UNION " + bad, first + " UNION ALL " + bad + " ORDER BY id" })
+        foreach (var sql in new[] { first + " UNION " + bad, first + " UNION ALL " + bad + " ORDER BY id",
+            mixed + " ORDER BY id", first + " UNION ALL (" + first + " UNION " + bad + ")" })
         {
             q.CommandText = sql;
             using (var r = q.ExecuteReader())

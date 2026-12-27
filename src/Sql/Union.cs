@@ -24,12 +24,24 @@ internal sealed partial class Statement
         return i < tokens.Count && Same(tokens[i], "SELECT");
     }
 
-    sealed record Branch(DataTable Schema, Column[] Types, IEnumerable<object[]> Rows);
+    sealed record Branch(DataTable Schema, Column[] Types, IEnumerable<object[]> Rows, UnionReaderPlan? Plan = null);
 
-    // Branch iterators run after the final ORDER BY and set operators are known.
+    // Consecutive UNION ALL branches share a conversion boundary. A distinct
+    // operator consumes its inputs but must not force later branches to convert.
     sealed class UnionReaderPlan
     {
-        internal bool FieldAccess = true;
+        UnionReaderPlan? parent;
+        bool materialized;
+        internal bool FieldAccess => !materialized && (parent?.FieldAccess ?? true);
+        internal void Materialize() => materialized = true;
+
+        internal static UnionReaderPlan Join(UnionReaderPlan? left, UnionReaderPlan? right)
+        {
+            if (left == null) return right ?? new();
+            // Only independent parenthesized chains can have two plans.
+            if (right != null) right.parent = left;
+            return left;
+        }
     }
 
     internal sealed class UnionField(object value, Column input, Column target)
@@ -59,8 +71,7 @@ internal sealed partial class Statement
 
         // Each pair of parentheses has its own duplicate elimination boundary.
         // ORDER BY and paging are parsed once, after the complete expression.
-        var plan = (forwardReader || forResultSet) && depth == 0 && query == null && !insertSource && derivedAlias == null
-            ? new UnionReaderPlan() : null;
+        bool reader = (forwardReader || forResultSet) && depth == 0 && query == null && !insertSource && derivedAlias == null;
         int count = 0;
         bool constantBranch = false, tableBranch = false;
         Branch Part(int level)
@@ -90,7 +101,7 @@ internal sealed partial class Statement
                 Take("DISTINCT");
                 var right = Part(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, "INTERSECT", db.Collation, plan);
+                left = Combine(left, right, "INTERSECT", db.Collation, reader);
             }
             return left;
         }
@@ -105,7 +116,7 @@ internal sealed partial class Statement
                 else Take("DISTINCT");
                 var right = Intersection(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, operation, db.Collation, plan);
+                left = Combine(left, right, operation, db.Collation, reader);
             }
             return left;
         }
@@ -130,12 +141,12 @@ internal sealed partial class Statement
         if (forResultSet)
         {
             result.ExtendedProperties["CursorShape"] = !constantBranch ? CursorShape.Union :
-                plan is { FieldAccess: false } ? CursorShape.Distinct :
+                combined.Plan == null ? CursorShape.Distinct :
                 ordered ? CursorShape.SortedUnion : CursorShape.ConstantUnion;
             if (constantBranch && tableBranch)
                 result.ExtendedProperties["UnionTableFirst"] = first.TableName.Length != 0;
         }
-        if (ordered && plan != null) plan.FieldAccess = false;
+        if (ordered) combined.Plan?.Materialize();
         if (ordered) rows = OrderUnion(rows, first, types, db.Collation);
         var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null || derivedAlias != null, false);
         if (behavior.HasFlag(CommandBehavior.SchemaOnly)) return result;
@@ -146,18 +157,16 @@ internal sealed partial class Statement
             query.Choices = query.Existence || query.IsApply ? rows : rows.Select(row => row[0]);
             return result;
         }
-        if (plan is { FieldAccess: true })
-        {
-            // Own the projected rows before releasing the snapshot. Only the
-            // scalar conversions can outlive the command's transaction lock.
-            result.ExtendedProperties[forResultSet ? "UnionRows" : "RangeRows"] = rows.ToList();
-            return result;
-        }
         try
         {
-            foreach (var row in rows) result.Rows.Add(row);
+            // A nested distinct branch can fail while the outer UNION ALL
+            // collects rows, before any of the deferred fields are accessed.
+            if (combined.Plan is { FieldAccess: true })
+                result.ExtendedProperties[forResultSet ? "UnionRows" : "RangeRows"] = rows.ToList();
+            else
+                foreach (var row in rows) result.Rows.Add(row);
         }
-        catch (SqlCeException e) when (plan != null && e.NativeError is 26306 or 25901)
+        catch (SqlCeException e) when (reader && e.NativeError is 26306 or 25901)
         {
             result.Rows.Clear();
             result.ExtendedProperties["ReadError"] = e;
@@ -176,9 +185,16 @@ internal sealed partial class Statement
         return new SqlCeException(error);
     }
 
-    static Branch Combine(Branch left, Branch right, string operation, TextSort collation, UnionReaderPlan? plan)
+    static Branch Combine(Branch left, Branch right, string operation, TextSort collation, bool reader)
     {
-        if (operation != "ALL" && plan != null) plan.FieldAccess = false;
+        UnionReaderPlan? plan = null;
+        if (reader && operation == "ALL")
+            plan = UnionReaderPlan.Join(left.Plan, right.Plan);
+        else
+        {
+            left.Plan?.Materialize();
+            right.Plan?.Materialize();
+        }
         var types = left.Types;
         var other = right.Types;
         if (types.Length != other.Length) throw UnionWidthError(types.Length, other.Length);
@@ -201,7 +217,7 @@ internal sealed partial class Statement
         };
         if (operation != "ALL")
             rows = rows.OrderBy(row => row, Comparer<object[]>.Create((a, b) => CompareUnion(a, b, collation)));
-        return new(left.Schema, merged, rows);
+        return new(left.Schema, merged, rows, plan);
     }
 
     static Column[] UnionColumns(DataTable table) => table.Columns.Cast<DataColumn>()
@@ -314,6 +330,7 @@ internal sealed partial class Statement
     static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target,
         bool all = false, UnionReaderPlan? plan = null)
     {
+        bool fieldAccess = plan is { FieldAccess: true };
         foreach (var row in rows)
         {
             for (int i = 0; i < row.Length; i++)
@@ -323,7 +340,7 @@ internal sealed partial class Statement
                 if (all && input[i].Code == CeType.Binary && target[i].Code == CeType.Binary) continue;
                 if (row[i] is DBNull || input[i].Code == target[i].Code && input[i].Size == target[i].Size &&
                     input[i].Scale == target[i].Scale && input[i].Precision == target[i].Precision) continue;
-                if (plan is { FieldAccess: true })
+                if (fieldAccess)
                 {
                     row[i] = new UnionField(row[i], input[i], target[i]);
                     continue;
