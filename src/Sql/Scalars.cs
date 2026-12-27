@@ -249,7 +249,8 @@ internal sealed partial class Statement
         return new(name, arguments.ToArray(), Unit: unit, Spelling: spelling);
     }
 
-    BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true)
+    BoundScalar BindScalar(Scalar expression, Field[] fields, GroupPlan? plan = null, bool root = true,
+        string? consumer = null)
     {
         if (expression.QueryRange is { } range)
         {
@@ -276,7 +277,8 @@ internal sealed partial class Statement
             return new(literal.Type with { Nullable = true }, _ => literal.Value, expression.Parameter && expression.Target == null, literal.Value is DBNull && expression.Target == null);
         if (expression.Field is { } reference)
         {
-            int index = plan?.Key(reference) ?? Resolve(fields, reference);
+            int index = plan?.Key(reference) ?? Resolve(fields, reference,
+                nullTest: consumer == "ISNULL", slice: consumer is "DATALENGTH" or "SUBSTRING");
             return new(fields[index].Column, FieldReader(fields, index), Ordinal: index);
         }
         if (root && plan?.Match(expression) is { } key) return key;
@@ -290,7 +292,8 @@ internal sealed partial class Statement
             return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input),
                 args.Length == 2 ? BindScalar(args[1], plan.Input) : null);
         }
-        BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false);
+        BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false,
+            ReferenceEquals(args[0], argument) ? op : null);
         if (op == "~") return Complement(Bind(args[0]));
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
@@ -308,7 +311,9 @@ internal sealed partial class Statement
                     (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt))
                     throw InvalidArgument(expression.Spelling!, i + 1);
         }
-        return BindFunction(op, operands);
+        string? sliceName = op == "SUBSTRING" && operands[0].Ordinal is int slot && slot >= 0 &&
+            fields[slot].OnSlice != null ? expression.Spelling : null;
+        return BindFunction(op, operands, sliceName);
     }
 
     // Failed conversions yield an empty result. A negative argument yields SQL NULL.
@@ -328,7 +333,7 @@ internal sealed partial class Statement
         catch (InvalidCastException) { return null; }
     }
 
-    static object Slice(object value, object position, object requested)
+    static object Slice(object value, object position, object requested, string? sliceName)
     {
         var field = value as Sdf.LargeValues.Field;
         bool text = value is string || field is { IsText: true };
@@ -339,9 +344,14 @@ internal sealed partial class Statement
             start = (long)Convert.ToInt32(position, CultureInfo.InvariantCulture) - 1;
             length = Convert.ToInt32(requested, CultureInfo.InvariantCulture);
         }
-        catch (OverflowException) { return text ? "" : throw ArithmeticError(); }
+        catch (OverflowException)
+        {
+            if (sliceName != null) throw ArithmeticError(-2147217900);
+            return text ? "" : throw ArithmeticError();
+        }
         if (length < 0)
         {
+            if (sliceName != null) throw InvalidArgument(sliceName, 3);
             if (text) return "";
             throw new SqlCeException(new SqlCeError(25922, -2147467259,
                 "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
@@ -354,6 +364,10 @@ internal sealed partial class Statement
         int begin = (int)Math.Clamp(start, 0, size);
         int end = (int)Math.Clamp(start + length, begin, size);
         int count = end - begin;
+        if (sliceName != null && count > (text ? 4000 : 8000))
+            throw new SqlCeException(new SqlCeError(25901, -2147217900,
+                $"Expression evaluation caused an overflow. [ Name of function (if known) = {sliceName} ]",
+                [sliceName, "", ""]));
         if (text)
         {
             if (count > 4000) return "";
@@ -367,7 +381,7 @@ internal sealed partial class Statement
         return bytes;
     }
 
-    BoundScalar BindFunction(string name, BoundScalar[] operands)
+    BoundScalar BindFunction(string name, BoundScalar[] operands, string? sliceName)
     {
         if (name == "JSON_EXTRACT")
             return new(new("", CeType.NText, 0, 0, true), row => ExtractJson(operands[0].Read(row), operands[1].Read(row)));
@@ -421,7 +435,7 @@ internal sealed partial class Statement
             {
                 object offset = operands[1].Read(row), count = operands[2].Read(row);
                 if (offset is DBNull || count is DBNull) return DBNull.Value;
-                return Slice(first, offset, count);
+                return Slice(first, offset, count, sliceName);
             }
             string text = first is byte[] binary
                 ? (string)FromBytes(binary, new("", CeType.NVarChar, 8000, 0, true))

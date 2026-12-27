@@ -504,6 +504,7 @@ internal sealed class Heap
     {
         internal int[]? Outputs;
         internal int[] Inputs = [];
+        internal int[] Slices = [];
         internal int[] SortInputs = [];
         internal int[] NullChecks = [];
         internal Func<object[], bool>? Filter;
@@ -522,6 +523,7 @@ internal sealed class Heap
             // Every predicate slot is overwritten on each visit. Only a
             // matching row escapes into the reader and needs its own array.
             foreach (int i in projection.Inputs) values[i] = ReadColumn(row, i);
+            foreach (int i in projection.Slices) values[i] = ReadColumn(row, i, deferLong: true);
             foreach (int i in projection.NullChecks)
                 values[i] = (row[8 + i / 8] & (1 << (i % 8))) != 0 ? DBNull.Value : UnreadLongValue;
             if (!projection.Filter(values))

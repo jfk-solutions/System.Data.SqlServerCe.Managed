@@ -9,7 +9,8 @@ internal sealed record ColumnOrigin(string Table, Column Column, int Ordinal);
 internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false,
-        Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false, Action? OnNullTest = null);
+        Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false,
+        Action? OnNullTest = null, Action? OnSlice = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null,
@@ -34,7 +35,7 @@ internal sealed partial class Statement
             $"The column name is not valid. [ Node name (if any) = {reference.Source},Column name = {reference.Name} ]",
             [reference.Source ?? "", reference.Name, ""]));
 
-    static int Resolve(Field[] fields, Reference reference, bool allowMissing = false, bool nullTest = false)
+    static int Resolve(Field[] fields, Reference reference, bool allowMissing = false, bool nullTest = false, bool slice = false)
     {
         int found = -1;
         for (int i = 0; i < fields.Length; i++)
@@ -54,7 +55,8 @@ internal sealed partial class Statement
             throw InvalidColumn(reference);
         }
         var field = fields[found];
-        (nullTest ? field.OnNullTest ?? field.OnResolve : field.OnResolve)?.Invoke();
+        var use = nullTest ? field.OnNullTest : slice ? field.OnSlice : null;
+        (use ?? field.OnResolve)?.Invoke();
         return found;
     }
 
@@ -598,6 +600,7 @@ internal sealed partial class Statement
                 OuterValue = () => used[slot] ? CurrentRow[i] : DBNull.Value,
                 // Outer references must also mark the subquery as correlated.
                 OnNullTest = null,
+                OnSlice = null,
                 OnResolve = () =>
                 {
                     used[slot] = true;
@@ -1168,6 +1171,7 @@ internal sealed partial class Statement
         bool exactRange = false;
         int? rangeCount = null;
         var snapshot = stream ? source.Snapshot : null;
+        bool sliceFilter = false, sortingSlices = false;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -1207,12 +1211,13 @@ internal sealed partial class Statement
             }
             int beforeText = textComparisons;
             var filterFields = source.Fields;
-            bool[]? inputs = null, nullChecks = null;
+            bool[]? inputs = null, nullChecks = null, sliceInputs = null;
             if (snapshot != null)
             {
                 filterFields = (Field[])source.Fields.Clone();
                 nullChecks = new bool[localCount];
-                inputs = TrackColumns(filterFields, localCount, nullChecks);
+                sliceInputs = new bool[localCount];
+                inputs = TrackColumns(filterFields, localCount, nullChecks, sliceInputs);
             }
             var test = Expression(db, filterFields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
                 out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple, out var companion,
@@ -1220,7 +1225,10 @@ internal sealed partial class Statement
             if (snapshot != null)
             {
                 snapshot.Inputs = Enumerable.Range(0, localCount).Where(i => inputs![i]).ToArray();
-                snapshot.NullChecks = Enumerable.Range(0, localCount).Where(i => nullChecks![i] && !inputs![i]).ToArray();
+                snapshot.Slices = Enumerable.Range(0, localCount).Where(i => sliceInputs![i] && !inputs![i]).ToArray();
+                sliceFilter = sliceInputs!.Contains(true);
+                snapshot.NullChecks = Enumerable.Range(0, localCount)
+                    .Where(i => nullChecks![i] && !inputs![i] && !sliceInputs![i]).ToArray();
             }
             // Only a complete WHERE ending the EXISTS can skip the heap.
             // Grouping, paging and residual tests must still consume rows.
@@ -1508,13 +1516,13 @@ internal sealed partial class Statement
             int orderPosition = 0;
             var orderFields = new List<int>();
             var sortFields = source.Fields;
-            bool[]? sortInputs = null;
+            bool[]? sortInputs = null, sortSlices = null;
             if (snapshot != null && plan == null)
             {
                 sortFields = (Field[])source.Fields.Clone();
-                sortInputs = TrackColumns(sortFields, localCount);
+                sortSlices = new bool[localCount];
+                sortInputs = TrackColumns(sortFields, localCount, slices: sortSlices);
             }
-            List<int>? lengths = null;
             WorkTable? work = null;
             int[] stored = [];
             IOrderedEnumerable<Row>? sorted = null;
@@ -1541,12 +1549,7 @@ internal sealed partial class Statement
                         error.NumericErrorParameters[0] = orderPosition;
                         throw new SqlCeException(error);
                     }
-                    // A direct DATALENGTH needs the descriptor, even when the
-                    // underlying field is not in the SELECT list.
-                    bool lengthOnly = sortInputs != null && order.Op == "DATALENGTH" &&
-                        order.Arguments is [{ Field: not null }];
-                    if (lengthOnly) (lengths ??= []).Add(Resolve(source.Fields, order.Arguments[0].Field!.Value));
-                    var bound = BindScalar(order, lengthOnly ? source.Fields : sortFields, plan);
+                    var bound = BindScalar(order, sortFields, plan);
                     CheckSortType(bound.Column);
                     read = bound.Read;
                 }
@@ -1583,16 +1586,18 @@ internal sealed partial class Statement
             if (sortInputs != null)
             {
                 // Materialize expression inputs only after filtering. Direct
-                // sort keys and lengths can use the regular projected slots.
+                // sort keys and slices can use the regular projected slots.
                 snapshot!.SortInputs = Enumerable.Range(0, localCount)
                     .Where(i => sortInputs[i]).Except(snapshot.Inputs).ToArray();
-                sortColumns = (lengths == null ? orderFields : orderFields.Concat(lengths)).Where(i => i >= 0).ToArray();
+                sortColumns = orderFields.Where(i => i >= 0)
+                    .Concat(Enumerable.Range(0, localCount).Where(i => sortSlices![i])).Except(snapshot.Slices).ToArray();
             }
             if (orderFields.Count != 1 || orderFields[0] < 0 || source.Heap?.Name is not { } name ||
                 !db.LeadingKey(name, source.Heap.Columns, orderFields[0]))
             {
                 work = new WorkTable(command.ExecutionConnection.WorkSpace(db));
                 stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
+                sortingSlices = sliceFilter || sortSlices?.Contains(true) == true;
             }
             if (!groupOrder)
                 rows = stream && !deferred && plan == null && source.Heap != null && top && limit == 1 &&
@@ -1721,6 +1726,7 @@ internal sealed partial class Statement
         // Even a wide scan can keep external values as page references.
         // Bound initial capacity since a predicate can reject most candidates.
         List<object[]>? batch = null;
+        Dictionary<object[], SqlCeException>? failedRows = null;
         if (stream && (slices || snapshot != null || !ordered && rangeCount is <= 4096) && plan == null)
         {
             if (snapshot != null)
@@ -1728,10 +1734,26 @@ internal sealed partial class Statement
                 IEnumerable<int> outputs = indices;
                 if (scalarInputs != null)
                     outputs = indices.Where(i => i >= 0).Concat(Enumerable.Range(0, localCount).Where(i => scalarInputs[i]));
+                if (snapshot.Slices.Length != 0) outputs = outputs.Except(snapshot.Slices);
                 snapshot.Outputs = ordered
                     ? outputs.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray()
                     : outputs.Except(snapshot.Inputs).ToArray();
                 snapshot.Filter = predicate;
+                if (sortingSlices) rows = ReadSortedSlices(rows);
+                else if (sliceFilter)
+                {
+                    // An index-ordered reader can advance past a bad record.
+                    // Keep the sort key so the failure appears at its row.
+                    snapshot.Filter = values =>
+                    {
+                        try { return predicate!(values); }
+                        catch (SqlCeException error) when (SliceError(error))
+                        {
+                            (failedRows ??= []).Add(values, error);
+                            return true;
+                        }
+                    };
+                }
             }
             int capacity = Math.Min(4096, Math.Min(rangeCount ?? 0, limit));
             result.ExtendedProperties["RangeRows"] = batch = new List<object[]>(capacity);
@@ -1743,6 +1765,16 @@ internal sealed partial class Statement
         foreach (var row in rows)
         {
             var values = row.Values;
+            if (batch != null && sortingSlices && values is [RepeatedReadError])
+            {
+                batch.Add(values);
+                break;
+            }
+            if (failedRows != null && failedRows.TryGetValue(values, out var failure))
+            {
+                batch!.Add([failure]);
+                continue;
+            }
             if (!identity || values.Length != readers.Length || seen != null)
             {
                 values = projectionBuffer ??= new object[readers.Length];
@@ -1779,6 +1811,26 @@ internal sealed partial class Statement
     // Only these expressions can consume external field references directly.
     static bool SliceExpression(Scalar scalar) => scalar.Field != null || scalar.IsConstant ||
         scalar.Op is "DATALENGTH" or "SUBSTRING" or "ISNULL" && scalar.Arguments.All(SliceExpression);
+
+    static bool SliceError(SqlCeException error) =>
+        error.HResult == -2147217900 && error.NativeError is 25901 or 25922;
+
+    // A work-table sort consumes the input before returning its first row.
+    // Failure during that step is repeated on subsequent Read calls.
+    static IEnumerable<Row> ReadSortedSlices(IEnumerable<Row> source)
+    {
+        using var rows = source.GetEnumerator();
+        bool more;
+        SqlCeException? failure = null;
+        try { more = rows.MoveNext(); }
+        catch (SqlCeException e) when (SliceError(e)) { failure = e; more = false; }
+        if (failure != null) yield return new Row([new RepeatedReadError(failure)], -1);
+        while (more)
+        {
+            yield return rows.Current;
+            more = rows.MoveNext();
+        }
+    }
 
     static object ReadSlice(Func<object[], object> read, object[] row)
     {

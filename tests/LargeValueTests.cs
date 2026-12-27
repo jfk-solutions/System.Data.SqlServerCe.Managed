@@ -260,6 +260,7 @@ internal static class LargeValueTests
             CheckFilteredReads(db, data, text);
             CheckOrderedReads(db, data, text);
             CheckSliceExpressions(db, data, text);
+            CheckSliceFilters(db);
             CheckWideScan(db, data.Length);
         }
         finally { File.Delete(path); }
@@ -407,6 +408,37 @@ internal static class LargeValueTests
             try { using var r = q.ExecuteReader(); throw new Exception("Missing argument error."); }
             catch (SqlCeException e) when (e.NativeError == 25922 && e.HResult == -2147217900 &&
                 e.Errors[0].NumericErrorParameters[0] == index && e.Errors[0].ErrorParameters[0] == "SUBSTRING") { }
+        }
+    }
+
+    static void CheckSliceFilters(SqlCeConnection db)
+    {
+        using var q = db.CreateCommand();
+        foreach (var (filter, expected) in new[] {
+            ("DATALENGTH(Picture)=7000000", 1), ("DATALENGTH(Picture)=2", 0),
+            ("SUBSTRING(Picture,4079,2)=0xE302", 1), ("ISNULL(Picture)=1", 3),
+            ("Id BETWEEN 1 AND 3 AND SUBSTRING(Notes,1,1)=N'界'", 1) })
+        {
+            q.CommandText = $"SELECT Id, Picture FROM Parts WHERE {filter}";
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            using var r = q.ExecuteReader();
+            Check(expected == 0 ? !r.Read() : r.Read() && r.GetInt32(0) == expected &&
+                (expected == 3 ? r.IsDBNull(1) : r.GetBytes(1, 0, null, 0, 0) == 7000000) && !r.Read(), filter);
+            Check(GC.GetAllocatedBytesForCurrentThread() - start < 1500000, "Full field loaded for " + filter);
+        }
+        q.CommandText = "SELECT Id FROM Parts ORDER BY SUBSTRING(Picture,1,1) DESC";
+        using (var r = q.ExecuteReader())
+            Check(r.Read() && r.GetInt32(0) == 1 && r.Read() && r.GetInt32(0) == 3 && !r.Read(), "Slice sort.");
+        foreach (string key in new[] { "Id", "Flag" })
+        {
+            q.CommandText = "SELECT Id FROM Parts WHERE Id=3 OR SUBSTRING(Picture,1,8001)=0x01 ORDER BY " + key;
+            using var r = q.ExecuteReader();
+            for (int i = 0; i < (key == "Id" ? 1 : 2); i++)
+            {
+                try { r.Read(); throw new Exception("Missing slice filter error."); }
+                catch (SqlCeException e) when (e.NativeError == 25901 && e.HResult == -2147217900) { }
+            }
+            if (key == "Id") Check(r.Read() && r.GetInt32(0) == 3 && !r.Read(), "Resume after bad slice.");
         }
     }
 
