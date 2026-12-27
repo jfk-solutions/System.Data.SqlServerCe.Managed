@@ -45,6 +45,12 @@ public class SqlCeDataReader : DbDataReader
     List<object[]>? rangeRows;
     readonly SqlCeException? readError;
     int rangeIndex;
+    private protected void SetRangeRows(List<object[]>? rows)
+    {
+        rangeRows = rows;
+        rangeIndex = 0;
+        streamed = null;
+    }
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close, CommandBehavior behavior = CommandBehavior.Default)
     {

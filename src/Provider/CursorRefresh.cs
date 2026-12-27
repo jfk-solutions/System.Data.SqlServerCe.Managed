@@ -9,6 +9,7 @@ public partial class SqlCeResultSet
     // buffered until the caller asks the cursor to navigate again.
     private protected override void RefreshRows(int direction = 0, Func<IndexKeys, bool>? accept = null)
     {
+        if (unionRows != null && direction > 0 && !IsClosed) FetchUnionThrough((long)position + direction);
         if (IsClosed || binding.Revision == null || Sensitivity == ResultSetSensitivity.Insensitive) return;
         lock (connection.TransactionGate)
         {

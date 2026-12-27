@@ -34,17 +34,18 @@ internal sealed partial class Statement
 
     internal sealed class UnionField(object value, Column input, Column target)
     {
-        internal object Read()
+        internal object Read(bool materialize = false)
         {
-            if (value is UnionField previous) value = previous.Read();
+            if (value is UnionField previous) value = previous.Read(materialize);
             try { return CastValue(value, input, target, 0); }
             catch (Exception e) when (e is ArithmeticException or SqlTypes.SqlTypeException)
             {
-                throw ArithmeticError();
+                throw materialize ? ArithmeticError(-2147217900) : ArithmeticError();
             }
-            catch (Exception e) when (e is FormatException or InvalidCastException)
+            catch (Exception e) when (e is FormatException or InvalidCastException ||
+                materialize && e is SqlCeException { NativeError: 26306 })
             {
-                throw ConversionError();
+                throw materialize ? UnionConversionError() : ConversionError();
             }
         }
     }
@@ -58,9 +59,10 @@ internal sealed partial class Statement
 
         // Each pair of parentheses has its own duplicate elimination boundary.
         // ORDER BY and paging are parsed once, after the complete expression.
-        var plan = forwardReader && depth == 0 && query == null && !insertSource && derivedAlias == null && !forResultSet
+        var plan = (forwardReader || forResultSet) && depth == 0 && query == null && !insertSource && derivedAlias == null
             ? new UnionReaderPlan() : null;
         int count = 0;
+        bool constantBranch = false, tableBranch = false;
         Branch Part(int level)
         {
             if (level > 64) throw Syntax();
@@ -74,6 +76,8 @@ internal sealed partial class Statement
             IEnumerable<object[]> rows = [];
             var schema = SelectCore(db, behavior & ~CommandBehavior.KeyInfo, false, level, query,
                 insertSource, derivedAlias, values => rows = values);
+            constantBranch |= schema.TableName.Length == 0;
+            tableBranch |= schema.TableName.Length != 0;
             return new(schema, UnionColumns(schema), rows);
         }
 
@@ -122,8 +126,15 @@ internal sealed partial class Statement
                 column.ExtendedProperties["Expression"] = true;
         }
         if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result);
-        if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
         bool ordered = Take("ORDER");
+        if (forResultSet)
+        {
+            result.ExtendedProperties["CursorShape"] = !constantBranch ? CursorShape.Union :
+                plan is { FieldAccess: false } ? CursorShape.Distinct :
+                ordered ? CursorShape.SortedUnion : CursorShape.ConstantUnion;
+            if (constantBranch && tableBranch)
+                result.ExtendedProperties["UnionTableFirst"] = first.TableName.Length != 0;
+        }
         if (ordered && plan != null) plan.FieldAccess = false;
         if (ordered) rows = OrderUnion(rows, first, types, db.Collation);
         var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null || derivedAlias != null, false);
@@ -139,7 +150,7 @@ internal sealed partial class Statement
         {
             // Own the projected rows before releasing the snapshot. Only the
             // scalar conversions can outlive the command's transaction lock.
-            result.ExtendedProperties["RangeRows"] = rows.ToList();
+            result.ExtendedProperties[forResultSet ? "UnionRows" : "RangeRows"] = rows.ToList();
             return result;
         }
         try
@@ -154,21 +165,23 @@ internal sealed partial class Statement
         return result;
     }
 
+    internal static SqlCeException UnionWidthError(int first, int other)
+    {
+        var error = new SqlCeError(25557, -2147217900,
+            "Expressions combined by a UNION operator must have the same number of columns. " +
+            $"[ Number of columns in first UNION expression = {first}, Number of columns in other UNION expression = {other} ]",
+            ["", "", ""]);
+        error.NumericErrorParameters[0] = first;
+        error.NumericErrorParameters[1] = other;
+        return new SqlCeException(error);
+    }
+
     static Branch Combine(Branch left, Branch right, string operation, TextSort collation, UnionReaderPlan? plan)
     {
         if (operation != "ALL" && plan != null) plan.FieldAccess = false;
         var types = left.Types;
         var other = right.Types;
-        if (types.Length != other.Length)
-        {
-            var error = new SqlCeError(25557, -2147217900,
-                "Expressions combined by a UNION operator must have the same number of columns. " +
-                $"[ Number of columns in first UNION expression = {types.Length}, Number of columns in other UNION expression = {other.Length} ]",
-                ["", "", ""]);
-            error.NumericErrorParameters[0] = types.Length;
-            error.NumericErrorParameters[1] = other.Length;
-            throw new SqlCeException(error);
-        }
+        if (types.Length != other.Length) throw UnionWidthError(types.Length, other.Length);
         var merged = new Column[types.Length];
         for (int i = 0; i < merged.Length; i++)
         {
@@ -290,6 +303,14 @@ internal sealed partial class Statement
         return target with { Name = first.Name, Nullable = first.Nullable, Identity = null, Default = null };
     }
 
+    static SqlCeException UnionConversionError()
+    {
+        var error = new SqlCeError(26306, -2147217900,
+            "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);
+        error.NumericErrorParameters[0] = 2;
+        return new SqlCeException(error);
+    }
+
     static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target,
         bool all = false, UnionReaderPlan? plan = null)
     {
@@ -315,10 +336,7 @@ internal sealed partial class Statement
                 catch (Exception e) when (e is FormatException or InvalidCastException ||
                     (!all || plan != null) && e is SqlCeException { NativeError: 26306 })
                 {
-                    var error = new SqlCeError(26306, -2147217900,
-                        "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);
-                    error.NumericErrorParameters[0] = 2;
-                    throw new SqlCeException(error);
+                    throw UnionConversionError();
                 }
             }
             yield return row;

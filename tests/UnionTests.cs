@@ -148,6 +148,85 @@ public static class UnionTests
         }
     }
 
+    static void CursorFailure(SqlCeCommand q, string sql, ResultSetOptions options, int code,
+        int first = -1, int other = 0)
+    {
+        q.CommandText = sql;
+        try { q.ExecuteResultSet(options).Dispose(); throw new Exception("Accepted cursor for " + sql); }
+        catch (SqlCeException e)
+        {
+            var args = e.Errors[0].NumericErrorParameters;
+            Check(e.NativeError == code && e.HResult == -2147217900 &&
+                args[0] == (first < 0 ? (int)options : first) && args[1] == other, sql + " " + e);
+        }
+    }
+
+    static void CheckUnionCursors(SqlCeCommand q, bool managed)
+    {
+        const string first = "SELECT 1 AS id,1 AS v";
+        const string bad = "SELECT 2,'bad'";
+        const string chain = first + " UNION ALL " + bad + " UNION ALL SELECT 3,3";
+        const ResultSetOptions keyset = ResultSetOptions.Scrollable | ResultSetOptions.Updatable;
+        CursorFailure(q, chain, ResultSetOptions.Updatable, 25603);
+        CursorFailure(q, chain, keyset, 25599);
+        CursorFailure(q, first + " UNION " + bad, ResultSetOptions.Sensitive, 25586);
+        CursorFailure(q, first + " UNION " + bad, keyset, 25595);
+        CursorFailure(q, first + " UNION ALL " + bad + " ORDER BY id", ResultSetOptions.Updatable, 25602);
+        CursorFailure(q, "SELECT Id,Qty FROM Entries UNION ALL " + first, keyset, 25557, 3, 2);
+        CursorFailure(q, first + " UNION ALL SELECT Id,Qty FROM Entries", keyset, 25557, 2, 3);
+
+        q.CommandText = chain;
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.None))
+        {
+            Check(rs.Read() && rs.Read() && rs.GetInt32(0) == 2, "Forward cursor conversion");
+            ConversionFailure(() => rs.GetValue(1), 26306, true);
+            Check(rs.Read() && rs.GetInt32(1) == 3 && !rs.Read(), "Forward cursor recovery");
+        }
+        foreach (var options in new[] { ResultSetOptions.Insensitive, ResultSetOptions.Scrollable,
+            ResultSetOptions.Scrollable | ResultSetOptions.Insensitive })
+        {
+            q.CommandText = bad + " UNION ALL " + first;
+            ConversionFailure(() => q.ExecuteResultSet(options).Dispose(), 26306, false);
+            q.CommandText = chain;
+            using (var rs = q.ExecuteResultSet(options))
+            {
+                Check(rs.Read() && rs.GetInt32(0) == 1, "First insensitive row");
+                ConversionFailure(() => rs.Read(), 26306, false);
+                try { rs.GetValue(0); throw new Exception("Current value after failed fetch."); }
+                catch (InvalidOperationException) { }
+                Check(rs.Read() && rs.GetInt32(0) == 3 && !rs.Read(), "Continue after failed fetch");
+                if (rs.Scrollable)
+                    Check(rs.ReadLast() && rs.GetInt32(1) == 3 && rs.ReadPrevious() &&
+                        rs.GetInt32(1) == 1, "Revisit fetched rows");
+            }
+        }
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+        {
+            ConversionFailure(() => rs.ReadLast(), 26306, false);
+            Check(rs.Read() && rs.GetInt32(0) == 1 && rs.ReadLast() && rs.GetInt32(0) == 3, "Retry last");
+        }
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+        {
+            ConversionFailure(() => rs.ReadRelative(2), 26306, false);
+            Check(rs.Read() && rs.GetInt32(0) == 3, "Relative fetch bookmark");
+        }
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+            Check(rs.ReadAbsolute(2) && rs.GetInt32(0) == 3, "Absolute fetch across failed conversion");
+        foreach (var options in new[] { ResultSetOptions.None, ResultSetOptions.Scrollable, ResultSetOptions.Insensitive })
+        {
+            q.CommandText = first + " UNION ALL SELECT 2,'123'";
+            using (var rs = q.ExecuteResultSet(options))
+            {
+                q.CommandText = "SELECT 7 AS id,8 AS v UNION ALL SELECT 9,10";
+                Check(ReferenceEquals(rs, q.ExecuteResultSet(options, rs)), "Reuse UNION cursor");
+                Check(rs.Read() && rs.GetInt32(0) == 7 && rs.GetInt32(1) == 8 && rs.Read(), "Rebound rows");
+                // CE 4 can repeat cached fields after reuse. Require fresh data on the managed cursor.
+                if (managed) Check(rs.GetInt32(0) == 9 && rs.GetInt32(1) == 10, "Stale rebound row");
+                Check(!rs.Read(), "Rebound cursor length");
+            }
+        }
+    }
+
     static void CheckTypes(SqlCeCommand q)
     {
         q.CommandText = "CREATE TABLE MixedTypes (A binary(4), B varbinary(8), G uniqueidentifier, T ntext, I image)";
@@ -195,6 +274,7 @@ public static class UnionTests
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Entries VALUES(2, 1)";
                 q.ExecuteNonQuery();
+                CheckUnionCursors(q, extensions);
                 Rows(q, "SELECT a.Id,b.Id FROM Entries a RIGHT OUTER JOIN Entries b ON a.Qty=b.Id ORDER BY b.Id",
                     2, 1, DBNull.Value, 2);
                 Rows(q, "SELECT a.Id,b.Id,c.Id FROM Entries a JOIN Entries b " +

@@ -15,7 +15,7 @@ public enum DbInsertOptions
     KeepCurrentPosition = 1, PositionOnInsertedRow = 2
 }
 
-internal enum CursorShape { Aggregate, Distinct, Schema, Union }
+internal enum CursorShape { Aggregate, Distinct, Schema, Union, ConstantUnion, SortedUnion }
 
 internal sealed record SourceRow(long Id, byte[] Bytes);
 
@@ -170,6 +170,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     object? batchOwner;
     IndexCursor? Index => table.ExtendedProperties["Index"] as IndexCursor;
     int position = -1;
+    Queue<object[]>? unionRows;
     SqlCeUpdatableRecord? edit;
 
     // Derived cursors can be constructed before ExecuteResultSet binds them.
@@ -208,9 +209,28 @@ public partial class SqlCeResultSet : SqlCeDataReader
             // A forward-only DISTINCT projection of exactly one unique index
             // still identifies the base row. A keyset cursor cannot use it.
             bool needsRows = (options & (ResultSetOptions.Updatable | ResultSetOptions.Sensitive)) != 0;
+            if (needsRows && scroll && data.ExtendedProperties["UnionTableFirst"] is bool tableFirst)
+            {
+                // Keyset projections add a bookmark column only on the table side.
+                int count = data.Columns.Count;
+                throw Statement.UnionWidthError(tableFirst ? count + 1 : count, tableFirst ? count : count + 1);
+            }
             if (needsRows && (scroll || data.ExtendedProperties["Binding"] == null))
                 throw CursorError(shape, options, scroll);
             insensitive |= scroll;
+        }
+        if (data.ExtendedProperties["ReadError"] is SqlCeException error) throw error;
+        var rows = data.ExtendedProperties["UnionRows"] as List<object[]>;
+        Queue<object[]>? pending = null;
+        if (rows != null)
+        {
+            data.ExtendedProperties.Remove("UnionRows");
+            if (insensitive && rows.Count != 0)
+            {
+                // CE opens an insensitive cursor by fetching its first row.
+                pending = new Queue<object[]>(rows);
+                AppendUnionRow(data, pending.Dequeue());
+            }
         }
         recordsAffected = -1;
         binding = data.ExtendedProperties["Binding"] as RowBinding ??
@@ -229,6 +249,33 @@ public partial class SqlCeResultSet : SqlCeDataReader
             ? ResultSetSensitivity.Insensitive : ResultSetSensitivity.Sensitive;
         updatable = options.HasFlag(ResultSetOptions.Updatable);
         scrollable = scroll;
+        SetRangeRows(insensitive ? null : rows);
+        unionRows = pending;
+    }
+
+    static void AppendUnionRow(DataTable data, object[] row)
+    {
+        for (int i = 0; i < row.Length; i++)
+            if (row[i] is Statement.UnionField field) row[i] = field.Read(materialize: true);
+        data.Rows.Add(row);
+    }
+
+    // Keep successfully fetched rows for backward navigation. A conversion
+    // failure consumes just that source row and invalidates the current values.
+    void FetchUnionThrough(long target)
+    {
+        if (unionRows == null) return;
+        try
+        {
+            while (table.Rows.Count <= target && unionRows.TryDequeue(out var row))
+                AppendUnionRow(table, row);
+        }
+        catch (SqlCeException)
+        {
+            invalidAbsolute = true;
+            throw;
+        }
+        if (unionRows.Count == 0) unionRows = null;
     }
 
     static SqlCeException CursorError(CursorShape shape, ResultSetOptions options, bool scroll)
@@ -243,6 +290,8 @@ public partial class SqlCeResultSet : SqlCeDataReader
         }
         var (code, reason) = shape switch
         {
+            CursorShape.SortedUnion when !scroll => (25602, "a SPOOL/SORT operator"),
+            CursorShape.SortedUnion or CursorShape.ConstantUnion => (scroll ? 25599 : 25603, "a UNION operator"),
             CursorShape.Aggregate => (scroll ? 25596 : 25600, "an explicit or implicit GROUP BY operator"),
             CursorShape.Distinct => (scroll ? 25595 : 25586, "a DISTINCT operator"),
             _ => (25612, "no updatable column")
@@ -305,6 +354,18 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         if (!Scrollable) throw new InvalidOperationException();
         RefreshRows();
+        if (position < 0) FetchUnionThrough(int.MaxValue);
+        else if (unionRows != null)
+        {
+            // Absolute positions count source rows, including failed fetches.
+            int targetRow = position;
+            while (unionRows != null && targetRow >= table.Rows.Count)
+            {
+                try { FetchUnionThrough(targetRow); }
+                catch (SqlCeException e) when (e.NativeError is 26306 or 25901) { targetRow--; }
+            }
+            position = targetRow;
+        }
         int target = position < 0 ? table.Rows.Count + position : position;
         if ((uint)target < (uint)table.Rows.Count) return Move(target);
         // CE clears the current values but keeps the navigation bookmark.
@@ -323,7 +384,13 @@ public partial class SqlCeResultSet : SqlCeDataReader
             BeforeMove();
             return this.position >= 0 && this.position < table.Rows.Count;
         }
-        RefreshRows(position);
+        try { RefreshRows(position); }
+        catch (SqlCeException) when (unionRows != null)
+        {
+            Move(table.Rows.Count - 1, notify: false);
+            invalidAbsolute = true;
+            throw;
+        }
         bool found = Move((int)Math.Clamp((long)this.position + position, -1, table.Rows.Count), notify: false);
         if (position != 0) OnMove();
         return found;

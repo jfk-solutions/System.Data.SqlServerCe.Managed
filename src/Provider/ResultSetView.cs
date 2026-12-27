@@ -15,6 +15,7 @@ public partial class SqlCeResultSet : IListSource
         {
             if (IsClosed || !Scrollable) throw new InvalidOperationException("An open scrollable cursor is required.");
             FlushBeforeReuse();
+            FetchUnionThrough(int.MaxValue);
             return new(this, table);
         }
     }
