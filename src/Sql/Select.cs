@@ -295,7 +295,7 @@ internal sealed partial class Statement
 
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
     sealed record KeySet(int Ordinal, List<object> Values, bool FromQuery = false);
-    sealed record OuterKey(int Ordinal, Func<object> Read);
+    sealed record OuterKey(int Ordinal, Func<object> Read, bool Exact = true);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
         Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _);
@@ -412,6 +412,7 @@ internal sealed partial class Statement
             if (more) bound = null;
         } while (more);
         if (alternatives.Count != 1) outerKey = null;
+        else if (outerKey != null && alternatives[0].Count > 1) outerKey = outerKey with { Exact = false };
         // A count from an index is exact only if this test is the entire predicate.
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
@@ -534,6 +535,7 @@ internal sealed partial class Statement
         bool correlated;
         object[] current = [];
         internal readonly bool Existence = existence;
+        internal Func<bool>? IndexExists;
         internal readonly bool IsApply = apply;
 
         // A derived SELECT has its own projection but inherits the enclosing
@@ -636,15 +638,16 @@ internal sealed partial class Statement
 
         internal Test Exists()
         {
+            bool Any() => IndexExists?.Invoke() ?? Choices.Any();
             if (!correlated)
             {
-                bool any = Choices.Any();
+                bool any = Any();
                 return _ => any;
             }
             return row =>
             {
                 current = row;
-                return Choices.Any();
+                return Any();
             };
         }
 
@@ -1000,8 +1003,7 @@ internal sealed partial class Statement
     {
         var value = read();
         if (value is DBNull) yield break;
-        var cursor = new IndexCursor(index.Name, index.Parts, heap.Columns, new(DbRangeOptions.Match, [value], null))
-            { SingleLookup = index.SingleLookup };
+        var cursor = index.Match(value);
         if (cursor.SingleLookup)
         {
             foreach (var entry in db.ScanIndex(heap, cursor, false))
@@ -1104,6 +1106,18 @@ internal sealed partial class Statement
             var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
                 out nullFilter, out exactRange, out var keySet, out var outerKey,
                 considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
+            // Only a complete WHERE ending the EXISTS can skip the heap.
+            // Grouping, paging and residual tests must still consume rows.
+            if (query is { Existence: true } && expand != null && lookupHeap is { } probeHeap &&
+                !aggregated && !top && !deferred && position < tokens.Count && tokens[position] == ")")
+            {
+                if (exactRange && selected != null)
+                    query.IndexExists = db.ExistenceProbe(probeHeap, selected, null);
+                else if (outerKey is { Exact: true } && outerKey.Ordinal < localCount &&
+                    db.Lookup(probeHeap, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true) is { } probe)
+                    query.IndexExists = db.ExistenceProbe(probeHeap, probe, outerKey.Read);
+                if (query.IndexExists != null) return new DataTable();
+            }
             if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
                 db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery) is { } hits)
             {

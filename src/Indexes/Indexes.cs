@@ -378,6 +378,29 @@ internal sealed partial class Sdf
         }
     }
 
+    // A separator is a lower bound for its right child. Equal keys can
+    // straddle it, so check the adjacent leaf when a boundary falls in a gap.
+    (byte[] Leaf, int Lower, int Upper)? RangeEdge(byte[] root, IndexCursor cursor, bool last)
+    {
+        var leaf = IndexLeaves(root, range: cursor, last: last).Single();
+        var (lower, upper) = PointBounds(leaf, cursor, branch: false);
+        if (lower == upper)
+        {
+            if (AdjacentLeaf(leaf, previous: last) is not { } neighbor) return null;
+            leaf = neighbor;
+            (lower, upper) = PointBounds(leaf, cursor, branch: false);
+            if (lower == upper) return null;
+        }
+        return (leaf, lower, upper);
+    }
+
+    internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read)
+    {
+        var root = IndexRoot(heap, index);
+        if (read == null) return () => RangeEdge(root, index, false) != null;
+        return () => read() is { } value && value is not DBNull && RangeEdge(root, index.Match(value), false) != null;
+    }
+
     internal (int Count, object Min, object Max)? RangeSummary(Heap heap, int ordinal, KeyRange range,
         bool countRows, bool minimum, bool maximum)
     {
@@ -386,22 +409,6 @@ internal sealed partial class Sdf
         var root = IndexRoot(heap, cursor);
         bool descending = cursor.Parts[0].Descending;
         var empty = (0, (object)DBNull.Value, (object)DBNull.Value);
-
-        // A separator is a lower bound for its right child. Equal keys can
-        // straddle it, so check the adjacent leaf when a boundary falls in a gap.
-        (byte[] Leaf, int Lower, int Upper)? Edge(bool last)
-        {
-            var leaf = IndexLeaves(root, range: cursor, last: last).Single();
-            var (lower, upper) = PointBounds(leaf, cursor, branch: false);
-            if (lower == upper)
-            {
-                if (AdjacentLeaf(leaf, previous: last) is not { } neighbor) return null;
-                leaf = neighbor;
-                (lower, upper) = PointBounds(leaf, cursor, branch: false);
-                if (lower == upper) return null;
-            }
-            return (leaf, lower, upper);
-        }
 
         object Read(byte[] leaf, int slot)
         {
@@ -415,12 +422,12 @@ internal sealed partial class Sdf
         int count = 0;
         if (countRows || readFirst)
         {
-            if (Edge(false) is not { } first) return empty;
+            if (RangeEdge(root, cursor, false) is not { } first) return empty;
             if (readFirst) low = Read(first.Leaf, first.Lower);
             if (countRows)
             {
                 // Secondary indexes only maintain exact counts in their leaves.
-                if (Edge(true) is not { } end) return null;
+                if (RangeEdge(root, cursor, true) is not { } end) return null;
                 count = end.Upper - first.Lower;
                 int lastId = Int(end.Leaf, 4) & Mask;
                 int total = RowCount(heap);
@@ -439,7 +446,7 @@ internal sealed partial class Sdf
         }
         if (!countRows && readLast)
         {
-            if (Edge(true) is not { } last) return empty;
+            if (RangeEdge(root, cursor, true) is not { } last) return empty;
             high = Read(last.Leaf, last.Upper - 1);
         }
         return descending ? (count, high, low) : (count, low, high);

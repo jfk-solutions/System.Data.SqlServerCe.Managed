@@ -82,6 +82,8 @@ In a read-only SELECT, a subquery can seek a local index before expanding refere
 
 For `WHERE EXISTS (SELECT 1 FROM Children c WHERE c.ParentId = p.Id)`, the provider can seek the ParentId index with each current parent ID. Either side of the equality can hold the outer reference. This optimization requires matching column types supported by index lookups. A NULL parent ID cannot match by equality. Additional conditions still run on the candidate rows.
 
+When a single index covers the entire WHERE condition, a simple EXISTS or NOT EXISTS can check the first matching index leaf without loading table rows or sorting duplicate matches. This also applies to constant ranges. Grouping, paging and additional filters retain row evaluation.
+
 Exact aggregate ranges also support `numeric`, `money` and `datetime` keys. Scans and index lookups use the same comparison precision. For example, a comparison with `1.235` on a `numeric(12,2)` column matches `1.24`. A decimal parameter compared to `money` drops digits after the fourth decimal place, while an unquoted decimal literal rounds to the nearest even value at a midpoint.
 
 Quoting a number can change the comparison. For a `numeric(4,2)` column, `N < 100` includes every non-NULL value. With `N < '100'`, CE converts each value to text with room for three characters. A value that needs more space raises error 25920 on `Read()`. The next call can return a shorter value. This comparison requires row evaluation.

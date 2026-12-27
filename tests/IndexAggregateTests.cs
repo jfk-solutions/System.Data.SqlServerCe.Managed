@@ -266,11 +266,25 @@ public static class IndexAggregateTests
             "(SELECT 1 FROM Entries y WHERE x.N=y.N)", 5);
         Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -5 AND 5 AND EXISTS " +
             "(SELECT 1 FROM Entries y WHERE (y.N=x.N) OR y.Id=0)", 11);
+        const string exists = "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -5 AND 5 AND EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE ";
+        Check(q, exists + "y.N<1000)", 0);
+        Check(q, exists + "y.N>=1000 AND y.N<1001)", 11);
+        Check(q, exists + "y.Bucket BETWEEN 2 AND 1)", 0);
+        Check(q, exists + "y.Bucket=x.Bucket)", 11);
+        Check(q, exists + "(y.Bucket=x.Bucket AND y.Id>500))", 0);
+        Check(q, exists + "y.Bucket=x.N)", 0);
+        Check(q, exists + "y.Bucket=x.Bucket AND y.Id=x.Id)", 11);
+        Check(q, exists + "y.V=x.V GROUP BY y.V HAVING COUNT(*)>2)", 0);
 #if NET8_0_OR_GREATER
         start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, correlated, 6);
         allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 384 * 1024) throw new Exception("Correlated lookup copied the table: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, exists + "y.Bucket=x.Bucket)", 11);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 128 * 1024) throw new Exception("EXISTS materialized duplicate keys: " + allocated);
 #endif
     }
 

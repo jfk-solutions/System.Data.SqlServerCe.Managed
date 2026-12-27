@@ -126,6 +126,8 @@ internal sealed class IndexCursor
     internal bool HasBounds => start != null || end != null || excludePart >= 0;
     internal byte[] MatchKey => options == DbRangeOptions.Match ? start! : throw new InvalidOperationException();
     internal byte[] MatchKeyFor(object value) => Bound([value], false);
+    internal IndexCursor Match(object value) =>
+        new(Name, parts, columns, new(DbRangeOptions.Match, [value], null)) { SingleLookup = SingleLookup };
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 

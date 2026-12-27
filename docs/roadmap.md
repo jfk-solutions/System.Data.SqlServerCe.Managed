@@ -242,6 +242,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Decode deferred table scans directly from a reusable page buffer. Test early termination with filtered TOP and retention of fragmented rows during sorting.
 - [x] Seek local keys in read-only subqueries and use selective IN subquery results to probe the outer index. Verify rebinding, NULLs, outer references, duplicate keys and TOP order with CE 4.
 - [x] Seek correlated equality keys for each outer row in read-only subqueries. Check reversed comparisons, NULLs, additional predicates and OR alternatives against CE 4.
+- [x] Answer simple EXISTS predicates from index leaves and verify duplicate keys, empty ranges and residual conditions against CE 4.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
