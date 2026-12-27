@@ -823,6 +823,7 @@ internal sealed partial class Statement
         var rows = source.Rows;
         IndexCursor? point = null;
         int filterOrdinal = -1;
+        KeyRange? filterRange = null;
         int? rangeCount = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
@@ -830,6 +831,7 @@ internal sealed partial class Statement
             void Lookup(int ordinal, KeyRange range)
             {
                 filterOrdinal = ordinal;
+                filterRange = range;
                 if (forResultSet) return;
                 if (source.Heap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range) is not { } cursor) return;
@@ -844,7 +846,7 @@ internal sealed partial class Statement
                     rows = matches.HeapOrder().Select(values => new Row(values, -1));
                 }
             }
-            predicate = Predicate(db, source.Fields, depth, (!forResultSet || aggregated) && query == null && !insertSource ? Lookup : null);
+            predicate = Predicate(db, source.Fields, depth, query == null && !insertSource ? Lookup : null);
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
@@ -974,7 +976,7 @@ internal sealed partial class Statement
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
-            plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal);
+            if (!schemaOnly) plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal, filterRange);
             rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate);
             if (Take("HAVING"))
             {

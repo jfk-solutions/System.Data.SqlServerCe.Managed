@@ -217,6 +217,62 @@ public static class AggregateTests
         }
     }
 
+    static void CheckCompetingIndexes(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE GroupChoices (Id int, G int)";
+        q.ExecuteNonQuery();
+        foreach (var values in new[] { "1,4", "5,2", "0,2", "3,1", "2,2", "1,3" })
+        {
+            q.CommandText = "INSERT INTO GroupChoices VALUES (" + values + ")";
+            q.ExecuteNonQuery();
+        }
+        q.CommandText = "CREATE INDEX IX_Z ON GroupChoices(G)";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE INDEX IX_A ON GroupChoices(G DESC,Id)";
+        q.ExecuteNonQuery();
+        const string sum = "SELECT G,SUM(10/Id) FROM GroupChoices";
+        q.CommandText = sum + " GROUP BY G";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1, "First grouping index.");
+            CheckGroupError(r);
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 7, "Group recovery on first index.");
+        }
+        q.CommandText = sum + " WHERE G>=2 GROUP BY G";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 4 && r.Read() && r.GetInt32(0) == 3, "Competing range.");
+            CheckGroupError(r);
+            CheckGroupError(r);
+        }
+        q.CommandText = "DROP INDEX GroupChoices.IX_Z";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE INDEX IX_B ON GroupChoices(Id DESC,G)";
+        q.ExecuteNonQuery();
+        CheckRangeOrder(q, ">=0", 41, 31, 20, 22, 25, 13);
+        CheckRangeOrder(q, ">0", 25, 13, 22, 31, 41);
+        CheckRangeOrder(q, ">=1", 25, 13, 22, 31, 41);
+        CheckRangeOrder(q, "<5", 41, 31, 20, 22, 13);
+        CheckRangeOrder(q, "<=4", 13, 22, 31, 41, 20);
+        CheckRangeOrder(q, " BETWEEN 1 AND 4", 13, 22, 31, 41);
+    }
+
+    // Each two-digit value represents a (G, Id) pair in fetch order.
+    static void CheckRangeOrder(SqlCeCommand q, string bound, params int[] pairs)
+    {
+        q.CommandText = "SELECT G,Id FROM GroupChoices WHERE Id" + bound + " GROUP BY Id,G";
+        foreach (int mode in new[] { 0, 1, 2 })
+        {
+            using (var r = mode == 0 ? q.ExecuteReader() :
+                q.ExecuteResultSet(mode == 1 ? ResultSetOptions.None : ResultSetOptions.Scrollable))
+            {
+                foreach (int pair in pairs)
+                    Check(r.Read() && r.GetInt32(0) == pair / 10 && r.GetInt32(1) == pair % 10, q.CommandText);
+                Check(!r.Read(), "Unexpected row after " + q.CommandText);
+            }
+        }
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -229,6 +285,7 @@ public static class AggregateTests
                 CheckInputErrors(q);
                 CheckGroupErrors(q);
                 CheckCompositeGroups(q);
+                CheckCompetingIndexes(q);
                 q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
                     " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
                 q.ExecuteNonQuery();

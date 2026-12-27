@@ -338,41 +338,68 @@ internal sealed partial class Statement
             return part.Ordinal == ordinal && part.Descending == descending;
         }
 
-        internal void BindGroupIndex(Sdf db, Heap? heap, bool[]? used, int filterOrdinal)
+        internal void BindGroupIndex(Sdf db, Heap? heap, bool[]? used, int filterOrdinal, KeyRange? range)
         {
             if (keys.Length == 0 || heap?.Name is not { } name || keys.Any(k => k.Ordinal < 0)) return;
+            IndexPart[]? scan = null, filtered = null, covering = null;
+            bool competingRanges = false;
             foreach (var parts in db.IndexKeys(name, heap.Columns))
             {
+                if (parts[0].Ordinal == filterOrdinal)
+                {
+                    competingRanges = filtered != null;
+                    filtered = parts;
+                }
                 if (parts.Length < keys.Length) continue;
-                // GROUP BY may list the leading columns in a different order.
-                // Keep projection slots intact and map the comparison order instead.
-                int i = 0;
-                var order = new IndexPart[keys.Length];
-                for (; i < keys.Length; i++)
+                if (keys.All(k => Array.FindIndex(parts, 0, keys.Length, p => p.Ordinal == k.Ordinal) >= 0))
                 {
-                    var part = parts[i];
-                    int slot = Array.FindIndex(keys, k => k.Ordinal == part.Ordinal);
-                    if (slot < 0) break;
-                    order[i] = new(slot, part.Descending);
+                    scan ??= parts;
+                    if (range == null) break;
                 }
-                if (i == keys.Length)
-                {
-                    groupOrder = order;
-                    inputOrder = parts.Length > i ? parts[i..] : null;
-                    return;
-                }
-                // A range scan or covering index can determine the order of tied
-                // inputs even when CE sorts the groups separately.
-                if (parts[0].Ordinal == filterOrdinal) inputOrder = parts;
-                else if (inputOrder == null && used != null &&
+                else if (scan == null && covering == null && used != null &&
                     keys.All(k => parts.Any(p => p.Ordinal == k.Ordinal)))
                 {
                     int column = 0;
                     for (; column < used.Length; column++)
                         if (used[column] && !parts.Any(p => p.Ordinal == column)) break;
-                    if (column == used.Length) inputOrder = parts;
+                    if (column == used.Length) covering = parts;
                 }
             }
+            // CE favors the first matching grouping prefix for a full scan.
+            // Competing range scans on the same column favor the later index.
+            if (filtered != null && filtered != scan &&
+                (scan == null || competingRanges || NarrowsScan(db, heap, filterOrdinal, range!)))
+                scan = filtered;
+            inputOrder = scan ?? covering;
+            if (scan == null || scan.Length < keys.Length) return;
+            // Map the physical index order back to the original projection slots.
+            var order = new IndexPart[keys.Length];
+            for (int i = 0; i < order.Length; i++)
+            {
+                var part = scan[i];
+                int slot = Array.FindIndex(keys, k => k.Ordinal == part.Ordinal);
+                if (slot < 0) return;
+                order[i] = new(slot, part.Descending);
+            }
+            groupOrder = order;
+            inputOrder = scan.Length > keys.Length ? scan[keys.Length..] : null;
+        }
+
+        static bool NarrowsScan(Sdf db, Heap heap, int ordinal, KeyRange range)
+        {
+            if (range.Options == DbRangeOptions.Match) return true;
+            var root = heap.IndexOwner != null ? heap : db.Table(heap.Name!, false, indexOnly: true);
+            var sort = heap.Columns[ordinal].Collation;
+            // CE distinguishes > min from >= min when choosing a scan, but
+            // both < max and <= max can retain the grouping index.
+            if (range.Start is [var low] && db.IndexExtreme(root, ordinal, false) is { } min && min is not DBNull)
+            {
+                int comparison = Compare(low, min, sort);
+                if (comparison > 0 || comparison == 0 && range.Options.HasFlag(DbRangeOptions.ExclusiveStart))
+                    return true;
+            }
+            return range.End is [var high] && db.IndexExtreme(root, ordinal, true) is { } max &&
+                max is not DBNull && Compare(high, max, sort) < 0;
         }
         internal bool RecoverGroups;
         internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
