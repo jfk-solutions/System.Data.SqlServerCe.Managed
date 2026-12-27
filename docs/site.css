@@ -124,12 +124,12 @@ footer { justify-content:space-between; flex-wrap:wrap; padding:24px 0 }
 .benchmark-grid b { float:right; font:15px/1.5 Consolas,monospace; color:var(--ink) }
 #complex-queries { width:100%; margin-top:36px; border-top:1px solid #ccdad4; padding-top:32px; scroll-margin-top:16px }
 #complex-queries > p, #complex-queries > details p { max-width:none; font-size:16px }
-#query-plot { align-items:start; margin-top:24px }
-#query-plot article > p { min-height:3.2em; margin:4px 0 12px }
-#query-plot details { border-top:1px solid #d5e0dc; padding-top:12px; margin-top:18px }
-#query-plot pre { background:#103c33; color:white; padding:14px; margin:12px 0; border-radius:8px; font-size:14px }
-#query-plot code { line-height:1.55 }
-#query-plot details p { margin:0 }
+:is(#query-plot, #count-plot) { align-items:start; margin-top:24px }
+:is(#query-plot, #count-plot) article > p { min-height:3.2em; margin:4px 0 12px }
+:is(#query-plot, #count-plot) details { border-top:1px solid #d5e0dc; padding-top:12px; margin-top:18px }
+:is(#query-plot, #count-plot) pre { background:#103c33; color:white; padding:14px; margin:12px 0; border-radius:8px; font-size:14px }
+:is(#query-plot, #count-plot) code { line-height:1.55 }
+:is(#query-plot, #count-plot) details p { margin:0 }
 #batch-writes { margin:32px 0 24px; padding-top:24px; border-top:1px solid #ccdad4; scroll-margin-top:12px }
 #batch-writes > h3 { font-size:clamp(23px,3vw,30px); letter-spacing:-.03em; margin:0 }
 #batch-writes p, #batch-writes figcaption { font-size:15px; max-width:none; margin:4px 0 12px }

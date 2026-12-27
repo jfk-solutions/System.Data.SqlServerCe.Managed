@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Install version 1.0 and check compatibility.">
-<link rel="stylesheet" href="site.css?v=queries1">
+<link rel="stylesheet" href="site.css?v=queries4">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -73,7 +73,7 @@
 <span>Scan <b id="scan-rate"></b> rows/s</span>
 </div>
 <div id="plot" class="benchmark-grid"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
-<p id="time-note">Updates and deletes include immediate commit after the read workloads. Throughput uses the default mode.</p>
+<p id="time-note">Updates and deletes include immediate commit after the read workloads. Throughput uses the default mode. Scan and range read and check each ID and string as they go. See <a href="#complex-queries">C# materialization</a> for results retained in arrays.</p>
 <aside id="write-modes">
 <h3>Choosing a write mode</h3>
 <p><strong>Default</strong> allows multiple connections with <code>Mode=Read Write</code>. <strong>Exclusive</strong> restricts access to one connection with <code>Mode=Exclusive</code>. Both write eligible changes page by page. A power loss while switching the active header can require repair.</p>
@@ -89,16 +89,21 @@
 <section id="complex-queries" aria-labelledby="query-title">
 <small>Query performance &nbsp; / &nbsp; 100,000 rows</small>
 <h2 id="query-title">Complex SQL and C# materialization</h2>
-<p>The managed default finished ahead of Microsoft SQL CE and both SQLite clients on all four C# object loads and the grouped query. SQLite led on the correlated subqueries. Timings varied widely across runs. Hover over the bars to inspect all nine samples.</p>
-<p>Each provider runs the same SQL against the same values and indexes. Shorter bars are faster. Each chart uses its own scale and shows the median of nine runs. Expand a query to see the SQL and expected result.</p>
-<p><strong>Time to a populated C# array.</strong> The last four charts include SQL execution, typed reads and object allocation. Three scans load 100,000 objects with an ID alone or with one string. The final query filters and sorts 50,000 rows, then loads each ID and both strings using <code>GetInt32</code> and <code>GetString</code>. Every provider runs the same C# loop. Validation follows timing.</p>
+<p>Loading 100,000 multilingual strings took 119 ms with SQL CE Managed in default mode, 232�243 ms with the SQLite providers and 494 ms with Microsoft SQL CE. Both SQLite providers were faster on the four subqueries that returned matching rows.</p>
+<p><strong>Time to a populated C# array.</strong> All four providers run the same C# loop. The timer includes command creation, SQL execution, typed reads, object allocation and disposal of the reader and command. The client keeps every result and checks its contents after timing.</p>
+<p>The first three scans show the cost of loading an ID alone or with one string. The sorted query and subqueries load each matching ID and two strings using <code>GetInt32</code> and <code>GetString</code>. The grouped query returns four objects with four numeric fields each.</p>
+<p>Shorter bars are faster. Each chart has its own scale and shows the median of nine runs. Hover for individual timings or expand a chart to see its SQL.</p>
 <div id="query-plot" class="benchmark-grid"><noscript>Download the measurements below to see all SQL statements and timings.</noscript></div>
+<details><summary>Compare the same five subqueries with COUNT(*)</summary>
+<p>These versions return one integer to C#. The database can choose a different query plan, so the difference also includes changes in database work.</p>
+<div id="count-plot" class="benchmark-grid"></div>
+</details>
 <details><summary>Test setup and result checks</summary>
 <p>Three rounds rotate the provider order. Each round starts a new process per provider and runs each query twice to warm up, then three times for timing. Hover over a bar to see the nine timings. System load varied during the test.</p>
 <p>Measured 27 December 2026 on Windows ARM64 under x86 emulation. Microsoft SQL CE 4 runs on .NET Framework. Both SQLite providers and the three managed modes run on .NET 10. These are reads on an open connection. Differences between managed modes include run-to-run variation.</p>
-<p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. In Items, Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). The four object loads scan the same unindexed Labels table. Rows were inserted in ascending ID order, so the descending query can reverse an ordered scan. Shuffled input may take longer. Timing includes command creation, execution, reading and disposal. The first six queries also check their small results inside the timer.</p>
+<p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. In Items, Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). Items and Labels contain the same unique 10-character ASCII and 64-character multilingual strings. The first four charts use the unindexed Labels table. Rows were inserted in ascending ID order, so the descending query can reverse an ordered scan. Shuffled input may take longer.</p>
 </details>
-<div class="links"><a id="query-data" href="queries-x86.json?v=fb09c5d" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
+<div class="links"><a id="query-data" href="queries-x86.json?v=objects4" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
 </section>
 <div id="batch-writes">
 <h3>Ten writes in one transaction</h3>
@@ -934,5 +939,5 @@ if (navigator.clipboard) {
   };
 }
 </script>
-<script src="performance.js?v=queries3" type="module"></script>
+<script src="performance.js?v=queries4" type="module"></script>
 </body></html>

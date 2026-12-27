@@ -152,24 +152,32 @@ loadBenchmarks().catch(() => {
   plot.textContent = 'Charts unavailable. Download the CSV below to view the measurements.';
 });
 
-const queryCases = {
+const counts = {
   Membership: ['IN subquery', 'Look up 256 keys from an indexed range'],
   Correlated: ['Correlated EXISTS', 'Probe 128 keys with an extra filter'],
   Anti: ['NOT EXISTS', 'Find missing matches across a NULL boundary'],
   Hit: ['Composite index Â· hit', 'Match the first key in a 20,001-row range'],
   Miss: ['Composite index Â· miss', 'Rule out a key in the same range'],
+};
+
+const queryCases = {
+  Ids: ['C# objects · ID only', '100,000 objects without text'],
+  Ascii: ['C# objects · short text', '100,000 IDs and 10-character ASCII strings'],
+  Unicode: ['C# objects · multilingual', '100,000 IDs and 64-character strings'],
+  Ordered: ['Filter and sort', '50,000 objects with both strings in descending ID order'],
+  MembershipRows: ['IN subquery', '256 objects with both strings'],
+  CorrelatedRows: ['Correlated EXISTS', '64 objects from 128 candidate keys'],
+  AntiRows: ['NOT EXISTS', '64 objects with no match across a NULL boundary'],
+  HitRows: ['Composite index · hit', '4 objects with both strings'],
+  MissRows: ['Composite index · miss', 'Empty array after searching 20,001 candidate keys'],
   Groups: ['GROUP BY + HAVING', 'Count and find both extremes in 10 groups'],
-  Ids: ['C# objects Â· ID only', '100,000 objects without text'],
-  Ascii: ['C# objects Â· short text', '100,000 IDs and 10-character ASCII strings'],
-  Unicode: ['C# objects Â· multilingual', '100,000 IDs and 64-character strings'],
-  Ordered: ['C# objects Â· filter and sort', '50,000 IDs and 100,000 strings in descending ID order']
 };
 
 async function loadQueries() {
   const response = await fetch(document.querySelector('#query-data').href);
   if (!response.ok) throw Error('Missing query measurements');
   const data = await response.json();
-  const charts = Object.entries(queryCases).map(([key, [title, subtitle]]) => {
+  const charts = cases => Object.entries(cases).map(([key, [title, subtitle]]) => {
     const { sql, expected, ms } = data[key];
     const series = Object.entries(providers).map(([id, label]) => {
       const runs = ms[id].slice().sort((a, b) => a - b);
@@ -185,14 +193,15 @@ async function loadQueries() {
         body.replace(/\n/g, '\n  ').replace(/ AND y\./g, '\n    AND y.') + '\n)');
     pre.append(element('code', formatted));
     details.append(element('summary', 'View SQL'), pre, element('p', key === 'Groups'
-      ? 'Expected ' + expected + ' groups, buckets 0â€“3 with 2,001 rows each. Both key extremes are checked.'
-      : ['Ids', 'Ascii', 'Unicode', 'Ordered'].includes(key)
+      ? 'Expected ' + expected + ' C# group objects, buckets 0â€“3 with 2,001 rows each. Both key extremes are checked.'
+      : key in queryCases
         ? 'Expected ' + expected.toLocaleString('en-US') + ' C# objects. Every ID and projected string is checked after timing.'
         : 'Expected COUNT(*) = ' + expected));
     chart.append(details);
     return chart;
   });
-  document.querySelector('#query-plot').replaceChildren(...charts);
+  document.querySelector('#query-plot').replaceChildren(...charts(queryCases));
+  document.querySelector('#count-plot').replaceChildren(...charts(counts));
 }
 
 loadQueries().catch(() => {
