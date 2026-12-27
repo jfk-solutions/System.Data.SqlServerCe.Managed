@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
 
@@ -83,6 +82,39 @@ internal sealed partial class Sdf
         return page.Slice(start, length);
     }
 
+    // The scan already owns the head page. A separate buffer for tails
+    // keeps that page valid for the remaining slots, including encrypted pages.
+    // Consume the returned bytes before assembling the next record.
+    sealed class RecordChain(bool scan = true)
+    {
+        readonly ExtentCache.Sequential? tails = scan ? new(sparse: true) : null;
+        readonly HashSet<int> visited = [];
+        readonly MemoryStream row = new();
+
+        internal ReadOnlySpan<byte> Assemble(Sdf db, int owner, ReadOnlySpan<byte> head)
+        {
+            visited.Clear();
+            row.SetLength(0);
+            row.Write(head);
+            int next = Int(head, 0);
+            while (next != 0)
+            {
+                int id = next >>> 12;
+                if (!visited.Add(next) || !db.pages.ContainsKey(id))
+                    throw new InvalidDataException("Broken or cyclic record chain.");
+                var part = tails == null ? db.RecordPart(owner, next, false)
+                    : RecordPart(db.pages.ReadPage(id, tails).Span, owner, next & 4095, false);
+                if (row.Length + part.Length - 4 > 65536)
+                    throw new InvalidDataException("Broken or cyclic record chain.");
+                row.Write(part[4..]);
+                next = Int(part, 0);
+            }
+            var result = row.GetBuffer().AsSpan(0, (int)row.Length);
+            result[..4].Clear();
+            return result;
+        }
+    }
+
     byte[] IndexedRecord(int owner, int pointer, bool point = false, bool forWrite = false)
     {
         // Detach once for a point edit so the read and write use the same
@@ -90,21 +122,7 @@ internal sealed partial class Sdf
         var head = forWrite && pages.TryGetValue(pointer >>> 12, out var page)
             ? RecordPart(page, owner, pointer & 4095, true)
             : RecordPart(owner, pointer, true, point);
-        int next = ReadInt32LittleEndian(head);
-        if (next == 0) return head.ToArray();
-        using var row = new MemoryStream();
-        row.Write(head);
-        var visited = new HashSet<int>();
-        while (next != 0)
-        {
-            var part = RecordPart(owner, next, false);
-            if (!visited.Add(next) || row.Length + part.Length - 4 > 65536)
-                throw new InvalidDataException("Broken or cyclic record chain.");
-            row.Write(part[4..]);
-            next = ReadInt32LittleEndian(part);
-        }
-        var result = row.ToArray();
-        Array.Clear(result, 0, 4);
-        return result;
+        if (Int(head, 0) == 0) return head.ToArray();
+        return new RecordChain(scan: false).Assemble(this, owner, head).ToArray();
     }
 }

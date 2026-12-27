@@ -15,6 +15,7 @@ internal sealed partial class Sdf
         readonly int initialLimit = limit;
         int remaining = limit;
         int slot, count;
+        RecordChain? chain;
 
         internal void Rewind()
         {
@@ -73,7 +74,7 @@ internal sealed partial class Sdf
                     throw new InvalidDataException("Invalid record bounds.");
                 ReadOnlySpan<byte> row = page.Slice(start, length);
                 if (ReadInt32LittleEndian(row) != 0)
-                    row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
+                    row = (chain ??= new()).Assemble(db, heap.IndexOwner!.Value, row);
                 if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)
                     row = heap.ExpandOlderRow(row.ToArray());
                 return row;

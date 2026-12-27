@@ -211,6 +211,7 @@ internal sealed partial class Sdf
         internal int RangeCount => Math.Max(0, end - start);
 
         internal delegate void VisitRecord(ReadOnlySpan<byte> record);
+        RecordChain? chain;
 
         // Order-independent aggregates can consume the range directly.
         internal void VisitRange(VisitRecord visit)
@@ -230,7 +231,7 @@ internal sealed partial class Sdf
                     page = db.pages.ReadPage(current, scan);
                 }
                 var head = RecordPart(page.Span, owner, pointer & 4095, true);
-                ReadOnlySpan<byte> row = Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer);
+                ReadOnlySpan<byte> row = Int(head, 0) == 0 ? head : (chain ??= new()).Assemble(db, owner, head);
                 if (row.Length >= 8 && Int(row, 4) != heap.Columns.Length) row = heap.ExpandOlderRow(row.ToArray());
                 visit(row);
             }
@@ -347,7 +348,7 @@ internal sealed partial class Sdf
         {
             int owner = heap.IndexOwner!.Value;
             var head = RecordPart(page, owner, pointer & 4095, true);
-            return heap.DecodeRange(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer), projection);
+            return heap.DecodeRange(Int(head, 0) == 0 ? head : (chain ??= new()).Assemble(db, owner, head), projection);
         }
 
         internal bool HasRows => start < end;
