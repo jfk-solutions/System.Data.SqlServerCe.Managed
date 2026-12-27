@@ -122,6 +122,18 @@ try {
 finally {
     if ((Split-Path $root -Parent) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
         (Split-Path $root -Leaf) -match '^ce-providers-[0-9a-f-]{36}$') {
-        Remove-Item -LiteralPath $root -Recurse -Force
+        # Windows can briefly retain a loaded CE module after the process exits.
+        # Preserve the measurements if a temporary file remains locked.
+        for ($attempt = 0; $attempt -lt 6; $attempt++) {
+            try {
+                Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop
+                break
+            }
+            catch {
+                if (!(Test-Path -LiteralPath $root)) { break }
+                if ($attempt -eq 5) { Write-Warning "Could not remove benchmark directory $root. $_" }
+                else { Start-Sleep -Milliseconds (250 * ($attempt + 1)) }
+            }
+        }
     }
 }

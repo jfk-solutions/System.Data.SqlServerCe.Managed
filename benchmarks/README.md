@@ -26,7 +26,7 @@ The client creates two databases outside the timed region. Microsoft SQL CE 4 cr
 
 The six read workloads cover IN, correlated EXISTS with a filter, NOT EXISTS across the NULL boundary, a hit and a miss on a composite index, and grouped aggregates with HAVING. The client checks every count and all four columns of every grouped result. Timing includes command creation, execution, reading, verification and disposal on an open connection. Each round runs a new process per provider with two warm-ups and three timed executions per query. Three rounds rotate the starting provider. The site shows the median of all nine samples in milliseconds or microseconds. The JSON includes the exact SQL, expected count or group count and all durations in milliseconds.
 
-The published run used managed revision `7e6daeb`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
+The published run used managed revision `aff2920`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
 
 ## Bulk insert comparison
 
