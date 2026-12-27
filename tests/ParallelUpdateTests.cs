@@ -548,6 +548,51 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void AlternateParentKey(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Districts(RefNo int NOT NULL UNIQUE, V int, N bigint, Area nvarchar(12), PRIMARY KEY(Area,N))");
+            Exec(a, null, "CREATE TABLE Offices(Id int PRIMARY KEY, RefNo int REFERENCES Districts(RefNo))");
+            Exec(a, null, "INSERT INTO Districts VALUES(31,10,1,'West')");
+            Exec(a, null, "INSERT INTO Districts VALUES(42,20,2,'West')");
+            Exec(a, null, "INSERT INTO Offices VALUES(1,31)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Offices SET RefNo=42 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Districts SET V=99 WHERE Area='WEST' AND N=2");
+                Exec(b, null, "UPDATE Districts SET V=11 WHERE N=1 AND Area='West'");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "INSERT INTO Offices VALUES(2,31)");
+                CheckIndexTimeout(b, "UPDATE Districts SET V=99 WHERE Area='West' AND N=1");
+                Exec(b, null, "UPDATE Districts SET V=21 WHERE Area='West' AND N=2");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Districts SET V=12 WHERE N=1 AND Area='West'");
+                CheckIndexTimeout(b, "UPDATE Offices SET RefNo=31 WHERE Id=1");
+                x.Commit();
+            }
+            using (var q = new SqlCeCommand("SELECT RefNo,V FROM Districts ORDER BY RefNo", b))
+            using (var rows = q.ExecuteReader())
+            {
+                Check(rows.Read() && rows.GetInt32(0) == 31 && rows.GetInt32(1) == 12, "first alternate parent");
+                Check(rows.Read() && rows.GetInt32(0) == 42 && rows.GetInt32(1) == 21, "second alternate parent");
+                Check(!rows.Read(), "unexpected alternate parent");
+            }
+            using (var q = new SqlCeCommand("SELECT RefNo FROM Offices", b))
+            using (var rows = q.ExecuteReader())
+                Check(rows.Read() && rows.GetInt32(0) == 42 && !rows.Read(), "alternate child commit and rollback");
+        }
+    }
+
     static void CompositeAndSelfReferences(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -787,6 +832,7 @@ public static class ParallelUpdateTests
             ForeignKeys(cs);
             CompositeAndSelfReferences(cs);
             CompositePrimary(cs);
+            AlternateParentKey(cs);
             SecondaryIndexes(cs);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);

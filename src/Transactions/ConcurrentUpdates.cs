@@ -33,7 +33,8 @@ internal sealed record CounterEdit(Dictionary<long, IdentityCounter> Counters) :
 
 internal sealed partial class Sdf
 {
-    internal sealed record ParentLink(int[] Sources, TableIndex Index, int Primary, string? PrimaryName, string Constraint);
+    internal sealed record ParentLink(int[] Sources, TableIndex Index, int Primary, string? PrimaryName, string Constraint,
+        (IndexCursor Encoder, int[] Ordinals)? CompositeParent);
 
     internal bool CanMergeInsert(string table, out List<ParentLink>? links)
     {
@@ -106,12 +107,21 @@ internal sealed partial class Sdf
                 if (column.WideNumeric || column.Code != heap.Columns[sources[i]].Code) return false;
             }
             int primary = -1;
+            (IndexCursor, int[])? compositeParent = null;
             var pk = catalog.FirstOrDefault(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), parent));
-            if (pk != null && ReadParts(pk, columns) is [var part] &&
-                columns[part.Ordinal].Code is CeType.Int or CeType.BigInt) primary = part.Ordinal;
+            if (pk != null)
+            {
+                var parts = ReadParts(pk, columns);
+                if (parts is [var part] && columns[part.Ordinal].Code is CeType.Int or CeType.BigInt)
+                    primary = part.Ordinal;
+                else if (!index.Primary && parts.Length > 1 &&
+                    parts.All(p => columns[p.Ordinal].Code is CeType.Int or CeType.BigInt or CeType.NVarChar))
+                    compositeParent = (new IndexCursor(Name(pk, 1), parts, columns, null),
+                        Array.ConvertAll(parts, p => p.Ordinal));
+            }
             // A self insert can refer to an unflushed row in the same batch.
             if (referenced && assignment == null && !index.Primary) return false;
-            (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1)));
+            (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1), compositeParent));
         }
         return true;
     }
@@ -119,8 +129,8 @@ internal sealed partial class Sdf
     byte[] ReferenceIndex(string table, byte[] fk) => catalog.Single(r =>
         Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), Name(fk, 6)));
 
-    // Resolve the referenced unique key to the same integer primary key
-    // used by point writers. Other parent layouts retain a table read lock.
+    // A reference through an alternate index must protect the same primary
+    // key as a direct parent update, even after the physical row moves.
     internal long? ParentKey(ParentLink link, Heap child, object[] row, bool inserting)
     {
         var index = link.Index;
@@ -145,8 +155,15 @@ internal sealed partial class Sdf
         foreach (var entry in PointEntries(leaf, cursor))
         {
             if (!entry.Key.AsSpan().SequenceEqual(expected)) continue;
-            if (link.Primary < 0) return index.Primary && index.Parts.Length > 1 ? CompositeLockId(expected) : null;
+            if (index.Primary) return index.Parts.Length > 1 ? CompositeLockId(expected) : null;
+            if (link.Primary < 0 && link.CompositeParent == null) return null;
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, true));
+            if (link.CompositeParent is { } composite)
+            {
+                var keys = heap.DecodeKeys(record, composite.Ordinals);
+                try { return CompositeLockId(composite.Encoder.Key(keys)); }
+                catch (NotSupportedException) { return null; } // Unknown sort weights require a table lock.
+            }
             return heap.IntegerKey(record, link.Primary);
         }
         throw ReferenceError(link.Constraint, false);

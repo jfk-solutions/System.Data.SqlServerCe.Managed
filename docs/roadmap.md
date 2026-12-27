@@ -112,7 +112,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Protect referenced rows for concurrent inserts and updates on simple integer foreign keys. Verify cascade results after merging peer changes.
 - [x] Support concurrent child writes with composite foreign keys, alternate parent keys and shared self-references.
 - [x] Narrow parent locks for direct references to composite primary keys and compare concurrent updates and RepeatableRead on an NVARCHAR and INT key with CE 4.
-- [ ] Extend overlapping writes to cascading key changes and to alternate keys on parents with composite primary keys.
+- [ ] Extend overlapping writes to cascading key changes.
+- [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
 - [ ] Match individual index page conflicts after writes and check identity allocation under other lock types and concurrent reseeding.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
