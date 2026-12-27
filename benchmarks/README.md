@@ -28,11 +28,11 @@ The first six workloads cover IN, correlated EXISTS with a filter, NOT EXISTS ac
 
 Three queries scan a separate unindexed Labels table. Each allocates an array and 100,000 C# objects of the same class. The baseline reads only Id with GetInt32. The two text queries also call GetString for a unique 10-character ASCII label or a 64-character multilingual label. The client keeps all objects and checks every ID and string after timing. These comparisons include scanning, decoding and object creation. Text length and character set vary together, so the timings cannot isolate the cost of crossing a native boundary.
 
-The final query filters the same unindexed table to IDs 25,000 through 74,999 and sorts by descending ID. The timer includes array allocation and creation of 50,000 C# objects with an integer and two strings each. The client calls GetString twice per row. After timing, it verifies the complete array in order, including both strings.
+The final query filters the same unindexed table to IDs 25,000 through 74,999 and sorts by descending ID. The timer includes array allocation and creation of 50,000 C# objects with an integer and two strings each. The client calls GetString twice per row. After timing, it verifies the complete array in order, including both strings. The seed inserts IDs in ascending order. The managed provider checks the observed order and can reverse a strictly increasing sequence. These measurements do not represent sorting randomly ordered keys.
 
 All ten workloads include command creation, execution, reading and disposal on an open connection. Each round runs a new process per provider with two warm-ups and three timed executions per query. Three rounds rotate the starting provider. The site shows the median of all nine samples in milliseconds or microseconds. The JSON includes the exact SQL, expected count or group count and all durations in milliseconds.
 
-The published run used managed revision `5801211`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
+The published run used managed revision `32c6097`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
 
 ## Bulk insert comparison
 
