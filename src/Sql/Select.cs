@@ -329,10 +329,11 @@ internal sealed partial class Statement
                 otherKeys[^1] = (ordinal, pair);
             else if (considerLaterKeys) (otherKeys ??= []).Add((ordinal, value));
         }
+        Span<byte> priorities = stackalloc byte[8];
         do
         {
             var terms = new List<Test>();
-            var priorities = deferred ? new List<int>() : null;
+            bool convertsText = false;
             bool simpleFirst = false;
             do
             {
@@ -345,6 +346,7 @@ internal sealed partial class Statement
                 Action<int, KeyRange>? candidate = lookup != null && !invert && alternatives.Count == 0 &&
                     (terms.Count == 0 || adjacent || considerLaterKeys) ? Capture : null;
                 captured = false;
+                int beforeText = textComparisons;
                 Test term;
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
@@ -359,16 +361,25 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter);
+                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred);
                 }
-                if (!captured && nullFilter == null) considerLaterKeys = false;
+                bool converts = beforeText != textComparisons;
+                convertsText |= converts;
+                if (!captured && nullFilter == null && !converts) considerLaterKeys = false;
                 if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
+                // Among otherwise equal filters CE tests a stored value
+                // before converting another column to the literal's width.
+                if (!deferred) priority = priority * 2 + (converts ? 1 : 0);
+                if (terms.Count == priorities.Length)
+                {
+                    var expanded = new byte[priorities.Length * 2];
+                    priorities.CopyTo(expanded);
+                    priorities = expanded;
+                }
+                priorities[terms.Count] = (byte)priority;
                 terms.Add(invert ? row => !term(row) : term);
-                priorities?.Add(priority);
             } while (Take("AND"));
-            // CE tests selective conditions before open ranges and inequalities
-            // on a UNION source. Ties are evaluated from the right.
-            if (priorities != null && terms.Count > 1) terms = OrderDerivedTerms(terms, priorities);
+            if ((deferred || convertsText) && terms.Count > 1) terms = OrderTerms(terms, priorities);
             alternatives.Add(terms);
         } while (Take("OR"));
         // A count from an index is exact only if this test is the entire predicate.
@@ -731,7 +742,7 @@ internal sealed partial class Statement
     }
 
     Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out int priority, out NullFilter? nullFilter)
+        out int priority, out NullFilter? nullFilter, bool deferred)
     {
         nullFilter = null;
         priority = 0;
@@ -786,6 +797,7 @@ internal sealed partial class Statement
         bool negate = Take("NOT");
         if (Take("BETWEEN"))
         {
+            if (!deferred) priority = 1;
             object? start = null, end = null;
             var lower = Operand(fields, column, plan, value => start = value);
             Require("AND");

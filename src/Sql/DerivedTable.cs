@@ -10,8 +10,16 @@ internal sealed partial class Statement
 
     static object Materialize(object value) => value is DeferredField field ? field.Read(true) : value;
 
-    static List<Test> OrderDerivedTerms(List<Test> terms, List<int> priorities) =>
-        Enumerable.Range(0, terms.Count).Reverse().OrderBy(i => priorities[i]).Select(i => terms[i]).ToList();
+    // Equality, range and inequality each have a direct and a converted
+    // form. CE evaluates ties from right to left on derived sources.
+    static List<Test> OrderTerms(List<Test> terms, ReadOnlySpan<byte> priorities)
+    {
+        var ordered = new List<Test>(terms.Count);
+        for (int priority = 0; ordered.Count < terms.Count; priority++)
+            for (int i = terms.Count - 1; i >= 0; i--)
+                if (priorities[i] == priority) ordered.Add(terms[i]);
+        return ordered;
+    }
 
     // A computed projection can depend on a converted field. Capture only
     // the failure, never an expression delegate tied to the active snapshot.

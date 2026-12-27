@@ -28,9 +28,10 @@ public static class IndexAggregateTests
 
     static void CheckTypedBounds(SqlCeCommand q)
     {
-        Execute(q, "CREATE TABLE TextBounds (N numeric(4,2))");
+        Execute(q, "CREATE TABLE TextBounds (N numeric(4,2), Id int NOT NULL)");
+        int id = 0;
         foreach (var literal in new[] { "-0.01", "0.00", "0.01", "1.11" })
-            Execute(q, "INSERT INTO TextBounds VALUES (" + literal + ")");
+            Execute(q, "INSERT INTO TextBounds VALUES (" + literal + "," + (++id) + ")");
         q.CommandText = "SELECT N FROM TextBounds WHERE N<'100'";
         using (var r = q.ExecuteReader())
         {
@@ -47,9 +48,27 @@ public static class IndexAggregateTests
             if (r.Read()) throw new Exception("Unexpected numeric row.");
         }
         Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<100", 4);
-        Execute(q, "INSERT INTO TextBounds VALUES (-11.12)");
+        Execute(q, "INSERT INTO TextBounds VALUES (-11.12,5)");
         Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<'100.00'", 4);
         Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<'-100.00'", 4);
+        foreach (bool indexed in new[] { false, true })
+        {
+            if (indexed) Execute(q, "CREATE UNIQUE INDEX UXId ON TextBounds(Id)");
+            Check(q, "SELECT N FROM TextBounds WHERE N<'100' AND Id=2", 0m);
+            Check(q, "SELECT N FROM TextBounds WHERE Id=2 AND N<'100'", 0m);
+            Check(q, "SELECT N FROM TextBounds WHERE N<'100' AND Id BETWEEN 3 AND 3", 0.01m);
+            q.CommandText = "SELECT N FROM TextBounds WHERE N='100' AND Id>3 AND Id<5";
+            using (var r = q.ExecuteReader())
+            {
+                int failures = 0;
+                while (true)
+                {
+                    try { if (!r.Read()) break; throw new Exception("Unexpected text equality match."); }
+                    catch (SqlCeException e) { if (e.NativeError != 25920 || ++failures > 3) throw; }
+                }
+                if (failures != (indexed ? 1 : 3)) throw new Exception("Wrong conversion error count: " + failures);
+            }
+        }
         Execute(q, "CREATE TABLE BoundsTest (Id int NOT NULL, N numeric(12,2), M money, D datetime, W numeric(35,3))");
         Execute(q, "INSERT INTO BoundsTest VALUES (1,-1.23,-0.0002,'2024-01-01',123456789012345678901234567890.125)");
         Execute(q, "INSERT INTO BoundsTest VALUES (2,0,0,'2024-01-01 00:00:00.003',123456789012345678901234567890.126)");

@@ -78,6 +78,8 @@ Exact aggregate ranges also support `numeric`, `money` and `datetime` keys. Scan
 
 Quoting a number can change the comparison. For a `numeric(4,2)` column, `N < 100` includes every non-NULL value. With `N < '100'`, CE converts each value to text with room for three characters. A value that needs more space raises error 25920 on `Read()`. The next call can return a shorter value. This comparison requires row evaluation.
 
+The order of conditions in SQL does not guarantee their evaluation order. For example, `N < '100' AND Id = 4` tests the integer equality before converting N. Rows with other IDs cannot cause a truncation error in that query. An index can also narrow the rows that reach a conversion, so adding an index can change which errors a reader observes.
+
 Unfiltered scalar aggregates can use a table's row count for COUNT(*) and COUNT of a required column. For a nullable leading index column, COUNT and COUNT_BIG seek to the NULL boundary and subtract the NULL entries using leaf counts. This works with ascending and descending indexes, including composite keys. A pending batch or an unsupported index layout uses a scan.
 
 When the entire WHERE clause tests a single column for IS NULL or IS NOT NULL, the same counts can answer queries such as `SELECT COUNT(*), COUNT(N) FROM Entries WHERE N IS NULL`. The first result counts the missing values and the second is zero. Parentheses and NOT preserve this optimization. Additional predicates, computed arguments or counts of another nullable column require row evaluation.
