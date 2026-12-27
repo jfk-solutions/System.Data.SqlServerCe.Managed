@@ -10,9 +10,9 @@ const providers = {
 };
 const workloads = {
   Insert: ['Insert all rows', 'One transaction + close'],
-  Scan: ['Read all rows', 'Check every key and value'],
-  Lookup: ['Primary key lookup', '100 queries'],
-  Range: ['Range query', '1,000 rows'],
+  Scan: ['Read all rows', 'C# object array · ID + string'],
+  Lookup: ['Primary key lookup', '100 queries → 100 C# strings'],
+  Range: ['Range query', '1,000 C# objects · ID + string'],
   Max: ['MAX(Id)', 'One query'],
   Count: ['COUNT(*)', 'One query'],
   Open: ['Open database', 'Reopen after insert'],
