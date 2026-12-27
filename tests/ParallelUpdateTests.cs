@@ -497,6 +497,43 @@ public static class ParallelUpdateTests
             Exec(a, null, "INSERT INTO Entries VALUES(1,'North',1)");
             Exec(a, null, "INSERT INTO Entries VALUES(2,'North',1)");
             using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Entries SET N=2 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Codes SET V=99 WHERE Area='NORTH' AND N=2");
+                CheckIndexTimeout(b, "UPDATE Codes SET V=99 WHERE Area='North'");
+                CheckIndexTimeout(b, "UPDATE Codes SET V=99 WHERE Area='North' AND N=1 OR N=2");
+                Exec(b, null, "UPDATE Codes SET V=11 WHERE Area='North' AND N=1");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                using (var update = new SqlCeCommand("UPDATE Codes SET V=V+2 WHERE N=@n AND Area=@area", a, x))
+                {
+                    update.Parameters.Add("@n", SqlDbType.Int).Value = 2;
+                    update.Parameters.Add("@area", SqlDbType.NVarChar, 5).Value = "north-east";
+                    Check(update.ExecuteNonQuery() == 1, "parameterized composite update");
+                    update.Parameters["@n"].Value = 1;
+                }
+                CheckIndexTimeout(b, "UPDATE Entries SET N=2 WHERE Id=2");
+                Exec(b, null, "UPDATE Codes SET V=12 WHERE Area='North' AND N=1");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction(IsolationLevel.RepeatableRead))
+            {
+                using (var q = new SqlCeCommand("SELECT V FROM Codes WHERE Area='North' AND N=1", a, x))
+                    Check(Convert.ToInt32(q.ExecuteScalar()) == 12, "composite repeatable read");
+                CheckIndexTimeout(b, "UPDATE Codes SET V=99 WHERE N=1 AND Area='NORTH'");
+                Exec(b, null, "UPDATE Codes SET V=23 WHERE Area='North' AND N=2");
+                x.Commit();
+            }
+            using (var q = new SqlCeCommand("SELECT N,V FROM Codes ORDER BY N", b))
+            using (var rows = q.ExecuteReader())
+            {
+                Check(rows.Read() && rows.GetInt32(0) == 1 && rows.GetInt32(1) == 12, "first composite parent");
+                Check(rows.Read() && rows.GetInt32(0) == 2 && rows.GetInt32(1) == 23, "second composite parent");
+                Check(!rows.Read(), "unexpected composite parent");
+            }
+            using (var x = a.BeginTransaction())
             using (var y = b.BeginTransaction())
             {
                 Exec(a, x, "UPDATE Entries SET N=2 WHERE Id=1");

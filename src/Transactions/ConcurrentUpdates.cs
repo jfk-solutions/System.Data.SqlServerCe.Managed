@@ -145,7 +145,7 @@ internal sealed partial class Sdf
         foreach (var entry in PointEntries(leaf, cursor))
         {
             if (!entry.Key.AsSpan().SequenceEqual(expected)) continue;
-            if (link.Primary < 0) return null;
+            if (link.Primary < 0) return index.Primary && index.Parts.Length > 1 ? CompositeLockId(expected) : null;
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, true));
             return heap.IntegerKey(record, link.Primary);
         }
@@ -157,10 +157,14 @@ internal sealed partial class Sdf
         // A peer may have moved the row, even when it only modified a
         // different slot on the same page. Always look up the current pointer.
         var heap = Table(edit.Table, true, indexOnly: true);
-        int ordinal = Array.FindIndex(heap.Columns, c => Same(c.Name, edit.Key.Column));
-        object key = heap.Columns[ordinal].Code == CeType.Int ? (object)checked((int)edit.Key.Key) : edit.Key.Key;
-        var lookup = Lookup(heap, ordinal, new KeyRange(DbRangeOptions.Match, [key], null))
-            ?? throw new DBConcurrencyException("Primary index changed during update.");
+        var lookup = edit.Key.Composite?.Cursor;
+        if (lookup == null)
+        {
+            int ordinal = Array.FindIndex(heap.Columns, c => Same(c.Name, edit.Key.Column));
+            object key = heap.Columns[ordinal].Code == CeType.Int ? (object)checked((int)edit.Key.Key) : edit.Key.Key;
+            lookup = Lookup(heap, ordinal, new KeyRange(DbRangeOptions.Match, [key], null))
+                ?? throw new DBConcurrencyException("Primary index changed during update.");
+        }
         var hit = ScanIndex(heap, lookup, bookmarks: edit.After == null).SingleOrDefault();
         if (hit.Values == null || !hit.Record.AsSpan().SequenceEqual(edit.Before))
             throw new DBConcurrencyException("Row changed during update.");

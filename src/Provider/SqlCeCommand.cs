@@ -911,6 +911,7 @@ internal sealed partial class Statement
         if (verb != "INSERT" && Take("WHERE"))
             matches = Predicate(db, ChangeFields(db), lookup: heap.IndexOwner == null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
+        if (connection.PointWriter && writeKey?.Composite?.Cursor is { } primary) lookup = primary;
         var output = verb == "INSERT" ? null : Returning(heap, required);
         Take(";");
         if (position != tokens.Count) throw Syntax();
