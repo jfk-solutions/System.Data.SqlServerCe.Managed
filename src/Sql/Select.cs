@@ -288,12 +288,13 @@ internal sealed partial class Statement
     }
 
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
+    sealed record KeySet(int Ordinal, List<object> Values);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
-        Expression(db, fields, depth, plan, lookup, out _, out _);
+        Expression(db, fields, depth, plan, lookup, out _, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out NullFilter? nullFilter, out bool exactRange, bool considerLaterKeys = false)
+        out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, bool considerLaterKeys = false)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -330,8 +331,11 @@ internal sealed partial class Statement
             else if (considerLaterKeys) (otherKeys ??= []).Add((ordinal, value));
         }
         Span<byte> priorities = stackalloc byte[8];
+        keys = null;
+        bool more;
         do
         {
+            KeySet? branch = null;
             var terms = new List<Test>();
             bool convertsText = false;
             bool simpleFirst = false;
@@ -343,7 +347,7 @@ internal sealed partial class Statement
                 // fail while reading a row. DML keeps its leading bound only.
                 bool adjacent = simpleFirst && terms.Count == 1 && bound != null && bound.Options != DbRangeOptions.Match &&
                     (bound.Start == null || bound.End == null);
-                Action<int, KeyRange>? candidate = lookup != null && !invert && alternatives.Count == 0 &&
+                Action<int, KeyRange>? candidate = lookup != null && !invert && (alternatives.Count == 0 || keys != null) &&
                     (terms.Count == 0 || adjacent || considerLaterKeys) ? Capture : null;
                 captured = false;
                 int beforeText = textComparisons;
@@ -351,9 +355,10 @@ internal sealed partial class Statement
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
-                    term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange);
+                    term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange,
+                        out branch, candidate != null && considerLaterKeys);
                     residual |= !nestedRange;
-                    if (!nestedRange && nullFilter == null) considerLaterKeys = false;
+                    if (!nestedRange && nullFilter == null && branch == null) considerLaterKeys = false;
                     Require(")");
                     if (position < tokens.Count && (IsComparison(tokens[position]) || Same(tokens[position], "IS")))
                         throw TokenError(position);
@@ -361,11 +366,11 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred);
+                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred, out branch);
                 }
                 bool converts = beforeText != textComparisons;
                 convertsText |= converts;
-                if (!captured && nullFilter == null && !converts) considerLaterKeys = false;
+                if (!captured && nullFilter == null && !converts && branch == null) considerLaterKeys = false;
                 if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
                 // Among otherwise equal filters CE tests a stored value
                 // before converting another column to the literal's width.
@@ -381,7 +386,20 @@ internal sealed partial class Statement
             } while (Take("AND"));
             if ((deferred || convertsText) && terms.Count > 1) terms = OrderTerms(terms, priorities);
             alternatives.Add(terms);
-        } while (Take("OR"));
+            more = Take("OR");
+            // Only combine complete alternatives. A missing branch would drop
+            // qualifying rows, and a partial bound could hide a conversion error.
+            if (considerLaterKeys && terms.Count == 1 && (alternatives.Count == 1 || keys != null))
+            {
+                if ((more || keys != null) && !residual && bound is { Options: DbRangeOptions.Match, Start: [var item] })
+                    branch = new(key, [item]);
+                if (keys == null) keys = branch;
+                else if (branch == null || keys.Ordinal != branch.Ordinal) keys = null;
+                else keys.Values.AddRange(branch.Values);
+            }
+            else keys = null;
+            if (more) bound = null;
+        } while (more);
         // A count from an index is exact only if this test is the entire predicate.
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
@@ -742,8 +760,9 @@ internal sealed partial class Statement
     }
 
     Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out int priority, out NullFilter? nullFilter, bool deferred)
+        out int priority, out NullFilter? nullFilter, bool deferred, out KeySet? keys)
     {
+        keys = null;
         nullFilter = null;
         priority = 0;
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
@@ -834,9 +853,12 @@ internal sealed partial class Statement
             else
             {
                 var choices = new List<Func<object[], object>>();
-                do choices.Add(nullLiteral ? BindScalar(ReadScalar(1), fields, plan).Read : Operand(fields, column, plan));
+                var constants = lookup != null && ordinal >= 0 && !negate ? new List<object>() : null;
+                do choices.Add(nullLiteral ? BindScalar(ReadScalar(1), fields, plan).Read :
+                    Operand(fields, column, plan, constants == null ? null : constants.Add));
                 while (Take(","));
                 Require(")");
+                if (constants != null && constants.Count == choices.Count) keys = new(ordinal, constants);
                 return row =>
                 {
                     object value = read(row);
@@ -981,8 +1003,14 @@ internal sealed partial class Statement
             }
             int beforeText = textComparisons;
             var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange, considerLaterKeys: !forResultSet && source.Heap?.IndexOwner != null);
-            if (selected is { } cursor && source.Heap is { } heap)
+                out nullFilter, out exactRange, out var keySet, considerLaterKeys: !forResultSet && source.Heap?.IndexOwner != null);
+            if (keySet != null && source.Heap is { } table &&
+                db.SelectKeys(table, keySet.Ordinal, keySet.Values) is { } hits)
+            {
+                rangeCount = hits.Count;
+                rows = hits.Values.Select(values => new Row(values, -1));
+            }
+            else if (selected is { } cursor && source.Heap is { } heap)
             {
                 if (cursor.SingleLookup)
                 {

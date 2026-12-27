@@ -124,6 +124,7 @@ internal sealed class IndexCursor
         key[..Math.Min(key.Length, bound.Length)].SequenceCompareTo(bound);
 
     internal bool HasBounds => start != null || end != null || excludePart >= 0;
+    internal byte[] MatchKey => options == DbRangeOptions.Match ? start! : throw new InvalidOperationException();
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 

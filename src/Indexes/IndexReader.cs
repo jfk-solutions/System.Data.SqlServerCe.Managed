@@ -16,6 +16,45 @@ internal sealed partial class Sdf
         return reader.RangeCount > Math.Max(1024, RowCount(heap) / 4) ? null : reader;
     }
 
+    internal (int Count, IEnumerable<object[]> Values)? SelectKeys(Heap heap, int ordinal, List<object> values)
+    {
+        // Keep the scan for long lists. Deduplicate after encoding so
+        // different literal forms of the same key share a probe.
+        if (values.Count > 64) return null;
+        var seen = new HashSet<byte[]>(KeyBytes.Instance);
+        var matches = new List<(byte[] Key, IndexReader Reader)>();
+        IndexCursor? first = null;
+        byte[]? root = null;
+        int count = 0;
+        foreach (var value in values)
+        {
+            if (value is DBNull) continue;
+            var range = new KeyRange(DbRangeOptions.Match, [value], null);
+            IndexCursor cursor;
+            if (first == null)
+            {
+                first = Lookup(heap, ordinal, range, allowRange: true);
+                if (first == null) return null;
+                root = IndexRoot(heap, first);
+                cursor = first;
+            }
+            else
+            {
+                try { cursor = new(first.Name, first.Parts, heap.Columns, range); }
+                catch (Exception ex) when (ex is OverflowException or SqlTypes.SqlTypeException) { return null; }
+            }
+            if (!seen.Add(cursor.MatchKey)) continue;
+            var reader = new IndexReader(this, heap, cursor, false, null, root);
+            if (!reader.HasRows) continue;
+            count = checked(count + reader.RangeCount);
+            matches.Add((cursor.MatchKey, reader));
+        }
+        // CE visits disjoint matches in physical index order, including
+        // descending components and all trailing columns of a composite key.
+        matches.Sort(static (a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key));
+        return (count, matches.SelectMany(match => match.Reader.IndexOrder()));
+    }
+
     // The committed image stays valid when subsequent writes publish a new image.
     // Keep page boundaries and resolve individual keys directly from their slots.
     internal sealed class IndexReader
@@ -38,7 +77,8 @@ internal sealed partial class Sdf
         (byte[] Key, long Id, bool Pending)? anchor;
         internal object Gate => transaction?.ActiveSession?.TransactionGate ?? this;
 
-        internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single, SqlCeTransaction? transaction)
+        internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single, SqlCeTransaction? transaction,
+            byte[]? root = null)
         {
             this.db = db;
             revision = db.Revision;
@@ -46,7 +86,7 @@ internal sealed partial class Sdf
             this.heap = heap;
             this.cursor = cursor;
             this.single = single;
-            leaves = db.IndexLeaves(db.IndexRoot(heap, cursor), range: cursor.ExcludesNulls ? null : cursor);
+            leaves = db.IndexLeaves(root ?? db.IndexRoot(heap, cursor), range: cursor.ExcludesNulls ? null : cursor);
             leaves.RemoveAll(p => (Int(p, 24) & 4095) == 0);
             ends = new int[leaves.Count];
             for (int i = 0; i < leaves.Count; i++)
@@ -179,6 +219,11 @@ internal sealed partial class Sdf
         }
 
         internal int RangeCount => Math.Max(0, end - start);
+
+        internal IEnumerable<object[]> IndexOrder()
+        {
+            for (int i = start; i < end; i++) yield return DecodeSingle(Pointer(i));
+        }
 
         // A SQL range narrows the candidate set without changing the order
         // of a heap scan (observable with TOP). Do not build all bookmarks.

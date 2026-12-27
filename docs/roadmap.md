@@ -236,6 +236,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Reuse a single buffer for compressed branch keys during bounded index reads. Check duplicate keys across adjacent leaves and both index directions against CE 4.
 - [x] Consider later equality and range predicates in a conjunction. Prefer a unique key or a narrow candidate range and retain residual filters for scalar aggregates.
 - [x] Match CE 4 fetch errors for quoted numeric bounds combined with integer equality and range filters. Test both predicate orders with and without a unique index.
+- [x] Probe indexed IN lists and same-column OR equalities. Check NULL operands, repeated and rounded keys, parameter changes, descending composite indexes and TOP against CE 4.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.

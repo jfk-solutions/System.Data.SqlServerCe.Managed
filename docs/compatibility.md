@@ -74,6 +74,8 @@ When the index range covers the entire WHERE clause, an ungrouped COUNT(*) can c
 
 For a conjunction of simple comparisons, the reader can use a later key. For example, `WHERE Status = 1 AND Id = @id` can seek a unique Id even when many rows share the same Status. When several ranges qualify, the reader compares their candidate counts and checks the full predicate on the selected rows. A range that covers only part of the predicate cannot supply a final aggregate count.
 
+For `Id IN (@a, @b, 7)` or `Id = @a OR Id = @b`, a SELECT can probe up to 64 values on the same leading index column. The provider compares encoded keys so repeated values and literals that round to the same value share a probe. Each matching row appears once, including rows that share a nonunique key. These probes follow index order, including descending key components. Use ORDER BY with TOP when the application requires a particular order. Longer lists, row-dependent operands, NOT IN and alternatives on different columns retain the regular predicate evaluator.
+
 Exact aggregate ranges also support `numeric`, `money` and `datetime` keys. Scans and index lookups use the same comparison precision. For example, a comparison with `1.235` on a `numeric(12,2)` column matches `1.24`. A decimal parameter compared to `money` drops digits after the fourth decimal place, while an unquoted decimal literal rounds to the nearest even value at a midpoint.
 
 Quoting a number can change the comparison. For a `numeric(4,2)` column, `N < 100` includes every non-NULL value. With `N < '100'`, CE converts each value to text with room for three characters. A value that needs more space raises error 25920 on `Read()`. The next call can return a shorter value. This comparison requires row evaluation.

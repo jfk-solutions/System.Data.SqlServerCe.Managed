@@ -146,6 +146,40 @@ public static class IndexAggregateTests
         Check(q, "SELECT V FROM Choices WHERE K=1 AND V=30", 30);
     }
 
+    static void CheckKeySets(SqlCeCommand q)
+    {
+        const string list = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE Id IN (902,-700,4,4,NULL,3000)";
+        const string either = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE V=1 OR V=-1 OR V=1";
+        Check(q, list, 3, -700L, 902L);
+        Check(q, either, 4, -2L, 3L);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id IN (1,2) OR Id IN (2,3)", 3);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE (Id=1 OR Id=2) OR Id=3", 3);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id IN (1,2) OR V=100", 4);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id IN (1,2) AND V=0", 1);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE NOT (Id=1 OR Id=2)", 1998);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N IN (1000,NULL,1999)", 2);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N NOT IN (1000,NULL,1999)", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE D IN (0.75,0.751,1.75)", 2);
+        Check(q, "SELECT TOP (1) Id FROM Entries WHERE D IN (0.75,1.75)", 501L);
+        Check(q, "SELECT TOP (1) Id FROM Entries WHERE D=0.75 OR D=1.75", 501L);
+        Check(q, "SELECT TOP (1) Id FROM Entries WHERE D IN (0.75,1.75) ORDER BY Id", 500L);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE V IN (V,1)", 2000);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id=1 OR Id=2 AND V=100 OR Id=3", 2);
+        var key = q.Parameters.AddWithValue("@p", 2L);
+        const string rebound = "SELECT COUNT(*) FROM Entries WHERE Id IN (1,@p,1)";
+        Check(q, rebound, 2);
+        key.Value = 1L;
+        Check(q, rebound, 1);
+        q.Parameters.Clear();
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, list, 3, -700L, 902L);
+        Check(q, either, 4, -2L, 3L);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Key lists scanned the heap: " + allocated);
+#endif
+    }
+
     static void CheckRangeReads(SqlCeCommand q)
     {
         const string point = "SELECT Id FROM Entries WHERE D=0.754";
@@ -353,6 +387,7 @@ public static class IndexAggregateTests
                 db.Open();
                 CheckNullableExtremes(q);
                 CheckRangeReads(q);
+                CheckKeySets(q);
                 CheckNullableCounts(q);
                 CheckRangeSummaries(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
