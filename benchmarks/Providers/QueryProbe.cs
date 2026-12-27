@@ -83,6 +83,7 @@ public static partial class Program
             Materialize(db, "Ids", "SELECT Id FROM Labels", null);
             Materialize(db, "Ascii", "SELECT Id, ShortText FROM Labels", "");
             Materialize(db, "Unicode", "SELECT Id, LongText FROM Labels", LabelPrefix);
+            MaterializeOrdered(db);
         }
     }
 
@@ -117,6 +118,39 @@ public static partial class Program
             {
                 Check(!seen[row.Id] && row.Text == expected[row.Id]);
                 seen[row.Id] = true;
+            }
+            if (sample >= 0) Console.Write("|" + clock.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture));
+        }
+        Console.WriteLine();
+    }
+
+    sealed class FullLabel
+    {
+        public int Id;
+        public string ShortText, LongText;
+    }
+
+    static void MaterializeOrdered(DbConnection db)
+    {
+        const string sql = "SELECT Id, ShortText, LongText FROM Labels WHERE Id BETWEEN 25000 AND 74999 ORDER BY Id DESC";
+        const int count = 50000;
+        Console.Write("Ordered|" + count + "|" + sql);
+        for (int sample = -2; sample < 3; sample++)
+        {
+            var clock = Stopwatch.StartNew();
+            var result = new FullLabel[count];
+            int n = 0;
+            using (var q = Query(db, sql))
+            using (var r = q.ExecuteReader())
+                while (r.Read())
+                    result[n++] = new FullLabel { Id = r.GetInt32(0), ShortText = r.GetString(1), LongText = r.GetString(2) };
+            clock.Stop();
+            Check(n == count);
+            for (int i = 0; i < count; i++)
+            {
+                var row = result[i];
+                string text = Value(74999 - i);
+                Check(row.Id == 74999 - i && row.ShortText == text && row.LongText == LabelPrefix + text);
             }
             if (sample >= 0) Console.Write("|" + clock.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture));
         }
