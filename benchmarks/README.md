@@ -13,6 +13,21 @@ The scan consumes both columns. The parameterized SQL query reuses its command, 
 
 InsertDefaultAndClose and InsertIntervalAndClose start from separate fresh copies of the same 5,000-row file. Each times 20 autocommit inserts and the final close, then reopens the file and checks the row count. The latter sets Flush Interval explicitly to 10 seconds. The former omits the option. The execution order alternates between samples. The managed-only InsertSyncAndClose workload enables SynchronousWrites on a third copy. All three timings include the last disk publication.
 
+## Complex SQL queries
+
+Run the [shared query client](Providers/QueryProbe.cs) with a 32-bit CE 4 installation and the .NET 10 x86 runtime available. The command produces the [homepage query data](../docs/queries-x86.json).
+
+```powershell
+./benchmarks/CompareProviders.ps1 -Provider C:/path/to/System.Data.SqlServerCe.dll -Queries |
+    Set-Content -Encoding utf8 ./docs/queries-x86.json
+```
+
+The client creates two databases outside the timed region. Microsoft SQL CE 4 creates the SDF used by all CE clients. Microsoft.Data.Sqlite creates the database used by both SQLite clients. Each contains 100,000 rows with Id and V from 0 to 99,999, D set to NULL below 50,000 and Id otherwise, and Bucket equal to Id modulo 10. The indexes are V and (D DESC, Id). Id has no independent index.
+
+The six read workloads cover IN, correlated EXISTS with a filter, NOT EXISTS across the NULL boundary, a hit and a miss on a composite index, and grouped aggregates with HAVING. The client checks every count and all four columns of every grouped result. Timing includes command creation, execution, reading, verification and disposal on an open connection. Each round runs a new process per provider with two warm-ups and three timed executions per query. Three rounds rotate the starting provider. The site shows the median of all nine samples in milliseconds or microseconds. The JSON includes the exact SQL, expected count or group count and all durations in milliseconds.
+
+The published run used managed revision `7e6daeb`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
+
 ## Bulk insert comparison
 
 Pass `-Bulk` to run a separate comparison of 2,000 result-set inserts per fresh database copy.

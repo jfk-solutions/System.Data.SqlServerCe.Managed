@@ -45,6 +45,31 @@ function element(tag, text) {
   return node;
 }
 
+function benchmarkChart(name, description, series, timing) {
+  const chart = document.createElement('article');
+  chart.append(element('h3', name), element('p', description));
+  const available = series.map(entry => entry.value).filter(v => v !== null);
+  const scale = Math.max(1e-12, ...available);
+  const best = Math.min(...available);
+  const format = timing ? ms => ms >= 1000 ? (ms / 1000).toFixed(3) + ' s'
+    : ms < 1 ? (ms * 1000).toFixed(1) + ' µs' : ms.toFixed(2) + ' ms' : formatBytes;
+  series.forEach(({ label, runs, value }) => {
+    const row = element('div', label);
+    if (value === null) {
+      row.classList.add('unavailable');
+      row.append(element('b', '—'));
+      chart.append(row);
+      return;
+    }
+    if (value === best) row.classList.add('fastest');
+    row.title = runs.length + ' runs, low to high · ' + runs.map(format).join(' · ');
+    row.append(element('b', format(value)));
+    row.style.setProperty('--extent', (100 * value / scale) + '%');
+    chart.append(row);
+  });
+  return chart;
+}
+
 function render(size) {
   selectedSize = size;
   const field = metric.value;
@@ -66,30 +91,9 @@ function render(size) {
       runs.sort((a, b) => a - b);
       return { label, runs, value: runs[1] };
     });
-    const chart = document.createElement('article');
-    chart.append(element('h3', name), element('p', description));
-    const available = series.map(entry => entry.value).filter(v => v !== null);
-    const scale = Math.max(1e-12, ...available);
-    const best = Math.min(...available);
     if (timing && (work === 'Insert' || work === 'Scan'))
       rates[work] = Math.round(size * 1000 / series[0].value).toLocaleString('en-US');
-    const format = timing ? ms => ms >= 1000 ? (ms / 1000).toFixed(3) + ' s'
-      : ms < 1 ? (ms * 1000).toFixed(1) + ' µs' : ms.toFixed(2) + ' ms' : formatBytes;
-    series.forEach(({ label, runs, value }) => {
-      const row = element('div', label);
-      if (value === null) {
-        row.classList.add('unavailable');
-        row.append(element('b', '—'));
-        chart.append(row);
-        return;
-      }
-      if (value === best) row.classList.add('fastest');
-      row.title = 'Three runs, low to high · ' + runs.map(format).join(' · ');
-      row.append(element('b', format(value)));
-      row.style.setProperty('--extent', (100 * value / scale) + '%');
-      chart.append(row);
-    });
-    charts.push(chart);
+    charts.push(benchmarkChart(name, description, series, timing));
   }
   plot.replaceChildren(...charts);
   document.querySelector('#insert-rate').textContent = rates.Insert;
@@ -146,4 +150,45 @@ async function loadBenchmarks() {
 loadBenchmarks().catch(() => {
   controls.replaceChildren();
   plot.textContent = 'Charts unavailable. Download the CSV below to view the measurements.';
+});
+
+const queryCases = {
+  Membership: ['IN subquery', 'Look up 256 keys from an indexed range'],
+  Correlated: ['Correlated EXISTS', 'Probe 128 keys with an extra filter'],
+  Anti: ['NOT EXISTS', 'Find missing matches across a NULL boundary'],
+  Hit: ['Composite index · hit', 'Match the first key in a 20,001-row range'],
+  Miss: ['Composite index · miss', 'Rule out a key in the same range'],
+  Groups: ['GROUP BY + HAVING', 'Count and find both extremes in 10 groups']
+};
+
+async function loadQueries() {
+  const response = await fetch(document.querySelector('#query-data').href);
+  if (!response.ok) throw Error('Missing query measurements');
+  const data = await response.json();
+  const charts = Object.entries(queryCases).map(([key, [title, subtitle]]) => {
+    const { sql, expected, ms } = data[key];
+    const series = Object.entries(providers).map(([id, label]) => {
+      const runs = ms[id].slice().sort((a, b) => a - b);
+      if (runs.length !== 9 || !runs.every(t => Number.isFinite(t) && t > 0))
+        throw Error('Invalid query measurements');
+      return { label, runs, value: runs[4] };
+    });
+    const chart = benchmarkChart(title, subtitle, series, true);
+    const details = document.createElement('details');
+    const pre = document.createElement('pre');
+    const formatted = sql.replace(/ (FROM|WHERE|GROUP BY|HAVING|ORDER BY|AND (?:NOT )?EXISTS) /g, '\n$1 ')
+      .replace(/\(SELECT ([^)]+)\)$/, (_, body) => '(\n  SELECT ' +
+        body.replace(/\n/g, '\n  ').replace(/ AND y\./g, '\n    AND y.') + '\n)');
+    pre.append(element('code', formatted));
+    details.append(element('summary', 'View SQL'), pre, element('p', key === 'Groups'
+      ? 'Expected ' + expected + ' groups, buckets 0–3 with 2,001 rows each. Both key extremes are checked.'
+      : 'Expected COUNT(*) = ' + expected));
+    chart.append(details);
+    return chart;
+  });
+  document.querySelector('#query-plot').replaceChildren(...charts);
+}
+
+loadQueries().catch(() => {
+  document.querySelector('#query-plot').textContent = 'Charts unavailable. Download the query measurements below.';
 });

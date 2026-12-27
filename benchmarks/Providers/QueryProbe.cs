@@ -1,0 +1,90 @@
+using System;
+using System.Data;
+using System.Data.Common;
+using System.Data.SqlServerCe;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+
+public static partial class Program
+{
+    // Both SQLite clients share one seed. Every CE client reads the same CE 4 seed.
+    static void QuerySeed(string path)
+    {
+        if (Ce)
+            using (var engine = new SqlCeEngine(new SqlCeConnectionStringBuilder { DataSource = path }.ConnectionString))
+                engine.CreateDatabase();
+        using (var db = Connect(path))
+        {
+            db.Open();
+            using (var q = Query(db, "CREATE TABLE Items (Id int NOT NULL, V int NOT NULL, D int, Bucket int NOT NULL)"))
+                q.ExecuteNonQuery();
+            using (var tx = db.BeginTransaction())
+            using (var q = Query(db, "INSERT INTO Items VALUES (@i,@v,@d,@b)", tx))
+            {
+                var id = Parameter(q, "@i", DbType.Int32);
+                var v = Parameter(q, "@v", DbType.Int32);
+                var d = Parameter(q, "@d", DbType.Int32);
+                var b = Parameter(q, "@b", DbType.Int32);
+                q.Prepare();
+                for (int i = 0; i < 100000; i++)
+                {
+                    id.Value = v.Value = i;
+                    d.Value = i < 50000 ? (object)DBNull.Value : i;
+                    b.Value = i % 10;
+                    Check(q.ExecuteNonQuery() == 1);
+                }
+                Commit(tx);
+            }
+            using (var q = Query(db, "CREATE INDEX IXV ON Items(V)")) q.ExecuteNonQuery();
+            using (var q = Query(db, "CREATE INDEX IXD ON Items(D DESC, Id)")) q.ExecuteNonQuery();
+        }
+    }
+
+    static void QueryProbe(string path)
+    {
+        if (!File.Exists(path)) QuerySeed(path);
+        using (var db = Connect(path))
+        {
+            db.Open();
+            using (var q = Query(db, "SELECT COUNT(*) FROM Items")) Check(Convert.ToInt32(q.ExecuteScalar()) == 100000);
+            const string outer = "SELECT COUNT(*) FROM Items x WHERE x.V BETWEEN 75000 AND 75003 AND EXISTS " +
+                "(SELECT 1 FROM Items y WHERE y.D BETWEEN 70000 AND 90000 AND y.Id=";
+            QueryCase(db, "Membership", "SELECT COUNT(*) FROM Items x WHERE x.V IN " +
+                "(SELECT y.V FROM Items y WHERE y.V BETWEEN 50000 AND 50255)", 256);
+            QueryCase(db, "Correlated", "SELECT COUNT(*) FROM Items x WHERE x.V BETWEEN 75000 AND 75127 AND EXISTS " +
+                "(SELECT 1 FROM Items y WHERE y.D=x.V AND y.Id>=75064)", 64);
+            QueryCase(db, "Anti", "SELECT COUNT(*) FROM Items x WHERE x.V BETWEEN 49936 AND 50063 AND NOT EXISTS " +
+                "(SELECT 1 FROM Items y WHERE y.D=x.V)", 64);
+            QueryCase(db, "Hit", outer + "90000)", 4);
+            QueryCase(db, "Miss", outer + "65000)", 0);
+            QueryCase(db, "Groups", "SELECT Bucket, COUNT(*), MIN(Id), MAX(Id) FROM Items " +
+                "WHERE V BETWEEN 50000 AND 70003 GROUP BY Bucket HAVING COUNT(*)>2000 ORDER BY Bucket", 4);
+        }
+    }
+
+    static void QueryCase(DbConnection db, string name, string sql, int expected)
+    {
+        var clock = new Stopwatch();
+        Console.Write(name + "|" + expected + "|" + sql);
+        for (int sample = -2; sample < 3; sample++)
+        {
+            clock.Restart();
+            using (var q = Query(db, sql))
+            using (var r = q.ExecuteReader())
+            {
+                if (name == "Groups")
+                {
+                    for (int i = 0; i < expected; i++)
+                        Check(r.Read() && Convert.ToInt32(r[0]) == i && Convert.ToInt32(r[1]) == 2001 &&
+                            Convert.ToInt32(r[2]) == 50000 + i && Convert.ToInt32(r[3]) == 70000 + i);
+                }
+                else Check(r.Read() && Convert.ToInt32(r[0]) == expected);
+                Check(!r.Read());
+            }
+            clock.Stop();
+            if (sample >= 0) Console.Write("|" + clock.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture));
+        }
+        Console.WriteLine();
+    }
+}

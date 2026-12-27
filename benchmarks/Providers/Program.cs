@@ -222,6 +222,7 @@ public static partial class Program
         if (args[1] == "--writer") { CrashWriter(args[2]); return; }
         if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
+        if (args.Length == 3 && args[1] == "--queries") { QueryProbe(args[2]); return; }
 #if !NATIVE
         if (provider == "Managed" && args.Length == 4 && args[3] == "--retained")
         {

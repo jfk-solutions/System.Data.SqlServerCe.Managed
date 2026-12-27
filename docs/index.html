@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>System.Data.SqlServerCe.Managed · SQL Server Compact for .NET</title>
 <meta name="description" content="Read and write supported SQL Server Compact files in C# on modern .NET. Install version 1.0 and check compatibility.">
-<link rel="stylesheet" href="site.css?v=modes3">
+<link rel="stylesheet" href="site.css?v=queries1">
 </head>
 <body>
 <header><nav aria-label="Main">
@@ -53,7 +53,8 @@
 <section id="performance">
 <small>02 &nbsp; / &nbsp; Performance</small>
 <h2>SQL Server Compact vs. SQLite</h2>
-<p>Measured 15 December 2026 on Windows ARM64 under x86 emulation. Each chart shows the median of three runs. Timing and memory use separate runs. System load varied. Hover over a bar to see all three samples. <a href="#batch-writes">See ten writes in one transaction ↓</a> · <a href="#write-modes">Choose a write mode ↓</a></p>
+<p>Measured 15 December 2026 on Windows ARM64 under x86 emulation. Each chart below shows the median of three runs. Timing and memory use separate runs. System load varied. Hover over a bar to see all three samples.</p>
+<p><a href="#complex-queries">Complex SQL queries ↓</a> · <a href="#batch-writes">Ten writes in one transaction ↓</a> · <a href="#write-modes">Choose a write mode ↓</a></p>
 <div class="chart-tools">
 <label for="metric">Measure
 <select id="metric" disabled>
@@ -71,7 +72,7 @@
 <span>Insert <b id="insert-rate"></b> rows/s</span>
 <span>Scan <b id="scan-rate"></b> rows/s</span>
 </div>
-<div id="plot"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
+<div id="plot" class="benchmark-grid"><noscript>Enable JavaScript for the charts or download the CSV below.</noscript></div>
 <p id="time-note">Updates and deletes include immediate commit after the read workloads. Throughput uses the default mode.</p>
 <aside id="write-modes">
 <h3>Choosing a write mode</h3>
@@ -85,6 +86,18 @@
 <div class="links"><a id="measurements" href="providers-x86.csv?v=2b0b0de" download>Four providers · timings ↓ CSV</a><a id="exclusive-data" href="shadow-x86.csv?v=2b0b0de" download>Exclusive · timings ↓ CSV</a><a id="safe-data" href="safe-x86.csv?v=2b0b0de" download>Safe · timings ↓ CSV</a></div>
 <div class="links"><a id="memory-data" href="memory-x86.csv?v=2b0b0de" download>Four providers · memory ↓ CSV</a><a id="exclusive-memory" href="shadow-memory-x86.csv?v=2b0b0de" download>Exclusive · memory ↓ CSV</a><a id="safe-memory" href="safe-memory-x86.csv?v=2b0b0de" download>Safe · memory ↓ CSV</a></div>
 </details>
+<section id="complex-queries" aria-labelledby="query-title">
+<small>Query performance &nbsp; / &nbsp; 100,000 rows</small>
+<h2 id="query-title">Complex SQL queries</h2>
+<p>Each provider runs the same SQL against the same values and indexes. Shorter bars are faster. Each chart uses its own scale and shows the median of nine runs. Expand a query to see the SQL and expected result.</p>
+<div id="query-plot" class="benchmark-grid"><noscript>Download the measurements below to see all SQL statements and timings.</noscript></div>
+<details><summary>Test setup and result checks</summary>
+<p>Three rounds rotate the provider order. Each round starts a new process per provider and runs each query twice to warm up, then three times for timing. Hover over a bar to see the nine timings. System load varied during the test.</p>
+<p>Measured 27 December 2026 on Windows ARM64 under x86 emulation. Microsoft SQL CE 4 runs on .NET Framework. Both SQLite providers and the three managed modes run on .NET 10. These are reads on an open connection. Differences between managed modes include run-to-run variation.</p>
+<p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). Each sample includes command creation, execution, reading, result checks and disposal.</p>
+</details>
+<div class="links"><a id="query-data" href="queries-x86.json?v=7e6daeb" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
+</section>
 <div id="batch-writes">
 <h3>Ten writes in one transaction</h3>
 <p>SQL CE Managed · 1 million rows · immediate commit and close</p>
@@ -919,5 +932,5 @@ if (navigator.clipboard) {
   };
 }
 </script>
-<script src="performance.js?v=modes3" type="module"></script>
+<script src="performance.js?v=queries1" type="module"></script>
 </body></html>
