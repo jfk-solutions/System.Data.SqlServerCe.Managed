@@ -1245,6 +1245,18 @@ internal sealed partial class Statement
                 considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
             if (snapshot != null)
             {
+                // A pair of constant integer bounds needs only one field read.
+                // Preserve SQL NULL and avoid adjusting endpoints at type limits.
+                if (exactRange && filterRange is { Start: [int low], End: [int high] } bounds &&
+                    filterOrdinal < localCount && filterFields[filterOrdinal].Column.Code == CeType.Int)
+                {
+                    int ordinal = filterOrdinal;
+                    bool openLow = (bounds.Options & DbRangeOptions.ExclusiveStart) != 0;
+                    bool openHigh = (bounds.Options & DbRangeOptions.ExclusiveEnd) != 0;
+                    test = row => row[ordinal] is int value
+                        ? (openLow ? value > low : value >= low) && (openHigh ? value < high : value <= high)
+                        : null;
+                }
                 snapshot.Inputs = Enumerable.Range(0, localCount).Where(i => inputs![i]).ToArray();
                 snapshot.Slices = Enumerable.Range(0, localCount).Where(i => sliceInputs![i] && !inputs![i]).ToArray();
                 sliceFilter = sliceInputs!.Contains(true);

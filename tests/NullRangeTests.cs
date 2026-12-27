@@ -4,6 +4,22 @@ using System.Data.SqlServerCe;
 
 public static class NullRangeTests
 {
+    static void CheckBounds(SqlCeConnection db, string filter, int expected)
+    {
+        using (var q = new SqlCeCommand("SELECT Id FROM Steps WHERE " + filter, db))
+        using (var r = q.ExecuteReader())
+        {
+            int mask = 0;
+            while (r.Read())
+            {
+                int bit = 1 << r.GetInt32(0);
+                if ((mask & bit) != 0) throw new Exception("Repeated row for " + filter);
+                mask |= bit;
+            }
+            if (mask != expected) throw new Exception("Unexpected rows for " + filter + ": " + mask);
+        }
+    }
+
     static void Check(SqlCeConnection db, string index, DbRangeOptions flags, object[] start,
         string expected, object seek, int first, int last)
     {
@@ -90,6 +106,14 @@ public static class NullRangeTests
                     q.ExecuteNonQuery();
                 }
                 CheckTransaction(db);
+                CheckBounds(db, "K >= 1 AND K < 3", 120);
+                CheckBounds(db, "K <= 3 AND K > 1", 224);
+                CheckBounds(db, "K > 1 AND K < 3", 96);
+                CheckBounds(db, "K BETWEEN 1 AND 1", 24);
+                CheckBounds(db, "K > 2 AND K <= 1", 0);
+                CheckBounds(db, "K >= 1 AND K <= 3 AND V = 2", 64);
+                CheckBounds(db, "K >= 1 AND K < 3 OR K IS NULL", 126);
+                CheckBounds(db, "V > 1 AND V < 2147483647", 196);
                 var one = new object[] { 1 };
                 Check(db, "IX", DbRangeOptions.Default, new object[0], "34567", DBNull.Value, 1, 2);
                 Check(db, "IX", DbRangeOptions.Match, one, "4", 1, -1, 4);
