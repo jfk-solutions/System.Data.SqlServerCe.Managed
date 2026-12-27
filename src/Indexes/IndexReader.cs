@@ -18,41 +18,27 @@ internal sealed partial class Sdf
 
     internal (int Count, IEnumerable<object[]> Values)? SelectKeys(Heap heap, int ordinal, List<object> values)
     {
-        // Keep the scan for long lists. Deduplicate after encoding so
-        // different literal forms of the same key share a probe.
-        if (values.Count > 64) return null;
-        var seen = new HashSet<byte[]>(KeyBytes.Instance);
-        var matches = new List<(byte[] Key, IndexReader Reader)>();
+        var probes = new List<byte[]>(values.Count);
         IndexCursor? first = null;
-        byte[]? root = null;
-        int count = 0;
         foreach (var value in values)
         {
             if (value is DBNull) continue;
-            var range = new KeyRange(DbRangeOptions.Match, [value], null);
-            IndexCursor cursor;
             if (first == null)
             {
-                first = Lookup(heap, ordinal, range, allowRange: true);
+                first = Lookup(heap, ordinal, new(DbRangeOptions.Match, [value], null), allowRange: true);
                 if (first == null) return null;
-                root = IndexRoot(heap, first);
-                cursor = first;
+                probes.Add(first.MatchKey);
             }
             else
             {
-                try { cursor = new(first.Name, first.Parts, heap.Columns, range); }
+                try { probes.Add(first.MatchKeyFor(value)); }
                 catch (Exception ex) when (ex is OverflowException or SqlTypes.SqlTypeException) { return null; }
             }
-            if (!seen.Add(cursor.MatchKey)) continue;
-            var reader = new IndexReader(this, heap, cursor, false, null, root);
-            if (!reader.HasRows) continue;
-            count = checked(count + reader.RangeCount);
-            matches.Add((cursor.MatchKey, reader));
         }
-        // CE visits disjoint matches in physical index order, including
-        // descending components and all trailing columns of a composite key.
-        matches.Sort(static (a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key));
-        return (count, matches.SelectMany(match => match.Reader.IndexOrder()));
+        if (first == null) return (0, []);
+        probes.Sort(static (a, b) => a.AsSpan().SequenceCompareTo(b));
+        var reader = new IndexReader(this, heap, first, false, null, probes);
+        return reader.MatchKeys(probes);
     }
 
     // The committed image stays valid when subsequent writes publish a new image.
@@ -78,7 +64,7 @@ internal sealed partial class Sdf
         internal object Gate => transaction?.ActiveSession?.TransactionGate ?? this;
 
         internal IndexReader(Sdf db, Heap heap, IndexCursor cursor, bool single, SqlCeTransaction? transaction,
-            byte[]? root = null)
+            List<byte[]>? probes = null)
         {
             this.db = db;
             revision = db.Revision;
@@ -86,7 +72,7 @@ internal sealed partial class Sdf
             this.heap = heap;
             this.cursor = cursor;
             this.single = single;
-            leaves = db.IndexLeaves(root ?? db.IndexRoot(heap, cursor), range: cursor.ExcludesNulls ? null : cursor);
+            leaves = db.IndexLeaves(db.IndexRoot(heap, cursor), range: cursor.ExcludesNulls ? null : cursor, probes: probes);
             leaves.RemoveAll(p => (Int(p, 24) & 4095) == 0);
             ends = new int[leaves.Count];
             for (int i = 0; i < leaves.Count; i++)
@@ -97,7 +83,7 @@ internal sealed partial class Sdf
                 ends[i] = end;
             }
             total = end;
-            if (cursor.HasBounds)
+            if (probes == null && cursor.HasBounds)
             {
                 start = RangeEdge(end, false);
                 end = RangeEdge(end, true);
@@ -220,9 +206,56 @@ internal sealed partial class Sdf
 
         internal int RangeCount => Math.Max(0, end - start);
 
-        internal IEnumerable<object[]> IndexOrder()
+        internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes)
         {
-            for (int i = start; i < end; i++) yield return DecodeSingle(Pointer(i));
+            // Merge ordered bounds with compressed slots. Advancing only
+            // past smaller probes handles repeated keys on either side.
+            Span<byte> key = stackalloc byte[Size];
+            var runs = new List<(int Start, int End)>();
+            int probe = 0, ordinal = 0, matched = 0, run = -1;
+            foreach (var page in leaves)
+            {
+                int count = Int(page, 24) & 4095, length = 0;
+                for (int i = 0; i < count; i++, ordinal++)
+                {
+                    var (_, offset, limit, prefix) = IndexSlot(page, i, count, false);
+                    length = ExpandIndexKey(page, key, length, offset, limit, prefix);
+                    while (probe < probes.Count && IndexCursor.Compare(key[..length], probes[probe]) > 0) probe++;
+                    if (probe == probes.Count) break;
+                    if (IndexCursor.Compare(key[..length], probes[probe]) == 0)
+                    {
+                        if (run < 0) run = ordinal;
+                        matched++;
+                    }
+                    else if (run >= 0)
+                    {
+                        runs.Add((run, ordinal));
+                        run = -1;
+                    }
+                }
+                if (probe == probes.Count) break;
+            }
+            if (run >= 0) runs.Add((run, ordinal));
+            return (matched, ReadRuns());
+
+            IEnumerable<object[]> ReadRuns()
+            {
+                var scan = new ExtentCache.Sequential(sparse: true);
+                int current = -1;
+                ReadOnlyMemory<byte> memory = default;
+                foreach (var (from, to) in runs)
+                for (int i = from; i < to; i++)
+                {
+                    int pointer = Pointer(i);
+                    int page = pointer >>> 12;
+                    if (current != page)
+                    {
+                        memory = db.pages.ReadPage(page, scan);
+                        current = page;
+                    }
+                    yield return DecodeRecord(memory.Span, pointer);
+                }
+            }
         }
 
         // A SQL range narrows the candidate set without changing the order

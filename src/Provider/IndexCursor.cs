@@ -120,11 +120,12 @@ internal sealed class IndexCursor
         return Sdf.StoredKey(key.ToArray());
     }
 
-    static int Compare(ReadOnlySpan<byte> key, byte[] bound) =>
+    internal static int Compare(ReadOnlySpan<byte> key, byte[] bound) =>
         key[..Math.Min(key.Length, bound.Length)].SequenceCompareTo(bound);
 
     internal bool HasBounds => start != null || end != null || excludePart >= 0;
     internal byte[] MatchKey => options == DbRangeOptions.Match ? start! : throw new InvalidOperationException();
+    internal byte[] MatchKeyFor(object value) => Bound([value], false);
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 

@@ -171,12 +171,31 @@ public static class IndexAggregateTests
         key.Value = 1L;
         Check(q, rebound, 1);
         q.Parameters.Clear();
+        var ids = new string[128];
+        var amounts = new string[128];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            int n = i * 17 % ids.Length;
+            ids[i] = (n * 15 - 990).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            amounts[i] = n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".75";
+        }
+        string sparse = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE Id IN (" +
+            string.Join(",", ids) + ",NULL,-990)";
+        string descending = "SELECT TOP (1) Id FROM Entries WHERE D IN (" + string.Join(",", amounts) + ")";
+        Check(q, sparse, 128, -990L, 915L);
+        Check(q, descending, 627L);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Bucket IN (" + string.Join(",", ids) + ",1,1,2)", 1500);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE " + "Id=" + string.Join(" OR Id=", ids), 128);
 #if NET8_0_OR_GREATER
         long start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, list, 3, -700L, 902L);
         Check(q, either, 4, -2L, 3L);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 192 * 1024) throw new Exception("Key lists scanned the heap: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, sparse, 128, -990L, 915L);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 512 * 1024) throw new Exception("Long key list scanned the heap: " + allocated);
 #endif
     }
 

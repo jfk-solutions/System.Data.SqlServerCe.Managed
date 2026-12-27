@@ -667,12 +667,14 @@ internal sealed partial class Sdf
     // Each branch contributes one separator between adjacent child subtrees.
     // In-order traversal therefore gives exactly one boundary per pair of leaves.
     List<byte[]> IndexLeaves(byte[] root, List<byte[]>? separators = null, List<byte[]>? branches = null,
-        IndexCursor? range = null, bool? last = null)
+        IndexCursor? range = null, bool? last = null, List<byte[]>? probes = null)
     {
         var leaves = new List<byte[]>();
         var seen = new HashSet<int> { Int(root, 4) & Mask };
         int leafDepth = -1;
         bool skippedLeft = false, skippedRight = false;
+        int probe = 0;
+        HashSet<int>? gaps = null;
         void Child(int id, int depth)
         {
             if (depth > 32 || id < 1029 || !seen.Add(id) || !pages.TryGetValue(id, out var page) ||
@@ -688,6 +690,28 @@ internal sealed partial class Sdf
                 if (leafDepth >= 0 && depth != leafDepth) throw new InvalidDataException("Unbalanced index.");
                 leafDepth = depth;
                 leaves.Add(page);
+                return;
+            }
+            if (probes != null)
+            {
+                // Separators are lower bounds for the right child. An equal
+                // leading key can occur on both sides, even across branches.
+                int count = Int(page, 24) & 4095;
+                if (count > 677) throw new InvalidDataException("Invalid index count.");
+                Span<byte> key = stackalloc byte[Size];
+                int length = 0, childId = first;
+                for (int slot = 0; slot < count; slot++)
+                {
+                    var (_, start, end, prefix) = IndexSlot(page, slot, count, true);
+                    length = ExpandIndexKey(page, key, length, start, end, prefix);
+                    if (probe < probes.Count && IndexCursor.Compare(key[..length], probes[probe]) >= 0)
+                        Child(childId, depth + 1);
+                    else (gaps ??= []).Add(leaves.Count);
+                    while (probe < probes.Count && IndexCursor.Compare(key[..length], probes[probe]) > 0) probe++;
+                    childId = BranchChild(page, slot);
+                    if (probe == probes.Count) { skippedRight = true; return; }
+                }
+                Child(childId, depth + 1);
                 return;
             }
             if (last.HasValue)
@@ -745,8 +769,8 @@ internal sealed partial class Sdf
         Visit(root, 0);
         int Id(int i) => i < 0 || i >= leaves.Count ? 0 : Int(leaves[i], 4) & Mask;
         for (int i = 0; i < leaves.Count; i++)
-            if ((!skippedLeft || i > 0) && Int(leaves[i], 24) >>> 12 != Id(i - 1) ||
-                (!skippedRight || i < leaves.Count - 1) && Int(leaves[i], 20) >>> 12 != Id(i + 1))
+            if ((!skippedLeft || i > 0) && gaps?.Contains(i) != true && Int(leaves[i], 24) >>> 12 != Id(i - 1) ||
+                (!skippedRight || i < leaves.Count - 1) && gaps?.Contains(i + 1) != true && Int(leaves[i], 20) >>> 12 != Id(i + 1))
                 throw new InvalidDataException("Inconsistent index leaf links.");
         return leaves;
     }

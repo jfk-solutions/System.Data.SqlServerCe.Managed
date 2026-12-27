@@ -1009,6 +1009,16 @@ internal sealed partial class Statement
             {
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
+                // Recheck the decoded value without walking the entire list
+                // per hit when CLR equality agrees with the indexed type.
+                var column = table.Columns[keySet.Ordinal];
+                if (hits.Count > 8 && keySet.Values.Count > 8 && !column.WideNumeric &&
+                    keySet.Values.TrueForAll(value => value is DBNull || column.Type.IsInstanceOfType(value)))
+                {
+                    var values = new HashSet<object>(keySet.Values);
+                    values.Remove(DBNull.Value);
+                    test = row => values.Contains(row[keySet.Ordinal]);
+                }
             }
             else if (selected is { } cursor && source.Heap is { } heap)
             {
