@@ -294,7 +294,7 @@ internal sealed partial class Statement
     }
 
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
-    sealed record KeySet(int Ordinal, List<object> Values);
+    sealed record KeySet(int Ordinal, List<object> Values, bool FromQuery = false);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
         Expression(db, fields, depth, plan, lookup, out _, out _, out _);
@@ -400,7 +400,7 @@ internal sealed partial class Statement
                 if ((more || keys != null) && !residual && bound is { Options: DbRangeOptions.Match, Start: [var item] })
                     branch = new(key, [item]);
                 if (keys == null) keys = branch;
-                else if (branch == null || keys.Ordinal != branch.Ordinal) keys = null;
+                else if (branch == null || keys.Ordinal != branch.Ordinal || keys.FromQuery || branch.FromQuery) keys = null;
                 else keys.Values.AddRange(branch.Values);
             }
             else keys = null;
@@ -599,6 +599,20 @@ internal sealed partial class Statement
             return new(binding.Fields, rows.Select(row => new Row(binding.Expand(row.Values), row.Index)), null);
         }
 
+        internal IEnumerable<Row> BindCandidates(IEnumerable<Row> input, Func<object[], object[]> expand)
+        {
+            // Projection and HAVING can still introduce outer references after
+            // WHERE. Cache local candidates only if the query must run again.
+            Row[]? local = null;
+            return Enumerate();
+
+            IEnumerable<Row> Enumerate()
+            {
+                var rows = correlated ? local ??= input.ToArray() : input;
+                foreach (var row in rows) yield return new Row(expand(row.Values), row.Index);
+            }
+        }
+
         internal Func<object[], object> ScalarValue()
         {
             object? cached = null;
@@ -628,11 +642,13 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(Func<object[], object> read, bool negate, TextSort collation, bool binaryKey, Column? column)
+        internal Test Membership(Func<object[], object> read, bool negate, TextSort collation, bool binaryKey,
+            Column? column, out List<object>? fixedChoices)
         {
+            fixedChoices = null;
             if (!correlated)
             {
-                var values = Choices.ToArray();
+                var values = fixedChoices = Choices.ToList();
                 if (column != null && MembershipSet(values, column, read, negate, collation, binaryKey) is { } membership)
                     return membership;
                 Choices = values;
@@ -897,7 +913,12 @@ internal sealed partial class Statement
                 };
             }
             Require(")");
-            return query.Membership(read, negate, db.Collation, binaryKey, ordinal >= 0 ? column : null);
+            var test = query.Membership(read, negate, db.Collation, binaryKey, ordinal >= 0 ? column : null,
+                out var fixedChoices);
+            if (lookup != null && !negate && ordinal >= 0 && fixedChoices != null &&
+                fixedChoices.TrueForAll(value => value is DBNull || column.Type.IsInstanceOfType(value)))
+                keys = new(ordinal, fixedChoices, FromQuery: true);
+            return test;
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -977,13 +998,26 @@ internal sealed partial class Statement
         if (query?.Existence == true && !aggregated) projection.Clear();
         bool schemaOnly = behavior.HasFlag(CommandBehavior.SchemaOnly);
         bool standalone = !forResultSet && query == null && !insertSource;
+        bool readSubquery = readStatement && query is { IsApply: false };
         bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
             derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null && p.Window == null);
         var source = Take("FROM")
-            ? From(db, depth, schemaOnly, forResultSet, standalone, aggregated || stream, query)
+            ? From(db, depth, schemaOnly, forResultSet, standalone || readSubquery, aggregated || stream || readSubquery, query)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
-        if (query != null) source = query.Bind(source);
+        Func<object[], object[]>? expand = null;
+        var lookupHeap = source.Heap;
+        if (readSubquery && lookupHeap?.IndexOwner != null)
+        {
+            var scope = query!.BindFields(source.Fields);
+            expand = scope.Expand;
+            source = new(scope.Fields, source.Rows, null);
+        }
+        else if (query != null)
+        {
+            source = query.Bind(source);
+            lookupHeap = null;
+        }
         bool deferred = source.Heap == null && source.Fields.Any(f => f.Deferred);
         var rows = source.Rows;
         IndexCursor? point = null;
@@ -1007,7 +1041,7 @@ internal sealed partial class Statement
                     filterRange = range;
                 }
                 if (forResultSet || selected?.SingleLookup == true) return;
-                if (source.Heap is not { IndexOwner: not null } heap ||
+                if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
                 if (selected == null || cursor.SingleLookup) selected = cursor;
                 else (alternatives ??= []).Add(cursor);
@@ -1025,15 +1059,15 @@ internal sealed partial class Statement
                 return best;
             }
             int beforeText = textComparisons;
-            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange, out var keySet, considerLaterKeys: !forResultSet && source.Heap?.IndexOwner != null);
-            if (keySet != null && source.Heap is { } table &&
-                db.SelectKeys(table, keySet.Ordinal, keySet.Values) is { } hits)
+            var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
+                out nullFilter, out exactRange, out var keySet, considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
+            if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
+                db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery) is { } hits)
             {
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
             }
-            else if (selected is { } cursor && source.Heap is { } heap)
+            else if (selected is { } cursor && lookupHeap is { } heap)
             {
                 if (cursor.SingleLookup)
                 {
@@ -1061,8 +1095,10 @@ internal sealed partial class Statement
             }
             deferred |= beforeText != textComparisons;
             predicate = row => test(row) == true;
+            if (expand != null) rows = query!.BindCandidates(rows, expand);
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
+        else if (expand != null) rows = query!.BindCandidates(rows, expand);
         var result = new DataTable();
         if (command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName))
         {
@@ -1339,6 +1375,12 @@ internal sealed partial class Statement
         if (query != null)
         {
             if (!query.IsApply && indices.Count != 1) throw Syntax();
+            if (!query.IsApply && !distinct)
+            {
+                var read = readers[0];
+                query.Choices = rows.Select(row => read(row.Values)).Skip(offset).Take(limit);
+                return result;
+            }
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
             if (distinctWork != null) projected = projected.Select(distinctWork.Track);
             if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));

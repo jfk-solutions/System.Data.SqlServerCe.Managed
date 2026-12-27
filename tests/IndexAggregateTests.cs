@@ -228,6 +228,39 @@ public static class IndexAggregateTests
 #endif
     }
 
+    static void CheckSubqueryReads(SqlCeCommand q)
+    {
+        const string keys = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE Id IN " +
+            "(SELECT Id FROM Entries WHERE N BETWEEN @low AND @high)";
+        var low = q.Parameters.AddWithValue("@low", 1000);
+        var high = q.Parameters.AddWithValue("@high", 1015);
+        Check(q, keys, 16, 0L, 15L);
+        low.Value = 1995;
+        high.Value = 2005;
+        Check(q, keys, 5, 995L, 999L);
+        low.Value = 2001;
+        Check(q, keys, 0, DBNull.Value, DBNull.Value);
+        low.Value = 1000;
+        high.Value = 1015;
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, keys, 16, 0L, 15L);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Indexed subquery copied the table: " + allocated);
+#endif
+        q.Parameters.Clear();
+        Check(q, "SELECT TOP (1) Id FROM Entries WHERE D IN " +
+            "(SELECT D FROM Entries WHERE Id BETWEEN 500 AND 505)", 500L);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE V IN " +
+            "(SELECT V FROM Entries WHERE Id IN (1,0,2,3))", 4);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -2 AND 2 AND EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE y.Id=1 AND x.Id=0)", 1);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -2 AND 2 AND x.Id IN " +
+            "(SELECT y.Id FROM Entries y WHERE y.N BETWEEN 1000 AND 1010 AND y.Id=x.Id)", 3);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -2 AND 2 AND x.Id IN " +
+            "(SELECT x.Id FROM Entries y WHERE y.Id=1)", 5);
+    }
+
     static void CheckRangeReads(SqlCeCommand q)
     {
         const string point = "SELECT Id FROM Entries WHERE D=0.754";
@@ -437,6 +470,7 @@ public static class IndexAggregateTests
                 CheckNullableExtremes(q);
                 CheckRangeReads(q);
                 CheckKeySets(q);
+                CheckSubqueryReads(q);
                 CheckNullableCounts(q);
                 CheckRangeSummaries(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);

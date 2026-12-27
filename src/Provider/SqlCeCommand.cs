@@ -252,6 +252,7 @@ internal sealed partial class Statement
     DateTime? timestamp;
 
     readonly bool forwardReader;
+    bool readStatement;
     bool schemaOnly;
     internal Statement(SqlCeCommand command, bool forwardReader = false)
     {
@@ -745,6 +746,7 @@ internal sealed partial class Statement
             case "WITH":
             case "(":
             case "SELECT":
+                readStatement = true;
                 position = 0;
                 while (true)
                 {

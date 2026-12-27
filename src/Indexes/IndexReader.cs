@@ -16,8 +16,11 @@ internal sealed partial class Sdf
         return reader.RangeCount > Math.Max(1024, RowCount(heap) / 4) ? null : reader;
     }
 
-    internal (int Count, IEnumerable<object[]> Values)? SelectKeys(Heap heap, int ordinal, List<object> values)
+    internal (int Count, IEnumerable<object[]> Values)? SelectKeys(Heap heap, int ordinal, List<object> values,
+        bool heapOrder)
     {
+        int limit = heapOrder ? Math.Max(1024, RowCount(heap) / 4) : int.MaxValue;
+        if (values.Count > limit) return null;
         var probes = new List<byte[]>(values.Count);
         IndexCursor? first = null;
         foreach (var value in values)
@@ -38,7 +41,8 @@ internal sealed partial class Sdf
         if (first == null) return (0, []);
         probes.Sort(static (a, b) => a.AsSpan().SequenceCompareTo(b));
         var reader = new IndexReader(this, heap, first, false, null, probes);
-        return reader.MatchKeys(probes);
+        var matches = reader.MatchKeys(probes, heapOrder);
+        return matches.Count > limit ? null : matches;
     }
 
     // The committed image stays valid when subsequent writes publish a new image.
@@ -206,7 +210,7 @@ internal sealed partial class Sdf
 
         internal int RangeCount => Math.Max(0, end - start);
 
-        internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes)
+        internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes, bool heapOrder)
         {
             // Merge ordered bounds with compressed slots. Advancing only
             // past smaller probes handles repeated keys on either side.
@@ -236,7 +240,9 @@ internal sealed partial class Sdf
                 if (probe == probes.Count) break;
             }
             if (run >= 0) runs.Add((run, ordinal));
-            return (matched, ReadRuns());
+            // IN (SELECT ...) filters the outer scan in heap order, whereas
+            // an explicit list of values can return hits in key order.
+            return (matched, heapOrder && matched > 1 ? HeapOrder(runs) : ReadRuns());
 
             IEnumerable<object[]> ReadRuns()
             {
@@ -260,22 +266,28 @@ internal sealed partial class Sdf
 
         // A SQL range narrows the candidate set without changing the order
         // of a heap scan (observable with TOP). Do not build all bookmarks.
-        internal IEnumerable<object[]> HeapOrder()
+        internal IEnumerable<object[]> HeapOrder(List<(int Start, int End)>? runs = null)
         {
             if (!HasRows) yield break;
-            if (RangeCount == 1)
+            if (runs == null && RangeCount == 1)
             {
                 // A single match is already in heap order, wherever its page lies.
                 yield return DecodeSingle(Pointer(start));
                 yield break;
             }
             var selected = new Dictionary<int, List<int>>();
-            for (int i = start; i < end; i++)
+            if (runs == null) Collect(start, end);
+            else foreach (var run in runs) Collect(run.Start, run.End);
+
+            void Collect(int from, int to)
             {
-                int pointer = Pointer(i);
-                int page = pointer >>> 12;
-                if (!selected.TryGetValue(page, out var slots)) selected.Add(page, slots = []);
-                slots.Add(pointer & 4095);
+                for (int i = from; i < to; i++)
+                {
+                    int pointer = Pointer(i);
+                    int page = pointer >>> 12;
+                    if (!selected.TryGetValue(page, out var slots)) selected.Add(page, slots = []);
+                    slots.Add(pointer & 4095);
+                }
             }
             var scan = new ExtentCache.Sequential(sparse: true);
             foreach (int page in db.pages.Keys)
