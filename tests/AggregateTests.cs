@@ -168,6 +168,55 @@ public static class AggregateTests
         throw new Exception("Missing grouped arithmetic error.");
     }
 
+    static void CheckCompositeGroups(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE GroupPairs (Id int, G int, OtherValue int)";
+        q.ExecuteNonQuery();
+        foreach (var values in new[] { "1,4,1", "5,2,5", "0,2,0", "3,1,3", "2,2,2", "1,3,1" })
+        {
+            q.CommandText = "INSERT INTO GroupPairs VALUES (" + values + ")";
+            q.ExecuteNonQuery();
+        }
+        q.CommandText = "CREATE INDEX IX_Pairs ON GroupPairs(G DESC, Id)";
+        q.ExecuteNonQuery();
+        foreach (var keys in new[] { "G,Id", "Id,G" })
+        foreach (var order in new[] { "", " ORDER BY G DESC,Id" })
+        {
+            q.CommandText = "SELECT G,Id FROM GroupPairs WHERE G>=2 GROUP BY " + keys + order;
+            using (var r = q.ExecuteReader())
+            {
+                foreach (var pair in new[] { 41, 31, 20, 22, 25 })
+                    Check(r.Read() && r.GetInt32(0) == pair / 10 && r.GetInt32(1) == pair % 10,
+                        "Composite grouping order for " + q.CommandText);
+                Check(!r.Read(), "Unexpected composite group.");
+            }
+        }
+        const string grouped = "SELECT G,SUM(10/Id) FROM GroupPairs WHERE Id>=0 GROUP BY G ORDER BY G DESC";
+        q.CommandText = grouped;
+        using (var r = q.ExecuteResultSet(ResultSetOptions.Scrollable))
+        {
+            Check(r.Read() && r.GetInt32(0) == 4 && r.Read() && r.GetInt32(0) == 3, "Index prefix.");
+            CheckGroupError(r);
+            CheckGroupError(r);
+        }
+        q.CommandText = "DROP INDEX GroupPairs.IX_Pairs";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE INDEX IX_Pairs ON GroupPairs(Id DESC,G)";
+        q.ExecuteNonQuery();
+        foreach (var column in new[] { "Id", "OtherValue" })
+        foreach (var filter in new[] { "", " WHERE Id>=0" })
+        {
+            q.CommandText = "SELECT G,SUM(10/" + column + ") FROM GroupPairs" + filter + " GROUP BY G";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Read() && r.GetInt32(0) == 1, "First sorted group.");
+                CheckGroupError(r);
+                int expected = column == "Id" || filter.Length != 0 ? 2 : 7;
+                Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == expected, q.CommandText);
+            }
+        }
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -179,6 +228,7 @@ public static class AggregateTests
                 q.Transaction = tx;
                 CheckInputErrors(q);
                 CheckGroupErrors(q);
+                CheckCompositeGroups(q);
                 q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
                     " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
                 q.ExecuteNonQuery();

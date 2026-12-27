@@ -217,22 +217,23 @@ internal sealed partial class Sdf
         }
     }
 
-    internal bool LeadingKey(string table, Column[] columns, int ordinal) =>
-        FindLeadingKey(table, columns, ordinal) != null;
-
-    internal IndexPart? FindLeadingKey(string table, Column[] columns, int ordinal)
+    internal IEnumerable<IndexPart[]> IndexKeys(string table, Column[] columns)
     {
         foreach (var row in catalog)
         {
             if (Short(row, 15) != 2 || !Same(Name(row, 0), table)) continue;
-            try
-            {
-                var part = ReadParts(row, columns)[0];
-                if (part.Ordinal == ordinal) return part;
-            }
+            IndexPart[] parts;
+            try { parts = ReadParts(row, columns); }
             catch (NotSupportedException) { continue; }
+            yield return parts;
         }
-        return null;
+    }
+
+    internal bool LeadingKey(string table, Column[] columns, int ordinal)
+    {
+        foreach (var parts in IndexKeys(table, columns))
+            if (parts[0].Ordinal == ordinal) return true;
+        return false;
     }
 
     // null requests a regular scan. DBNull represents an empty input.

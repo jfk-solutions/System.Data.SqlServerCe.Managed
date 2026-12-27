@@ -328,11 +328,51 @@ internal sealed partial class Statement
 
         // GROUP_CONCAT uses a mutable text buffer which cannot be rolled back by copying the state.
         internal int GroupSize => keys.Length;
-        internal IndexPart? GroupIndex { get; private set; }
-        internal void BindGroupIndex(Sdf db, Heap? heap)
+        IndexPart[]? groupOrder;
+        IndexPart[]? inputOrder;
+        internal bool MatchesOrder(int position, int ordinal, bool descending)
         {
-            if (keys.Length == 1 && keys[0].Ordinal >= 0 && heap?.Name is { } name)
-                GroupIndex = db.FindLeadingKey(name, heap.Columns, keys[0].Ordinal);
+            if (position >= keys.Length) return false;
+            if (groupOrder == null) return position == ordinal && !descending;
+            var part = groupOrder[position];
+            return part.Ordinal == ordinal && part.Descending == descending;
+        }
+
+        internal void BindGroupIndex(Sdf db, Heap? heap, bool[]? used, int filterOrdinal)
+        {
+            if (keys.Length == 0 || heap?.Name is not { } name || keys.Any(k => k.Ordinal < 0)) return;
+            foreach (var parts in db.IndexKeys(name, heap.Columns))
+            {
+                if (parts.Length < keys.Length) continue;
+                // GROUP BY may list the leading columns in a different order.
+                // Keep projection slots intact and map the comparison order instead.
+                int i = 0;
+                var order = new IndexPart[keys.Length];
+                for (; i < keys.Length; i++)
+                {
+                    var part = parts[i];
+                    int slot = Array.FindIndex(keys, k => k.Ordinal == part.Ordinal);
+                    if (slot < 0) break;
+                    order[i] = new(slot, part.Descending);
+                }
+                if (i == keys.Length)
+                {
+                    groupOrder = order;
+                    inputOrder = parts.Length > i ? parts[i..] : null;
+                    return;
+                }
+                // A range scan or covering index can determine the order of tied
+                // inputs even when CE sorts the groups separately.
+                if (parts[0].Ordinal == filterOrdinal) inputOrder = parts;
+                else if (inputOrder == null && used != null &&
+                    keys.All(k => parts.Any(p => p.Ordinal == k.Ordinal)))
+                {
+                    int column = 0;
+                    for (; column < used.Length; column++)
+                        if (used[column] && !parts.Any(p => p.Ordinal == column)) break;
+                    if (column == used.Length) inputOrder = parts;
+                }
+            }
         }
         internal bool RecoverGroups;
         internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
@@ -404,7 +444,7 @@ internal sealed partial class Statement
                 yield return result;
                 yield break;
             }
-            var work = GroupIndex != null ? null : new WorkTable(tempLimit);
+            var work = groupOrder != null ? null : new WorkTable(tempLimit);
             object[] GroupValues(Row row)
             {
                 var values = new object[keys.Length];
@@ -412,24 +452,25 @@ internal sealed partial class Statement
                     values[i] = keys[i].Value.Read(row.Values);
                 return work?.Track(values) ?? values;
             }
-            // Sort the distinct keys while retaining input order within each group.
-            int CompareKeys(object[] a, object[] b)
+            int CompareKeys(object[] a, object[] b, IndexPart[]? parts)
             {
-                for (int i = 0; i < a.Length; i++)
+                for (int i = 0; i < (parts?.Length ?? a.Length); i++)
                 {
-                    int order = Compare(a[i], b[i], collation);
+                    int slot = parts?[i].Ordinal ?? i;
+                    int order = parts?[i].Descending == true
+                        ? Compare(b[slot], a[slot], collation) : Compare(a[slot], b[slot], collation);
                     if (order != 0) return order;
                 }
                 return 0;
             }
             var groups = source.GroupBy(GroupValues, new ValueComparer(collation));
-            var comparer = Comparer<object[]>.Create(CompareKeys);
-            var ordered = GroupIndex?.Descending == true
-                ? groups.OrderByDescending(g => g.Key, comparer)
-                : groups.OrderBy(g => g.Key, comparer);
-            foreach (var group in ordered)
+            var comparer = Comparer<object[]>.Create((a, b) => CompareKeys(a, b, groupOrder));
+            var inputs = inputOrder == null || !aggregates.Any(a => a.Argument != null) ? null :
+                Comparer<object[]>.Create((a, b) => CompareKeys(a, b, inputOrder));
+            foreach (var group in groups.OrderBy(g => g.Key, comparer))
             {
-                var result = Project(group.Key, group);
+                var result = Project(group.Key, inputs == null || group.Count() == 1
+                    ? group : group.OrderBy(row => row.Values, inputs));
                 if (failures != null)
                 {
                     foreach (var failure in failures) yield return failure;

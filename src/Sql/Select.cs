@@ -425,7 +425,7 @@ internal sealed partial class Statement
                     if (op < tokens.Count && tokens[op] != "=" && IsComparison(tokens[op]))
                     {
                         range = tokens[op] is not ("!=" or "<>");
-                        spool = TrackDerivedColumns(fields, source.Fields.Length);
+                        spool = TrackColumns(fields, source.Fields.Length);
                     }
                 }
                 if (scope == null) on = Predicate(db, fields, depth);
@@ -822,12 +822,15 @@ internal sealed partial class Statement
         bool deferred = source.Heap == null && source.Fields.Any(f => f.Deferred);
         var rows = source.Rows;
         IndexCursor? point = null;
+        int filterOrdinal = -1;
         int? rangeCount = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
             void Lookup(int ordinal, KeyRange range)
             {
+                filterOrdinal = ordinal;
+                if (forResultSet) return;
                 if (source.Heap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range) is not { } cursor) return;
                 if (range.Options == DbRangeOptions.Match)
@@ -841,7 +844,7 @@ internal sealed partial class Statement
                     rows = matches.HeapOrder().Select(values => new Row(values, -1));
                 }
             }
-            predicate = Predicate(db, source.Fields, depth, !forResultSet && query == null && !insertSource ? Lookup : null);
+            predicate = Predicate(db, source.Fields, depth, (!forResultSet || aggregated) && query == null && !insertSource ? Lookup : null);
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
@@ -902,6 +905,8 @@ internal sealed partial class Statement
             Require("BY");
             do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
+        var aggregateInputs = keys.Count > 0 && aggregated && source.Heap != null
+            ? TrackColumns(source.Fields, localCount) : null;
         plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.Collation) : null;
         var windows = new List<WindowPlan>();
         foreach (var (item, alias, compute, window) in projection)
@@ -969,7 +974,7 @@ internal sealed partial class Statement
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
-            plan.BindGroupIndex(db, forResultSet && predicate == null ? source.Heap : wholeTable);
+            plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal);
             rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate);
             if (Take("HAVING"))
             {
@@ -1036,8 +1041,7 @@ internal sealed partial class Statement
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
-                if (groupOrder && (desc != (plan!.GroupIndex?.Descending == true) ||
-                    ordinal != orderPosition - 1 || orderPosition > plan.GroupSize))
+                if (groupOrder && !plan!.MatchesOrder(orderPosition - 1, ordinal, desc))
                     groupOrder = false;
                 TextSort collation = db.Collation;
                 var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));

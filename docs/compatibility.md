@@ -108,7 +108,9 @@ For an ungrouped aggregate such as `SELECT COUNT(*), SUM(10/V) FROM Items`, a fo
 
 For `SELECT G, SUM(10/Id), COUNT(*) FROM Items GROUP BY G`, the same restart rule applies within a group. Before any group completes, Read can skip failing inputs and even an entire group with no accepted inputs. Once a group completes, a failure on the first input of the following group repeats on every Read.
 
-A separate sort can surface the error before the first result. In the tested unfiltered query, an index on `G DESC` lets CE return groups in descending order and report an error as the reader reaches the affected group. Tests cover forward readers and result sets with both index directions. Use an explicit ORDER BY when the application requires a particular order. Filtered or composite-key grouping, absolute cursor navigation and the GROUP_CONCAT extension need separate validation.
+A separate sort can surface the error before the first result. An index on `G DESC` can let CE return groups in descending order and report an error as the reader reaches the affected group. Tests cover forward readers and result sets with both index directions.
+
+With an index on `(G DESC, Id)`, the tested queries group by either `G, Id` or `Id, G` in descending G and ascending Id order. When grouping by G alone, the trailing Id key can change which input fails first. Comparisons include equality and range filters, a covering index and an aggregate over a column outside the index. Use an explicit ORDER BY when the application requires a particular output order. Plan selection with competing indexes, absolute cursor navigation and the GROUP_CONCAT extension need separate validation.
 
 Command preparation checks for an open connection. CE 4 defers validation of empty text, mixed parameter styles and missing tables until execution. The managed provider caches tokens after successful tokenization, scoped to one command. Changing the command text or type discards the tokens. Each execution binds the current parameters, resolves the current schema and starts with a new ordinal and timestamp. This cache does not store a compiled query plan.
 

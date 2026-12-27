@@ -222,7 +222,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Accumulate ungrouped aggregates in one pass. Compare forward reader recovery after expression errors, conversion failures and running total overflow against CE 4, including overlapping COUNT, SUM, AVG, MIN and MAX projections.
 - [x] Compare grouped arithmetic errors before and after the first accepted input, including HAVING, sorting and repeated reads with forward and scrollable cursors.
 - [x] Check unfiltered single-key grouping with ascending and descending indexes, including errors within a group.
-- [ ] Extend comparisons to multi-table join plans, correlated projections, filtered and composite-key grouping and repeated conversion failures during absolute navigation.
+- [x] Compare grouped and scalar restarts after multiple accepted inputs, including repeated errors and an initial group without valid inputs.
+- [x] Check filtered grouping, reordered composite keys, mixed index directions and the effect of trailing keys on aggregate recovery.
+- [ ] Extend comparisons to multi-table join plans, correlated projections, competing indexes and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
 - [x] Run the pinned LINQ to DB SQL CE fixtures and database setup with both providers and compare individual outcomes.
 - [x] Check searched CASE, correlated CROSS APPLY and OUTER APPLY, parameter projections and table hints against native SQL CE 4.

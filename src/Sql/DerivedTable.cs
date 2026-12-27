@@ -46,7 +46,7 @@ internal sealed partial class Statement
 
     static Row RequireRow(Row row) => row.Values is [SqlCeException failure] ? throw failure : row;
 
-    static bool[] TrackDerivedColumns(Field[] fields, int count)
+    static bool[] TrackColumns(Field[] fields, int count)
     {
         var used = new bool[count];
         for (int i = 0; i < count; i++)
