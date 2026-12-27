@@ -292,13 +292,13 @@ internal sealed partial class Sdf
 
         // A SQL range narrows the candidate set without changing the order
         // of a heap scan (observable with TOP). Do not build all bookmarks.
-        internal IEnumerable<object[]> HeapOrder(List<(int Start, int End)>? runs = null)
+        internal IEnumerable<object[]> HeapOrder(List<(int Start, int End)>? runs = null, int[]? projection = null)
         {
             if (!HasRows) yield break;
             if (runs == null && RangeCount == 1)
             {
                 // A single match is already in heap order, wherever its page lies.
-                yield return DecodeSingle(Pointer(start));
+                yield return DecodeSingle(Pointer(start), projection);
                 yield break;
             }
             var selected = new Dictionary<int, List<int>>();
@@ -327,25 +327,25 @@ internal sealed partial class Sdf
                 {
                     if (previous == slot) throw new InvalidDataException("Duplicate index pointer.");
                     previous = slot;
-                    yield return DecodeRecord(memory.Span, page << 12 | slot);
+                    yield return DecodeRecord(memory.Span, page << 12 | slot, projection);
                 }
                 if (selected.Count == 0) yield break;
             }
             throw new InvalidDataException("Missing record page.");
         }
 
-        object[] DecodeSingle(int pointer)
+        object[] DecodeSingle(int pointer, int[]? projection)
         {
             var page = db.pages.Read(pointer >>> 12, point: true);
             if (page.IsEmpty) throw new InvalidDataException("Missing record page.");
-            return DecodeRecord(page, pointer);
+            return DecodeRecord(page, pointer, projection);
         }
 
-        object[] DecodeRecord(ReadOnlySpan<byte> page, int pointer)
+        object[] DecodeRecord(ReadOnlySpan<byte> page, int pointer, int[]? projection = null)
         {
             int owner = heap.IndexOwner!.Value;
             var head = RecordPart(page, owner, pointer & 4095, true);
-            return heap.DecodeRange(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer));
+            return heap.DecodeRange(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer), projection);
         }
 
         internal bool HasRows => start < end;

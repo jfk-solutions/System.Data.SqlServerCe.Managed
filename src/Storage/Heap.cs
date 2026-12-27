@@ -423,7 +423,7 @@ internal sealed class Heap
         return ReadColumn(row, ordinal);
     }
 
-    object ReadColumn(ReadOnlySpan<byte> row, int i)
+    object ReadColumn(ReadOnlySpan<byte> row, int i, bool deferLong = false)
     {
         var c = Columns[i];
         if ((row[8 + i / 8] & (1 << (i % 8))) != 0) return DBNull.Value;
@@ -431,6 +431,7 @@ internal sealed class Heap
         if (!c.Variable) return c.Decode(row.Slice(fixedStart + c.Position, c.Size), false);
         var data = VariableData(row, c, out bool compressed);
         if (!c.Long) return c.Decode(data, compressed);
+        if (deferLong) return LongValues!.Project(data, c.Code != CeType.Image);
         byte[] bytes = LongValues!.Read(data);
         return c.Code == CeType.Image ? bytes : Encoding.Unicode.GetString(bytes);
     }
@@ -497,9 +498,16 @@ internal sealed class Heap
         foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
     }
 
-    internal object[] DecodeRange(ReadOnlySpan<byte> row) =>
-        row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length
-            ? Decode(ExpandOlderRow(row.ToArray())) : Decode(row, false);
+    internal object[] DecodeRange(ReadOnlySpan<byte> row, int[]? projection = null)
+    {
+        if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length)
+            row = ExpandOlderRow(row.ToArray());
+        if (projection == null) return Decode(row, false);
+        CheckLayout(row);
+        var values = new object[Columns.Length];
+        foreach (int i in projection) values[i] = ReadColumn(row, i, deferLong: true);
+        return values;
+    }
 
     internal void DecodePredicate(ReadOnlySpan<byte> row, int[] ordinals, object[] values)
     {
@@ -521,11 +529,9 @@ internal sealed class Heap
     object ReadStorageColumn(ReadOnlySpan<byte> row, int i, bool deferLong = false)
     {
         var c = Columns[i];
-        if (deferLong && c.Long && (row[8 + i / 8] & (1 << (i % 8))) == 0)
-            return LongValues!.Project(VariableData(row, c, out _), c.Code != CeType.Image);
         return c.Code == CeType.Numeric && (row[8 + i / 8] & (1 << (i % 8))) == 0
             ? Column.ReadNumeric(row.Slice(fixedStart + c.Position, c.Size))
-            : ReadColumn(row, i);
+            : ReadColumn(row, i, deferLong);
     }
 
     // Appending nullable columns moves both bitmaps and the variable directory.

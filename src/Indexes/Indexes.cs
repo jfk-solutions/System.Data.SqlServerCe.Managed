@@ -628,7 +628,8 @@ internal sealed partial class Sdf
         return new IndexCursor(name, ReadParts(row, heap.Columns), heap.Columns, range);
     }
 
-    internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record, int Pointer)> ScanIndex(Heap heap, IndexCursor cursor, bool bookmarks)
+    internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record, int Pointer)> ScanIndex(
+        Heap heap, IndexCursor cursor, bool bookmarks, int[]? projection = null)
     {
         if (heap.IndexOwner is not int owner)
         {
@@ -655,7 +656,7 @@ internal sealed partial class Sdf
             if (!seen.Add(entry.Pointer)) throw new InvalidDataException("Duplicate index pointer.");
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, cursor.SingleLookup,
                 forWrite: cursor.SingleLookup && heap.Root != null));
-            var values = heap.Decode(record);
+            var values = projection == null ? heap.Decode(record) : heap.DecodeRange(record, projection);
             int index = !bookmarks ? -1 : cursor.SingleLookup
                 ? pages.PointOrdinal(owner, entry.Pointer) : RecordOrdinal(starts!, entry.Pointer);
             yield return (index, values, entry.Key, record, entry.Pointer);

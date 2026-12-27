@@ -7,7 +7,11 @@ internal sealed partial class Statement
     // One binding per snapshot. Command text changes replace the token list.
     // The heap is index-only and holds no result rows or parameter values.
     sealed record PointSelect(IReadOnlyList<string> Tokens, object Revision, Heap Heap,
-        string Name, IndexPart[] Parts, int Output);
+        string Name, IndexPart[] Parts, int Output)
+    {
+        internal readonly int[]? Projection = Heap.LongValues == null ? null :
+            Parts[0].Ordinal == Output ? [Output] : [Parts[0].Ordinal, Output];
+    }
     static readonly ConditionalWeakTable<Sdf, PointSelect> PointSelects = new();
 
     // A scalar point read needs neither a DataTable nor a live reader.
@@ -29,11 +33,11 @@ internal sealed partial class Statement
         if (value is DBNull) return true;
         var cursor = new IndexCursor(plan.Name, plan.Parts, heap.Columns, new(DbRangeOptions.Match, [value], null))
             { SingleLookup = true };
-        foreach (var hit in db.ScanIndex(heap, cursor, false))
+        foreach (var hit in db.ScanIndex(heap, cursor, false, plan.Projection))
         {
             if (hit.Values[ordinal] is DBNull || ComparePredicate(hit.Values[ordinal], value, key.Collation, false) != 0)
                 continue;
-            result ??= SqlCeDataReader.ClrValue(hit.Values[plan.Output]);
+            result ??= SqlCeDataReader.ClrValue(Materialize(hit.Values[plan.Output]));
         }
         return true;
     }

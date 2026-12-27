@@ -1155,6 +1155,7 @@ internal sealed partial class Statement
         NullFilter? nullFilter = null;
         bool exactRange = false;
         int? rangeCount = null;
+        int[]? snapshotColumns = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -1243,10 +1244,29 @@ internal sealed partial class Statement
             }
             else if (selected is { } cursor && lookupHeap is { } heap)
             {
+                // Bind the projection after parsing the rest of the statement.
+                // Sorts and other consumers still need complete input rows.
+                bool partial = stream && exactRange && heap.LongValues != null;
+                IEnumerable<Row> SnapshotRows(Sdf.IndexReader? range)
+                {
+                    if (range == null)
+                    {
+                        foreach (var hit in db.ScanIndex(heap, cursor, false, snapshotColumns))
+                            yield return new Row(hit.Values, hit.Index);
+                    }
+                    else
+                        foreach (var values in range.HeapOrder(projection: snapshotColumns))
+                            yield return new Row(values, -1);
+                }
                 if (cursor.SingleLookup)
                 {
                     point = cursor;
-                    rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
+                    if (partial)
+                    {
+                        rangeCount = 1;
+                        rows = SnapshotRows(null);
+                    }
+                    else rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
                 }
                 else if (alternatives != null && standalone && !schemaOnly &&
                     position < tokens.Count && Same(tokens[position], "GROUP"))
@@ -1284,7 +1304,7 @@ internal sealed partial class Statement
                 else if (Narrowest(heap, cursor) is { } matches)
                 {
                     rangeCount = matches.RangeCount;
-                    rows = matches.HeapOrder().Select(values => new Row(values, -1));
+                    rows = partial ? SnapshotRows(matches) : matches.HeapOrder().Select(values => new Row(values, -1));
                 }
             }
             IEnumerable<Row> RangeRows(IEnumerable<Row> scan, Heap heap, IndexCursor cursor)
@@ -1658,7 +1678,11 @@ internal sealed partial class Statement
         // predicates here, before parameters or the connection can change.
         List<object[]>? batch = null;
         if (stream && !ordered && rangeCount is <= 4096 && plan == null && computed.Count == 0)
+        {
+            if (exactRange && filterOrdinal >= 0 && source.Heap?.LongValues != null)
+                snapshotColumns = indices.Append(filterOrdinal).Distinct().ToArray();
             result.ExtendedProperties["RangeRows"] = batch = new List<object[]>(Math.Min(rangeCount.Value, limit));
+        }
         bool identity = true;
         for (int i = 0; i < indices.Count; i++)
             if (indices[i] != i) { identity = false; break; }

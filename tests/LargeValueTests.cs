@@ -185,17 +185,29 @@ internal static class LargeValueTests
             command.Parameters.AddWithValue("@t", text);
             command.ExecuteNonQuery();
             command.Parameters.Clear();
+            command.CommandText = "INSERT INTO Parts VALUES (3, NULL, 'small')";
+            command.ExecuteNonQuery();
             db.Close();
             db.Open();
-            foreach (bool indexed in new[] { false, true })
+            foreach (string mode in new[] { "scan", "lookup", "range", "indexed" })
             {
+                bool indexed = mode == "indexed";
                 command.CommandType = indexed ? CommandType.TableDirect : CommandType.Text;
-                command.CommandText = indexed ? "Parts" : "SELECT * FROM Parts";
+                command.CommandText = mode switch
+                {
+                    "lookup" => "SELECT Id, Picture, Notes FROM Parts WHERE Id = @id",
+                    "range" => "SELECT * FROM Parts WHERE Id BETWEEN 0 AND 3",
+                    "indexed" => "Parts",
+                    _ => "SELECT * FROM Parts"
+                };
+                command.Parameters.Clear();
+                if (mode == "lookup") command.Parameters.AddWithValue("@id", 1);
                 if (indexed) command.IndexName = "IXParts";
-                using var reader = command.ExecuteReader();
                 var bytes = new byte[16];
                 var chars = new char[16];
                 long start = GC.GetAllocatedBytesForCurrentThread();
+                using var reader = command.ExecuteReader();
+                long opened = GC.GetAllocatedBytesForCurrentThread();
                 Check(reader.Read() && !reader.IsDBNull(1) && !reader.IsDBNull(2), "Missing long fields.");
                 Check(reader.GetBytes(1, 0, null, 0, 0) == data.Length &&
                     reader.GetChars(2, 0, null, 0, 0) == text.Length, "Partial field lengths.");
@@ -212,12 +224,39 @@ internal static class LargeValueTests
                     Check(reader.GetChars(2, offset, chars, 1, count) == count &&
                         chars.AsSpan(1, count).SequenceEqual(text.AsSpan(offset, count)), "Split UTF-16 pair.");
                 }
-                long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
-                Console.WriteLine($"Partial reads indexed={indexed}, allocated={allocated} bytes.");
-                Check(allocated < 800000, $"Partial large value reads allocated {allocated} bytes.");
+                long end = GC.GetAllocatedBytesForCurrentThread();
+                long allocated = end - start;
+                Console.WriteLine($"Partial reads {mode}, allocated={allocated} bytes.");
+                Check(end - opened < 800000, $"Partial field access allocated {end - opened} bytes.");
+                Check(allocated < 1000000, $"Partial large value reads allocated {allocated} bytes.");
                 Check(reader.GetString(2) == text && ((byte[])reader.GetValue(1)).AsSpan().SequenceEqual(data),
                     "Full value after partial reads.");
+                if (mode != "lookup")
+                    Check(reader.Read() && reader.IsDBNull(1) && reader.GetString(2) == "small",
+                        "Inline and null fields after external fields.");
+                Check(!reader.Read(), "Unexpected extra row.");
             }
+            using var lookup = new SqlCeCommand("SELECT Id FROM Parts WHERE Id = @id", db);
+            var id = lookup.Parameters.AddWithValue("@id", 1);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Check(lookup.ExecuteScalar() is 1 && lookup.ExecuteScalar() is 1, "Projected key lookup.");
+            long used = GC.GetAllocatedBytesForCurrentThread() - before;
+            Check(used < 500000, $"Key-only lookups allocated {used} bytes.");
+            id.Value = 2;
+            Check(lookup.ExecuteScalar() == null, "Rebind cached key.");
+            id.Value = 1;
+            lookup.CommandText = "SELECT Notes FROM Parts WHERE Id = @id";
+            Check((string?)lookup.ExecuteScalar() == text && (string?)lookup.ExecuteScalar() == text,
+                "Deferred scalar text on initial and cached lookup.");
+            lookup.CommandText = "SELECT Notes, Picture, Notes FROM Parts WHERE Id = @id";
+            using (var projected = lookup.ExecuteReader(CommandBehavior.SequentialAccess))
+            {
+                Check(projected.Read() && projected.GetChars(0, 0, null, 0, 0) == text.Length &&
+                    projected.GetBytes(1, 0, null, 0, 0) == data.Length && projected.GetString(2) == text,
+                    "Reordered repeated fields without predicate column.");
+            }
+            lookup.CommandText = "SELECT Id FROM Parts WHERE Id = @id AND Notes IS NULL";
+            Check(lookup.ExecuteScalar() == null, "Residual condition on long field.");
         }
         finally { File.Delete(path); }
     }
