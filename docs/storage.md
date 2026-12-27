@@ -113,7 +113,9 @@ Managed processes coordinate file opens and replacements with a named mutex deri
 
 This coordination requires the same normalized path and a shared OS mutex namespace. Alternate paths, other hosts, independent mutex namespaces, older versions and applications that ignore the mutex can still race the final rename. Keep external writers away from open files.
 
-For a staged replacement of at least 4 MiB on multicore Windows machines, the provider holds both files open against writers while comparing their bytes concurrently. It checks permissions and links before replacement and checks the published file again after reopening. Each retry repeats the comparisons. On systems with advisory sharing the target comparison stays last. The [commit measurements](../benchmarks/README.md#immediate-commit-costs) include all of these checks.
+For a staged replacement of at least 4 MiB on multicore Windows machines, the provider holds both files open against writers while comparing their bytes concurrently. It checks permissions and links before replacement and checks the published file again after reopening. Each retry repeats the comparisons. On systems with advisory sharing the target comparison stays last. The [commit measurements](../benchmarks/README.md#immediate-commit-costs) predate the final check of staged file permissions.
+
+Before renaming a staged file, the provider checks its Windows DACL or Unix access bits again. A detected change raises `DBConcurrencyException` and discards the temporary file. The check and rename are separate operations. Use a directory where only trusted users can modify files. The check does not compare Unix extended ACLs or file ownership.
 
 A primary-key delete needs the row position in heap order for existing cursor bookmarks. When loading an immutable heap page view, the provider counts slot flags equal to 2. Only those slots begin rows. The count fits alongside the 20-bit page address in the in-memory directory. A detached page no longer uses this count. The provider reads its current slots, and on the target page counts only slots before the deleted record. No counts are added to the SDF.
 

@@ -7,6 +7,8 @@ static class FileAccessTests
 {
     internal static void Run()
     {
+        CheckStagedPermissions(false);
+        CheckStagedPermissions(true);
         CheckPermissions();
         ShadowCommitTests.WithReplacement(CheckReplacement);
     }
@@ -183,6 +185,40 @@ static class FileAccessTests
             db.Open();
             q.CommandText = "SELECT Qty FROM Items WHERE Id=42";
             if (q.ExecuteScalar() is not 93) throw new Exception("Close retry lost deferred changes.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    // Pause between staging and publication even on systems where open readers allow rename.
+    static void CheckStagedPermissions(bool replace)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        object Create(string type, params object?[] args) => Activator.CreateInstance(
+            typeof(SqlCeConnection).Assembly.GetType("System.Data.SqlServerCe." + type, true)!,
+            flags, null, args, null)!;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        try
+        {
+            var version = Create("FileVersion", Create("PageImage", 4096L));
+            if (replace) File.WriteAllBytes(path, new byte[4096]);
+            string temp;
+            using (var source = replace ? File.OpenRead(path) : null)
+            using (var stage = (IDisposable)Create("DatabaseImageFile", path, version, source))
+            {
+                source?.Dispose();
+                temp = Directory.EnumerateFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".*.tmp").Single();
+                if (OperatingSystem.IsWindows()) Restrict(temp);
+                else File.SetUnixFileMode(temp, File.GetUnixFileMode(temp) ^ UnixFileMode.GroupRead);
+                try
+                {
+                    stage.GetType().GetMethod("Publish", flags)!.Invoke(stage, new[] { replace ? version : null });
+                    throw new Exception("Published an image with changed permissions.");
+                }
+                catch (System.Reflection.TargetInvocationException e) when (e.InnerException is System.Data.DBConcurrencyException) { }
+            }
+            if (File.Exists(path) != replace || File.Exists(temp))
+                throw new Exception("Unexpected files after staged permission change.");
         }
         finally { File.Delete(path); }
     }

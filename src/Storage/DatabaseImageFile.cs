@@ -14,6 +14,7 @@ internal sealed class DatabaseImageFile : IDisposable
     readonly string target, temp;
     readonly FileVersion expected;
     readonly string? access;
+    readonly string? stagedAccess;
     readonly UnixFileMode mode;
     bool pending;
 
@@ -29,7 +30,7 @@ internal sealed class DatabaseImageFile : IDisposable
             access = security.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
             var permissions = new FileSecurity();
             permissions.SetSecurityDescriptorBinaryForm(security.GetSecurityDescriptorBinaryForm(), AccessControlSections.Access);
-            output = new FileInfo(temp).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None,
+            output = new FileInfo(temp).Create(FileMode.CreateNew, FileSystemRights.Write | FileSystemRights.ReadPermissions, FileShare.None,
                 4096, FileOptions.None, permissions);
         }
         else
@@ -48,6 +49,12 @@ internal sealed class DatabaseImageFile : IDisposable
         {
             using (output)
             {
+                // Inherited rules on the new file can differ from the source.
+                // Capture them from the creation handle before writing any data.
+                if (OperatingSystem.IsWindows())
+                    stagedAccess = output.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+                else if (original == null)
+                    mode = File.GetUnixFileMode(output.SafeFileHandle) & AccessBits;
                 foreach (var segment in image.Segments()) output.Write(segment.Span);
                 if (!OperatingSystem.IsWindows() && original != null)
                     File.SetUnixFileMode(output.SafeFileHandle, mode);
@@ -61,8 +68,8 @@ internal sealed class DatabaseImageFile : IDisposable
         }
     }
 
-    bool SameAccess(FileStream current) => OperatingSystem.IsWindows()
-        ? current.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == access
+    bool SameAccess(FileStream current, string? expectedAccess) => OperatingSystem.IsWindows()
+        ? current.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == expectedAccess
         : (File.GetUnixFileMode(current.SafeFileHandle) & AccessBits) == mode;
 
     internal void Publish(FileVersion? original = null)
@@ -93,9 +100,11 @@ internal sealed class DatabaseImageFile : IDisposable
             bool matches;
             try { matches = SqlCeConnection.MatchesImage(current, original); }
             finally { stage?.GetAwaiter().GetResult(); }
-            if (!matches || new FileInfo(target).LinkTarget != null || !SameAccess(current))
+            if (!matches || new FileInfo(target).LinkTarget != null || !SameAccess(current, access))
                 throw new DBConcurrencyException("Database changed during replacement.");
         }
+        if (!SameAccess(check, stagedAccess))
+            throw new DBConcurrencyException("Staged database permissions changed before publication.");
         File.Move(temp, target, original != null);
         pending = false;
     }

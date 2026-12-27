@@ -82,6 +82,12 @@ if (args is ["--hyphens"])
     return;
 }
 
+if (args is ["--file-access"])
+{
+    FileAccessTests.Run();
+    return;
+}
+
 if (args is ["--publication"])
 {
     PublicationTests.Run();
