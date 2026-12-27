@@ -56,17 +56,36 @@ internal static class RecordValues
         _ => value
     };
 
-    internal static T[] Patch<T>(T[]? original, long offset, T[] buffer, int index, int length)
+    static int PatchSize(int original, long offset, int available, int index, ref int length)
     {
-        ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        var source = buffer.AsSpan(index, length);
-        int start = checked((int)offset);
-        int size = Math.Max(original?.Length ?? 0, checked(start + length));
-        var result = new T[size];
+        if ((uint)index > available || (index == available && length != 0))
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (length < 0) throw new IndexOutOfRangeException();
+        length = Math.Min(length, available - index);
+        return Math.Max(original, checked((int)offset + length));
+    }
+
+    internal static byte[] Patch(byte[]? original, long offset, byte[] buffer, int index, int length)
+    {
+        int size = PatchSize(original?.Length ?? 0, offset, buffer.Length, index, ref length);
+        var result = new byte[size];
         original?.CopyTo(result, 0);
-        source.CopyTo(result.AsSpan(start));
+        buffer.AsSpan(index, length).CopyTo(result.AsSpan((int)offset));
         return result;
+    }
+
+    internal static string Patch(string? original, long offset, char[] buffer, int index, int length)
+    {
+        int size = PatchSize(original?.Length ?? 0, offset, buffer.Length, index, ref length);
+        return string.Create(size, (original, offset, buffer, index, length), static (result, state) =>
+        {
+            var old = state.original.AsSpan();
+            int start = (int)state.offset;
+            old.CopyTo(result);
+            if (start > old.Length) result[old.Length..start].Clear();
+            state.buffer.AsSpan(state.index, state.length).CopyTo(result[start..]);
+        });
     }
 }
 
@@ -74,16 +93,18 @@ public partial class SqlCeUpdatableRecord
 {
     public SqlMetaData GetSqlMetaData(int ordinal) => SqlMetaData.From(Table.Columns[ordinal]);
 
-    public void SetBytes(int ordinal, long dataIndex, byte[] buffer, int bufferIndex, int length)
+    public void SetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
     {
+        if (buffer == null) { SetValue(ordinal, DBNull.Value); return; }
         var original = IsDBNull(ordinal) ? null : (byte[])RecordValues.Unwrap(GetValue(ordinal))!;
         SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
     }
 
-    public void SetChars(int ordinal, long dataIndex, char[] buffer, int bufferIndex, int length)
+    public void SetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
     {
-        var original = IsDBNull(ordinal) ? null : GetString(ordinal).ToCharArray();
-        SetValue(ordinal, new string(RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length)));
+        if (buffer == null) { SetValue(ordinal, DBNull.Value); return; }
+        var original = IsDBNull(ordinal) ? null : GetString(ordinal);
+        SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
     }
 
     public SqlByte GetSqlByte(int ordinal) => IsDBNull(ordinal) ? SqlByte.Null : new SqlByte(GetByte(ordinal));
@@ -143,9 +164,9 @@ public partial class SqlCeResultSet
         Pending(ordinal)?.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
     public override long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
         Pending(ordinal)?.GetChars(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetChars(ordinal, dataIndex, buffer, bufferIndex, length);
-    public void SetBytes(int ordinal, long dataIndex, byte[] buffer, int bufferIndex, int length) =>
+    public void SetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
         Edit().SetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
-    public void SetChars(int ordinal, long dataIndex, char[] buffer, int bufferIndex, int length) =>
+    public void SetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
         Edit().SetChars(ordinal, dataIndex, buffer, bufferIndex, length);
 
     public override byte GetByte(int ordinal) => Pending(ordinal)?.GetByte(ordinal) ?? base.GetByte(ordinal);

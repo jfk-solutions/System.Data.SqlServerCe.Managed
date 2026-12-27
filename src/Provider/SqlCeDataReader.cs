@@ -408,7 +408,7 @@ public class SqlCeDataReader : DbDataReader
         return CopyField(GetString(ordinal).AsSpan(), dataIndex, buffer, bufferIndex, length);
     }
 
-    static long CopyField<T>(ReadOnlySpan<T> source, long offset, T[]? buffer, int index, int length)
+    internal static long CopyField<T>(ReadOnlySpan<T> source, long offset, T[]? buffer, int index, int length)
     {
         if (buffer == null) return source.Length;
         if (offset > source.Length) return 0;

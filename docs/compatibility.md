@@ -64,6 +64,8 @@ Schema changes, index rebuilds, enhanced verification and compact preserve numer
 
 GetChars and GetBytes read directly from the requested field. A null destination reports the total length. Reading beyond the end returns zero and a short final chunk returns its actual length. A database null raises SqlNullValueException.
 
+On an updatable record, GetChars reads a slice of a stored string or referenced character array without copying the whole field. SetChars and SetBytes use the available part of the source buffer when the requested length exceeds it. A write beyond the current end fills the gap with zeros. Passing a null source sets the field to SQL NULL.
+
 Simple forward SELECT readers over a committed base table decode projected columns directly from the current page. They retain the committed snapshot while later writers publish changes. TOP, SingleRow, KeyInfo and partial binary reads are covered. Predicates, ordered queries, computations, explicit transactions and updatable result sets can still materialize rows. A malformed record can now fail on Read instead of ExecuteReader. Opening reads the entire file. A [bounded cache](storage.md#snapshot-cache) serves committed heap and large value pages and uses temporary storage when the data exceeds the configured budget. Writers copy shared pages before modification.
 
 Tests compare all bytes of three native files before opening and after closing. These cover an integer primary key, records spanning pages and an encrypted file. The tests compare the results of range queries and aggregates against the streamed keys. They exercise reads only. Physical comparisons for writes have separate coverage and exclusions.

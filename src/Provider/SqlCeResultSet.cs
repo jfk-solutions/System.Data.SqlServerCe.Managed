@@ -123,16 +123,18 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     }
 
     public IDataReader GetData(int ordinal) => throw new NotSupportedException();
-    public long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
-        Copy((byte[])RecordValues.Unwrap(GetValue(ordinal))!, dataIndex, buffer, bufferIndex, length);
-    public long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
-        Copy(GetString(ordinal).ToCharArray(), dataIndex, buffer, bufferIndex, length);
-    static long Copy<T>(T[] data, long offset, T[]? buffer, int index, int length)
+    public long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
     {
-        if (buffer == null) return data.Length;
-        int n = Math.Min(length, data.Length - checked((int)offset));
-        Array.Copy(data, offset, buffer, index, n);
-        return n;
+        if (IsDBNull(ordinal)) throw new SqlNullValueException();
+        return SqlCeDataReader.CopyField((byte[])RecordValues.Unwrap(GetValue(ordinal))!,
+            dataIndex, buffer, bufferIndex, length);
+    }
+
+    public long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
+    {
+        if (IsDBNull(ordinal)) throw new SqlNullValueException();
+        ReadOnlySpan<char> source = fields[ordinal] is char[] chars ? chars : GetString(ordinal).AsSpan();
+        return SqlCeDataReader.CopyField(source, dataIndex, buffer, bufferIndex, length);
     }
 
     public bool GetBoolean(int ordinal) => (bool)GetValue(ordinal);

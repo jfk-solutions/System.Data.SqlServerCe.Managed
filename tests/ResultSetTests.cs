@@ -28,6 +28,7 @@ static class ResultSetTests
 
         using var r = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable);
         Check(r.Sensitivity == ResultSetSensitivity.Sensitive && r.ReadFirst(), "First row.");
+        RecordBufferTests.CheckFields(r.CreateRecord(), 14, 7);
         var d = r.CreateRecord();
         long[] lengths = [1, 2, 4, 8, 4, 8, 16, 20, 1, 8, 8, 8, 9, 9, 10];
         for (int i = 0; i < lengths.Length; i++)
