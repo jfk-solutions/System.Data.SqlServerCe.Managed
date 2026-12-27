@@ -98,7 +98,7 @@
 <p>Measured 27 December 2026 on Windows ARM64 under x86 emulation. Microsoft SQL CE 4 runs on .NET Framework. Both SQLite providers and the three managed modes run on .NET 10. These are reads on an open connection. Differences between managed modes include run-to-run variation.</p>
 <p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. In Items, Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). The four object loads scan the same unindexed Labels table. Rows were inserted in ascending ID order, so the descending query can reverse an ordered scan. Shuffled input may take longer. Timing includes command creation, execution, reading and disposal. The first six queries also check their small results inside the timer.</p>
 </details>
-<div class="links"><a id="query-data" href="queries-x86.json?v=32c6097" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
+<div class="links"><a id="query-data" href="queries-x86.json?v=fb09c5d" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
 </section>
 <div id="batch-writes">
 <h3>Ten writes in one transaction</h3>

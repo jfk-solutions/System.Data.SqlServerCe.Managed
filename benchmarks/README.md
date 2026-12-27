@@ -32,7 +32,7 @@ The final query filters the same unindexed table to IDs 25,000 through 74,999 an
 
 All ten workloads include command creation, execution, reading and disposal on an open connection. Each round runs a new process per provider with two warm-ups and three timed executions per query. Three rounds rotate the starting provider. The site shows the median of all nine samples in milliseconds or microseconds. The JSON includes the exact SQL, expected count or group count and all durations in milliseconds.
 
-The published run used managed revision `32c6097`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
+The published run used managed revision `fb09c5d`, CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5 on Windows ARM64 with x86 emulation. CE 4 used .NET Framework and the other clients used .NET 10.0.15. System load varied. The safe write switch affects publication, so small differences across the three managed modes on reads should be interpreted cautiously.
 
 ## Bulk insert comparison
 
