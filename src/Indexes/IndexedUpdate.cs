@@ -4,16 +4,86 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    internal static List<string>? ChangedIndexes(Heap heap, object[] original, byte[] replacement)
+    internal bool ChangedIndexes(Heap heap, object[] original, byte[] replacement, bool reserve,
+        out List<IndexLock>? locks)
     {
         // Compare the stored values after encoding (including rounding and
         // fixed-width padding). An unchanged index key keeps its row pointer.
         object[] stored = heap.Decode(replacement);
-        List<string>? changed = null;
+        locks = null;
         foreach (var ix in heap.Indexes)
-            if (!IndexBytes(ix, heap.Columns, original).AsSpan().SequenceEqual(IndexBytes(ix, heap.Columns, stored)))
-                (changed ??= []).Add(ix.Name);
-        return changed;
+        {
+            var before = IndexBytes(ix, heap.Columns, original);
+            var after = IndexBytes(ix, heap.Columns, stored);
+            if (before.AsSpan().SequenceEqual(after)) continue;
+            if (!reserve) return true;
+            locks ??= [];
+            var root = pages[ix.Page];
+            var source = LeafLock(ix.Name, root, before);
+            locks.Add(source);
+            if (!source.Contains(after)) locks.Add(LeafLock(ix.Name, root, after));
+        }
+        return locks != null;
+    }
+
+    // A rebuild can move or renumber leaves during commit replay. Reserve the
+    // logical key interval instead. Equal separators can span both children.
+    internal readonly record struct IndexLock(string Name, byte[]? Lower, byte[]? Upper)
+    {
+        internal bool Contains(byte[] key) =>
+            (Lower == null || Lower.AsSpan().SequenceCompareTo(key) < 0) &&
+            (Upper == null || Upper.AsSpan().SequenceCompareTo(key) > 0);
+
+        internal bool Overlaps(IndexLock other) => Same(Name, other.Name) &&
+            (Lower == null || other.Upper == null || Lower.AsSpan().SequenceCompareTo(other.Upper) < 0) &&
+            (Upper == null || other.Lower == null || Upper.AsSpan().SequenceCompareTo(other.Lower) > 0);
+
+        internal IndexLock Union(IndexLock other) => new(Name,
+            Lower == null || other.Lower == null ? null : Lower.AsSpan().SequenceCompareTo(other.Lower) < 0 ? Lower : other.Lower,
+            Upper == null || other.Upper == null ? null : Upper.AsSpan().SequenceCompareTo(other.Upper) > 0 ? Upper : other.Upper);
+    }
+
+    IndexLock LeafLock(string name, byte[] root, byte[] key)
+    {
+        if (Int(root, 16) >>> 12 == 0) return new(name, null, null);
+        return new(name, Boundary(false), Boundary(true));
+
+        byte[]? Boundary(bool upper)
+        {
+            byte[]? bound = null;
+            var page = root;
+            Span<byte> separator = stackalloc byte[Size];
+            Span<byte> lower = stackalloc byte[Size];
+            for (int depth = 0; depth <= 32; depth++)
+            {
+                int child = Int(page, 16) >>> 12;
+                if (child == 0) return bound;
+                int count = Int(page, 24) & 4095;
+                if (count > 677) throw new InvalidDataException("Invalid index count.");
+                int length = 0, lowerLength = -1;
+                for (int i = 0; i < count; i++)
+                {
+                    var (_, start, end, prefix) = IndexSlot(page, i, count, true);
+                    length = ExpandIndexKey(page, separator, length, start, end, prefix);
+                    int side = separator[..length].SequenceCompareTo(key);
+                    if (side > 0 || !upper && side == 0)
+                    {
+                        if (upper) bound = separator[..length].ToArray();
+                        break;
+                    }
+                    if (!upper)
+                    {
+                        separator[..length].CopyTo(lower);
+                        lowerLength = length;
+                    }
+                    child = BranchChild(page, i);
+                }
+                if (lowerLength >= 0) bound = lower[..lowerLength].ToArray();
+                if (child < 1029 || !pages.TryGetValue(child, out page!) || Int(page, 4) >> 20 != 6)
+                    throw new InvalidDataException("Invalid index child.");
+            }
+            throw new InvalidDataException("Invalid index depth.");
+        }
     }
 
     internal void SaveIndexedUpdate(Heap heap, int pointer, byte[] replacement, bool keysChanged)

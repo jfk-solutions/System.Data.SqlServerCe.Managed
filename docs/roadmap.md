@@ -114,7 +114,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Narrow parent locks for direct references to composite primary keys and compare concurrent updates and RepeatableRead on an NVARCHAR and INT key with CE 4.
 - [ ] Extend overlapping writes to cascading key changes.
 - [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
-- [ ] Match individual index page conflicts after writes and check identity allocation under other lock types and concurrent reseeding.
+- [ ] Compare index page conflicts for inserts, deletes, duplicate keys across multiple leaves and page splits. Check identity allocation under other lock types and concurrent reseeding.
+- [x] Reserve source and destination leaf ranges during secondary index updates. Compare concurrent writes, rollback and both commit orders with CE 4 on a 4,096-row unique index.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
 - [x] Compare Unspecified, ReadCommitted, RepeatableRead and Serializable against native concurrent UPDATE and INSERT operations. Protect related tables on cascading deletes.
 - [x] Support single-phase System.Transactions enlistment, early connection close and Enlist=false. Run the same scope checks with native CE and a precompiled client on .NET 10.

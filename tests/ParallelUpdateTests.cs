@@ -752,6 +752,86 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void IndexPages(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE PageKeys(Id int NOT NULL, V int NOT NULL)");
+            using (var seed = a.BeginTransaction())
+            using (var insert = new SqlCeCommand("INSERT PageKeys VALUES(@id,@v)", a, seed))
+            {
+                var id = insert.Parameters.Add("@id", SqlDbType.Int);
+                var value = insert.Parameters.Add("@v", SqlDbType.Int);
+                for (int i = 1; i <= 4096; i++)
+                {
+                    id.Value = i;
+                    value.Value = 10 * i;
+                    insert.ExecuteNonQuery();
+                }
+                seed.Commit();
+            }
+            // Build both indexes after loading so CE chooses a primary key seek.
+            Exec(a, null, "ALTER TABLE PageKeys ADD CONSTRAINT PK_PageKeys PRIMARY KEY(Id)");
+            Exec(a, null, "CREATE UNIQUE INDEX IX_PageKeys ON PageKeys(V)");
+            b.Close();
+            a.Close();
+            a.Open();
+            b.Open();
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=101 WHERE Id=10");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=111 WHERE Id=11");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=102 WHERE Id=4001");
+                Exec(b, null, "UPDATE PageKeys SET V=40001 WHERE Id=4000");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=40002 WHERE Id=10");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=121 WHERE Id=12");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=40011 WHERE Id=4001");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=40002 WHERE Id=2100");
+                Exec(b, null, "UPDATE PageKeys SET V=20001 WHERE Id=2000");
+                x.Rollback();
+            }
+            using (var q = new SqlCeCommand("SELECT Id,V FROM PageKeys WHERE Id=10 OR Id=2000 ORDER BY Id", b))
+            using (var rows = q.ExecuteReader())
+            {
+                Check(rows.Read() && rows.GetInt32(0) == 10 && rows.GetInt32(1) == 101, "restored source key");
+                Check(rows.Read() && rows.GetInt32(0) == 2000 && rows.GetInt32(1) == 20001, "peer survived rollback");
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=40003 WHERE Id=10");
+                Exec(b, y, "UPDATE PageKeys SET V=20002 WHERE Id=2000");
+                x.Commit();
+                y.Commit();
+            }
+            VerifyPageKeys(b);
+        }
+    }
+
+    static void VerifyPageKeys(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("PageKeys", db))
+        {
+            q.CommandType = CommandType.TableDirect;
+            q.IndexName = "IX_PageKeys";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.Seek(DbSeekOptions.FirstEqual, 40003) && r.Read() && r.GetInt32(0) == 10, "moved key");
+                Check(r.Seek(DbSeekOptions.FirstEqual, 20002) && r.Read() && r.GetInt32(0) == 2000, "middle key");
+                Check(r.Seek(DbSeekOptions.FirstEqual, 40001) && r.Read() && r.GetInt32(0) == 4000, "distant key");
+                foreach (int missing in new int[] { 100, 101, 20000, 20001, 40000, 40002 })
+                    Check(!r.Seek(DbSeekOptions.FirstEqual, missing), "old or rolled back index key");
+            }
+        }
+    }
+
     static void SecondaryIndexes(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -866,6 +946,7 @@ public static class ParallelUpdateTests
             VerifyForeignKeys(db);
             VerifyLinks(db);
             VerifyIndexes(db);
+            VerifyPageKeys(db);
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
             using (var rows = q.ExecuteReader())
@@ -905,6 +986,7 @@ public static class ParallelUpdateTests
             TypedParentKey(cs, false);
             TypedParentKey(cs, true);
             SecondaryIndexes(cs);
+            IndexPages(cs);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);
             Pair(cs,true);

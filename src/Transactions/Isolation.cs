@@ -35,7 +35,7 @@ public sealed partial class SqlCeConnection
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
             internal Sequence? Identity;
-            internal HashSet<string>? Secondary;
+            internal List<Sdf.IndexLock>? Secondary;
             internal bool Escalated { get; private set; }
             int retryAt;
 
@@ -58,6 +58,29 @@ public sealed partial class SqlCeConnection
             }
 
             internal bool Overlaps(long? key) => keys == null || key == null || keys.Contains(key.Value);
+
+            internal bool Conflicts(List<Sdf.IndexLock> requested)
+            {
+                if (IndexChanged) return true;
+                if (Secondary != null)
+                    foreach (var held in Secondary)
+                        foreach (var next in requested)
+                            if (held.Overlaps(next)) return true;
+                return false;
+            }
+
+            internal void Reserve(Sdf.IndexLock next)
+            {
+                Secondary ??= [];
+                // Repeated edits on the same leaf only need one reservation.
+                for (int i = Secondary.Count - 1; i >= 0; i--)
+                {
+                    if (!next.Overlaps(Secondary[i])) continue;
+                    next = next.Union(Secondary[i]);
+                    Secondary.RemoveAt(i);
+                }
+                Secondary.Add(next);
+            }
         }
 
         // A timed-out insert can consume a value while another session
@@ -168,7 +191,7 @@ public sealed partial class SqlCeConnection
             return false;
         }
 
-        internal void ReserveIndexes(Session session, string table, List<string> indexes, int timeout)
+        internal void ReserveIndexes(Session session, string table, List<Sdf.IndexLock> indexes, int timeout)
         {
             lock (this)
             {
@@ -177,10 +200,10 @@ public sealed partial class SqlCeConnection
                 // so a composite key and an overlapping index cannot race.
                 while (writers.Any(pair => pair.Key != session.Number &&
                     pair.Value.TryGetValue(table, out var peer) &&
-                    (peer.IndexChanged || peer.Secondary?.Overlaps(indexes) == true)))
+                    peer.Conflicts(indexes)))
                     Wait(session, deadline, table, "u lock (x blocks)");
                 var changes = writers[session.Number][table];
-                (changes.Secondary ??= new(StringComparer.OrdinalIgnoreCase)).UnionWith(indexes);
+                foreach (var next in indexes) changes.Reserve(next);
             }
         }
 

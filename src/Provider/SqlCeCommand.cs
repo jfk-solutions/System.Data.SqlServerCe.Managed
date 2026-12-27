@@ -951,15 +951,15 @@ internal sealed partial class Statement
                     updated = Update(hit.Values, hit.Record);
                     output?.Add(heap.Decode(updated));
                     connection.ProtectParents(db, heap, updated, hit.Values);
-                    var changed = Sdf.ChangedIndexes(heap, hit.Values, updated);
-                    if (changed != null && connection.PointWriter && connection.ReserveIndexes(tableName, changed))
+                    bool changed = db.ChangedIndexes(heap, hit.Values, updated, connection.PointWriter, out var locks);
+                    if (locks != null && connection.ReserveIndexes(tableName, locks))
                     {
                         // A prior owner may have committed while we waited.
                         // Validate uniqueness on its image using the evaluated row.
                         db = connection.Snapshot(command.EffectiveTransaction, true);
                         db.Replay(new PointEdit(tableName, writeKey!.Value, hit.Record, updated));
                     }
-                    else db.SaveIndexedUpdate(heap, hit.Pointer, updated, changed != null);
+                    else db.SaveIndexedUpdate(heap, hit.Pointer, updated, changed);
                 }
                 connection.Apply(db, connection.PointWriter ? new PointEdit(tableName, writeKey!.Value, hit.Record, updated) : null);
                 return (output?.Result, 1);

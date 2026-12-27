@@ -186,7 +186,7 @@ internal sealed partial class Sdf
         if (hit.Values == null || !hit.Record.AsSpan().SequenceEqual(edit.Before))
             throw new DBConcurrencyException("Row changed during update.");
         if (edit.After == null) SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
-        else SaveIndexedUpdate(heap, hit.Pointer, edit.After, ChangedIndexes(heap, hit.Values, edit.After) != null);
+        else SaveIndexedUpdate(heap, hit.Pointer, edit.After, ChangedIndexes(heap, hit.Values, edit.After, false, out _));
     }
 }
 
@@ -215,7 +215,7 @@ public sealed partial class SqlCeConnection
         }
     }
 
-    internal bool ReserveIndexes(string table, List<string> indexes)
+    internal bool ReserveIndexes(string table, List<Sdf.IndexLock> indexes)
     {
         var session = file!;
         session.Shared.Locks.ReserveIndexes(session, table, indexes, settings.DefaultLockTimeout);
