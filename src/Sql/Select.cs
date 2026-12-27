@@ -293,7 +293,7 @@ internal sealed partial class Statement
         Expression(db, fields, depth, plan, lookup, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out NullFilter? nullFilter, out bool exactRange)
+        out NullFilter? nullFilter, out bool exactRange, bool considerLaterKeys = false)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -302,20 +302,32 @@ internal sealed partial class Statement
         int covered = 0;
         bool residual = false;
         KeyRange? bound = null;
+        List<(int Key, KeyRange Range)>? otherKeys = null;
+        bool captured = false;
+        static KeyRange? Combine(KeyRange a, KeyRange b)
+        {
+            if (a.Options == DbRangeOptions.Match || b.Options == DbRangeOptions.Match ||
+                a.Start != null && b.Start != null || a.End != null && b.End != null) return null;
+            return new(a.Options | b.Options, a.Start ?? b.Start, a.End ?? b.End);
+        }
         void Capture(int ordinal, KeyRange value)
         {
+            captured = true;
             if (bound == null)
             {
                 key = ordinal;
                 bound = value;
                 covered++;
             }
-            else if (key == ordinal && value.Options != DbRangeOptions.Match &&
-                (bound.Start == null && value.End == null || bound.End == null && value.Start == null))
+            else if (key == ordinal && Combine(bound, value) is { } combined)
             {
-                bound = new(bound.Options | value.Options, bound.Start ?? value.Start, bound.End ?? value.End);
+                bound = combined;
                 covered++;
             }
+            else if (otherKeys != null && otherKeys[^1].Key == ordinal &&
+                Combine(otherKeys[^1].Range, value) is { } pair)
+                otherKeys[^1] = (ordinal, pair);
+            else if (considerLaterKeys) (otherKeys ??= []).Add((ordinal, value));
         }
         do
         {
@@ -326,18 +338,20 @@ internal sealed partial class Statement
             {
                 bool invert = false;
                 while (Take("NOT")) invert = !invert;
-                // Only combine adjacent leading comparisons. Moving a later
-                // bound across an expression could suppress evaluation errors.
+                // Never move a lookup across a computed expression that can
+                // fail while reading a row. DML keeps its leading bound only.
                 bool adjacent = simpleFirst && terms.Count == 1 && bound != null && bound.Options != DbRangeOptions.Match &&
                     (bound.Start == null || bound.End == null);
                 Action<int, KeyRange>? candidate = lookup != null && !invert && alternatives.Count == 0 &&
-                    (terms.Count == 0 || adjacent) ? Capture : null;
+                    (terms.Count == 0 || adjacent || considerLaterKeys) ? Capture : null;
+                captured = false;
                 Test term;
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange);
                     residual |= !nestedRange;
+                    if (!nestedRange && nullFilter == null) considerLaterKeys = false;
                     Require(")");
                     if (position < tokens.Count && (IsComparison(tokens[position]) || Same(tokens[position], "IS")))
                         throw TokenError(position);
@@ -347,6 +361,7 @@ internal sealed partial class Statement
                     if (terms.Count == 0) simpleFirst = true;
                     term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter);
                 }
+                if (!captured && nullFilter == null) considerLaterKeys = false;
                 if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
                 terms.Add(invert ? row => !term(row) : term);
                 priorities?.Add(priority);
@@ -363,6 +378,8 @@ internal sealed partial class Statement
         if (alternatives.Count == 1)
         {
             if (bound != null) lookup!(key, bound);
+            if (otherKeys != null)
+                foreach (var other in otherKeys) lookup!(other.Key, other.Range);
             // A range still needs both comparisons after the index seek.
             // Avoid walking two lists per row for these common predicates.
             if (alternatives[0].Count == 1) return alternatives[0][0];
@@ -921,13 +938,40 @@ internal sealed partial class Statement
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
+            IndexCursor? selected = null;
+            List<IndexCursor>? alternatives = null;
             void Lookup(int ordinal, KeyRange range)
             {
-                filterOrdinal = ordinal;
-                filterRange = range;
-                if (forResultSet) return;
+                // Keep the original filter for GROUP BY ordering and exact
+                // summaries. Additional keys only narrow the input rows.
+                if (filterRange == null)
+                {
+                    filterOrdinal = ordinal;
+                    filterRange = range;
+                }
+                if (forResultSet || selected?.SingleLookup == true) return;
                 if (source.Heap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
+                if (selected == null || cursor.SingleLookup) selected = cursor;
+                else (alternatives ??= []).Add(cursor);
+            }
+            Sdf.IndexReader? Narrowest(Heap heap, IndexCursor first)
+            {
+                var best = db.SelectRange(heap, first);
+                if (alternatives != null)
+                    foreach (var other in alternatives)
+                    {
+                        if (best?.RangeCount <= 1) break;
+                        var next = db.SelectRange(heap, other);
+                        if (next != null && (best == null || next.RangeCount < best.RangeCount)) best = next;
+                    }
+                return best;
+            }
+            int beforeText = textComparisons;
+            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
+                out nullFilter, out exactRange, considerLaterKeys: !forResultSet && source.Heap?.IndexOwner != null);
+            if (selected is { } cursor && source.Heap is { } heap)
+            {
                 if (cursor.SingleLookup)
                 {
                     point = cursor;
@@ -938,7 +982,7 @@ internal sealed partial class Statement
                     // A scalar range summary can avoid building the row reader entirely.
                     rows = RangeRows(rows, heap, cursor);
                 }
-                else if (db.SelectRange(heap, cursor) is { } matches)
+                else if (Narrowest(heap, cursor) is { } matches)
                 {
                     rangeCount = matches.RangeCount;
                     rows = matches.HeapOrder().Select(values => new Row(values, -1));
@@ -946,15 +990,12 @@ internal sealed partial class Statement
             }
             IEnumerable<Row> RangeRows(IEnumerable<Row> scan, Heap heap, IndexCursor cursor)
             {
-                if (db.SelectRange(heap, cursor) is { } matches)
+                if (Narrowest(heap, cursor) is { } matches)
                 {
                     foreach (var values in matches.HeapOrder()) yield return new Row(values, -1);
                 }
                 else foreach (var row in scan) yield return row;
             }
-            int beforeText = textComparisons;
-            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange);
             deferred |= beforeText != textComparisons;
             predicate = row => test(row) == true;
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));

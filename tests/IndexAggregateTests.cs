@@ -132,9 +132,24 @@ public static class IndexAggregateTests
         const string point = "SELECT Id FROM Entries WHERE D=0.754";
         const string range = "SELECT Id FROM Entries WHERE D BETWEEN -0.254 AND 0.754 AND V=-250";
         const string repeated = "SELECT Id FROM Entries WHERE V=0 AND N=1001";
+        const string laterKey = "SELECT V FROM Entries WHERE Bucket=1 AND Id=1";
+        const string nullable = "SELECT V FROM Entries WHERE N IS NULL AND (Id=-1)";
+        const string laterRange = "SELECT V FROM Entries WHERE F>0 AND Id>=500 AND Id<501";
+        const string broad = "SELECT V FROM Entries WHERE V>=-499 AND N IS NOT NULL AND Id=500";
+        const string narrower = "SELECT Id FROM Entries WHERE Bucket=1 AND D=-0.25";
         Check(q, point, 500L);
         Check(q, range, 500L);
         Check(q, repeated, 1L);
+        Check(q, laterKey, 0);
+        Check(q, nullable, 1);
+        Check(q, laterRange, -250);
+        Check(q, broad, -250);
+        Check(q, narrower, 499L);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Bucket=1 AND Id=500", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Bucket=1 AND Id=1 OR Id=500", 2);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Bucket=1 AND (Id=1 OR Id=2)", 2);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N IS NULL AND Id=1", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE V=0 AND V<0", 0);
 #if NET8_0_OR_GREATER
         long start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, point, 500L);
@@ -142,6 +157,14 @@ public static class IndexAggregateTests
         Check(q, repeated, 1L);
         long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
         if (bytes > 192 * 1024) throw new Exception("Selective reads scanned the heap: " + bytes);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, laterKey, 0);
+        Check(q, nullable, 1);
+        Check(q, laterRange, -250);
+        Check(q, broad, -250);
+        Check(q, narrower, 499L);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (bytes > 224 * 1024) throw new Exception("Later predicates scanned the heap: " + bytes);
 #endif
     }
 
