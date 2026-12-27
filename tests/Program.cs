@@ -170,6 +170,7 @@ if (args is not ["--after-native", _])
     AppendRowTests.Run();
     foreach (bool encrypted in new[] { false, true })
     {
+        SnapshotSortTests.Run(encrypted);
         string deletePath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") :
             args[0] + (encrypted ? ".deletes-encrypted.sdf" : ".deletes.sdf");
         try { PointDeleteTests.Run(deletePath, encrypted); }

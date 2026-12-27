@@ -140,7 +140,7 @@ internal sealed partial class Statement
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
-        var snapshot = deferred && heap.IndexOwner != null && heap.LongValues != null
+        var snapshot = deferred && heap.IndexOwner != null
             ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()
         {
@@ -1526,6 +1526,7 @@ internal sealed partial class Statement
             WorkTable? work = null;
             int[] stored = [];
             IOrderedEnumerable<Row>? sorted = null;
+            IEnumerable<Row>? numericOrder = null;
             do
             {
                 orderPosition++;
@@ -1582,6 +1583,10 @@ internal sealed partial class Statement
                 }
                 sorted = sorted == null ? rows.OrderBy(FirstKey, comparer)
                     : sorted.ThenBy(r => read(r.Values), comparer);
+                if (orderPosition == 1 && ordinal >= 0 && snapshot != null && !deferred && plan == null &&
+                    !top && !sliceFilter && source.Fields[ordinal].Column.Code is CeType.Int or CeType.BigInt &&
+                    (position == tokens.Count || tokens[position] != ","))
+                    numericOrder = OrderIntegers(rows, FirstKey, ordinal, desc);
             } while (Take(","));
             if (sortInputs != null)
             {
@@ -1601,7 +1606,7 @@ internal sealed partial class Statement
             }
             if (!groupOrder)
                 rows = stream && !deferred && plan == null && source.Heap != null && top && limit == 1 &&
-                    orderPosition == 1 && orderFields[0] >= 0 ? FirstOrdered(sorted) : sorted;
+                    orderPosition == 1 && orderFields[0] >= 0 ? FirstOrdered(sorted) : numericOrder ?? sorted;
         }
         if (groupOrder) plan!.RecoverGroups = true;
         int offset = 0;
@@ -1840,6 +1845,33 @@ internal sealed partial class Statement
             // CE allows callers to read siblings and advance past a failed field.
             return new FailedProjection(e);
         }
+    }
+
+    // Forward snapshots only need the values, not the bookmark and record.
+    // Keep ties stable. Reverse only when the entire input is strictly ordered.
+    static IEnumerable<Row> OrderIntegers(IEnumerable<Row> source, Func<Row, object> firstKey, int ordinal, bool desc)
+    {
+        static long? Key(object value) => value is DBNull ? null : value is int i ? i : (long)value;
+        var buffer = new List<object[]>();
+        bool ordered = true, reversed = true;
+        long? previous = null;
+        foreach (var row in source)
+        {
+            long? current = Key(firstKey(row));
+            if (buffer.Count != 0 && (ordered || reversed))
+            {
+                int order = Nullable.Compare(previous, current);
+                if (desc) order = -order;
+                ordered &= order <= 0;
+                reversed &= order > 0;
+            }
+            buffer.Add(row.Values);
+            previous = current;
+        }
+        if (reversed) buffer.Reverse();
+        IEnumerable<object[]> result = ordered || reversed ? buffer :
+            desc ? buffer.OrderByDescending(row => Key(row[ordinal])) : buffer.OrderBy(row => Key(row[ordinal]));
+        foreach (var values in result) yield return new Row(values, -1);
     }
 
     // On a single key, LINQ can find the stable first row in one pass.
