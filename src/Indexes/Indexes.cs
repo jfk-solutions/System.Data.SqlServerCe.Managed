@@ -715,7 +715,9 @@ internal sealed partial class Sdf
                 Child(first, depth + 1);
                 return;
             }
-            if (range?.SingleLookup == true)
+            // Bounded readers only need child slots. Expand compressed separators
+            // into one reusable buffer instead of materializing each key.
+            if (range is { HasBounds: true } && separators == null && branches == null)
             {
                 var (lower, upper) = PointBounds(page, range, branch: true);
                 skippedLeft |= lower > 0;
