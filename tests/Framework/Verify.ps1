@@ -5,20 +5,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ce-framework-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $files = 'Client.exe', 'ReferenceProbe.exe', 'ClientReferences.dll', 'tokens.txt'
     if ($Clients) {
+        New-Item -ItemType Directory -Path $root | Out-Null
         foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $Clients $file) -Destination $root }
     } else {
-        $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
-        $original = (Resolve-Path $Provider).Path
-        & $compiler /nologo /target:exe /platform:anycpu /reference:System.Transactions.dll "/reference:$original" "/out:$root\Client.exe" "$PSScriptRoot\Client.cs" "$PSScriptRoot/../ReplicationTests.cs"
-        if ($LASTEXITCODE) { throw "Framework compilation failed." }
-        & $compiler /nologo /target:exe /platform:anycpu "/out:$root/ReferenceProbe.exe" "$PSScriptRoot\ReferenceProbe.cs"
-        if ($LASTEXITCODE) { throw "Reference probe compilation failed." }
-        & "$root/ReferenceProbe.exe" $original
-        if ($LASTEXITCODE) { throw "CE 4 reference generation failed." }
+        & "$PSScriptRoot/BuildClients.ps1" -Provider $Provider -OutputDirectory $root
     }
     Copy-Item "$PSScriptRoot/../../src/bin/Release/net8.0/System.Data.SqlServerCe.dll" $root
     & dotnet build "$PSScriptRoot/PluginHost.csproj" -c Release -warnaserror

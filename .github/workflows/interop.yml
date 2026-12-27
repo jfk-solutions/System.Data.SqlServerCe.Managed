@@ -3,7 +3,23 @@ on: [push, pull_request, workflow_call]
 permissions:
   contents: read
 jobs:
+  clients:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the test clients against Microsoft SQL CE 4
+        shell: pwsh
+        run: |
+          nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
+          ./tests/Framework/BuildClients.ps1 -Provider packages/Microsoft.SqlServer.Compact.4.0.8876.1/lib/net40/System.Data.SqlServerCe.dll -OutputDirectory framework-clients
+      - uses: actions/upload-artifact@v4
+        with:
+          name: framework-clients
+          path: framework-clients/
+          if-no-files-found: error
+          retention-days: 1
   managed:
+    needs: clients
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +38,13 @@ jobs:
       - name: Run isolated package clients on .NET 8 and 10
         shell: pwsh
         run: ./tests/VerifyPackage.ps1 -VerifyTransitive
+      - uses: actions/download-artifact@v4
+        with:
+          name: framework-clients
+          path: framework-clients
+      - name: Test precompiled clients and plug-in loading on .NET 8 and 10
+        shell: pwsh
+        run: ./tests/Framework/Verify.ps1 -Clients framework-clients
       - name: Verify managed changes with SQL Server Compact 4
         if: runner.os == 'Windows'
         shell: pwsh
@@ -30,18 +53,9 @@ jobs:
           $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
           $native = "$package/NativeBinaries/x86"
           Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" $native
-          & tests/Framework/Verify.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -ExportClients framework-clients
           & "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -File tests/VerifyNative.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -Database managed.sdf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --configuration Release --project tests -- --after-native managed.sdf
-      - name: Share the Windows-compiled test clients
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: framework-clients
-          path: framework-clients/
-          if-no-files-found: error
-          retention-days: 1
       - name: Compare seeded transactions and cross-provider reopens
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,25 +64,3 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tests/VerifyLargeDirectories.ps1 -Provider packages/Microsoft.SqlServer.Compact.4.0.8876.1/NativeBinaries/x86/System.Data.SqlServerCe.dll
-  precompiled:
-    needs: managed
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - uses: actions/download-artifact@v4
-        with:
-          name: framework-clients
-          path: framework-clients
-      - run: dotnet build src -c Release
-      - name: Resolve Windows binary references and run the unchanged client on .NET 8 and 10
-        shell: pwsh
-        run: ./tests/Framework/Verify.ps1 -Clients framework-clients
