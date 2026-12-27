@@ -215,7 +215,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare UNION and UNION ALL chains, common type conversions, paging, subqueries, cursor restrictions and atomic inserts with CE 4.
 - [x] Compare grouped UNION branches, derived tables in FROM and JOIN, alias errors, column origins, sorted cursor updates and filtered deletes with rollback.
 - [x] Compare 722 ordered UNION and UNION ALL combinations over 19 column declarations with CE 4. Check schema, row counts, native errors and HRESULTs after reading each field. Verify fixed binary padding and incompatible expression ordinals.
-- [ ] Match the timing of deferred UNION ALL conversions. CE 4 can read past a rowversion projected as numeric and report 26306 only on field access. The managed provider can raise it while building the result.
+- [x] Match deferred conversion failures in forward readers for unordered UNION ALL, including rowversion to numeric, invalid text and overflow. Check repeated Read failures for sorted and distinct results.
+- [ ] Compare conversion timing in scrollable result sets, nested set operations and mixed UNION ALL and UNION chains.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
 - [x] Run the pinned LINQ to DB SQL CE fixtures and database setup with both providers and compare individual outcomes.
 - [x] Check searched CASE, correlated CROSS APPLY and OUTER APPLY, parameter projections and table hints against native SQL CE 4.

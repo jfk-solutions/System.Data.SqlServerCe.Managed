@@ -43,11 +43,13 @@ public class SqlCeDataReader : DbDataReader
     Sdf.IndexReader? stream;
     Sdf.HeapReader? scan;
     List<object[]>? rangeRows;
+    readonly SqlCeException? readError;
     int rangeIndex;
     private protected DataTable table;
     internal SqlCeDataReader(DataTable table, int affected, SqlCeConnection? close, CommandBehavior behavior = CommandBehavior.Default)
     {
         this.table = table;
+        readError = table.ExtendedProperties["ReadError"] as SqlCeException;
         rangeRows = table.ExtendedProperties["RangeRows"] as List<object[]>;
         if (rangeRows != null) table.ExtendedProperties.Remove("RangeRows");
         scan = table.ExtendedProperties["HeapReader"] as Sdf.HeapReader;
@@ -162,6 +164,7 @@ public class SqlCeDataReader : DbDataReader
     public override bool Read()
     {
         if (IsClosed) throw new InvalidOperationException("The reader is closed.");
+        if (readError != null) throw readError;
         // SingleRow stops before moving off the returned record.
         if (IsCommandBehavior(CommandBehavior.SingleRow) && (streamed != null || onRow)) return false;
         BeforeMove();
@@ -405,11 +408,17 @@ public class SqlCeDataReader : DbDataReader
         return count;
     }
 
-    public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : streamed[ordinal] is DBNull;
+    public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : StreamValue(ordinal) is DBNull;
+    object StreamValue(int ordinal)
+    {
+        var value = streamed![ordinal];
+        if (value is Statement.UnionField field) streamed[ordinal] = value = field.Read();
+        return value;
+    }
     private protected object RawValue(int ordinal)
     {
         if (streamed == null) return Current.GetValue(ordinal);
-        var value = streamed[ordinal];
+        var value = StreamValue(ordinal);
         return value is int[] integers ? integers[ordinal] : value;
     }
     internal static object ClrValue(object value) => value is SqlDecimal number ? number.Value : value;
@@ -427,21 +436,21 @@ public class SqlCeDataReader : DbDataReader
         return type == typeof(object) ? Metadata(ordinal).Type : type;
     }
     public override string GetDataTypeName(int index) => Metadata(index).Code.ToString();
-    public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)streamed[ordinal];
-    public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)streamed[ordinal];
-    public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)streamed[ordinal];
-    public override DateTime GetDateTime(int ordinal) => streamed == null ? Current.GetDateTime(ordinal) : (DateTime)streamed[ordinal];
+    public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)StreamValue(ordinal);
+    public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)StreamValue(ordinal);
+    public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)StreamValue(ordinal);
+    public override DateTime GetDateTime(int ordinal) => streamed == null ? Current.GetDateTime(ordinal) : (DateTime)StreamValue(ordinal);
     public override decimal GetDecimal(int ordinal) => (decimal)GetValue(ordinal);
-    public override double GetDouble(int ordinal) => streamed == null ? Current.GetDouble(ordinal) : (double)streamed[ordinal];
-    public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)streamed[ordinal];
-    public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)streamed[ordinal];
-    public override short GetInt16(int ordinal) => streamed == null ? Current.GetInt16(ordinal) : (short)streamed[ordinal];
+    public override double GetDouble(int ordinal) => streamed == null ? Current.GetDouble(ordinal) : (double)StreamValue(ordinal);
+    public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)StreamValue(ordinal);
+    public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)StreamValue(ordinal);
+    public override short GetInt16(int ordinal) => streamed == null ? Current.GetInt16(ordinal) : (short)StreamValue(ordinal);
     public override int GetInt32(int ordinal)
     {
         if (streamed == null) return Current.GetInt32(ordinal);
-        var value = streamed[ordinal];
+        var value = StreamValue(ordinal);
         return value is int[] integers ? integers[ordinal] : (int)value;
     }
-    public override long GetInt64(int ordinal) => streamed == null ? Current.GetInt64(ordinal) : (long)streamed[ordinal];
-    public override string GetString(int ordinal) => streamed == null ? Current.GetString(ordinal) : (string)streamed[ordinal];
+    public override long GetInt64(int ordinal) => streamed == null ? Current.GetInt64(ordinal) : (long)StreamValue(ordinal);
+    public override string GetString(int ordinal) => streamed == null ? Current.GetString(ordinal) : (string)StreamValue(ordinal);
 }

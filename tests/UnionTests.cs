@@ -51,6 +51,13 @@ public static class UnionTests
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Pairs(c0) VALUES(NULL)";
                 q.ExecuteNonQuery();
+                q.CommandText = "SELECT 1 AS id, c6 AS amount FROM Pairs UNION ALL SELECT 2, c18 FROM Pairs";
+                using (var r = q.ExecuteReader())
+                {
+                    Check(r.Read() && r.IsDBNull(1) && r.Read() && r.GetInt32(0) == 2, "Read before rowversion conversion.");
+                    ConversionFailure(() => r.GetSqlDecimal(1), 26306, true);
+                    Check(!r.Read(), "Read after rowversion conversion.");
+                }
                 foreach (string op in new[] { " UNION ", " UNION ALL " })
                 for (int i = 0; i < types.Length; i++)
                 for (int j = 0; j < types.Length; j++)
@@ -96,6 +103,51 @@ public static class UnionTests
         finally { File.Delete(path); }
     }
 
+    static void ConversionFailure(Action read, int code, bool field)
+    {
+        try { read(); throw new Exception("Missing UNION conversion failure."); }
+        catch (SqlCeException e)
+        {
+            Check(e.NativeError == code && e.HResult == (field ? -2147467259 : -2147217900) &&
+                e.Errors[0].NumericErrorParameters[0] == (field ? 0 : 2), e.ToString());
+        }
+    }
+
+    static void CheckConversionTiming(SqlCeCommand q)
+    {
+        const string first = "SELECT 1 AS id,1 AS v";
+        const string bad = "SELECT 2,'bad'";
+        q.CommandText = first + " UNION ALL " + bad;
+        Check(Equals(q.ExecuteScalar(), 1), "Scalar accessed an unused UNION field.");
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.Read() && r.GetInt32(0) == 2, "Read past a bad conversion.");
+            ConversionFailure(() => r.IsDBNull(1), 26306, true);
+            ConversionFailure(() => r.GetInt32(1), 26306, true);
+            ConversionFailure(() => r.GetValue(1), 26306, true);
+            ConversionFailure(() => r.GetValues(new object[2]), 26306, true);
+            Check(r.GetValues(new object[1]) == 1 && Equals(r["id"], 2) && !r.Read(), "Read after conversion error.");
+        }
+        q.CommandText = bad + " UNION ALL " + first;
+        using (var r = q.ExecuteReader())
+            Check(r.Read() && r.Read() && r.GetInt32(1) == 1, "Skip invalid first row.");
+        q.CommandText = "SELECT CAST(1 AS tinyint) AS v UNION ALL SELECT '500'";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.Read(), "Read before overflow.");
+            ConversionFailure(() => r.GetByte(0), 25901, true);
+        }
+        foreach (var sql in new[] { first + " UNION " + bad, first + " UNION ALL " + bad + " ORDER BY id" })
+        {
+            q.CommandText = sql;
+            using (var r = q.ExecuteReader())
+            {
+                ConversionFailure(() => r.Read(), 26306, false);
+                ConversionFailure(() => r.Read(), 26306, false);
+            }
+        }
+    }
+
     static void CheckTypes(SqlCeCommand q)
     {
         q.CommandText = "CREATE TABLE MixedTypes (A binary(4), B varbinary(8), G uniqueidentifier, T ntext, I image)";
@@ -135,6 +187,7 @@ public static class UnionTests
             using (var q = db.CreateCommand())
             {
                 db.Open();
+                CheckConversionTiming(q);
                 CheckTypes(q);
                 q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Qty int)";
                 q.ExecuteNonQuery();

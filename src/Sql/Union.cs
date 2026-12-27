@@ -26,6 +26,29 @@ internal sealed partial class Statement
 
     sealed record Branch(DataTable Schema, Column[] Types, IEnumerable<object[]> Rows);
 
+    // Branch iterators run after the final ORDER BY and set operators are known.
+    sealed class UnionReaderPlan
+    {
+        internal bool FieldAccess = true;
+    }
+
+    internal sealed class UnionField(object value, Column input, Column target)
+    {
+        internal object Read()
+        {
+            if (value is UnionField previous) value = previous.Read();
+            try { return CastValue(value, input, target, 0); }
+            catch (Exception e) when (e is ArithmeticException or SqlTypes.SqlTypeException)
+            {
+                throw ArithmeticError();
+            }
+            catch (Exception e) when (e is FormatException or InvalidCastException)
+            {
+                throw ConversionError();
+            }
+        }
+    }
+
     DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
         bool insertSource = false, string? derivedAlias = null)
     {
@@ -35,6 +58,8 @@ internal sealed partial class Statement
 
         // Each pair of parentheses has its own duplicate elimination boundary.
         // ORDER BY and paging are parsed once, after the complete expression.
+        var plan = forwardReader && depth == 0 && query == null && !insertSource && derivedAlias == null && !forResultSet
+            ? new UnionReaderPlan() : null;
         int count = 0;
         Branch Part(int level)
         {
@@ -61,7 +86,7 @@ internal sealed partial class Statement
                 Take("DISTINCT");
                 var right = Part(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, "INTERSECT", db.Collation);
+                left = Combine(left, right, "INTERSECT", db.Collation, plan);
             }
             return left;
         }
@@ -76,7 +101,7 @@ internal sealed partial class Statement
                 else Take("DISTINCT");
                 var right = Intersection(level);
                 using var unused = right.Schema;
-                left = Combine(left, right, operation, db.Collation);
+                left = Combine(left, right, operation, db.Collation, plan);
             }
             return left;
         }
@@ -99,6 +124,7 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result);
         if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Union;
         bool ordered = Take("ORDER");
+        if (ordered && plan != null) plan.FieldAccess = false;
         if (ordered) rows = OrderUnion(rows, first, types, db.Collation);
         var (offset, limit) = ReadPaging(ordered, false, int.MaxValue, query != null || derivedAlias != null, false);
         if (behavior.HasFlag(CommandBehavior.SchemaOnly)) return result;
@@ -109,12 +135,28 @@ internal sealed partial class Statement
             query.Choices = query.Existence || query.IsApply ? rows : rows.Select(row => row[0]);
             return result;
         }
-        foreach (var row in rows) result.Rows.Add(row);
+        if (plan is { FieldAccess: true })
+        {
+            // Own the projected rows before releasing the snapshot. Only the
+            // scalar conversions can outlive the command's transaction lock.
+            result.ExtendedProperties["RangeRows"] = rows.ToList();
+            return result;
+        }
+        try
+        {
+            foreach (var row in rows) result.Rows.Add(row);
+        }
+        catch (SqlCeException e) when (plan != null && e.NativeError is 26306 or 25901)
+        {
+            result.Rows.Clear();
+            result.ExtendedProperties["ReadError"] = e;
+        }
         return result;
     }
 
-    static Branch Combine(Branch left, Branch right, string operation, TextSort collation)
+    static Branch Combine(Branch left, Branch right, string operation, TextSort collation, UnionReaderPlan? plan)
     {
+        if (operation != "ALL" && plan != null) plan.FieldAccess = false;
         var types = left.Types;
         var other = right.Types;
         if (types.Length != other.Length)
@@ -135,8 +177,8 @@ internal sealed partial class Statement
                 CheckUnionTypes(types[i], other[i], merged[i], i, operation == "UNION");
         }
         // Avoid nesting one converting iterator per SELECT in a bulk insert.
-        var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged, operation == "ALL");
-        var suffix = ConvertUnion(right.Rows, other, merged, operation == "ALL");
+        var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged, operation == "ALL", plan);
+        var suffix = ConvertUnion(right.Rows, other, merged, operation == "ALL", plan);
         var rows = operation switch
         {
             "INTERSECT" => prefix.Intersect(suffix, new ValueComparer(collation)),
@@ -248,7 +290,8 @@ internal sealed partial class Statement
         return target with { Name = first.Name, Nullable = first.Nullable, Identity = null, Default = null };
     }
 
-    static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target, bool all = false)
+    static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target,
+        bool all = false, UnionReaderPlan? plan = null)
     {
         foreach (var row in rows)
         {
@@ -259,13 +302,18 @@ internal sealed partial class Statement
                 if (all && input[i].Code == CeType.Binary && target[i].Code == CeType.Binary) continue;
                 if (row[i] is DBNull || input[i].Code == target[i].Code && input[i].Size == target[i].Size &&
                     input[i].Scale == target[i].Scale && input[i].Precision == target[i].Precision) continue;
+                if (plan is { FieldAccess: true })
+                {
+                    row[i] = new UnionField(row[i], input[i], target[i]);
+                    continue;
+                }
                 try { row[i] = CastValue(row[i], input[i], target[i], 0); }
                 catch (Exception e) when (e is ArithmeticException or SqlTypes.SqlTypeException)
                 {
                     throw ArithmeticError(-2147217900);
                 }
                 catch (Exception e) when (e is FormatException or InvalidCastException ||
-                    !all && e is SqlCeException { NativeError: 26306 })
+                    (!all || plan != null) && e is SqlCeException { NativeError: 26306 })
                 {
                     var error = new SqlCeError(26306, -2147217900,
                         "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);
