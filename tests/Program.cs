@@ -1152,6 +1152,24 @@ try
     query.CommandText = "INSERT INTO Items VALUES(500, 7)";
     Check(query.ExecuteNonQuery() == 1, "Insert into split index.");
     CheckSplitRange();
+    void CheckHeapOrder()
+    {
+        var expected = new List<long>();
+        using (var scan = new SqlCeCommand("SELECT Id FROM Items", db))
+        using (var reader = scan.ExecuteReader())
+            while (reader.Read())
+                if (reader.GetInt64(0) < 800) expected.Add(reader.GetInt64(0));
+        Check(expected.Count > 500 && expected.IndexOf(-50) > 0, "Split fixture has non-monotonic keys.");
+        using var range = new SqlCeCommand("SELECT Id FROM Items WHERE Id < 800", db);
+        using var matches = range.ExecuteReader();
+        foreach (long id in expected)
+            Check(matches.Read() && matches.GetInt64(0) == id, "Range changed heap order.");
+        Check(!matches.Read(), "Extra row in split range.");
+    }
+    CheckHeapOrder();
+    db.Close();
+    db.Open();
+    CheckHeapOrder();
     query.CommandText = "INSERT INTO Items VALUES(950, 1)";
     try { query.ExecuteNonQuery(); throw new Exception("Duplicate in later leaf accepted."); }
     catch (SqlCeException e) when (e.NativeError == 25016) { }

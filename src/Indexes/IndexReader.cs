@@ -304,6 +304,36 @@ internal sealed partial class Sdf
                 if (DecodeSingle(Pointer(start), projection) is { } values) yield return values;
                 yield break;
             }
+            if (runs == null && db.heapPagesInIdOrder && RangeCount <= 4096)
+            {
+                // Unsigned pointers sort by 20-bit page ID, then 12-bit slot.
+                // Avoid walking the entire database directory for a small range.
+                var pointers = new uint[RangeCount];
+                bool ordered = true;
+                for (int i = 0; i < pointers.Length; i++)
+                {
+                    pointers[i] = (uint)Pointer(start + i);
+                    if (i > 0 && pointers[i] < pointers[i - 1]) ordered = false;
+                }
+                if (!ordered) Array.Sort(pointers);
+                var sparse = new ExtentCache.Sequential(sparse: true);
+                int current = -1;
+                ReadOnlyMemory<byte> data = default;
+                for (int i = 0; i < pointers.Length; i++)
+                {
+                    if (i > 0 && pointers[i] == pointers[i - 1])
+                        throw new InvalidDataException("Duplicate index pointer.");
+                    int pointer = (int)pointers[i];
+                    if (current != pointer >>> 12)
+                    {
+                        current = pointer >>> 12;
+                        if (!db.pages.ContainsKey(current)) throw new InvalidDataException("Missing record page.");
+                        data = db.pages.ReadPage(current, sparse);
+                    }
+                    if (DecodeRecord(data.Span, pointer, projection) is { } values) yield return values;
+                }
+                yield break;
+            }
             var selected = new Dictionary<int, List<int>>();
             if (runs == null) Collect(start, end);
             else foreach (var run in runs) Collect(run.Start, run.End);

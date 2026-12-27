@@ -10,6 +10,7 @@ internal sealed partial class Sdf
     const int Size = 4096;
     const int Mask = 0xfffff;
     readonly SnapshotPages pages;
+    readonly bool heapPagesInIdOrder;
     readonly List<byte[]> catalog = new();
     readonly List<int> catalogPointers = new();
     internal TextSort Collation => pages.CaseSensitive ? CatalogCollation | TextSort.CaseSensitive : CatalogCollation;
@@ -204,6 +205,9 @@ internal sealed partial class Sdf
                 else Load(id, physical);
             }
         }
+        // The map walk adds data pages in logical ID order. Writable
+        // directories and snapshots forked during publication can reuse slots.
+        heapPagesInIdOrder = version != null && !writable && repair == null;
         if (repair != null)
         {
             if (!pages.TryGetValue(1027, out var catalogRoot) || Int(catalogRoot, 4) >> 20 != 3)
