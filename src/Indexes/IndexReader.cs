@@ -308,29 +308,37 @@ internal sealed partial class Sdf
             {
                 // Unsigned pointers sort by 20-bit page ID, then 12-bit slot.
                 // Avoid walking the entire database directory for a small range.
-                var pointers = new uint[RangeCount];
-                bool ordered = true;
-                for (int i = 0; i < pointers.Length; i++)
+                int length = RangeCount;
+                var pointers = System.Buffers.ArrayPool<uint>.Shared.Rent(length);
+                try
                 {
-                    pointers[i] = (uint)Pointer(start + i);
-                    if (i > 0 && pointers[i] < pointers[i - 1]) ordered = false;
-                }
-                if (!ordered) Array.Sort(pointers);
-                var sparse = new ExtentCache.Sequential(sparse: true);
-                int current = -1;
-                ReadOnlyMemory<byte> data = default;
-                for (int i = 0; i < pointers.Length; i++)
-                {
-                    if (i > 0 && pointers[i] == pointers[i - 1])
-                        throw new InvalidDataException("Duplicate index pointer.");
-                    int pointer = (int)pointers[i];
-                    if (current != pointer >>> 12)
+                    bool ordered = true;
+                    for (int i = 0; i < length; i++)
                     {
-                        current = pointer >>> 12;
-                        if (!db.pages.ContainsKey(current)) throw new InvalidDataException("Missing record page.");
-                        data = db.pages.ReadPage(current, sparse);
+                        pointers[i] = (uint)Pointer(start + i);
+                        if (i > 0 && pointers[i] < pointers[i - 1]) ordered = false;
                     }
-                    if (DecodeRecord(data.Span, pointer, projection) is { } values) yield return values;
+                    if (!ordered) Array.Sort(pointers, 0, length);
+                    var sparse = new ExtentCache.Sequential(sparse: true);
+                    int current = -1;
+                    ReadOnlyMemory<byte> data = default;
+                    for (int i = 0; i < length; i++)
+                    {
+                        if (i > 0 && pointers[i] == pointers[i - 1])
+                            throw new InvalidDataException("Duplicate index pointer.");
+                        int pointer = (int)pointers[i];
+                        if (current != pointer >>> 12)
+                        {
+                            current = pointer >>> 12;
+                            if (!db.pages.ContainsKey(current)) throw new InvalidDataException("Missing record page.");
+                            data = db.pages.ReadPage(current, sparse);
+                        }
+                        if (DecodeRecord(data.Span, pointer, projection) is { } values) yield return values;
+                    }
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<uint>.Shared.Return(pointers);
                 }
                 yield break;
             }

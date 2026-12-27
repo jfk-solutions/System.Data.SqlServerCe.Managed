@@ -45,6 +45,18 @@ static class HeapReaderTests
         const string bounds = " FROM Entries WHERE Id >= @first AND Id < @end";
         q.Parameters.AddWithValue("@first", 0);
         q.Parameters.AddWithValue("@end", 1000);
+        q.CommandText = "SELECT Id" + bounds;
+        using (var warm = q.ExecuteReader())
+            Check(warm.Read() && warm.GetInt32(0) == 0, "Early range close.");
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        using (var keys = q.ExecuteReader())
+        {
+            for (int i = 0; i < 1000; i++)
+                Check(keys.Read() && keys.GetInt32(0) == i, "Missing forward range key.");
+            Check(!keys.Read(), "Unexpected forward range key.");
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(allocated < 64 * 1024, $"Typed integer range allocated {allocated} bytes.");
         q.CommandText = "SELECT Id, Payload, B" + bounds;
         using (var range = q.ExecuteReader())
         {
