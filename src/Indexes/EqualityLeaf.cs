@@ -35,7 +35,7 @@ internal sealed partial class Sdf
         int Position(IndexCursor cursor, int slot)
         {
             int offset = slot * stride;
-            return cursor.RangePosition(prefixes.AsSpan(offset + 1, prefixes[offset]));
+            return cursor.CompareMatch(prefixes.AsSpan(offset + 1, prefixes[offset]));
         }
 
         int Edge(IndexCursor cursor, int lo, bool upper)

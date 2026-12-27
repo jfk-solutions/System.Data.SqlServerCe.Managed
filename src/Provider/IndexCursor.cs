@@ -131,6 +131,10 @@ internal sealed class IndexCursor
     IndexCursor? Suffix { get; init; }
     internal int MatchWidth => MatchKey.Length + (Suffix == null ? 0 :
         Math.Max(Suffix.start?.Length ?? 0, Suffix.end?.Length ?? 0));
+    // EqualityLeaf stores at most MatchWidth bytes per entry. A plain
+    // equality can compare that prefix without processing range flags.
+    internal int CompareMatch(ReadOnlySpan<byte> prefix) =>
+        Suffix == null ? prefix.SequenceCompareTo(start!) : RangePosition(prefix);
     internal IndexCursor Match(object value, IndexCursor? suffix = null) =>
         new(Name, parts, columns, new(DbRangeOptions.Match, [value], null)) { SingleLookup = SingleLookup, Suffix = suffix };
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
