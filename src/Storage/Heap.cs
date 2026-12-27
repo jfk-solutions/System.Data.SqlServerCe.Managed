@@ -498,14 +498,39 @@ internal sealed class Heap
         foreach (int i in ordinals) values[i] = ReadStorageColumn(row, i);
     }
 
-    internal object[] DecodeRange(ReadOnlySpan<byte> row, int[]? projection = null)
+    // Filled after binding a forward reader. Until Outputs is set, consumers
+    // such as sorts and aggregates continue to receive complete rows.
+    internal sealed class SnapshotProjection
+    {
+        internal int[]? Outputs;
+        internal int[] Inputs = [];
+        internal int[] NullChecks = [];
+        internal Func<object[], bool>? Filter;
+        internal object[]? Rejected;
+    }
+
+    internal object[]? DecodeRange(ReadOnlySpan<byte> row, SnapshotProjection? projection = null)
     {
         if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length)
             row = ExpandOlderRow(row.ToArray());
-        if (projection == null) return Decode(row, false);
+        if (projection?.Outputs == null) return Decode(row, false);
         CheckLayout(row);
-        var values = new object[Columns.Length];
-        foreach (int i in projection) values[i] = ReadColumn(row, i, deferLong: true);
+        var values = projection.Rejected ?? new object[Columns.Length];
+        if (projection.Filter != null)
+        {
+            // Every predicate slot is overwritten on each visit. Only a
+            // matching row escapes into the reader and needs its own array.
+            foreach (int i in projection.Inputs) values[i] = ReadColumn(row, i);
+            foreach (int i in projection.NullChecks)
+                values[i] = (row[8 + i / 8] & (1 << (i % 8))) != 0 ? DBNull.Value : UnreadLongValue;
+            if (!projection.Filter(values))
+            {
+                projection.Rejected = values;
+                return null;
+            }
+            projection.Rejected = null;
+        }
+        foreach (int i in projection.Outputs) values[i] = ReadColumn(row, i, deferLong: true);
         return values;
     }
 

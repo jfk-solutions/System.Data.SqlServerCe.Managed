@@ -9,8 +9,8 @@ internal sealed partial class Statement
     sealed record PointSelect(IReadOnlyList<string> Tokens, object Revision, Heap Heap,
         string Name, IndexPart[] Parts, int Output)
     {
-        internal readonly int[]? Projection = Heap.LongValues == null ? null :
-            Parts[0].Ordinal == Output ? [Output] : [Parts[0].Ordinal, Output];
+        internal readonly Heap.SnapshotProjection? Projection = Heap.LongValues == null ? null :
+            new() { Outputs = Parts[0].Ordinal == Output ? [Output] : [Parts[0].Ordinal, Output] };
     }
     static readonly ConditionalWeakTable<Sdf, PointSelect> PointSelects = new();
 

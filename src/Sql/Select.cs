@@ -9,10 +9,11 @@ internal sealed record ColumnOrigin(string Table, Column Column, int Ordinal);
 internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false,
-        Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false);
+        Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false, Action? OnNullTest = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
-    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null);
+    sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null,
+        Heap.SnapshotProjection? Snapshot = null);
 
     static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
         columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
@@ -33,7 +34,7 @@ internal sealed partial class Statement
             $"The column name is not valid. [ Node name (if any) = {reference.Source},Column name = {reference.Name} ]",
             [reference.Source ?? "", reference.Name, ""]));
 
-    static int Resolve(Field[] fields, Reference reference, bool allowMissing = false)
+    static int Resolve(Field[] fields, Reference reference, bool allowMissing = false, bool nullTest = false)
     {
         int found = -1;
         for (int i = 0; i < fields.Length; i++)
@@ -52,7 +53,8 @@ internal sealed partial class Statement
             if (allowMissing) return -1;
             throw InvalidColumn(reference);
         }
-        fields[found].OnResolve?.Invoke();
+        var field = fields[found];
+        (nullTest ? field.OnNullTest ?? field.OnResolve : field.OnResolve)?.Invoke();
         return found;
     }
 
@@ -136,19 +138,21 @@ internal sealed partial class Statement
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
+        var snapshot = deferred && heap.IndexOwner != null && heap.LongValues != null &&
+            position < tokens.Count && Same(tokens[position], "WHERE") ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()
         {
             if (deferred && heap.IndexOwner != null)
             {
                 using var reader = new Sdf.HeapReader(db, heap, [], int.MaxValue);
                 int index = 0;
-                while (reader.ReadDecoded() is { } values) yield return new Row(values, index++);
+                while (reader.ReadDecoded(snapshot) is { } values) yield return new Row(values, index++);
                 yield break;
             }
             for (int i = 0; i < heap.Rows.Count; i++)
                 yield return new Row(heap.Decode(heap.Rows[i]), i);
         }
-        return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
+        return new(Fields(alias, heap.Columns, db, table), Scan(), heap, Snapshot: snapshot);
     }
 
     static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on,
@@ -592,6 +596,8 @@ internal sealed partial class Statement
             {
                 Scope = outer[i].Scope + 1,
                 OuterValue = () => used[slot] ? CurrentRow[i] : DBNull.Value,
+                // Outer references must also mark the subquery as correlated.
+                OnNullTest = null,
                 OnResolve = () =>
                 {
                     used[slot] = true;
@@ -920,7 +926,9 @@ internal sealed partial class Statement
         }
         else
         {
-            int i = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
+            var reference = ReadReference();
+            int i = plan == null ? Resolve(fields, reference, nullTest: position < tokens.Count && Same(tokens[position], "IS"))
+                : plan.Key(reference);
             ordinal = i;
             column = fields[i].Column;
             read = FieldReader(fields, i);
@@ -1155,7 +1163,7 @@ internal sealed partial class Statement
         NullFilter? nullFilter = null;
         bool exactRange = false;
         int? rangeCount = null;
-        int[]? snapshotColumns = null;
+        var snapshot = stream ? source.Snapshot : null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -1194,9 +1202,22 @@ internal sealed partial class Statement
                 return best;
             }
             int beforeText = textComparisons;
-            var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
+            var filterFields = source.Fields;
+            bool[]? inputs = null, nullChecks = null;
+            if (snapshot != null)
+            {
+                filterFields = (Field[])source.Fields.Clone();
+                nullChecks = new bool[localCount];
+                inputs = TrackColumns(filterFields, localCount, nullChecks);
+            }
+            var test = Expression(db, filterFields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
                 out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple, out var companion,
                 considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
+            if (snapshot != null)
+            {
+                snapshot.Inputs = Enumerable.Range(0, localCount).Where(i => inputs![i]).ToArray();
+                snapshot.NullChecks = Enumerable.Range(0, localCount).Where(i => nullChecks![i] && !inputs![i]).ToArray();
+            }
             // Only a complete WHERE ending the EXISTS can skip the heap.
             // Grouping, paging and residual tests must still consume rows.
             if (query is { Existence: true } && expand != null && lookupHeap is { } probeHeap &&
@@ -1237,36 +1258,18 @@ internal sealed partial class Statement
                 if (query.IndexExists != null) return new DataTable();
             }
             if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
-                db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery) is { } hits)
+                db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery, snapshot) is { } hits)
             {
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
             }
             else if (selected is { } cursor && lookupHeap is { } heap)
             {
-                // Bind the projection after parsing the rest of the statement.
-                // Sorts and other consumers still need complete input rows.
-                bool partial = stream && exactRange && heap.LongValues != null;
-                IEnumerable<Row> SnapshotRows(Sdf.IndexReader? range)
-                {
-                    if (range == null)
-                    {
-                        foreach (var hit in db.ScanIndex(heap, cursor, false, snapshotColumns))
-                            yield return new Row(hit.Values, hit.Index);
-                    }
-                    else
-                        foreach (var values in range.HeapOrder(projection: snapshotColumns))
-                            yield return new Row(values, -1);
-                }
                 if (cursor.SingleLookup)
                 {
                     point = cursor;
-                    if (partial)
-                    {
-                        rangeCount = 1;
-                        rows = SnapshotRows(null);
-                    }
-                    else rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
+                    if (snapshot != null) rangeCount = 1;
+                    rows = db.ScanIndex(heap, cursor, false, snapshot).Select(entry => new Row(entry.Values, entry.Index));
                 }
                 else if (alternatives != null && standalone && !schemaOnly &&
                     position < tokens.Count && Same(tokens[position], "GROUP"))
@@ -1304,7 +1307,7 @@ internal sealed partial class Statement
                 else if (Narrowest(heap, cursor) is { } matches)
                 {
                     rangeCount = matches.RangeCount;
-                    rows = partial ? SnapshotRows(matches) : matches.HeapOrder().Select(values => new Row(values, -1));
+                    rows = matches.HeapOrder(projection: snapshot).Select(values => new Row(values, -1));
                 }
             }
             IEnumerable<Row> RangeRows(IEnumerable<Row> scan, Heap heap, IndexCursor cursor)
@@ -1325,7 +1328,8 @@ internal sealed partial class Statement
                     db.Lookup(inner, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true) is { } index)
                     rows = ProbeOuterKey(db, inner, index, outerKey.Read, expand, rows);
             }
-            rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
+            rows = deferred ? FilterDerived(rows, predicate) :
+                rows.Where(row => snapshot?.Filter != null || predicate(row.Values));
         }
         else if (expand != null) rows = query!.BindCandidates(rows, expand);
         var result = new DataTable();
@@ -1674,14 +1678,19 @@ internal sealed partial class Statement
                 distinctWork, offset, limit);
             return result;
         }
-        // Keep bounded forward ranges in their native row arrays. Evaluate
-        // predicates here, before parameters or the connection can change.
+        // Evaluate filters before parameters or the connection can change.
+        // Even a wide scan can keep external values as page references.
+        // Bound initial capacity since a predicate can reject most candidates.
         List<object[]>? batch = null;
-        if (stream && !ordered && rangeCount is <= 4096 && plan == null && computed.Count == 0)
+        if (stream && !ordered && (rangeCount is <= 4096 || snapshot != null) && plan == null && computed.Count == 0)
         {
-            if (exactRange && filterOrdinal >= 0 && source.Heap?.LongValues != null)
-                snapshotColumns = indices.Append(filterOrdinal).Distinct().ToArray();
-            result.ExtendedProperties["RangeRows"] = batch = new List<object[]>(Math.Min(rangeCount.Value, limit));
+            if (snapshot != null)
+            {
+                snapshot.Outputs = indices.Except(snapshot.Inputs).ToArray();
+                snapshot.Filter = predicate;
+            }
+            int capacity = Math.Min(4096, Math.Min(rangeCount ?? 0, limit));
+            result.ExtendedProperties["RangeRows"] = batch = new List<object[]>(capacity);
         }
         bool identity = true;
         for (int i = 0; i < indices.Count; i++)

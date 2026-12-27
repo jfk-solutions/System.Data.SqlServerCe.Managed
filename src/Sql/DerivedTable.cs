@@ -54,7 +54,7 @@ internal sealed partial class Statement
 
     static Row RequireRow(Row row) => row.Values is [SqlCeException failure] ? throw failure : row;
 
-    static bool[] TrackColumns(Field[] fields, int count)
+    static bool[] TrackColumns(Field[] fields, int count, bool[]? nullChecks = null)
     {
         var used = new bool[count];
         for (int i = 0; i < count; i++)
@@ -62,6 +62,8 @@ internal sealed partial class Statement
             int ordinal = i;
             var previous = fields[i].OnResolve;
             fields[i] = fields[i] with { OnResolve = () => { used[ordinal] = true; previous?.Invoke(); } };
+            if (nullChecks != null)
+                fields[i] = fields[i] with { OnNullTest = () => { nullChecks[ordinal] = true; previous?.Invoke(); } };
         }
         return used;
     }

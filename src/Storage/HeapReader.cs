@@ -35,13 +35,11 @@ internal sealed partial class Sdf
 
         // Predicates and sorts can retain their input rows. Decode those
         // directly from the page into independent values before advancing.
-        internal object[]? ReadDecoded()
+        internal object[]? ReadDecoded(Heap.SnapshotProjection? projection)
         {
-            var row = NextRecord();
-            if (row.IsEmpty) return null;
-            var decoded = heap.DecodeRange(row);
-            remaining--;
-            return decoded;
+            while (ReadRecord() is { IsEmpty: false } row)
+                if (heap.DecodeRange(row, projection) is { } decoded) return decoded;
+            return null;
         }
 
         // Consume before advancing the scan, which can reuse the page buffer.

@@ -629,7 +629,7 @@ internal sealed partial class Sdf
     }
 
     internal IEnumerable<(int Index, object[] Values, byte[] Key, byte[] Record, int Pointer)> ScanIndex(
-        Heap heap, IndexCursor cursor, bool bookmarks, int[]? projection = null)
+        Heap heap, IndexCursor cursor, bool bookmarks, Heap.SnapshotProjection? projection = null)
     {
         if (heap.IndexOwner is not int owner)
         {
@@ -657,6 +657,7 @@ internal sealed partial class Sdf
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, cursor.SingleLookup,
                 forWrite: cursor.SingleLookup && heap.Root != null));
             var values = projection == null ? heap.Decode(record) : heap.DecodeRange(record, projection);
+            if (values == null) continue;
             int index = !bookmarks ? -1 : cursor.SingleLookup
                 ? pages.PointOrdinal(owner, entry.Pointer) : RecordOrdinal(starts!, entry.Pointer);
             yield return (index, values, entry.Key, record, entry.Pointer);

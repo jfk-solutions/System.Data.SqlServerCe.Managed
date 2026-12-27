@@ -174,18 +174,18 @@ internal static class LargeValueTests
             using var db = new SqlCeConnection(settings);
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = "CREATE TABLE Parts (Id int NOT NULL, Picture image, Notes ntext)";
+            command.CommandText = "CREATE TABLE Parts (Id int NOT NULL, Picture image, Notes ntext, Flag int)";
             command.ExecuteNonQuery();
             command.CommandText = "CREATE UNIQUE INDEX IXParts ON Parts(Id)";
             command.ExecuteNonQuery();
             byte[] data = Pattern(7000000);
             string text = new string('界', 2039) + "🌍" + new string('a', 500000);
-            command.CommandText = "INSERT INTO Parts VALUES (1, @p, @t)";
+            command.CommandText = "INSERT INTO Parts VALUES (1, @p, @t, 7)";
             command.Parameters.AddWithValue("@p", data);
             command.Parameters.AddWithValue("@t", text);
             command.ExecuteNonQuery();
             command.Parameters.Clear();
-            command.CommandText = "INSERT INTO Parts VALUES (3, NULL, 'small')";
+            command.CommandText = "INSERT INTO Parts VALUES (3, NULL, 'small', 8)";
             command.ExecuteNonQuery();
             db.Close();
             db.Open();
@@ -257,7 +257,92 @@ internal static class LargeValueTests
             }
             lookup.CommandText = "SELECT Id FROM Parts WHERE Id = @id AND Notes IS NULL";
             Check(lookup.ExecuteScalar() == null, "Residual condition on long field.");
+            CheckFilteredReads(db, data, text);
+            CheckWideScan(db, data.Length);
         }
         finally { File.Delete(path); }
+    }
+
+    static void CheckFilteredReads(SqlCeConnection db, byte[] data, string text)
+    {
+        using var q = db.CreateCommand();
+        q.Parameters.AddWithValue("@id", 1);
+        var flag = q.Parameters.AddWithValue("@flag", 7);
+        byte[] chunk = new byte[8];
+        foreach (string condition in new[]
+        {
+            "Id = @id AND Flag = @flag",
+            "Flag = @flag AND Id BETWEEN 0 AND 4",
+            "Id IN (1, 3) AND Flag = @flag",
+            "Flag = @flag",
+            "Picture IS NOT NULL AND Flag = @flag",
+            "Id = @id AND Notes IS NOT NULL AND Flag = @flag"
+        })
+        {
+            q.CommandText = "SELECT Notes, Picture FROM Parts WHERE " + condition;
+            foreach (int value in new[] { 7, 9 })
+            {
+                flag.Value = value;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                using var reader = q.ExecuteReader();
+                if (value == 7)
+                {
+                    Check(reader.Read() && reader.GetChars(0, 0, null, 0, 0) == text.Length &&
+                        reader.GetBytes(1, 4079, chunk, 0, chunk.Length) == chunk.Length &&
+                        chunk.AsSpan().SequenceEqual(data.AsSpan(4079, chunk.Length)), condition);
+                }
+                Check(!reader.Read(), condition);
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(allocated < 1000000, $"Filtered read allocated {allocated} bytes for {condition}.");
+            }
+        }
+        q.CommandText = "SELECT Id FROM Parts WHERE Picture IS NULL";
+        Check(q.ExecuteScalar() is 3, "Null bitmap scan.");
+        q.CommandText = "SELECT Id FROM Parts WHERE Id=3 AND Notes IS NOT NULL AND DATALENGTH(Notes)=10";
+        Check(q.ExecuteScalar() is 3, "Null check and content read on the same field.");
+        q.CommandText = "SELECT p.Id FROM Parts p WHERE EXISTS (SELECT x.Id FROM Parts x WHERE p.Picture IS NULL)";
+        Check(q.ExecuteScalar() is 3, "Correlated null check.");
+    }
+
+    static void CheckWideScan(SqlCeConnection db, int length)
+    {
+        using (var tx = db.BeginTransaction())
+        {
+            using var insert = new SqlCeCommand("Parts", db, tx) { CommandType = CommandType.TableDirect };
+            using (var cursor = insert.ExecuteResultSet(ResultSetOptions.Updatable))
+            {
+                var row = cursor.CreateRecord();
+                row.SetInt32(3, 0);
+                for (int i = 4; i < 4101; i++)
+                {
+                    row.SetInt32(0, i);
+                    cursor.Insert(row);
+                }
+            }
+            tx.Commit();
+        }
+        db.Close();
+        db.Open();
+        using var q = new SqlCeCommand("SELECT Picture FROM Parts WHERE Flag = @flag", db);
+        var flag = q.Parameters.AddWithValue("@flag", 7);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        using var reader = q.ExecuteReader();
+        flag.Value = 0;
+        Check(reader.Read() && reader.GetBytes(0, 0, null, 0, 0) == length && !reader.Read(),
+            "Filtered wide scan after parameter change.");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"Filtered scan over 4,099 candidates allocated {allocated} bytes.");
+        Check(allocated < 4000000, "Wide scan materialized an external value.");
+        reader.Close();
+        q.CommandText = "SELECT Id, Picture, Notes, Flag FROM Parts WHERE Flag = @flag";
+        using var matches = q.ExecuteReader();
+        var seen = new HashSet<int>();
+        while (matches.Read())
+        {
+            int key = matches.GetInt32(0);
+            Check(key is >= 4 and <= 4100 && seen.Add(key) && matches.IsDBNull(1) &&
+                matches.IsDBNull(2) && matches.GetInt32(3) == 0, "Buffered rows after rejected candidates.");
+        }
+        Check(seen.Count == 4097, "Missing rows in wide scan.");
     }
 }

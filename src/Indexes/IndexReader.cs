@@ -17,7 +17,7 @@ internal sealed partial class Sdf
     }
 
     internal (int Count, IEnumerable<object[]> Values)? SelectKeys(Heap heap, int ordinal, List<object> values,
-        bool heapOrder)
+        bool heapOrder, Heap.SnapshotProjection? projection)
     {
         int limit = heapOrder ? Math.Max(1024, RowCount(heap) / 4) : int.MaxValue;
         if (values.Count > limit) return null;
@@ -41,7 +41,7 @@ internal sealed partial class Sdf
         if (first == null) return (0, []);
         probes.Sort(static (a, b) => a.AsSpan().SequenceCompareTo(b));
         var reader = new IndexReader(this, heap, first, false, null, probes);
-        var matches = reader.MatchKeys(probes, heapOrder);
+        var matches = reader.MatchKeys(probes, heapOrder, projection);
         return matches.Count > limit ? null : matches;
     }
 
@@ -236,7 +236,8 @@ internal sealed partial class Sdf
             }
         }
 
-        internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes, bool heapOrder)
+        internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes, bool heapOrder,
+            Heap.SnapshotProjection? projection)
         {
             // Merge ordered bounds with compressed slots. Advancing only
             // past smaller probes handles repeated keys on either side.
@@ -268,7 +269,7 @@ internal sealed partial class Sdf
             if (run >= 0) runs.Add((run, ordinal));
             // IN (SELECT ...) filters the outer scan in heap order, whereas
             // an explicit list of values can return hits in key order.
-            return (matched, heapOrder && matched > 1 ? HeapOrder(runs) : ReadRuns());
+            return (matched, heapOrder && matched > 1 ? HeapOrder(runs, projection) : ReadRuns());
 
             IEnumerable<object[]> ReadRuns()
             {
@@ -285,20 +286,21 @@ internal sealed partial class Sdf
                         memory = db.pages.ReadPage(page, scan);
                         current = page;
                     }
-                    yield return DecodeRecord(memory.Span, pointer);
+                    if (DecodeRecord(memory.Span, pointer, projection) is { } values) yield return values;
                 }
             }
         }
 
         // A SQL range narrows the candidate set without changing the order
         // of a heap scan (observable with TOP). Do not build all bookmarks.
-        internal IEnumerable<object[]> HeapOrder(List<(int Start, int End)>? runs = null, int[]? projection = null)
+        internal IEnumerable<object[]> HeapOrder(List<(int Start, int End)>? runs = null,
+            Heap.SnapshotProjection? projection = null)
         {
             if (!HasRows) yield break;
             if (runs == null && RangeCount == 1)
             {
                 // A single match is already in heap order, wherever its page lies.
-                yield return DecodeSingle(Pointer(start), projection);
+                if (DecodeSingle(Pointer(start), projection) is { } values) yield return values;
                 yield break;
             }
             var selected = new Dictionary<int, List<int>>();
@@ -327,21 +329,21 @@ internal sealed partial class Sdf
                 {
                     if (previous == slot) throw new InvalidDataException("Duplicate index pointer.");
                     previous = slot;
-                    yield return DecodeRecord(memory.Span, page << 12 | slot, projection);
+                    if (DecodeRecord(memory.Span, page << 12 | slot, projection) is { } values) yield return values;
                 }
                 if (selected.Count == 0) yield break;
             }
             throw new InvalidDataException("Missing record page.");
         }
 
-        object[] DecodeSingle(int pointer, int[]? projection)
+        object[]? DecodeSingle(int pointer, Heap.SnapshotProjection? projection)
         {
             var page = db.pages.Read(pointer >>> 12, point: true);
             if (page.IsEmpty) throw new InvalidDataException("Missing record page.");
             return DecodeRecord(page, pointer, projection);
         }
 
-        object[] DecodeRecord(ReadOnlySpan<byte> page, int pointer, int[]? projection = null)
+        object[]? DecodeRecord(ReadOnlySpan<byte> page, int pointer, Heap.SnapshotProjection? projection)
         {
             int owner = heap.IndexOwner!.Value;
             var head = RecordPart(page, owner, pointer & 4095, true);
