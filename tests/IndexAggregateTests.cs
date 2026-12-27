@@ -354,6 +354,24 @@ public static class IndexAggregateTests
         Check(q, sweep + "y.N=x.V)", 0);
         Check(q, sweep + "y.D=x.D)", 1000);
         Check(q, sweep + "y.V=x.V AND y.Id=101)", 2);
+        // A single bucket spans many leaves. Test both sides of its
+        // boundaries and a descending second component with NULL values.
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.Id>=499)", 1500);
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.Id>499)", 500);
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.Id<500)", 1000);
+        Check(q, sweep + "y.Id BETWEEN 0 AND 499 AND x.Bucket=y.Bucket)", 1000);
+        Check(q, sweep + "y.N=x.N AND y.V<=0)", 1000);
+        Check(q, sweep + "y.N=x.N AND y.V<0)", 998);
+        Check(q, sweep + "y.N=x.N AND y.V BETWEEN 0 AND 0)", 2);
+        Check(q, sweep + "y.N=x.N AND y.V BETWEEN 1 AND 0)", 0);
+        Execute(q, "CREATE INDEX IXBucketN ON Entries (Bucket,N DESC)");
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.N<1000)", 0);
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.N<=1000)", 1000);
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.N>1499)", 500);
+        Check(q, sweep + "y.Bucket=x.Bucket AND y.N BETWEEN 1499 AND 1500)", 1500);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE NOT EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE y.Bucket=x.Bucket AND y.N>=1500)", 1500);
+        Execute(q, "DROP INDEX Entries.IXBucketN");
 #if NET8_0_OR_GREATER
         start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, correlated, 6);

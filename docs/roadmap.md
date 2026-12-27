@@ -252,6 +252,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Answer simple EXISTS predicates from index leaves and verify duplicate keys, empty ranges and residual conditions against CE 4.
 - [x] Stream index candidates for EXISTS with additional simple conditions. Verify early, late and absent matches across leaf boundaries in ascending and descending indexes.
 - [x] Use composite indexes for two equalities or a leading range and a second equality in EXISTS. Compare reversed predicates, correlated values, nullable keys and descending components with CE 4.
+- [x] Seek a correlated leading equality and a trailing range together for EXISTS and NOT EXISTS. Check inclusive and exclusive bounds, reversed ranges, NULLs and repeated keys spanning multiple leaves with CE 4.
 - [x] Reuse one decoded index leaf and the current data page for repeated EXISTS probes. Check multi-page sweeps, duplicate keys, NULLs and additional filters against CE 4.
 - [x] Accumulate counts and integer extrema directly from full scans and exact index ranges for a single integer GROUP BY key. Compare HAVING, NULL groups and competing filter indexes with CE 4.
 - [ ] Match implicit GROUP BY order near the point where CE 4 switches between two similarly selective indexes. Include TOP and both predicate orders.

@@ -32,27 +32,32 @@ internal sealed partial class Sdf
             }
         }
 
-        int Edge(ReadOnlySpan<byte> key, int lo, bool upper)
+        int Position(IndexCursor cursor, int slot)
+        {
+            int offset = slot * stride;
+            return cursor.RangePosition(prefixes.AsSpan(offset + 1, prefixes[offset]));
+        }
+
+        int Edge(IndexCursor cursor, int lo, bool upper)
         {
             int hi = count;
             while (lo < hi)
             {
                 int mid = (lo + hi) / 2;
-                int offset = mid * stride;
-                int side = prefixes.AsSpan(offset + 1, prefixes[offset]).SequenceCompareTo(key);
+                int side = Position(cursor, mid);
                 if (side < 0 || upper && side == 0) lo = mid + 1;
                 else hi = mid;
             }
             return lo;
         }
 
-        internal (byte[] Leaf, int Lower, int Upper)? Find(IndexCursor cursor)
+        internal (byte[] Leaf, int Lower, int Upper)? Find(IndexCursor cursor, bool allMatches = false)
         {
-            var key = cursor.MatchKey;
+            int width = cursor.MatchWidth;
             int lower = -1;
-            if (leaf != null && stride == key.Length + 1)
+            if (leaf != null && stride == width + 1)
             {
-                lower = Edge(key, 0, false);
+                lower = Edge(cursor, 0, false);
                 // At a left boundary duplicates can start on the previous
                 // page. Re-seek so a residual test sees every candidate.
                 if (lower == 0 && Int(leaf, 24) >>> 12 != 0 ||
@@ -60,16 +65,16 @@ internal sealed partial class Sdf
             }
             if (lower < 0)
             {
-                Load(db.IndexLeaves(root, range: cursor, last: false).Single(), key.Length);
-                lower = Edge(key, 0, false);
+                Load(db.IndexLeaves(root, range: cursor, last: false).Single(), width);
+                lower = Edge(cursor, 0, false);
                 if (lower == count && db.AdjacentLeaf(leaf!, previous: false) is { } next)
                 {
-                    Load(next, key.Length);
-                    lower = Edge(key, 0, false);
+                    Load(next, width);
+                    lower = Edge(cursor, 0, false);
                 }
             }
-            int upper = Edge(key, lower, true);
-            return lower == upper ? null : (leaf!, lower, upper);
+            if (lower == count || Position(cursor, lower) != 0) return null;
+            return (leaf!, lower, allMatches ? Edge(cursor, lower + 1, true) : lower + 1);
         }
     }
 }

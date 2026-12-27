@@ -110,6 +110,8 @@ With an additional filter such as `c.ParentId = p.Id AND c.Status IS NULL`, the 
 
 An index starting with `(CategoryId, ItemId)` can answer `EXISTS (SELECT 1 FROM Items i WHERE i.CategoryId = 3 AND i.ItemId = p.Id)` with a two-column seek. If CategoryId has a range instead, the provider can compare ItemId directly in the compressed index leaves. This avoids reading table rows even on a miss. A separate unique lookup can take precedence over a long range scan. These paths require compatible fixed-width index keys and a predicate covered by the two conditions.
 
+The same index can answer `EXISTS (SELECT 1 FROM Items i WHERE i.CategoryId = p.Id AND i.ItemId >= @min)` and its NOT EXISTS counterpart. Each outer ID fixes the leading key. The search applies the second bound while traversing the index, including when either component sorts in descending order. An upper bound alone excludes NULL item IDs.
+
 Exact aggregate ranges also support `numeric`, `money` and `datetime` keys. Scans and index lookups use the same comparison precision. For example, a comparison with `1.235` on a `numeric(12,2)` column matches `1.24`. A decimal parameter compared to `money` drops digits after the fourth decimal place, while an unquoted decimal literal rounds to the nearest even value at a midpoint.
 
 Quoting a number can change the comparison. For a `numeric(4,2)` column, `N < 100` includes every non-NULL value. With `N < '100'`, CE converts each value to text with room for three characters. A value that needs more space raises error 25920 on `Read()`. The next call can return a shorter value. This comparison requires row evaluation.

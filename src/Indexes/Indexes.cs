@@ -360,16 +360,7 @@ internal sealed partial class Sdf
             if (point || !equality) break;
         }
         if (selected == null) return null;
-        // SQL comparisons exclude NULL even when the only bound is an upper limit.
-        if (range.Start == null && heap.Columns[ordinal].Nullable)
-            range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
-        if (!equality && parts[0].Descending)
-        {
-            var options = DbRangeOptions.Default;
-            if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
-            if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
-            range = new(options, range.End, range.Start);
-        }
+        range = IndexRange(heap.Columns[ordinal], parts[0], range);
         try { return new IndexCursor(Name(selected, 1), parts, heap.Columns, range) { SingleLookup = point }; }
         catch (Exception ex) when (allowRange && ex is OverflowException or SqlTypes.SqlTypeException)
         {
@@ -377,6 +368,21 @@ internal sealed partial class Sdf
             // the column's storage domain. Evaluate it against the rows.
             return null;
         }
+    }
+
+    static KeyRange IndexRange(Column column, IndexPart part, KeyRange range)
+    {
+        // SQL comparisons exclude NULL even when the only bound is an upper limit.
+        if (range.Start == null && column.Nullable)
+            range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
+        if (range.Options != DbRangeOptions.Match && part.Descending)
+        {
+            var options = DbRangeOptions.Default;
+            if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
+            if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
+            range = new(options, range.End, range.Start);
+        }
+        return range;
     }
 
     // A separator is a lower bound for its right child. Equal keys can
@@ -400,17 +406,27 @@ internal sealed partial class Sdf
         if (a == b) return null;
         // A missing second bound is supplied by the current outer row.
         var placeholder = second ?? new KeyRange(DbRangeOptions.Match, [DBNull.Value], null);
-        return Bind(a, first, b, placeholder, false) ?? Bind(b, placeholder, a, first, true);
+        // Prefer seeking the outer value over scanning a constant range
+        // for its suffix on every outer row.
+        return Bind(b, placeholder, a, first, true) ?? Bind(a, first, b, placeholder, false);
 
         Func<bool>? Bind(int leading, KeyRange range, int trailing, KeyRange match, bool reverse)
         {
-            if (match.Options != DbRangeOptions.Match ||
+            bool correlatedPrefix = reverse && read != null;
+            if (!correlatedPrefix && match.Options != DbRangeOptions.Match ||
                 heap.Columns[trailing].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
                     CeType.UniqueIdentifier or CeType.DateTime or CeType.Money or CeType.Numeric) ||
                 Lookup(heap, leading, range, allowRange: true, secondOrdinal: trailing) is not { } index) return null;
-            var root = IndexRoot(heap, index);
             try
             {
+                if (correlatedPrefix)
+                {
+                    var part = index.Parts[1];
+                    var bounds = IndexRange(heap.Columns[trailing], part, match);
+                    var restriction = new IndexCursor(index.Name, [part], heap.Columns, bounds);
+                    return ExistenceProbe(heap, index, read, null, restriction);
+                }
+                var root = IndexRoot(heap, index);
                 if (range.Options == DbRangeOptions.Match)
                 {
                     IndexCursor Pair(object value) => new(index.Name, index.Parts, heap.Columns,
@@ -482,7 +498,8 @@ internal sealed partial class Sdf
 
     internal delegate bool RecordTest(ReadOnlySpan<byte> record, bool first);
 
-    internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read, RecordTest? check)
+    internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read, RecordTest? check,
+        IndexCursor? suffix = null)
     {
         var root = IndexRoot(heap, index);
         var cache = read == null ? null : new EqualityLeaf(this, root);
@@ -497,12 +514,12 @@ internal sealed partial class Sdf
             {
                 // This cursor belongs only to this synchronous probe. Reuse
                 // its encoded bound after the preceding search has finished.
-                if (integer == null) integer = index.Match(value);
+                if (integer == null) integer = index.Match(value, suffix);
                 else WriteIntegerKey(integer.MatchKey, value is int i ? i : (long)value, index.Parts[0].Descending);
                 cursor = integer;
             }
-            else if (value != null) cursor = index.Match(value);
-            if ((cache == null ? RangeEdge(root, cursor, false) : cache.Find(cursor)) is not { } edge) return false;
+            else if (value != null) cursor = index.Match(value, suffix);
+            if ((cache == null ? RangeEdge(root, cursor, false) : cache.Find(cursor, records != null)) is not { } edge) return false;
             return records == null || AnyMatchingRecord(root, cursor, edge, records);
         };
     }
@@ -512,6 +529,7 @@ internal sealed partial class Sdf
     sealed class PredicateRecords(Sdf db, int owner, RecordTest check)
     {
         readonly ExtentCache.Sequential scan = new(sparse: true);
+        RecordChain? chain;
         int pageId = -1;
         ReadOnlyMemory<byte> page;
 
@@ -525,7 +543,7 @@ internal sealed partial class Sdf
                 pageId = id;
             }
             var head = RecordPart(page.Span, owner, pointer & 4095, true);
-            return check(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer), first);
+            return check(Int(head, 0) == 0 ? head : (chain ??= new()).Assemble(db, owner, head), first);
         }
     }
 

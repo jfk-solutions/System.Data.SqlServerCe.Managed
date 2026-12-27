@@ -126,8 +126,13 @@ internal sealed class IndexCursor
     internal bool HasBounds => start != null || end != null || excludePart >= 0;
     internal byte[] MatchKey => options == DbRangeOptions.Match ? start! : throw new InvalidOperationException();
     internal byte[] MatchKeyFor(object value) => Bound([value], false);
-    internal IndexCursor Match(object value) =>
-        new(Name, parts, columns, new(DbRangeOptions.Match, [value], null)) { SingleLookup = SingleLookup };
+    // A correlated equality can fix the first component while a constant
+    // range restricts the second. Both follow their own index direction.
+    IndexCursor? Suffix { get; init; }
+    internal int MatchWidth => MatchKey.Length + (Suffix == null ? 0 :
+        Math.Max(Suffix.start?.Length ?? 0, Suffix.end?.Length ?? 0));
+    internal IndexCursor Match(object value, IndexCursor? suffix = null) =>
+        new(Name, parts, columns, new(DbRangeOptions.Match, [value], null)) { SingleLookup = SingleLookup, Suffix = suffix };
     internal bool CanSeekBeforeStart => excludePart == 0 && start == null && !parts[0].Descending;
     internal bool ExcludesNulls => options.HasFlag(DbRangeOptions.ExcludeNulls);
 
@@ -137,6 +142,7 @@ internal sealed class IndexCursor
         {
             int side = Compare(key, start!);
             if (side != 0) return side;
+            if (Suffix != null) return Suffix.RangePosition(key[start!.Length..]);
         }
         if (excludePart >= 0)
         {
