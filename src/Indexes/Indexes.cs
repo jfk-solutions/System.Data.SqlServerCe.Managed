@@ -331,23 +331,26 @@ internal sealed partial class Sdf
         return null;
     }
 
-    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool aggregate = false)
+    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool allowRange = false)
     {
         var type = heap.Columns[ordinal].Code;
         if (type is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.UniqueIdentifier) &&
-            !(aggregate && type is CeType.Numeric or CeType.Money or CeType.DateTime)) return null;
+            !(allowRange && type is CeType.Numeric or CeType.Money or CeType.DateTime)) return null;
         bool equality = range.Options == DbRangeOptions.Match;
-        bool point = equality && !aggregate;
         foreach (var row in catalog)
         {
-            if (Short(row, 15) != 2 || point && (row[13] & 128) == 0 || !Same(Name(row, 0), heap.Name!)) continue;
+            if (Short(row, 15) != 2 || !Same(Name(row, 0), heap.Name!)) continue;
+            bool unique = equality && (row[13] & 128) != 0;
+            if (!allowRange && !unique) continue;
             IndexPart[] parts;
             try { parts = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
-            if (parts[0].Ordinal != ordinal || point && parts.Length != 1) continue;
+            if (parts[0].Ordinal != ordinal) continue;
+            bool point = unique && parts.Length == 1;
+            if (!allowRange && !point) continue;
             if (!point && Short(row, 59) > 1) continue;
             // SQL comparisons exclude NULL even when the only bound is an upper limit.
-            if (aggregate && range.Start == null && heap.Columns[ordinal].Nullable)
+            if (range.Start == null && heap.Columns[ordinal].Nullable)
                 range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
             if (!equality && parts[0].Descending)
             {
@@ -357,7 +360,7 @@ internal sealed partial class Sdf
                 range = new(options, range.End, range.Start);
             }
             try { return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point }; }
-            catch (Exception ex) when (aggregate && ex is OverflowException or SqlTypes.SqlTypeException)
+            catch (Exception ex) when (allowRange && ex is OverflowException or SqlTypes.SqlTypeException)
             {
                 // A comparison can be valid even when its boundary lies outside
                 // the column's storage domain. Evaluate it against the rows.
@@ -370,7 +373,7 @@ internal sealed partial class Sdf
     internal (int Count, object Min, object Max)? RangeSummary(Heap heap, int ordinal, KeyRange range,
         bool countRows, bool minimum, bool maximum)
     {
-        if (heap.IndexOwner is not int owner || Lookup(heap, ordinal, range, aggregate: true) is not { } cursor)
+        if (heap.IndexOwner is not int owner || Lookup(heap, ordinal, range, allowRange: true) is not { } cursor)
             return null;
         var root = IndexRoot(heap, cursor);
         bool descending = cursor.Parts[0].Descending;

@@ -84,6 +84,32 @@ public static class IndexAggregateTests
             Check(q, "SELECT COUNT(*),MAX(N) FROM BoundsTest WHERE N=@p", 1, 1.24m);
             q.Parameters.Clear();
         }
+        Execute(q, "DROP INDEX BoundsTest.IXBM");
+        Execute(q, "CREATE UNIQUE INDEX UXMoney ON BoundsTest(M)");
+        q.CommandText = "SELECT Id FROM BoundsTest WHERE M=@p";
+        var amount = q.Parameters.AddWithValue("@p", 0.00019m);
+        if (!object.Equals(q.ExecuteScalar(), 3)) throw new Exception("Initial money lookup.");
+        amount.Value = 0.00029m;
+        if (!object.Equals(q.ExecuteScalar(), 4)) throw new Exception("Rebound money lookup.");
+        q.Parameters.Clear();
+    }
+
+    static void CheckRangeReads(SqlCeCommand q)
+    {
+        const string point = "SELECT Id FROM Entries WHERE D=0.754";
+        const string range = "SELECT Id FROM Entries WHERE D BETWEEN -0.254 AND 0.754 AND V=-250";
+        const string repeated = "SELECT Id FROM Entries WHERE V=0 AND N=1001";
+        Check(q, point, 500L);
+        Check(q, range, 500L);
+        Check(q, repeated, 1L);
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, point, 500L);
+        Check(q, range, 500L);
+        Check(q, repeated, 1L);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (bytes > 192 * 1024) throw new Exception("Selective reads scanned the heap: " + bytes);
+#endif
     }
 
     static void CheckRangeSummaries(SqlCeCommand q)
@@ -250,6 +276,7 @@ public static class IndexAggregateTests
                 db.Close();
                 db.Open();
                 CheckNullableExtremes(q);
+                CheckRangeReads(q);
                 CheckNullableCounts(q);
                 CheckRangeSummaries(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);

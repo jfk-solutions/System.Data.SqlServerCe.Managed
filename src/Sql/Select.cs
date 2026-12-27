@@ -927,8 +927,8 @@ internal sealed partial class Statement
                 filterRange = range;
                 if (forResultSet) return;
                 if (source.Heap is not { IndexOwner: not null } heap ||
-                    db.Lookup(heap, ordinal, range) is not { } cursor) return;
-                if (range.Options == DbRangeOptions.Match)
+                    db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
+                if (cursor.SingleLookup)
                 {
                     point = cursor;
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
