@@ -113,7 +113,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Support concurrent child writes with composite foreign keys, alternate parent keys and shared self-references.
 - [x] Narrow parent locks for direct references to composite primary keys and compare concurrent updates and RepeatableRead on an NVARCHAR and INT key with CE 4.
 - [x] Compare concurrent direct integer ON UPDATE CASCADE and ON DELETE CASCADE operations with CE 4, including waiting child references to new and retired parent keys.
-- [ ] Extend overlapping writes to multi-level cascades and composite parent key changes.
+- [x] Compare overlapping writes through a shared integer key with nested CASCADE and SET DEFAULT actions against CE 4.
+- [ ] Extend overlapping writes to composite parent key changes and children with multiple foreign keys.
 - [x] Compare concurrent SET NULL and SET DEFAULT for direct integer foreign keys during parent updates and deletes.
 - [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
 - [ ] Compare index page conflicts for duplicate keys across multiple leaves and page splits. Check identity allocation under other lock types and concurrent reseeding.

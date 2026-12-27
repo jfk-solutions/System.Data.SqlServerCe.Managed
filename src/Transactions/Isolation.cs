@@ -2,51 +2,60 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    // Replay is safe for direct integer cascades when no generated values or
-    // downstream relationships need to be re-evaluated. A null list reserves
-    // the whole child index, as required for deletes and indexed child keys.
+    // A null list reserves a whole child index. Narrow locks apply only to
+    // unindexed references with an integer primary key and a known old value.
     internal Dictionary<string, List<long>?>? CascadeLocks(string table, Heap parent, long key, bool delete, int threshold)
     {
         if (parent.IndexOwner == null || parent.RowVersionOrdinal >= 0 || parent.Columns.Any(c => c.Long) ||
             HasTable(TrackingTable) || HasTable(ObjectTable) || table.StartsWith("__", StringComparison.Ordinal))
             return null;
+        var links = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2).ToArray();
+        if (links.Any(fk => Same(Name(fk, 0), table))) return null;
         var locks = new Dictionary<string, List<long>?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var fk in catalog)
+        var pending = new Queue<(string Table, bool Delete, long? OldKey)>();
+        pending.Enqueue((table, delete, key));
+        while (pending.TryDequeue(out var current))
         {
-            if (Short(fk, 15) != 8 || Int(fk, 61) != 2) continue;
-            string child = Name(fk, 0);
-            if (Same(child, table)) return null;
-            if (!Same(Name(fk, 7), table)) continue;
-            var action = (ReferenceAction)Int(fk, delete ? 65 : 69);
-            if (action is not (ReferenceAction.Cascade or ReferenceAction.SetNull or ReferenceAction.SetDefault) ||
-                Short(ReferenceIndex(table, fk), 59) != 1 || batches.ContainsKey(child) ||
-                locks.ContainsKey(child) || catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
-                    (Same(Name(r, 7), child) || r != fk && Same(Name(r, 0), child)))) return null;
-            int start = 93 + (Short(fk, 89) & 32767);
-            if (start + 20 != fk.Length) return null;
-            int source = Int(fk, start) & 4095;
-            var heap = Table(child, false, indexOnly: true);
-            if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
-                heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
-            locks.Add(child, null);
-            // SET NULL and SET DEFAULT rewrite the child even when the
-            // initiating statement deletes its parent. Integer defaults are
-            // literals, so replay on a newer snapshot yields the same value.
-            if (delete && action == ReferenceAction.Cascade) continue;
-            var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), child)).ToArray();
-            var primary = indexes.FirstOrDefault(r => Short(r, 59) == 1);
-            if (primary == null || ReadParts(primary, heap.Columns) is not [var part] ||
-                heap.Columns[part.Ordinal].Code is not (CeType.Int or CeType.BigInt) ||
-                indexes.Any(r => ReadParts(r, heap.Columns).Any(p => p.Ordinal == source))) continue;
-            var rows = new List<long>();
-            using var reader = new HeapReader(this, heap, [], int.MaxValue);
-            while (reader.ReadRecord() is { IsEmpty: false } row)
+            foreach (var fk in links)
             {
-                if (heap.NullableIntegerKey(row, source) != key) continue;
-                rows.Add(heap.IntegerKey(row, part.Ordinal));
-                if (rows.Count >= threshold) break;
+                if (!Same(Name(fk, 7), current.Table)) continue;
+                string child = Name(fk, 0);
+                var action = (ReferenceAction)Int(fk, current.Delete ? 65 : 69);
+                if (action is not (ReferenceAction.Cascade or ReferenceAction.SetNull or ReferenceAction.SetDefault) ||
+                    Short(ReferenceIndex(current.Table, fk), 59) != 1 || batches.ContainsKey(child) ||
+                    !locks.TryAdd(child, null) || links.Any(r => r != fk && Same(Name(r, 0), child))) return null;
+                int start = 93 + (Short(fk, 89) & 32767);
+                if (start + 20 != fk.Length) return null;
+                int source = Int(fk, start) & 4095;
+                var heap = Table(child, false, indexOnly: true);
+                if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
+                    heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
+
+                // SET NULL and SET DEFAULT propagate as updates. If the FK
+                // is also the primary key, descendants reference the same old
+                // value. Deleting multiple distinct keys needs broader locks.
+                bool remove = current.Delete && action == ReferenceAction.Cascade;
+                var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), child)).ToArray();
+                var primary = indexes.FirstOrDefault(r => Short(r, 59) == 1);
+                int id = primary != null && ReadParts(primary, heap.Columns) is [var part] &&
+                    heap.Columns[part.Ordinal].Code is CeType.Int or CeType.BigInt ? part.Ordinal : -1;
+                if (links.Any(r => Same(Name(r, 7), child)))
+                {
+                    if (id < 0) return null;
+                    pending.Enqueue((child, remove, id == source ? current.OldKey : null));
+                }
+                if (remove || id < 0 || current.OldKey == null ||
+                    indexes.Any(r => ReadParts(r, heap.Columns).Any(p => p.Ordinal == source))) continue;
+                var rows = new List<long>();
+                using var reader = new HeapReader(this, heap, [], int.MaxValue);
+                while (reader.ReadRecord() is { IsEmpty: false } row)
+                {
+                    if (heap.NullableIntegerKey(row, source) != current.OldKey) continue;
+                    rows.Add(heap.IntegerKey(row, id));
+                    if (rows.Count >= threshold) break;
+                }
+                if (rows.Count < threshold) locks[child] = rows;
             }
-            if (rows.Count < threshold) locks[child] = rows;
         }
         return locks.Count == 0 ? null : locks;
     }
@@ -482,6 +491,7 @@ public sealed partial class SqlCeConnection
                                 if (rows == null)
                                 {
                                     dependent.IndexChanged = true;
+                                    dependent.MovingKey = true;
                                     dependent.Add(null);
                                 }
                                 else foreach (long id in rows) dependent.Add(id);

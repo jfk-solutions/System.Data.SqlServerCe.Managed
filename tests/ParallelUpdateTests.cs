@@ -542,6 +542,66 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void NestedCascades(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Roots(Id int PRIMARY KEY)");
+            Exec(a, null, "CREATE TABLE Branches(Id int DEFAULT 0 PRIMARY KEY REFERENCES Roots(Id) ON DELETE SET DEFAULT ON UPDATE CASCADE)");
+            Exec(a, null, "CREATE TABLE Leaves(Id int PRIMARY KEY, BranchId int REFERENCES Branches(Id) ON UPDATE CASCADE ON DELETE CASCADE,V int)");
+            Exec(a, null, "INSERT Roots VALUES(0)");
+            Exec(a, null, "INSERT Roots VALUES(1)");
+            Exec(a, null, "INSERT Roots VALUES(2)");
+            Exec(a, null, "INSERT Branches VALUES(1)");
+            Exec(a, null, "INSERT Branches VALUES(2)");
+            Exec(a, null, "INSERT Leaves VALUES(1,1,1)");
+            Exec(a, null, "INSERT Leaves VALUES(2,2,2)");
+            Exec(a, null, "INSERT Leaves VALUES(3,1,3)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Roots SET Id=9 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Leaves SET V=99 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Leaves SET BranchId=9 WHERE Id=2");
+                Exec(b, null, "UPDATE Leaves SET V=20 WHERE Id=2");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Roots WHERE Id=9");
+                CheckIndexTimeout(b, "UPDATE Leaves SET V=99 WHERE Id=3");
+                Exec(b, null, "UPDATE Leaves SET V=V+1 WHERE Id=2");
+                x.Rollback();
+            }
+            using (var q = new SqlCeCommand("SELECT BranchId FROM Leaves WHERE Id=3", b))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 9, "nested rollback");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Roots WHERE Id=9");
+                Exec(b, y, "UPDATE Leaves SET V=V+1 WHERE Id=2");
+                x.Commit();
+                y.Commit();
+            }
+            VerifyNestedCascades(b);
+        }
+    }
+
+    static void VerifyNestedCascades(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT l.Id,l.V,b.Id FROM Leaves l INNER JOIN Branches b ON b.Id=l.BranchId " +
+            "INNER JOIN Roots r ON r.Id=b.Id ORDER BY l.Id", db))
+        using (var rows = q.ExecuteReader())
+        {
+            for (int i = 1; i <= 3; i++)
+                Check(rows.Read() && rows.GetInt32(0) == i && rows.GetInt32(1) == (i == 2 ? 22 : i) &&
+                    rows.GetInt32(2) == (i == 2 ? 2 : 0), "nested cascade row " + i);
+            Check(!rows.Read(), "extra nested cascade row");
+        }
+    }
+
     static void CascadeWrites(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -1215,6 +1275,7 @@ public static class ParallelUpdateTests
             VerifyCascades(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
+            VerifyNestedCascades(db);
             VerifyLinks(db);
             VerifyIndexes(db);
             VerifyPageKeys(db);
@@ -1267,6 +1328,7 @@ public static class ParallelUpdateTests
             CascadeWrites(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);
+            NestedCascades(cs);
             string cascadeWait = new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString;
             CascadeWait(cascadeWait, false);
             CascadeWait(cascadeWait, true);
