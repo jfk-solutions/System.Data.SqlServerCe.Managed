@@ -328,6 +328,12 @@ internal sealed partial class Statement
 
         // GROUP_CONCAT uses a mutable text buffer which cannot be rolled back by copying the state.
         internal int GroupSize => keys.Length;
+        internal IndexPart? GroupIndex { get; private set; }
+        internal void BindGroupIndex(Sdf db, Heap? heap)
+        {
+            if (keys.Length == 1 && keys[0].Ordinal >= 0 && heap?.Name is { } name)
+                GroupIndex = db.FindLeadingKey(name, heap.Columns, keys[0].Ordinal);
+        }
         internal bool RecoverGroups;
         internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
 
@@ -391,9 +397,7 @@ internal sealed partial class Statement
                 yield return result;
                 yield break;
             }
-            bool indexed = keys.Length == 1 && keys[0].Ordinal >= 0 && wholeTable?.Name is { } name &&
-                db.LeadingKey(name, wholeTable.Columns, keys[0].Ordinal);
-            var work = indexed ? null : new WorkTable(tempLimit);
+            var work = GroupIndex != null ? null : new WorkTable(tempLimit);
             object[] GroupValues(Row row)
             {
                 var values = new object[keys.Length];
@@ -412,7 +416,11 @@ internal sealed partial class Statement
                 return 0;
             }
             var groups = source.GroupBy(GroupValues, new ValueComparer(collation));
-            foreach (var group in groups.OrderBy(g => g.Key, Comparer<object[]>.Create(CompareKeys)))
+            var comparer = Comparer<object[]>.Create(CompareKeys);
+            var ordered = GroupIndex?.Descending == true
+                ? groups.OrderByDescending(g => g.Key, comparer)
+                : groups.OrderBy(g => g.Key, comparer);
+            foreach (var group in ordered)
             {
                 var result = Project(group.Key, group);
                 if (failures != null)

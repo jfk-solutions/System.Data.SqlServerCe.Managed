@@ -126,6 +126,24 @@ public static class AggregateTests
                 else Check(r.Read() && r.GetInt32(0) == 2, "Missing group after HAVING.");
             }
         }
+        q.CommandText = "UPDATE GroupInputs SET Id=1 WHERE G=3";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE INDEX IX_GroupInputs ON GroupInputs(G DESC)";
+        q.ExecuteNonQuery();
+        foreach (var order in new[] { "", " ORDER BY G DESC" })
+        foreach (int mode in new[] { 0, 1, 2 })
+        {
+            q.CommandText = sql + order;
+            using (var r = mode == 0 ? q.ExecuteReader() :
+                q.ExecuteResultSet(mode == 1 ? ResultSetOptions.None : ResultSetOptions.Scrollable))
+            {
+                Check(r.Read() && r.GetInt32(0) == 4 && r.Read() && r.GetInt32(0) == 3,
+                    "Descending index group order.");
+                CheckGroupError(r);
+                Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 7 && r.GetInt32(2) == 2 &&
+                    r.Read() && r.GetInt32(0) == 1 && !r.Read(), "Descending group recovery.");
+            }
+        }
     }
 
     static void CheckGroupError(SqlCeDataReader reader)

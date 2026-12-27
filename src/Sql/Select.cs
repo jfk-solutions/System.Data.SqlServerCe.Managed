@@ -969,6 +969,7 @@ internal sealed partial class Statement
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
+            plan.BindGroupIndex(db, forResultSet && predicate == null ? source.Heap : wholeTable);
             rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate);
             if (Take("HAVING"))
             {
@@ -1035,7 +1036,8 @@ internal sealed partial class Statement
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
-                if (groupOrder && (desc || ordinal != orderPosition - 1 || orderPosition > plan!.GroupSize))
+                if (groupOrder && (desc != (plan!.GroupIndex?.Descending == true) ||
+                    ordinal != orderPosition - 1 || orderPosition > plan.GroupSize))
                     groupOrder = false;
                 TextSort collation = db.Collation;
                 var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));

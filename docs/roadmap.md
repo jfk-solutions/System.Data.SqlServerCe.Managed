@@ -221,7 +221,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare 180 derived UNION ALL query cases with CE 4. Check unused fields, filters, nested projections, join predicates, grouping, aggregate recovery and atomic INSERT SELECT failures.
 - [x] Accumulate ungrouped aggregates in one pass. Compare forward reader recovery after expression errors, conversion failures and running total overflow against CE 4, including overlapping COUNT, SUM, AVG, MIN and MAX projections.
 - [x] Compare grouped arithmetic errors before and after the first accepted input, including HAVING, sorting and repeated reads with forward and scrollable cursors.
-- [ ] Extend comparisons to multi-table join plans, correlated projections, indexed grouping and repeated conversion failures during absolute navigation.
+- [x] Check unfiltered single-key grouping with ascending and descending indexes, including errors within a group.
+- [ ] Extend comparisons to multi-table join plans, correlated projections, filtered and composite-key grouping and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
 - [x] Run the pinned LINQ to DB SQL CE fixtures and database setup with both providers and compare individual outcomes.
 - [x] Check searched CASE, correlated CROSS APPLY and OUTER APPLY, parameter projections and table hints against native SQL CE 4.
