@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([string]$AdditionalHost, [string]$PackagePath, [string]$ExpectedVersion)
+param([string]$AdditionalHost, [string]$PackagePath, [string]$ExpectedVersion, [switch]$VerifyTransitive)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath("$PSScriptRoot/..")
 $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
@@ -28,7 +28,7 @@ try {
     $zip = [IO.Compression.ZipFile]::OpenRead($package[0].FullName)
     try {
         $names = $zip.Entries.FullName
-        $payload = @($names | Where-Object { $_ -notmatch '^(_rels/|package/services/metadata/|\[Content_Types\]\.xml$)' })
+        $payload = @($names | Where-Object { $_ -notmatch '^(_rels/|package/services/metadata/|\[Content_Types\]\.xml$|\.signature\.p7s$)' })
         if (Compare-Object @("$id.nuspec", "README.md", "lib/net8.0/$assembly") $payload -CaseSensitive) {
             throw "Unexpected package payload: $payload"
         }
@@ -89,6 +89,39 @@ try {
         if ($AdditionalHost) {
             & $AdditionalHost "$client/bin/Release/$tfm/PackageClient.dll"
             if ($LASTEXITCODE) { throw "Additional host failed to run the $tfm client." }
+        }
+    }
+    if ($VerifyTransitive) {
+        foreach ($name in 'Legacy', 'App') {
+            New-Item -ItemType Directory -Path "$work/$name" | Out-Null
+            Copy-Item "$root/samples/TransitiveClient/$name/*.cs*" -Destination "$work/$name"
+        }
+        # Build against Microsoft alone. The app receives the library through NuGet.
+        $legacy = "$work/Legacy/Legacy.csproj"
+        Invoke-DotnetChecked restore $legacy --source https://api.nuget.org/v3/index.json --packages "$work/packages"
+        Invoke-DotnetChecked pack $legacy --no-restore -c Release -o $feed
+        $project = "$work/App/App.csproj"
+        [xml]$sample = Get-Content -Raw -LiteralPath $project
+        $sample.SelectSingleNode("//PackageReference[@Include='$id']").SetAttribute('Version', "[$version]")
+        $sample.Save($project)
+        Invoke-DotnetChecked restore $project --source $feed --packages "$work/packages"
+        $assets = Get-Content -Raw -LiteralPath "$work/App/obj/project.assets.json" | ConvertFrom-Json
+        foreach ($tfm in 'net8.0', 'net10.0') {
+            if (!$assets.targets.$tfm.'CeMigration.Legacy/1.0.0'.dependencies.'Microsoft.SqlServer.Compact') {
+                throw "Missing transitive SQL CE dependency for $tfm."
+            }
+            $output = "$work/publish/$tfm"
+            Invoke-DotnetChecked publish $project --no-restore -c Release -f $tfm -o $output
+            $files = Get-ChildItem -LiteralPath $output -File -Recurse
+            if (@($files | Where-Object Name -eq $assembly).Count -ne 1 -or
+                ($files.Name -like 'sqlce*.dll') -or (Get-FileHash "$output/$assembly").Hash -ne $hash) {
+                throw "Unexpected SQL CE assets in $tfm publish output."
+            }
+            Invoke-DotnetChecked "$output/App.dll"
+            if ($AdditionalHost) {
+                & $AdditionalHost "$output/App.dll"
+                if ($LASTEXITCODE) { throw "Additional host failed to run the $tfm legacy client." }
+            }
         }
     }
 }

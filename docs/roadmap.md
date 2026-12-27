@@ -259,6 +259,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 
 ## 4. Release gates
 - [x] Compare public parameter names, flags, params arrays, type modifiers, introduced interfaces and method dispatch with the live CE 4 assembly. Verify command cloning and decimal parameter dispatch.
+- [x] Publish .NET 8 and 10 clients with a transitive Microsoft.SqlServer.Compact dependency and verify a committed write from a precompiled .NET Framework library.
 - [ ] Compile additional unchanged consumer projects and compare binary identity requirements, custom attributes and exceptions.
 - [x] Run differential suites against the original provider on Windows. Reopen managed output natively, verify, mutate and read it back.
 - [x] Compare seeded DML, pending and committed data, duplicate keys, rollbacks and cross-provider reopens with CE 4 on Windows.

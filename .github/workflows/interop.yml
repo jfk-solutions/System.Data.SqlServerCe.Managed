@@ -21,7 +21,7 @@ jobs:
           dotnet-version: 10.0.x
       - name: Run isolated package clients on .NET 8 and 10
         shell: pwsh
-        run: ./tests/VerifyPackage.ps1
+        run: ./tests/VerifyPackage.ps1 -VerifyTransitive
       - name: Verify managed changes with SQL Server Compact 4
         if: runner.os == 'Windows'
         shell: pwsh

@@ -21,6 +21,8 @@ Remove the original provider reference. Add the package to a .NET 8 or later pro
 dotnet add package SqlServerCe.Managed --version 1.0.0
 ```
 
+If another package pulls in Microsoft.SqlServer.Compact, [override the transitive dependency](docs/migration.md#override-a-transitive-dependency) in the app project. Keep `using System.Data.SqlServerCe;` unchanged.
+
 For offline installation, download the package from [GitHub Releases](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/releases/tag/v1.0.0) and pass its directory with `--source`.
 
 The original GitHub release used the local package ID `System.Data.SqlServerCe.Managed`. NuGet.org reserves that prefix. Use `SqlServerCe.Managed` for the published package. Install only one of these packages. The assembly and namespace are unchanged.
