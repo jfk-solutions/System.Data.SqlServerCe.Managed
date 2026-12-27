@@ -146,6 +146,31 @@ public static class IndexAggregateTests
         Check(q, "SELECT V FROM Choices WHERE K=1 AND V=30", 30);
     }
 
+    static void CheckMembership(SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE ListValues (K int, S nvarchar(20), B varbinary(8))");
+        foreach (var row in new[] { "1,'abc',0x01", "2,'ABC ',0x0100", "3,'x',0x02", "NULL,NULL,NULL" })
+            Execute(q, "INSERT INTO ListValues VALUES (" + row + ")");
+        const string count = "SELECT COUNT(*) FROM ListValues WHERE ";
+        Check(q, count + "S IN ('aBc','q','r','s','t','u','v','w','z',NULL)", 2);
+        Check(q, count + "S NOT IN ('aBc','q','r','s','t','u','v','w','z',NULL)", 0);
+        Check(q, count + "NOT (K IN (1,1,1,4,5,6,7,8,9,10))", 2);
+        Check(q, count + "K NOT IN (1,1,1,4,5,6,7,8,9,NULL) OR K IS NULL", 1);
+        Check(q, count + "K IN (1,1,1,4,5,6,7,8,9,K)", 3);
+        var value = q.Parameters.AddWithValue("@v", 1);
+        const string bound = count + "K NOT IN (4,5,6,7,8,9,10,11,@v)";
+        Check(q, bound, 2);
+        value.Value = DBNull.Value;
+        Check(q, bound, 0);
+        value.Value = 4;
+        Check(q, bound, 3);
+        q.Parameters.Clear();
+        const string binary = count + "B IN (0x01,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x10)";
+        Check(q, binary, 2);
+        Execute(q, "CREATE INDEX IXListBytes ON ListValues(B)");
+        Check(q, binary, 1);
+    }
+
     static void CheckKeySets(SqlCeCommand q)
     {
         const string list = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE Id IN (902,-700,4,4,NULL,3000)";
@@ -159,6 +184,10 @@ public static class IndexAggregateTests
         Check(q, "SELECT COUNT(*) FROM Entries WHERE NOT (Id=1 OR Id=2)", 1998);
         Check(q, "SELECT COUNT(*) FROM Entries WHERE N IN (1000,NULL,1999)", 2);
         Check(q, "SELECT COUNT(*) FROM Entries WHERE N NOT IN (1000,NULL,1999)", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N IN (SELECT N FROM Entries WHERE Id<12)", 12);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N NOT IN (SELECT N FROM Entries WHERE Id<12)", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N NOT IN (SELECT N FROM Entries WHERE Id BETWEEN 0 AND 11)", 988);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N NOT IN (SELECT N FROM Entries WHERE Id>2000)", 2000);
         Check(q, "SELECT COUNT(*) FROM Entries WHERE D IN (0.75,0.751,1.75)", 2);
         Check(q, "SELECT TOP (1) Id FROM Entries WHERE D IN (0.75,1.75)", 501L);
         Check(q, "SELECT TOP (1) Id FROM Entries WHERE D=0.75 OR D=1.75", 501L);
@@ -351,6 +380,7 @@ public static class IndexAggregateTests
                 db.Open();
                 CheckTypedBounds(q);
                 CheckIndexChoice(q);
+                CheckMembership(q);
                 CheckBinaryExtremes(q);
                 Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
                     " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");

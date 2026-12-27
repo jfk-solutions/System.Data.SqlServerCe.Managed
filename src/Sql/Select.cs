@@ -404,6 +404,12 @@ internal sealed partial class Statement
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
         if (deferred) alternatives.Reverse();
+        if (alternatives.Count > 1 && keys != null)
+        {
+            var field = fields[keys.Ordinal];
+            if (MembershipSet(keys.Values, field.Column, FieldReader(fields, keys.Ordinal), false,
+                db.Collation, field.BinaryKey) is { } membership) return membership;
+        }
         if (alternatives.Count == 1)
         {
             if (bound != null) lookup!(key, bound);
@@ -616,9 +622,15 @@ internal sealed partial class Statement
             };
         }
 
-        internal Test Membership(Func<object[], object> read, bool negate, TextSort collation, bool binaryKey)
+        internal Test Membership(Func<object[], object> read, bool negate, TextSort collation, bool binaryKey, Column? column)
         {
-            if (!correlated) Choices = Choices.ToArray();
+            if (!correlated)
+            {
+                var values = Choices.ToArray();
+                if (column != null && MembershipSet(values, column, read, negate, collation, binaryKey) is { } membership)
+                    return membership;
+                Choices = values;
+            }
             return row =>
             {
                 current = row;
@@ -853,12 +865,17 @@ internal sealed partial class Statement
             else
             {
                 var choices = new List<Func<object[], object>>();
-                var constants = lookup != null && ordinal >= 0 && !negate ? new List<object>() : null;
+                var constants = ordinal >= 0 ? new List<object>() : null;
                 do choices.Add(nullLiteral ? BindScalar(ReadScalar(1), fields, plan).Read :
                     Operand(fields, column, plan, constants == null ? null : constants.Add));
                 while (Take(","));
                 Require(")");
-                if (constants != null && constants.Count == choices.Count) keys = new(ordinal, constants);
+                if (constants != null && constants.Count == choices.Count)
+                {
+                    if (lookup != null && !negate) keys = new(ordinal, constants);
+                    if (MembershipSet(constants, column, read, negate, db.Collation, binaryKey) is { } membership)
+                        return membership;
+                }
                 return row =>
                 {
                     object value = read(row);
@@ -874,7 +891,7 @@ internal sealed partial class Statement
                 };
             }
             Require(")");
-            return query.Membership(read, negate, db.Collation, binaryKey);
+            return query.Membership(read, negate, db.Collation, binaryKey, ordinal >= 0 ? column : null);
         }
         if (negate) throw Syntax();
         string op = Next();
@@ -1009,16 +1026,6 @@ internal sealed partial class Statement
             {
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
-                // Recheck the decoded value without walking the entire list
-                // per hit when CLR equality agrees with the indexed type.
-                var column = table.Columns[keySet.Ordinal];
-                if (hits.Count > 8 && keySet.Values.Count > 8 && !column.WideNumeric &&
-                    keySet.Values.TrueForAll(value => value is DBNull || column.Type.IsInstanceOfType(value)))
-                {
-                    var values = new HashSet<object>(keySet.Values);
-                    values.Remove(DBNull.Value);
-                    test = row => values.Contains(row[keySet.Ordinal]);
-                }
             }
             else if (selected is { } cursor && source.Heap is { } heap)
             {
@@ -1442,11 +1449,7 @@ internal sealed partial class Statement
         {
             var hash = new HashCode();
             foreach (var value in values)
-                if (value is string text)
-                {
-                    if (collation != TextSort.Fallback && Sdf.TextKey(text, collation) is { } key) hash.AddBytes(key);
-                    else hash.Add(text.TrimEnd(' '), (collation & TextSort.CaseSensitive) != 0 ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
-                }
+                if (value is string text) AddTextHash(ref hash, text, collation);
                 else hash.Add(StructuralComparisons.StructuralEqualityComparer.GetHashCode(value));
             return hash.ToHashCode();
         }
