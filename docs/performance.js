@@ -158,7 +158,10 @@ const queryCases = {
   Anti: ['NOT EXISTS', 'Find missing matches across a NULL boundary'],
   Hit: ['Composite index · hit', 'Match the first key in a 20,001-row range'],
   Miss: ['Composite index · miss', 'Rule out a key in the same range'],
-  Groups: ['GROUP BY + HAVING', 'Count and find both extremes in 10 groups']
+  Groups: ['GROUP BY + HAVING', 'Count and find both extremes in 10 groups'],
+  Ids: ['C# objects · ID only', '100,000 objects without text'],
+  Ascii: ['C# objects · short text', '100,000 IDs and 10-character ASCII strings'],
+  Unicode: ['C# objects · multilingual', '100,000 IDs and 64-character strings']
 };
 
 async function loadQueries() {
@@ -182,7 +185,9 @@ async function loadQueries() {
     pre.append(element('code', formatted));
     details.append(element('summary', 'View SQL'), pre, element('p', key === 'Groups'
       ? 'Expected ' + expected + ' groups, buckets 0–3 with 2,001 rows each. Both key extremes are checked.'
-      : 'Expected COUNT(*) = ' + expected));
+      : ['Ids', 'Ascii', 'Unicode'].includes(key)
+        ? 'Expected 100,000 C# objects. Every ID and projected string is checked after timing.'
+        : 'Expected COUNT(*) = ' + expected));
     chart.append(details);
     return chart;
   });

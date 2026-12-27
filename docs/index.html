@@ -88,16 +88,17 @@
 </details>
 <section id="complex-queries" aria-labelledby="query-title">
 <small>Query performance &nbsp; / &nbsp; 100,000 rows</small>
-<h2 id="query-title">Complex SQL queries</h2>
-<p><strong>High system load during this run.</strong> Some timings varied widely, especially for GROUP BY. Hover over each bar or download the samples to see the spread.</p>
+<h2 id="query-title">Complex SQL and C# materialization</h2>
+<p><strong>High system load during this run.</strong> Timings varied widely for GROUP BY and object loading. Some longer strings even finished faster than short strings. Hover over a bar or download the samples to see the spread.</p>
 <p>Each provider runs the same SQL against the same values and indexes. Shorter bars are faster. Each chart uses its own scale and shows the median of nine runs. Expand a query to see the SQL and expected result.</p>
+<p>The last three charts time loading 100,000 C# objects into an array. Compare ID only with short ASCII and longer multilingual text. Every provider uses <code>GetInt32</code> and, when selected, <code>GetString</code>. All objects stay alive until validation after the timer stops.</p>
 <div id="query-plot" class="benchmark-grid"><noscript>Download the measurements below to see all SQL statements and timings.</noscript></div>
 <details><summary>Test setup and result checks</summary>
 <p>Three rounds rotate the provider order. Each round starts a new process per provider and runs each query twice to warm up, then three times for timing. Hover over a bar to see the nine timings. System load varied during the test.</p>
 <p>Measured 27 December 2026 on Windows ARM64 under x86 emulation. Microsoft SQL CE 4 runs on .NET Framework. Both SQLite providers and the three managed modes run on .NET 10. These are reads on an open connection. Differences between managed modes include run-to-run variation.</p>
-<p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). Each sample includes command creation, execution, reading, result checks and disposal.</p>
+<p>All CE clients share one CE 4 file. Both SQLite clients share one SQLite file. In Items, Id and V run from 0 to 99,999. D is NULL for the first half and equals Id for the second half. Bucket is Id modulo 10. Indexes cover V and (D DESC, Id). The three object loads scan the same unindexed Labels table. Timing includes command creation, execution, reading and disposal. The first six queries also check their small results inside the timer.</p>
 </details>
-<div class="links"><a id="query-data" href="queries-x86.json?v=aff2920" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
+<div class="links"><a id="query-data" href="queries-x86.json?v=88041c4" download>SQL and all timings ↓ JSON</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#complex-sql-queries">Reproduce the queries ↗</a></div>
 </section>
 <div id="batch-writes">
 <h3>Ten writes in one transaction</h3>
@@ -933,5 +934,5 @@ if (navigator.clipboard) {
   };
 }
 </script>
-<script src="performance.js?v=queries1" type="module"></script>
+<script src="performance.js?v=queries2" type="module"></script>
 </body></html>

@@ -43,7 +43,7 @@ try {
             if ($mode -eq 'Safe') { $arguments += '--safe' }
             Write-Host "Checking queries for $mode, round $($round + 1)"
             $lines = @(& $exe @arguments)
-            if ($LASTEXITCODE -or $lines.Count -ne 6) { throw "Incomplete query run for $mode." }
+            if ($LASTEXITCODE -or $lines.Count -ne 9) { throw "Incomplete query run for $mode." }
             foreach ($line in $lines) {
                 $fields = $line.Split('|')
                 $key = $fields[0]

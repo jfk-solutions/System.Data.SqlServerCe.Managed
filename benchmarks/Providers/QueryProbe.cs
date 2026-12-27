@@ -38,6 +38,26 @@ public static partial class Program
             }
             using (var q = Query(db, "CREATE INDEX IXV ON Items(V)")) q.ExecuteNonQuery();
             using (var q = Query(db, "CREATE INDEX IXD ON Items(D DESC, Id)")) q.ExecuteNonQuery();
+            using (var q = Query(db, "CREATE TABLE Labels (Id int NOT NULL, ShortText nvarchar(10) NOT NULL, LongText nvarchar(64) NOT NULL)"))
+                q.ExecuteNonQuery();
+            using (var tx = db.BeginTransaction())
+            using (var q = Query(db, "INSERT INTO Labels VALUES (@i,@s,@l)", tx))
+            {
+                var id = Parameter(q, "@i", DbType.Int32);
+                var brief = Parameter(q, "@s", DbType.String);
+                var full = Parameter(q, "@l", DbType.String);
+                brief.Size = 10;
+                full.Size = 64;
+                q.Prepare();
+                for (int i = 0; i < 100000; i++)
+                {
+                    id.Value = i;
+                    brief.Value = Value(i);
+                    full.Value = LabelPrefix + Value(i);
+                    Check(q.ExecuteNonQuery() == 1);
+                }
+                Commit(tx);
+            }
         }
     }
 
@@ -60,7 +80,47 @@ public static partial class Program
             QueryCase(db, "Miss", outer + "65000)", 0);
             QueryCase(db, "Groups", "SELECT Bucket, COUNT(*), MIN(Id), MAX(Id) FROM Items " +
                 "WHERE V BETWEEN 50000 AND 70003 GROUP BY Bucket HAVING COUNT(*)>2000 ORDER BY Bucket", 4);
+            Materialize(db, "Ids", "SELECT Id FROM Labels", null);
+            Materialize(db, "Ascii", "SELECT Id, ShortText FROM Labels", "");
+            Materialize(db, "Unicode", "SELECT Id, LongText FROM Labels", LabelPrefix);
         }
+    }
+
+    static readonly string LabelPrefix = "M\u00fcnchen / \u6771\u4eac / \u0391\u03b8\u03ae\u03bd\u03b1 / ".PadRight(54, '\u754c');
+
+    sealed class LabelRow
+    {
+        public int Id;
+        public string Text;
+    }
+
+    static void Materialize(DbConnection db, string name, string sql, string prefix)
+    {
+        const int count = 100000;
+        var expected = new string[count];
+        if (prefix != null)
+            for (int i = 0; i < count; i++) expected[i] = prefix + Value(i);
+        Console.Write(name + "|" + count + "|" + sql);
+        for (int sample = -2; sample < 3; sample++)
+        {
+            var clock = Stopwatch.StartNew();
+            var result = new LabelRow[count];
+            int n = 0;
+            using (var q = Query(db, sql))
+            using (var r = q.ExecuteReader())
+                while (r.Read())
+                    result[n++] = new LabelRow { Id = r.GetInt32(0), Text = prefix == null ? null : r.GetString(1) };
+            clock.Stop();
+            Check(n == count);
+            var seen = new System.Collections.BitArray(count);
+            foreach (var row in result)
+            {
+                Check(!seen[row.Id] && row.Text == expected[row.Id]);
+                seen[row.Id] = true;
+            }
+            if (sample >= 0) Console.Write("|" + clock.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture));
+        }
+        Console.WriteLine();
     }
 
     static void QueryCase(DbConnection db, string name, string sql, int expected)
