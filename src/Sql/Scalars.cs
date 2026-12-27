@@ -313,6 +313,7 @@ internal sealed partial class Statement
         }
         string? sliceName = op == "SUBSTRING" && operands[0].Ordinal is int slot && slot >= 0 &&
             fields[slot].OnSlice != null ? expression.Spelling : null;
+        if (sliceName != null) boundSlices++;
         return BindFunction(op, operands, sliceName);
     }
 

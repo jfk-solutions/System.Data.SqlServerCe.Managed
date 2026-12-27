@@ -229,11 +229,14 @@ internal sealed partial class Sdf
         }
     }
 
-    internal bool LeadingKey(string table, Column[] columns, int ordinal)
+    internal bool LeadingKey(string table, Column[] columns, int ordinal) =>
+        LeadingDirection(table, columns, ordinal).HasValue;
+
+    internal bool? LeadingDirection(string table, Column[] columns, int ordinal)
     {
         foreach (var parts in IndexKeys(table, columns))
-            if (parts[0].Ordinal == ordinal) return true;
-        return false;
+            if (parts[0].Ordinal == ordinal) return parts[0].Descending;
+        return null;
     }
 
     byte[]? AdjacentLeaf(byte[] leaf, bool previous)

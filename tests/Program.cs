@@ -140,6 +140,7 @@ UnionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"), extens
 CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
+SliceFilterTests.Run();
 ParameterTests.Run();
 BatchKeyTests.Run();
 ConnectionOptionTests.Run();

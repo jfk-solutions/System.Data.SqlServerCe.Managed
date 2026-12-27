@@ -302,6 +302,9 @@ internal sealed partial class Statement
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
     sealed record KeySet(int Ordinal, List<object> Values, bool FromQuery = false);
     sealed record OuterKey(int Ordinal, Func<object> Read, bool Exact = true);
+    // Equality, range and inequality each have a direct and converted form.
+    const int ComparisonKinds = 3;
+    const int ComparisonPriorities = ComparisonKinds * 2;
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
         Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _, out _, out _);
@@ -312,6 +315,8 @@ internal sealed partial class Statement
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
+        int initialSlices = boundSlices;
+        KeySet? sliceKeys = null;
         bool deferred = Array.Exists(fields, f => f.Deferred);
         simple = !deferred;
         int key = -1;
@@ -354,19 +359,21 @@ internal sealed partial class Statement
             KeySet? branch = null;
             var terms = new List<Test>();
             bool convertsText = false;
+            int groupSlices = boundSlices;
             bool simpleFirst = false;
             do
             {
                 bool invert = false;
                 while (Take("NOT")) invert = !invert;
-                // Never move a lookup across a computed expression that can
-                // fail while reading a row. DML keeps its leading bound only.
+                // Most computed expressions prevent a later lookup. CE applies
+                // index bounds before testing a slice, in either predicate order.
                 bool adjacent = simpleFirst && terms.Count == 1 && bound != null && bound.Options != DbRangeOptions.Match &&
                     (bound.Start == null || bound.End == null);
                 Action<int, KeyRange>? candidate = lookup != null && !invert && (alternatives.Count == 0 || keys != null) &&
                     (terms.Count == 0 || adjacent || considerLaterKeys) ? Capture : null;
                 captured = false;
                 int beforeText = textComparisons;
+                int beforeSlices = boundSlices;
                 Test term;
                 OuterKey? correlated;
                 int priority = 0;
@@ -392,11 +399,16 @@ internal sealed partial class Statement
                 outerKey ??= correlated;
                 bool converts = beforeText != textComparisons;
                 convertsText |= converts;
-                if (!captured && nullFilter == null && correlated == null && !converts && branch == null) considerLaterKeys = false;
+                if (!captured && nullFilter == null && correlated == null && !converts && branch == null &&
+                    beforeSlices == boundSlices) considerLaterKeys = false;
+                if (branch is { FromQuery: false }) sliceKeys ??= branch;
                 if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
                 // Among otherwise equal filters CE tests a stored value
                 // before converting another column to the literal's width.
                 if (!deferred) priority = priority * 2 + (converts ? 1 : 0);
+                // For slice filters CE evaluates simple comparisons ahead
+                // of list membership, null tests and arithmetic bounds.
+                if (!deferred && (branch != null || nullFilter != null)) priority += ComparisonPriorities;
                 if (terms.Count == priorities.Length)
                 {
                     var expanded = new byte[priorities.Length * 2];
@@ -406,7 +418,12 @@ internal sealed partial class Statement
                 priorities[terms.Count] = (byte)priority;
                 terms.Add(invert ? row => !term(row) : term);
             } while (Take("AND"));
-            if ((deferred || convertsText) && terms.Count > 1) terms = OrderTerms(terms, priorities);
+            if ((deferred || convertsText || groupSlices != boundSlices) && terms.Count > 1)
+            {
+                if (groupSlices == boundSlices && !deferred)
+                    for (int i = 0; i < terms.Count; i++) priorities[i] %= ComparisonPriorities;
+                terms = OrderTerms(terms, priorities);
+            }
             alternatives.Add(terms);
             more = Take("OR");
             // Only combine complete alternatives. A missing branch would drop
@@ -435,7 +452,9 @@ internal sealed partial class Statement
             if (outerKey == null && otherKeys is [var secondBound]) companion = secondBound;
             if (outerKey != null && otherKeys == null) companion = (key, bound);
         }
-        if (deferred) alternatives.Reverse();
+        if (initialSlices != boundSlices && alternatives.Count == 1 && considerLaterKeys && bound == null)
+            keys ??= sliceKeys;
+        if (deferred || initialSlices != boundSlices) alternatives.Reverse();
         if (alternatives.Count > 1 && keys != null)
         {
             var field = fields[keys.Ordinal];
@@ -858,6 +877,7 @@ internal sealed partial class Statement
     }
 
     int textComparisons;
+    int boundSlices;
 
     static bool RequiresNumericText(string token, Column column)
     {
@@ -1051,6 +1071,7 @@ internal sealed partial class Statement
             };
             lookup!(ordinal, range);
         }
+        if (!deferred && ordinal >= 0 && (token[0] == '-' || HasArithmetic)) priority += ComparisonKinds;
         var operand = Operand(fields, column, plan, out int rhs, lookup != null && op is not ("!=" or "<>") && ordinal >= 0
             ? Capture : null);
         if (op == "=" && lookup != null && !deferred && ordinal >= 0 && rhs >= 0 &&
@@ -1171,7 +1192,7 @@ internal sealed partial class Statement
         bool exactRange = false;
         int? rangeCount = null;
         var snapshot = stream ? source.Snapshot : null;
-        bool sliceFilter = false, sortingSlices = false;
+        bool sliceFilter = false, sortingSlices = false, reverseSliceScan = false;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
         {
@@ -1514,6 +1535,7 @@ internal sealed partial class Statement
             if (deferred) rows = rows.Select(RequireRow);
             Require("BY");
             int orderPosition = 0;
+            bool descending = false;
             var orderFields = new List<int>();
             var sortFields = source.Fields;
             bool[]? sortInputs = null, sortSlices = null;
@@ -1564,6 +1586,7 @@ internal sealed partial class Statement
                     read = deferred && ordinal >= 0 ? FieldReader(source.Fields, ordinal) : Reader(ordinal);
                 }
                 bool desc = Take("DESC");
+                descending = desc;
                 if (!desc) Take("ASC");
                 if (groupOrder && !plan!.MatchesOrder(orderPosition - 1, ordinal, desc))
                     groupOrder = false;
@@ -1597,8 +1620,10 @@ internal sealed partial class Statement
                 sortColumns = orderFields.Where(i => i >= 0)
                     .Concat(Enumerable.Range(0, localCount).Where(i => sortSlices![i])).Except(snapshot.Slices).ToArray();
             }
-            if (orderFields.Count != 1 || orderFields[0] < 0 || source.Heap?.Name is not { } name ||
-                !db.LeadingKey(name, source.Heap.Columns, orderFields[0]))
+            if (orderFields.Count == 1 && orderFields[0] >= 0 && source.Heap?.Name is { } name &&
+                db.LeadingDirection(name, source.Heap.Columns, orderFields[0]) is bool indexDescending)
+                reverseSliceScan = sliceFilter && descending != indexDescending;
+            else
             {
                 work = new WorkTable(command.ExecutionConnection.WorkSpace(db));
                 stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
@@ -1777,9 +1802,17 @@ internal sealed partial class Statement
             }
             if (failedRows != null && failedRows.TryGetValue(values, out var failure))
             {
+                // A failed initial seek to the end of an index is retried
+                // until a row has established the reverse cursor position.
+                if (reverseSliceScan)
+                {
+                    batch!.Add([new RepeatedReadError(failure)]);
+                    break;
+                }
                 batch!.Add([failure]);
                 continue;
             }
+            reverseSliceScan = false;
             if (!identity || values.Length != readers.Length || seen != null)
             {
                 values = projectionBuffer ??= new object[readers.Length];

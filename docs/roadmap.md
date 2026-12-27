@@ -20,7 +20,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Sort direct projections using references to external values. Check TOP, paging, unprojected keys, DATALENGTH and CE errors for image and ntext sort keys.
 - [x] Project lengths and slices from external image and ntext fields. Compare clipped widths, parameterized offsets, NULL values, UTF-16 boundaries and field access errors with CE 4.
 - [x] Evaluate simple length and slice filters and sort expressions without loading full external fields. Check allocations for matches and rejected rows.
-- [ ] Match repeated Read calls after a failing SUBSTRING filter with a descending index scan. CE 4 can repeat the error when the first read fails.
+- [x] Match repeated Read calls after a failing SUBSTRING filter in forward and reverse scans of ascending and descending indexes. Compare errors before and after the first successful read.
 - [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
 - [x] Stream simple committed table scans without copying the heap. Check allocations, snapshot visibility, projected columns and unchanged native file bytes after reads.
 - [x] Share validated unencrypted heap pages with the file image on open. Test allocations, corruption detection and isolation from later writes.
