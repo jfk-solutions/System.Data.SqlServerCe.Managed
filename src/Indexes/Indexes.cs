@@ -337,37 +337,45 @@ internal sealed partial class Sdf
         if (type is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.UniqueIdentifier) &&
             !(allowRange && type is CeType.Numeric or CeType.Money or CeType.DateTime)) return null;
         bool equality = range.Options == DbRangeOptions.Match;
+        byte[]? selected = null;
+        IndexPart[] parts = [];
+        bool point = false;
         foreach (var row in catalog)
         {
-            if (Short(row, 15) != 2 || !Same(Name(row, 0), heap.Name!)) continue;
+            if (Short(row, 15) != 2) continue;
             bool unique = equality && (row[13] & 128) != 0;
-            if (!allowRange && !unique) continue;
-            IndexPart[] parts;
-            try { parts = ReadParts(row, heap.Columns); }
+            if (!unique && (!allowRange || selected != null)) continue;
+            if (!Same(Name(row, 0), heap.Name!)) continue;
+            IndexPart[] candidate;
+            try { candidate = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
-            if (parts[0].Ordinal != ordinal) continue;
-            bool point = unique && parts.Length == 1;
-            if (!allowRange && !point) continue;
-            if (!point && Short(row, 59) > 1) continue;
-            // SQL comparisons exclude NULL even when the only bound is an upper limit.
-            if (range.Start == null && heap.Columns[ordinal].Nullable)
-                range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
-            if (!equality && parts[0].Descending)
-            {
-                var options = DbRangeOptions.Default;
-                if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
-                if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
-                range = new(options, range.End, range.Start);
-            }
-            try { return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point }; }
-            catch (Exception ex) when (allowRange && ex is OverflowException or SqlTypes.SqlTypeException)
-            {
-                // A comparison can be valid even when its boundary lies outside
-                // the column's storage domain. Evaluate it against the rows.
-                return null;
-            }
+            if (candidate[0].Ordinal != ordinal) continue;
+            point = unique && candidate.Length == 1;
+            if (!point && (!allowRange || selected != null || Short(row, 59) > 1)) continue;
+            selected = row;
+            parts = candidate;
+            // An equality predicate may also have a unique single-column index
+            // later in the catalog. Only that index can bind a scalar point plan.
+            if (point || !equality) break;
         }
-        return null;
+        if (selected == null) return null;
+        // SQL comparisons exclude NULL even when the only bound is an upper limit.
+        if (range.Start == null && heap.Columns[ordinal].Nullable)
+            range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
+        if (!equality && parts[0].Descending)
+        {
+            var options = DbRangeOptions.Default;
+            if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
+            if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
+            range = new(options, range.End, range.Start);
+        }
+        try { return new IndexCursor(Name(selected, 1), parts, heap.Columns, range) { SingleLookup = point }; }
+        catch (Exception ex) when (allowRange && ex is OverflowException or SqlTypes.SqlTypeException)
+        {
+            // A comparison can be valid even when its boundary lies outside
+            // the column's storage domain. Evaluate it against the rows.
+            return null;
+        }
     }
 
     internal (int Count, object Min, object Max)? RangeSummary(Heap heap, int ordinal, KeyRange range,
@@ -485,16 +493,16 @@ internal sealed partial class Sdf
         int end = 93 + (Short(row, 81) & 32767);
         if (start >= end || end > row.Length || (end - start) % 20 != 0)
             throw new InvalidDataException("Invalid index descriptor.");
-        var parts = new List<IndexPart>();
+        var parts = new IndexPart[(end - start) / 20];
         for (int i = start; i < end; i += 20)
         {
             int descriptor = Int(row, i);
             int ordinal = descriptor & 0xfff;
             if (ordinal >= columns.Length || (descriptor & ~0x800000) >> 14 != (int)columns[ordinal].Code)
                 throw new NotSupportedException("Unsupported index column.");
-            parts.Add(new(ordinal, (descriptor & 4096) != 0));
+            parts[(i - start) / 20] = new(ordinal, (descriptor & 4096) != 0);
         }
-        return parts.ToArray();
+        return parts;
     }
 
     TableIndex ReadIndex(byte[] row, Column[] columns)

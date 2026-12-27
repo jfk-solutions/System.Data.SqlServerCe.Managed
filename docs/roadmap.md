@@ -232,6 +232,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Count rows and read integer extrema from exact index ranges. Compare duplicates across leaves, ascending and descending composite indexes, GUID counts, empty intervals, NULL inputs and residual predicates with CE 4.
 - [x] Extend aggregate ranges to numeric, money and datetime keys. Check literal and parameter rounding, 35-digit numeric keys and row-level text conversion errors against CE 4.
 - [x] Use typed index ranges for selective row reads, including repeated keys and equality on the first column of a composite index. Rebind currency parameters on repeated scalar lookups.
+- [x] Prefer a unique single-column key over a competing composite index for equality lookups. Read the record page directly when a range has just one match.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.

@@ -185,6 +185,12 @@ internal sealed partial class Sdf
         internal IEnumerable<object[]> HeapOrder()
         {
             if (!HasRows) yield break;
+            if (RangeCount == 1)
+            {
+                // A single match is already in heap order, wherever its page lies.
+                yield return DecodeSingle(Pointer(start));
+                yield break;
+            }
             var selected = new Dictionary<int, List<int>>();
             for (int i = start; i < end; i++)
             {
@@ -205,17 +211,24 @@ internal sealed partial class Sdf
                 {
                     if (previous == slot) throw new InvalidDataException("Duplicate index pointer.");
                     previous = slot;
-                    yield return DecodeRecord(memory, page << 12 | slot);
+                    yield return DecodeRecord(memory.Span, page << 12 | slot);
                 }
                 if (selected.Count == 0) yield break;
             }
             throw new InvalidDataException("Missing record page.");
         }
 
-        object[] DecodeRecord(ReadOnlyMemory<byte> page, int pointer)
+        object[] DecodeSingle(int pointer)
+        {
+            var page = db.pages.Read(pointer >>> 12, point: true);
+            if (page.IsEmpty) throw new InvalidDataException("Missing record page.");
+            return DecodeRecord(page, pointer);
+        }
+
+        object[] DecodeRecord(ReadOnlySpan<byte> page, int pointer)
         {
             int owner = heap.IndexOwner!.Value;
-            var head = RecordPart(page.Span, owner, pointer & 4095, true);
+            var head = RecordPart(page, owner, pointer & 4095, true);
             return heap.DecodeRange(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer));
         }
 

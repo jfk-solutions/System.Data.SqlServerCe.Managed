@@ -94,6 +94,39 @@ public static class IndexAggregateTests
         q.Parameters.Clear();
     }
 
+    static void CheckIndexChoice(SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE Choices (K int NOT NULL, V int NOT NULL)");
+        Execute(q, "INSERT INTO Choices VALUES (1,10)");
+        Execute(q, "INSERT INTO Choices VALUES (2,20)");
+        Execute(q, "CREATE UNIQUE INDEX AComposite ON Choices(K,V DESC)");
+        Execute(q, "CREATE INDEX BRepeated ON Choices(K DESC)");
+        Check(q, "SELECT V FROM Choices WHERE K=2", 20);
+        Execute(q, "CREATE UNIQUE INDEX ZSingle ON Choices(K)");
+        q.CommandText = "SELECT V FROM Choices WHERE K=@k";
+        var key = q.Parameters.AddWithValue("@k", 1);
+        if (!object.Equals(q.ExecuteScalar(), 10)) throw new Exception("Initial key lookup.");
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+#endif
+        for (int i = 0; i < 32; i++)
+        {
+            int k = i % 3 + 1;
+            key.Value = k;
+            if (!object.Equals(q.ExecuteScalar(), k == 3 ? null : (object)(10 * k)))
+                throw new Exception("Unexpected rebound key result.");
+        }
+#if NET8_0_OR_GREATER
+        long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / 32;
+        if (bytes > 8192) throw new Exception("Unique key plan allocated " + bytes);
+#endif
+        q.Parameters.Clear();
+        Execute(q, "DROP INDEX Choices.ZSingle");
+        Execute(q, "INSERT INTO Choices VALUES (1,30)");
+        Check(q, "SELECT COUNT(*) FROM Choices WHERE K=1", 2);
+        Check(q, "SELECT V FROM Choices WHERE K=1 AND V=30", 30);
+    }
+
     static void CheckRangeReads(SqlCeCommand q)
     {
         const string point = "SELECT Id FROM Entries WHERE D=0.754";
@@ -222,6 +255,7 @@ public static class IndexAggregateTests
             {
                 db.Open();
                 CheckTypedBounds(q);
+                CheckIndexChoice(q);
                 CheckBinaryExtremes(q);
                 Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
                     " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");
