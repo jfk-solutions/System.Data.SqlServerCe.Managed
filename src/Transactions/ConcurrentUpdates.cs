@@ -34,7 +34,7 @@ internal sealed record CounterEdit(Dictionary<long, IdentityCounter> Counters) :
 internal sealed partial class Sdf
 {
     internal sealed record ParentLink(int[] Sources, TableIndex Index, int Primary, string? PrimaryName, string Constraint,
-        (IndexCursor Encoder, int[] Ordinals)? CompositeParent);
+        (IndexCursor Encoder, int[] Ordinals)? EncodedParent);
 
     internal bool CanMergeInsert(string table, out List<ParentLink>? links)
     {
@@ -107,21 +107,21 @@ internal sealed partial class Sdf
                 if (column.WideNumeric || column.Code != heap.Columns[sources[i]].Code) return false;
             }
             int primary = -1;
-            (IndexCursor, int[])? compositeParent = null;
+            (IndexCursor, int[])? encodedParent = null;
             var pk = catalog.FirstOrDefault(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), parent));
             if (pk != null)
             {
                 var parts = ReadParts(pk, columns);
                 if (parts is [var part] && columns[part.Ordinal].Code is CeType.Int or CeType.BigInt)
                     primary = part.Ordinal;
-                else if (!index.Primary && parts.Length > 1 &&
-                    parts.All(p => columns[p.Ordinal].Code is CeType.Int or CeType.BigInt or CeType.NVarChar))
-                    compositeParent = (new IndexCursor(Name(pk, 1), parts, columns, null),
+                else if (!index.Primary &&
+                    parts.All(p => columns[p.Ordinal].Code is CeType.Int or CeType.BigInt or CeType.NVarChar or CeType.UniqueIdentifier))
+                    encodedParent = (new IndexCursor(Name(pk, 1), parts, columns, null),
                         Array.ConvertAll(parts, p => p.Ordinal));
             }
             // A self insert can refer to an unflushed row in the same batch.
             if (referenced && assignment == null && !index.Primary) return false;
-            (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1), compositeParent));
+            (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1), encodedParent));
         }
         return true;
     }
@@ -155,13 +155,13 @@ internal sealed partial class Sdf
         foreach (var entry in PointEntries(leaf, cursor))
         {
             if (!entry.Key.AsSpan().SequenceEqual(expected)) continue;
-            if (index.Primary) return index.Parts.Length > 1 ? CompositeLockId(expected) : null;
-            if (link.Primary < 0 && link.CompositeParent == null) return null;
+            if (index.Primary) return EncodedLockId(expected);
+            if (link.Primary < 0 && link.EncodedParent == null) return null;
             var record = heap.ExpandOlderRow(IndexedRecord(owner, entry.Pointer, true));
-            if (link.CompositeParent is { } composite)
+            if (link.EncodedParent is { } encoded)
             {
-                var keys = heap.DecodeKeys(record, composite.Ordinals);
-                try { return CompositeLockId(composite.Encoder.Key(keys)); }
+                var keys = heap.DecodeKeys(record, encoded.Ordinals);
+                try { return EncodedLockId(encoded.Encoder.Key(keys)); }
                 catch (NotSupportedException) { return null; } // Unknown sort weights require a table lock.
             }
             return heap.IntegerKey(record, link.Primary);
@@ -174,7 +174,7 @@ internal sealed partial class Sdf
         // A peer may have moved the row, even when it only modified a
         // different slot on the same page. Always look up the current pointer.
         var heap = Table(edit.Table, true, indexOnly: true);
-        var lookup = edit.Key.Composite?.Cursor;
+        var lookup = edit.Key.Encoded?.Cursor;
         if (lookup == null)
         {
             int ordinal = Array.FindIndex(heap.Columns, c => Same(c.Name, edit.Key.Column));

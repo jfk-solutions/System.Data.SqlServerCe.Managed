@@ -548,6 +548,75 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void TypedParentKey(string cs, bool guid)
+    {
+        string parent = guid ? "GuidParents" : "TextParents";
+        string child = guid ? "GuidChildren" : "TextChildren";
+        string type = guid ? "uniqueidentifier" : "nvarchar(20)";
+        object first = guid ? (object)new Guid("6842c33b-0000-0000-0000-000000000001") : "O'Brien";
+        object second = guid ? (object)new Guid("6842c33b-0000-0000-0000-000000000002") : "East";
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE " + parent + "(K " + type + " PRIMARY KEY, V int)");
+            Exec(a, null, "CREATE TABLE " + child + "(Id int PRIMARY KEY, P " + type + " REFERENCES " + parent + "(K))");
+            using (var insert = new SqlCeCommand("INSERT INTO " + parent + " VALUES(@key,0)", a))
+            {
+                insert.Parameters.AddWithValue("@key", first);
+                insert.ExecuteNonQuery();
+                insert.Parameters[0].Value = second;
+                insert.ExecuteNonQuery();
+            }
+            using (var x = a.BeginTransaction())
+            using (var insert = new SqlCeCommand("INSERT INTO " + child + " VALUES(1,@key)", a, x))
+            using (var update = new SqlCeCommand("UPDATE " + parent + " SET V=V+1 WHERE K=@key", b))
+            {
+                insert.Parameters.AddWithValue("@key", first);
+                insert.ExecuteNonQuery();
+                update.Parameters.AddWithValue("@key", guid ? first : "O'BRIEN");
+                try { update.ExecuteNonQuery(); throw new Exception("Missing typed parent conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "typed parent timeout"); }
+                update.Parameters[0].Value = second;
+                Check(update.ExecuteNonQuery() == 1, "unrelated typed parent");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var update = new SqlCeCommand("UPDATE " + parent + " SET V=10 WHERE K=@key", a, x))
+            using (var peer = new SqlCeCommand("UPDATE " + parent + " SET V=V+1 WHERE K=@key", b))
+            {
+                update.Parameters.AddWithValue("@key", second);
+                Check(update.ExecuteNonQuery() == 1, "typed parent update");
+                if (guid) peer.Parameters.AddWithValue("@key", first);
+                else peer.CommandText = "UPDATE TextParents SET V=V+1 WHERE K='O''Brien'";
+                Check(peer.ExecuteNonQuery() == 1, "typed peer update");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction(IsolationLevel.RepeatableRead))
+            using (var read = new SqlCeCommand("SELECT V FROM " + parent + " WHERE K=@key", a, x))
+            using (var write = new SqlCeCommand("UPDATE " + parent + " SET V=12 WHERE K=@key", b))
+            {
+                read.Parameters.AddWithValue("@key", first);
+                Check(Convert.ToInt32(read.ExecuteScalar()) == 1, "typed repeatable read");
+                write.Parameters.AddWithValue("@key", first);
+                try { write.ExecuteNonQuery(); throw new Exception("Missing typed read conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "typed read timeout"); }
+                write.Parameters[0].Value = second;
+                Check(write.ExecuteNonQuery() == 1, "typed unrelated write during read");
+                Check(Convert.ToInt32(read.ExecuteScalar()) == 1, "typed repeatable value");
+                x.Commit();
+            }
+            using (var q = new SqlCeCommand("SELECT V FROM " + parent + " WHERE K=@key", b))
+            {
+                q.Parameters.AddWithValue("@key", first);
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 1, "typed first parent");
+                q.Parameters[0].Value = second;
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 12, "typed second parent");
+            }
+        }
+    }
+
     static void AlternateParentKey(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -833,6 +902,8 @@ public static class ParallelUpdateTests
             CompositeAndSelfReferences(cs);
             CompositePrimary(cs);
             AlternateParentKey(cs);
+            TypedParentKey(cs, false);
+            TypedParentKey(cs, true);
             SecondaryIndexes(cs);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);

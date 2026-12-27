@@ -3,9 +3,9 @@ using System.Globalization;
 namespace System.Data.SqlServerCe;
 
 internal readonly record struct PointLock(string Column, long Key, string? Assignment = null,
-    CompositePoint? Composite = null);
+    EncodedPoint? Encoded = null);
 
-internal sealed class CompositePoint((string Name, object Value)[] terms)
+internal sealed class EncodedPoint((string Name, object Value)[] terms)
 {
     internal readonly (string Name, object Value)[] Terms = terms;
     internal IndexCursor? Cursor;
@@ -20,22 +20,31 @@ internal sealed partial class Statement
         int end = tokens.Count;
         if (end > 0 && tokens[end - 1] == ";") end--;
         if (where < 0 || where + 4 > end || !Same(tokens[where], "WHERE")) return null;
-        if (where + 4 != end) return CompositePredicate(where, end);
+        if (where + 4 != end) return EncodedPredicate(where, end);
         if (tokens[where + 2] != "=") return null;
         if (DecodeIdentifier(tokens[where + 1]) is not { } column) return null;
         string token = tokens[where + 3];
         if (long.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long key))
             return new(column, key);
-        if (token[0] != '@' || !command.Parameters.Contains(token)) return null;
-        return command.Parameters[token].Value switch
+        return PointValue(token) switch
         {
             int value => new(column, value),
             long value => new(column, value),
+            string text => new(column, 0, Encoded: new EncodedPoint([(column, text)])),
+            Guid guid => new(column, 0, Encoded: new EncodedPoint([(column, guid)])),
             _ => null
         };
     }
 
-    PointLock? CompositePredicate(int where, int end)
+    object? PointValue(string token)
+    {
+        if (token[0] == '@' && command.Parameters.Contains(token)) return command.Parameters[token].Bind();
+        if (token.EndsWith('\'') && token.Length >= 2)
+            return token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
+        return null;
+    }
+
+    PointLock? EncodedPredicate(int where, int end)
     {
         if ((end - where) % 4 != 0) return null;
         var terms = new (string, object)[(end - where) / 4];
@@ -45,17 +54,12 @@ internal sealed partial class Statement
             if ((i != 0 && !Same(tokens[offset], "AND")) || tokens[offset + 2] != "=" ||
                 DecodeIdentifier(tokens[offset + 1]) is not { } name) return null;
             string token = tokens[offset + 3];
-            object? value;
-            if (token[0] == '@' && command.Parameters.Contains(token)) value = command.Parameters[token].Bind();
-            else if (token.EndsWith('\'') && token.Length >= 2)
-                value = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
-            else if (long.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number))
-                value = number;
-            else return null;
-            if (value is not (int or long or string)) return null;
+            object? value = long.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number)
+                ? number : PointValue(token);
+            if (value is not (int or long or string or Guid)) return null;
             terms[i] = (name, value);
         }
-        return new("", 0, Composite: new CompositePoint(terms));
+        return new("", 0, Encoded: new EncodedPoint(terms));
     }
 
     PointLock? WritePoint(bool delete)
@@ -70,7 +74,7 @@ internal sealed partial class Statement
         // needs protection for both the original and destination keys.
         if (where < position + 4 || !Same(tokens[position], "SET") || tokens[position + 2] != "=" ||
             DecodeIdentifier(tokens[position + 1]) is not { } target || Same(target, point.Column) ||
-            point.Composite?.Terms.Any(t => Same(t.Name, target)) == true) return null;
+            point.Encoded?.Terms.Any(t => Same(t.Name, target)) == true) return null;
         for (int i = position + 3; i < where; i++)
             if (tokens[i] is "," or "(" or ")" || Same(tokens[i], "WHERE")) return null;
         return point with { Assignment = target };
@@ -89,34 +93,35 @@ internal sealed partial class Sdf
         if (point == null || !HasTable(name)) return null;
         var heap = Table(name, false, indexOnly: true);
         var columns = heap.Columns;
-        if (point.Value.Composite is { } composite)
+        if (point.Value.Encoded is { } encoded)
         {
-            composite.Cursor = null;
+            encoded.Cursor = null;
             var descriptor = catalog.FirstOrDefault(r => Short(r, 15) == 2 && Short(r, 59) == 1 && Same(Name(r, 0), name));
             if (descriptor == null || heap.IndexOwner == null) return null;
             var index = ReadIndex(descriptor, columns);
-            if (index.Parts.Length != composite.Terms.Length) return null;
+            if (index.Parts.Length != encoded.Terms.Length) return null;
             object[] values = new object[index.Parts.Length];
             for (int part = 0; part < values.Length; part++)
             {
                 var column = columns[index.Parts[part].Ordinal];
-                int term = Array.FindIndex(composite.Terms, t => Same(column.Name, t.Name));
+                int term = Array.FindIndex(encoded.Terms, t => Same(column.Name, t.Name));
                 if (term < 0) return null;
-                object value = composite.Terms[term].Value;
+                object value = encoded.Terms[term].Value;
                 if (column.Code is CeType.Int or CeType.BigInt && value is int or long)
                 {
                     if (column.Code == CeType.Int && Convert.ToInt64(value) is < int.MinValue or > int.MaxValue) return null;
                 }
-                else if (column.Code != CeType.NVarChar || value is not string) return null;
+                else if (!(column.Code == CeType.NVarChar && value is string ||
+                           column.Code == CeType.UniqueIdentifier && value is Guid)) return null;
                 values[part] = value;
             }
             IndexCursor cursor;
             try { cursor = new(index.Name, index.Parts, columns, new(DbRangeOptions.Match, values, null)) { SingleLookup = true }; }
             catch (NotSupportedException) { return null; }
-            composite.Cursor = cursor;
+            encoded.Cursor = cursor;
             target = heap;
             if (checkExistence) found = ContainsKey(index, cursor);
-            return CompositeLockId(cursor.MatchKey);
+            return EncodedLockId(cursor.MatchKey);
         }
         int i = 0;
         while (i < columns.Length && !Same(columns[i].Name, point.Value.Column)) i++;
@@ -149,7 +154,7 @@ internal sealed partial class Sdf
 
     // Both sides use the stored index bytes, including text collation. A hash
     // collision only serializes unrelated rows. Replay seeks the complete key.
-    static long CompositeLockId(ReadOnlySpan<byte> key)
+    static long EncodedLockId(ReadOnlySpan<byte> key)
     {
         var hash = new HashCode();
         hash.AddBytes(key);
