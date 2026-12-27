@@ -298,11 +298,11 @@ internal sealed partial class Statement
     sealed record OuterKey(int Ordinal, Func<object> Read, bool Exact = true);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
-        Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _, out _);
+        Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
         out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, out OuterKey? outerKey,
-        out bool simple, bool considerLaterKeys = false)
+        out bool simple, out (int Key, KeyRange Range)? companion, bool considerLaterKeys = false)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -367,7 +367,7 @@ internal sealed partial class Statement
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange,
-                        out branch, out correlated, out bool nestedSimple, candidate != null && considerLaterKeys);
+                        out branch, out correlated, out bool nestedSimple, out _, candidate != null && considerLaterKeys);
                     simple &= nestedSimple;
                     residual |= !nestedRange;
                     if (!nestedRange && nullFilter == null && branch == null) considerLaterKeys = false;
@@ -421,6 +421,14 @@ internal sealed partial class Statement
         // A count from an index is exact only if this test is the entire predicate.
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
+        // A two-part index can answer the whole conjunction only when the
+        // remaining term is one other bound or a single outer equality.
+        companion = null;
+        if (simple && !residual && alternatives.Count == 1 && bound != null && covered + 1 == alternatives[0].Count)
+        {
+            if (outerKey == null && otherKeys is [var secondBound]) companion = secondBound;
+            if (outerKey != null && otherKeys == null) companion = (key, bound);
+        }
         if (deferred) alternatives.Reverse();
         if (alternatives.Count > 1 && keys != null)
         {
@@ -1180,7 +1188,7 @@ internal sealed partial class Statement
             }
             int beforeText = textComparisons;
             var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple,
+                out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple, out var companion,
                 considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
             // Only a complete WHERE ending the EXISTS can skip the heap.
             // Grouping, paging and residual tests must still consume rows.
@@ -1199,9 +1207,23 @@ internal sealed partial class Statement
                         return test(values) == true;
                     };
                 }
-                if (outerKey != null && (outerKey.Exact || simple) && selected?.SingleLookup != true &&
-                    outerKey.Ordinal < localCount &&
-                    db.Lookup(probeHeap, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true) is { } probe)
+                var probe = outerKey != null && (outerKey.Exact || simple) && selected?.SingleLookup != true &&
+                    outerKey.Ordinal < localCount
+                    ? db.Lookup(probeHeap, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true)
+                    : null;
+                // Prefer a single record to a scan of a composite index. Two
+                // equalities can still seek the complete key without a heap read.
+                if (companion is { } extra && extra.Key < localCount && filterRange != null && filterOrdinal < localCount &&
+                    (selected?.SingleLookup != true && probe?.SingleLookup != true ||
+                     filterRange.Options == DbRangeOptions.Match && extra.Range.Options == DbRangeOptions.Match))
+                {
+                    if (outerKey != null && outerKey.Ordinal < localCount)
+                        query.IndexExists = db.CompositeExists(probeHeap, extra.Key, extra.Range, outerKey.Ordinal, null, outerKey.Read);
+                    else if (outerKey == null)
+                        query.IndexExists = db.CompositeExists(probeHeap, filterOrdinal, filterRange, extra.Key, extra.Range, null);
+                }
+                if (query.IndexExists != null) return new DataTable();
+                if (outerKey != null && probe != null)
                     query.IndexExists = db.ExistenceProbe(probeHeap, probe, outerKey.Read, outerKey.Exact ? null : Residual());
                 else if (selected != null && (exactRange || simple && alternatives == null))
                     query.IndexExists = db.ExistenceProbe(probeHeap, selected, null, exactRange ? null : Residual());

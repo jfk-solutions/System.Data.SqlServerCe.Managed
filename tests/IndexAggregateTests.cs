@@ -299,6 +299,19 @@ public static class IndexAggregateTests
         Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=300.75)", 11);
         Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=-299.25)", 11);
         Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=x.R)", 6);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.Id=x.Id)", 11);
+        Check(q, exists + "x.Id=y.Id AND y.V BETWEEN 1 AND 400)", 5);
+        Check(q, exists + "y.Id=500 AND y.Bucket=x.Bucket)", 0);
+        Check(q, exists + "x.Bucket=y.Bucket AND y.Id=499)", 11);
+        Check(q, exists + "y.Bucket=1 AND y.Id=x.Id AND y.N IS NULL)", 5);
+        Check(q, exists + "y.Bucket=2 AND y.Id=499)", 0);
+        Check(q, exists + "y.Id=499 AND y.Bucket=1)", 11);
+        Check(q, exists + "y.D<0 AND y.Id=499)", 11);
+        Check(q, exists + "y.D<0 AND y.Id=-1)", 0);
+        Check(q, exists + "y.D<0 AND y.Id=500)", 0);
+        Check(q, exists + "y.N BETWEEN 1000 AND 1500 AND y.V=x.V)", 6);
+        Check(q, exists + "y.V=x.V AND y.N<1000)", 0);
+        Check(q, exists + "y.V=-100 AND y.N BETWEEN 1100 AND 1300)", 11);
         Check(q, exists + "y.V=x.V GROUP BY y.V HAVING COUNT(*)>2)", 0);
 #if NET8_0_OR_GREATER
         start = GC.GetAllocatedBytesForCurrentThread();
@@ -313,6 +326,10 @@ public static class IndexAggregateTests
         Check(q, exists + "y.Bucket=x.Bucket AND y.R IS NULL)", 11);
         allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 192 * 1024) throw new Exception("EXISTS sorted the entire range: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, exists + "y.N BETWEEN 1100 AND 1900 AND y.V=x.V)", 0);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Covered EXISTS decoded table rows: " + allocated);
 #endif
     }
 
@@ -474,6 +491,7 @@ public static class IndexAggregateTests
                     " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");
                 Execute(q, "CREATE INDEX IXV ON Entries (V DESC, Id)");
                 Execute(q, "CREATE INDEX IXN ON Entries (N)");
+                Execute(q, "CREATE INDEX IXNV ON Entries (N,V DESC)");
                 Check(q, Summary, 0, 0, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
                 Check(q, "SELECT COUNT(N) FROM Entries", 0);
                 using (var tx = db.BeginTransaction())

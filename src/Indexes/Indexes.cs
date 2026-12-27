@@ -331,7 +331,7 @@ internal sealed partial class Sdf
         return null;
     }
 
-    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool allowRange = false)
+    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool allowRange = false, int secondOrdinal = -1)
     {
         var type = heap.Columns[ordinal].Code;
         if (type is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.UniqueIdentifier) &&
@@ -350,6 +350,7 @@ internal sealed partial class Sdf
             try { candidate = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
             if (candidate[0].Ordinal != ordinal) continue;
+            if (secondOrdinal >= 0 && (candidate.Length < 2 || candidate[1].Ordinal != secondOrdinal)) continue;
             point = unique && candidate.Length == 1;
             if (!point && (!allowRange || selected != null || Short(row, 59) > 1)) continue;
             selected = row;
@@ -392,6 +393,90 @@ internal sealed partial class Sdf
             if (lower == upper) return null;
         }
         return (leaf, lower, upper);
+    }
+
+    internal Func<bool>? CompositeExists(Heap heap, int a, KeyRange first, int b, KeyRange? second, Func<object>? read)
+    {
+        if (a == b) return null;
+        // A missing second bound is supplied by the current outer row.
+        var placeholder = second ?? new KeyRange(DbRangeOptions.Match, [DBNull.Value], null);
+        return Bind(a, first, b, placeholder, false) ?? Bind(b, placeholder, a, first, true);
+
+        Func<bool>? Bind(int leading, KeyRange range, int trailing, KeyRange match, bool reverse)
+        {
+            if (match.Options != DbRangeOptions.Match ||
+                heap.Columns[trailing].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
+                    CeType.UniqueIdentifier or CeType.DateTime or CeType.Money or CeType.Numeric) ||
+                Lookup(heap, leading, range, allowRange: true, secondOrdinal: trailing) is not { } index) return null;
+            var root = IndexRoot(heap, index);
+            try
+            {
+                if (range.Options == DbRangeOptions.Match)
+                {
+                    IndexCursor Pair(object value) => new(index.Name, index.Parts, heap.Columns,
+                        new(DbRangeOptions.Match, reverse ? [value, first.Start![0]] : [first.Start![0], value], null));
+                    var fixedPair = Pair(placeholder.Start![0]);
+                    if (read == null) return () => RangeEdge(root, fixedPair, false) != null;
+                    return () => read() is { } value && value is not DBNull && RangeEdge(root, Pair(value), false) != null;
+                }
+                var suffix = new IndexCursor(index.Name, [index.Parts[1]], heap.Columns, match);
+                // SQL comparisons exclude NULL leading keys, so the first
+                // component has a fixed encoded width throughout this range.
+                int width = heap.Columns[leading].Code == CeType.Numeric ? 18 : heap.Columns[leading].Size + 1;
+                if (read == null) return () => HasSuffix(root, index, width, suffix.MatchKey);
+                return () => read() is { } value && value is not DBNull &&
+                    HasSuffix(root, index, width, suffix.MatchKeyFor(value));
+            }
+            catch (Exception ex) when (ex is OverflowException or SqlTypes.SqlTypeException) { return null; }
+        }
+    }
+
+    bool HasSuffix(byte[] root, IndexCursor index, int width, ReadOnlySpan<byte> suffix)
+    {
+        Span<byte> key = stackalloc byte[Size];
+        var leaf = IndexLeaves(root, range: index, last: false).Single();
+        HashSet<int>? visited = null;
+        int lastId = -1;
+        // Check both ends first. The remaining pages are traversed in order.
+        while (true)
+        {
+            if (LeafHasSuffix(leaf, index, width, suffix, key, out bool pastEnd)) return true;
+            if (pastEnd || AdjacentLeaf(leaf, previous: false) is not { } next) return false;
+            if (lastId < 0)
+            {
+                if (RangeEdge(root, index, true) is not { } last) return false;
+                lastId = Int(last.Leaf, 4) & Mask;
+                if (lastId == (Int(leaf, 4) & Mask)) return false;
+                if (LeafHasSuffix(last.Leaf, index, width, suffix, key, out _)) return true;
+            }
+            if ((Int(next, 4) & Mask) == lastId) return false;
+            if (!(visited ??= []).Add(Int(leaf, 4) & Mask)) throw new InvalidDataException("Repeated index leaf.");
+            leaf = next;
+        }
+
+        static bool LeafHasSuffix(byte[] leaf, IndexCursor index, int width, ReadOnlySpan<byte> suffix,
+            Span<byte> key, out bool pastEnd)
+        {
+            pastEnd = false;
+            int count = Int(leaf, 24) & 4095;
+            if (count > 677) throw new InvalidDataException("Invalid index count.");
+            int length = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var (_, start, end, prefix) = IndexSlot(leaf, i, count, false);
+                length = ExpandIndexKey(leaf, key, length, start, end, prefix);
+                int side = index.RangePosition(key[..length]);
+                if (side > 0)
+                {
+                    pastEnd = true;
+                    return false;
+                }
+                if (side < 0) continue;
+                if (length <= width) throw new InvalidDataException("Missing index component.");
+                if (key[width..length].StartsWith(suffix)) return true;
+            }
+            return false;
+        }
     }
 
     internal delegate bool RecordTest(ReadOnlySpan<byte> record, bool first);
