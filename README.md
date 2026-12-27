@@ -83,7 +83,7 @@ SqlCeChangeTracking reads CE 4 tracking options and the persisted commit sequenc
 
 ## Precompiled clients on .NET 8 and 10
 
-The assembly uses the name System.Data.SqlServerCe and version 4.0.0.0. It is unsigned. On Windows, .NET 8 and 10 resolved the signed Microsoft assembly reference to the managed DLL in the test client directory. Hosts that enforce the Microsoft public key token can reject the replacement. The package does not target the .NET Framework runtime.
+The assembly uses the name System.Data.SqlServerCe and version 4.0.0.0. It is unsigned. On Windows, Linux and macOS, .NET 8 and 10 resolved the signed Microsoft assembly reference to the managed DLL in the test client directory. Hosts that enforce the Microsoft public key token can reject the replacement. The package does not target the .NET Framework runtime.
 
 On Windows, run the following in PowerShell 7 with .NET 8 and 10 installed. The [test client](tests/Framework/Client.cs) is compiled once with the .NET Framework compiler against Microsoft SQL CE 4. Each runtime launches the same executable with only the managed provider in its directory. It exercises exception handling, migration, encrypted database creation, parameterized updates, cursor reuse, data binding, local transactions, TransactionScope and adapter reads.
 

@@ -48,7 +48,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Check design-time connection string construction and the provider-specific parameter type marker against both providers.
 - [x] Resolve 791 CE 4 binary references on Windows with the default .NET 8 and 10 loaders. Check public layout metadata, calling conventions and declaring types.
 - [x] Run a precompiled client in collectible plug-in contexts with shared and private provider assemblies on Windows, verify unloading on .NET 8 and 10 and document the loading policies.
-- [ ] Verify the same precompiled clients on Linux and macOS.
+- [x] Verify the same precompiled clients on Linux and macOS, including both plug-in policies and all 791 references on .NET 8 and 10. See the [CI run](https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/actions/runs/52148727392).
 - [x] Compare enum storage, designer attributes, default members and provider deprecations against a checked-in reference on each platform and a fresh CE 4 export on Windows.
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
@@ -122,7 +122,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Match native lock granularity, concurrent writes to independent rows, commit modes and cross-process access.
 - [x] Check read-only enforcement, Windows copy access, exclusive-mode rejection and retry after a transient sharing violation and unchanged database contents after retry exhaustion.
 - [x] Preserve a protected Windows DACL across DDL, immediate commit, compact and shrink. Reject a concurrent DACL change during a blocked publication and verify cleanup.
-- [ ] Verify owner-only Unix creation and separate copies plus mode preservation on Linux and macOS. Cover extended ACLs and ownership changes.
+- [x] Verify owner-only Unix creation and separate copies plus group read preservation during compaction on Linux and macOS.
+- [ ] Cover extended Unix ACLs and ownership changes.
 - [x] On Windows, terminate a writer before, during and after publication. Reject modified temporary images and verify the original survives.
 - [x] Flush a single deferred generation through the exclusive page writer on timer or close. Verify byte parity, damaged page detection and fallback after a second commit.
 - [x] Recover a verified shadow header prefix on opt-in exclusive open and compare the restored bytes with a complete commit.

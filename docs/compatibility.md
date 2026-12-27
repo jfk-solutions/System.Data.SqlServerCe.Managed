@@ -48,7 +48,7 @@ Both SQL CE 4 encryption modes are supported for file creation, reopening and up
 
 The current reflection test matches all 849 CE 4 entries. The reference records exported type names and base types, public declared methods, constructors and fields. The test suite also compares 1,215 metadata entries against a [CE 4 reference](../tests/SqlCe4.metadata) on each platform. Windows additionally exports a fresh reference from the original assembly. These include introduced interfaces, type layout flags, enum flags, public properties and events, field attributes, protected methods and constructors on extensible types, method dispatch flags, parameter names, parameter flags, params arrays, enum storage types, default members, type converters, property grid settings and provider deprecations. The probe compares resource category keys and checks description availability. It excludes localized wording, legacy security declarations and modern formatter obsolescence warnings. The probe normalizes enum and delegate serialization across runtimes and excludes finalizers. The managed reader has no native cursor handle to finalize. These comparisons do not verify strong naming, all attributes or runtime behavior.
 
-The [binary reference probe](../tests/Framework/ReferenceProbe.cs) uses .NET Framework to generate a client assembly referencing the signed CE 4 provider. On Windows, .NET 8 and 10 resolved all 791 tokens to the unsigned managed provider through the default loader. The probe checks the declaring type, signature, calling convention, dispatch flags, field attributes and type layout metadata. All 58 exported types use automatic layout. The test excludes finalizers and inlined constants. The reflection contract checks constant values separately.
+The [binary reference probe](../tests/Framework/ReferenceProbe.cs) uses .NET Framework to generate a client assembly referencing the signed CE 4 provider. On Windows, Linux and macOS, .NET 8 and 10 resolved all 791 tokens to the unsigned managed provider through the default loader. The probe checks the declaring type, signature, calling convention, dispatch flags, field attributes and type layout metadata. All 58 exported types use automatic layout. The test excludes finalizers and inlined constants. The reflection contract checks constant values separately.
 
 A [precompiled client](../tests/Framework/Client.cs) constructs a derived result set before binding it with `ExecuteResultSet`. It checks protected list access, command behavior, movement callbacks and the current value at each callback. After an out-of-range absolute read, current values are unavailable and the next navigation resumes from the previous bookmark. Closing the cursor invalidates its scrollability, sensitivity and update capabilities.
 
@@ -283,7 +283,7 @@ Checksummed keys are covered by native and managed tests for ascending, descendi
 
 Windows process tests terminate a writer before commit, during a blocked rename and after an acknowledged immediate commit. The tests verify the encrypted database and check the exact rows after reopening. A changed temporary image now raises DBConcurrencyException before replacement. These tests do not simulate power loss or guarantee atomicity against competing path changes.
 
-In-place commits and engine rewrites now transfer Windows file access rules to the staged image. Local Windows tests verify a protected DACL across database writes and engine operations and a permission change during a blocked commit. Unix mode tests for new databases, copies and replacements await Linux and macOS execution. These changes are subsequent to preview 4.
+In-place commits and engine rewrites now transfer Windows file access rules to the staged image. Local Windows tests verify a protected DACL across database writes and engine operations and a permission change during a blocked commit. Linux and macOS tests verify owner-only creation and separate copies, plus group read access after in-place compaction. These changes are subsequent to preview 4.
 
 ## 0.1.0-preview.4
 
@@ -327,7 +327,7 @@ The isolated client covers encrypted creation, transactional DDL, parameterized 
 
 | Area | Tested subset | Remaining gaps |
 | --- | --- | --- |
-| API contract | 849 of 849 reference entries, no extra entries. All 791 binary references resolved on Windows with .NET 8 and 10. | Custom assembly loaders, strong-name enforcement and behavior of unexercised members |
+| API contract | 849 of 849 reference entries, no extra entries. All 791 binary references resolved on Windows, Linux and macOS with .NET 8 and 10. | Other custom assembly loaders, strong-name enforcement and behavior of unexercised members |
 | Replication and Remote Data Access | Local configuration, validation, disposal and asynchronous replication errors | Subscription storage, remote operations, progress and conflicts |
 | Change tracking | Enable and disable, context, change columns, tombstones, overlapping commits, retention cleanup, public tracking upgrades, compaction and appended columns | Other legacy tracking modes and keys on internal columns |
 | Storage | CE 4 plain, AES-128/SHA-256 and AES-256/SHA-512, selected CE 3.5 SP2 upgrades, multi-page rows and large values | Other format versions, encryption modes, collations and damaged catalogs |

@@ -88,7 +88,7 @@ Run `./tests/VerifyPackage.ps1 -VerifyTransitive` to also restore the Microsoft 
 
 ## Existing binaries and rollback
 
-The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. On Windows, .NET 8 and 10 have both run the same [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
+The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. On Windows, Linux and macOS, .NET 8 and 10 have both run the same [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
 
 To roll back, close the test application, restore the original dependencies and deploy the original binaries with the untouched database backup. Preserve any changed test files separately for comparison. Replacing the assembly does not reverse database changes.
 
@@ -103,7 +103,7 @@ When a plug-in has its own `AssemblyLoadContext`, decide which copy of the provi
 
 Each private copy has separate static state, including the open-file registry. Types from different copies have different identities even when their full names match. Dispose readers, commands, transactions and connections before unloading the plug-in. Release host references to plug-in objects and event handlers.
 
-On Windows, the [verification script](../tests/Framework/Verify.ps1) checks both policies on .NET 8 and 10. It verifies which assembly handled the request and checks that the collectible context can be reclaimed after the client exits. Each run uses its own database. These checks do not cover simultaneous writes from independent provider copies or hosts that enforce Microsoft's public key token.
+On Windows, Linux and macOS, the [verification script](../tests/Framework/Verify.ps1) checks both policies on .NET 8 and 10. It verifies which assembly handled the request and checks that the collectible context can be reclaimed after the client exits. Each run uses its own database. These checks do not cover simultaneous writes from independent provider copies or hosts that enforce Microsoft's public key token.
 
 ## Data directory
 
