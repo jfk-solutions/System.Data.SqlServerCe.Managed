@@ -243,9 +243,10 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
 
 internal sealed partial class Statement
 {
-    static readonly Regex Token = new(
-        @"\G\s*(N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%&|^~+-])",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    [GeneratedRegex(
+        @"\A(?:N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%&|^~+-])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex TokenPattern();
     readonly IReadOnlyList<string> tokens;
     readonly SqlCeCommand command;
     int position, parameterIndex;
@@ -288,9 +289,10 @@ internal sealed partial class Statement
                 i = end + 2;
                 continue;
             }
-            var match = Token.Match(text, i);
-            if (!match.Success) throw Syntax();
-            string token = match.Groups[1].Value;
+            var matches = TokenPattern().EnumerateMatches(text.AsSpan(i));
+            if (!matches.MoveNext()) throw Syntax();
+            int length = matches.Current.Length;
+            string token = text.Substring(i, length);
             // Keep signed literals intact except after an operand in arithmetic expressions.
             if (token.Length > 1 && token[0] is '+' or '-' && tokens.Count != 0 &&
                 (char.IsDigit(tokens[^1][^1]) || tokens[^1][0] is '@' or '?' or ')'))
@@ -299,7 +301,7 @@ internal sealed partial class Statement
                 token = token[1..];
             }
             tokens.Add(token);
-            i += match.Length;
+            i += length;
         }
         if (tokens.Contains("?") && tokens.Any(t => t.StartsWith('@')))
             throw new SqlCeException(new SqlCeError(25573, -2147217900,
