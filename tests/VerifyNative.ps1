@@ -152,6 +152,7 @@ Write-Output 'Native DDL rollback, disposal and commit passed.'
 Add-Type -Path "$PSScriptRoot/UnionTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [UnionTests]::Run("$Database.union.sdf", $false)
+[UnionTests]::CompareTypes("$Database.union.txt", $true)
 Write-Output 'Native UNION, ordering, subqueries and insert checks passed.'
 Add-Type -Path "$PSScriptRoot/CommandPreparationTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)

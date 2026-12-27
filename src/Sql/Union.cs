@@ -127,10 +127,16 @@ internal sealed partial class Statement
             error.NumericErrorParameters[1] = other.Length;
             throw new SqlCeException(error);
         }
-        var merged = types.Zip(other, UnionColumn).ToArray();
+        var merged = new Column[types.Length];
+        for (int i = 0; i < merged.Length; i++)
+        {
+            merged[i] = UnionColumn(types[i], other[i]);
+            if (operation is "ALL" or "UNION")
+                CheckUnionTypes(types[i], other[i], merged[i], i, operation == "UNION");
+        }
         // Avoid nesting one converting iterator per SELECT in a bulk insert.
-        var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged);
-        var suffix = ConvertUnion(right.Rows, other, merged);
+        var prefix = types.SequenceEqual(merged) ? left.Rows : ConvertUnion(left.Rows, types, merged, operation == "ALL");
+        var suffix = ConvertUnion(right.Rows, other, merged, operation == "ALL");
         var rows = operation switch
         {
             "INTERSECT" => prefix.Intersect(suffix, new ValueComparer(collation)),
@@ -178,6 +184,45 @@ internal sealed partial class Statement
         return sorted;
     }
 
+    static void CheckUnionTypes(Column left, Column right, Column target, int ordinal, bool distinct)
+    {
+        if (distinct && left.Long)
+            throw new SqlCeException(new SqlCeError(25957, -2147467259,
+                "The ntext and image data types can be used in select list of UNION only when ALL option is specified.",
+                ["", "", ""]));
+        if (left.Code == right.Code) return;
+        var source = target.Code == left.Code ? right : left;
+        bool untyped = source is { Code: CeType.VarBinary, Size: 0 };
+        bool compatible = target.Code switch
+        {
+            CeType.NText => source.Code is CeType.NChar or CeType.NVarChar,
+            CeType.Image => source.Type == typeof(byte[]),
+            CeType.UniqueIdentifier => source.Code is CeType.Binary or CeType.VarBinary or CeType.RowVersion
+                or CeType.NChar or CeType.NVarChar,
+            CeType.Real or CeType.Float when source.Type == typeof(byte[]) => false,
+            _ => !source.Long && source.Code != CeType.UniqueIdentifier
+        };
+        if (!compatible && !untyped)
+        {
+            string a = left.Code.ToString().ToLowerInvariant(), b = right.Code.ToString().ToLowerInvariant();
+            var error = new SqlCeError(25949, -2147217900,
+                $"The expressions in UNION are not compatible. [ Expression ordinal = {ordinal}, Type of left expression = {a}, Type of right expression = {b} ]",
+                [a, b, ""]);
+            error.NumericErrorParameters[0] = ordinal;
+            throw new SqlCeException(error);
+        }
+        if (distinct && target.Long)
+            throw new SqlCeException(new SqlCeError(25548, -2147467259,
+                "DISTINCT cannot be used with ntext and image data.", ["", "", ""]));
+        if (!compatible || source.Code == CeType.RowVersion && target.Code == CeType.UniqueIdentifier)
+        {
+            string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
+            throw new SqlCeException(new SqlCeError(25947, -2147217891,
+                $"The conversion is not supported. [ Type to convert from (if known) = {from}, Type to convert to (if known) = {to} ]",
+                [from, to, ""]));
+        }
+    }
+
     static Column UnionColumn(Column first, Column second)
     {
         static int Rank(CeType code) => code switch
@@ -185,7 +230,8 @@ internal sealed partial class Statement
             CeType.DateTime => 15, CeType.Float => 14, CeType.Real => 13, CeType.Numeric => 12,
             CeType.Money => 11, CeType.BigInt => 10, CeType.Int => 9, CeType.SmallInt => 8,
             CeType.TinyInt => 7, CeType.Bit => 6, CeType.UniqueIdentifier => 5, CeType.NText => 4,
-            CeType.NVarChar => 3, CeType.NChar => 2, CeType.Image => 1, CeType.VarBinary => 0, _ => -1
+            CeType.NVarChar => 3, CeType.NChar => 2, CeType.Image => 1, CeType.Binary => 0,
+            CeType.VarBinary => -1, _ => -2
         };
         var target = Rank(first.Code) >= Rank(second.Code) ? first : second;
         if (first.Code == CeType.VarBinary && first.Size == 0) target = second;
@@ -202,12 +248,15 @@ internal sealed partial class Statement
         return target with { Name = first.Name, Nullable = first.Nullable, Identity = null, Default = null };
     }
 
-    static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target)
+    static IEnumerable<object[]> ConvertUnion(IEnumerable<object[]> rows, Column[] input, Column[] target, bool all = false)
     {
         foreach (var row in rows)
         {
             for (int i = 0; i < row.Length; i++)
             {
+                // UNION ALL streams fixed binary fields at their original width.
+                // A distinct UNION compares them at the merged column width.
+                if (all && input[i].Code == CeType.Binary && target[i].Code == CeType.Binary) continue;
                 if (row[i] is DBNull || input[i].Code == target[i].Code && input[i].Size == target[i].Size &&
                     input[i].Scale == target[i].Scale && input[i].Precision == target[i].Precision) continue;
                 try { row[i] = CastValue(row[i], input[i], target[i], 0); }
@@ -215,7 +264,8 @@ internal sealed partial class Statement
                 {
                     throw ArithmeticError(-2147217900);
                 }
-                catch (Exception e) when (e is FormatException or InvalidCastException)
+                catch (Exception e) when (e is FormatException or InvalidCastException ||
+                    !all && e is SqlCeException { NativeError: 26306 })
                 {
                     var error = new SqlCeError(26306, -2147217900,
                         "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);

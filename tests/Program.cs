@@ -216,6 +216,7 @@ if (args is ["--after-native", var nativePath])
     ApiMetadata.Compare(nativePath + ".api.txt");
     BuilderTests.Compare(nativePath + ".builder.txt");
     SchemaMetadataTests.Compare(nativePath + ".schema.txt");
+    UnionTests.CompareTypes(nativePath + ".union.txt", false);
     EncryptionModeTests.Verify(nativePath + ".engine.sdf");
     EncryptionModeTests.Change(nativePath + ".engine-native.sdf");
     EncryptionModeTests.Verify(nativePath + ".engine-native.sdf");

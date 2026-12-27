@@ -31,6 +31,100 @@ public static class UnionTests
         catch (SqlCeException e) { Check(e.NativeError == code, sql + " error " + e.NativeError); }
     }
 
+    public static void CompareTypes(string reference, bool export)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string cs = "Data Source=" + path;
+        string[] types = ("bit tinyint smallint int bigint money numeric(8,3) numeric(26,9) float real " +
+            "datetime uniqueidentifier binary(4) varbinary(8) nchar(4) nvarchar(8) ntext image rowversion").Split(' ');
+        try
+        {
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            using (var q = db.CreateCommand())
+            using (var lines = new StringWriter(System.Globalization.CultureInfo.InvariantCulture))
+            {
+                db.Open();
+                var fields = new string[types.Length];
+                for (int i = 0; i < fields.Length; i++) fields[i] = "c" + i + " " + types[i];
+                q.CommandText = "CREATE TABLE Pairs (" + string.Join(",", fields) + ")";
+                q.ExecuteNonQuery();
+                q.CommandText = "INSERT INTO Pairs(c0) VALUES(NULL)";
+                q.ExecuteNonQuery();
+                foreach (string op in new[] { " UNION ", " UNION ALL " })
+                for (int i = 0; i < types.Length; i++)
+                for (int j = 0; j < types.Length; j++)
+                {
+                    q.CommandText = "SELECT c" + i + " FROM Pairs" + op + "SELECT c" + j + " FROM Pairs";
+                    lines.Write(types[i] + op + types[j] + ": ");
+                    try
+                    {
+                        using (var r = q.ExecuteReader())
+                        {
+                            var schema = r.GetSchemaTable();
+                            if (schema == null) throw new Exception(q.CommandText);
+                            var s = schema.Rows[0];
+                            int count = 0;
+                            while (r.Read())
+                            {
+                                // CE can defer a UNION ALL conversion until field access.
+                                r.GetValue(0);
+                                count++;
+                            }
+                            lines.WriteLine("{0} {1} {2} {3} {4}", r.GetDataTypeName(0), s["ColumnSize"],
+                                s["NumericPrecision"], s["NumericScale"], count);
+                        }
+                    }
+                    catch (SqlCeException ex) { lines.WriteLine("{0} {1}", ex.NativeError, ex.HResult); }
+                }
+                if (export) File.WriteAllText(reference, lines.ToString());
+                else
+                {
+                    var expected = File.ReadAllLines(reference);
+                    using (var actual = new StringReader(lines.ToString()))
+                    {
+                        foreach (var line in expected)
+                        {
+                            string got = actual.ReadLine() ?? "";
+                            Check(line == got, "Expected " + line + " got " + got);
+                        }
+                        Check(actual.ReadLine() == null, "Incomplete UNION reference");
+                    }
+                }
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void CheckTypes(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE MixedTypes (A binary(4), B varbinary(8), G uniqueidentifier, T ntext, I image)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO MixedTypes (A,B) VALUES (0x11,0x2233)";
+        q.ExecuteNonQuery();
+        foreach (bool all in new[] { true, false })
+        {
+            q.CommandText = "SELECT A FROM MixedTypes UNION " + (all ? "ALL " : "") + "SELECT B FROM MixedTypes";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.GetDataTypeName(0) == "Binary", "Mixed binary type");
+                Check(r.Read() && ((byte[])r[0]).Length == (all ? 4 : 8), "Fixed field width");
+                Check(r.Read() && BitConverter.ToString((byte[])r[0]) == "22-33-00-00-00-00-00-00", "Binary padding");
+            }
+        }
+        Reject(q, "SELECT T FROM MixedTypes UNION SELECT T FROM MixedTypes", 25957);
+        Reject(q, "SELECT B FROM MixedTypes UNION SELECT I FROM MixedTypes", 25548);
+        Reject(q, "SELECT T FROM MixedTypes UNION ALL SELECT NULL", 25947);
+        q.CommandText = "SELECT 1, G FROM MixedTypes UNION ALL SELECT 1, 2";
+        try { q.ExecuteReader().Dispose(); throw new Exception("Accepted GUID and integer."); }
+        catch (SqlCeException e)
+        {
+            var error = e.Errors[0];
+            Check(e.NativeError == 25949 && error.NumericErrorParameters[0] == 1 &&
+                error.ErrorParameters[0] == "uniqueidentifier" && error.ErrorParameters[1] == "int", "UNION type error");
+        }
+    }
+
     public static void Run(string path, bool extensions = false)
     {
         string cs = "Data Source=" + path;
@@ -41,6 +135,7 @@ public static class UnionTests
             using (var q = db.CreateCommand())
             {
                 db.Open();
+                CheckTypes(q);
                 q.CommandText = "CREATE TABLE Entries (Id int PRIMARY KEY, Qty int)";
                 q.ExecuteNonQuery();
                 q.CommandText = "INSERT INTO Entries VALUES(1, NULL)";
