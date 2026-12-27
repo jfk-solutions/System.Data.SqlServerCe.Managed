@@ -319,9 +319,12 @@ internal sealed partial class Sdf
                 }
             }
             var scan = new ExtentCache.Sequential(sparse: true);
-            foreach (int page in db.pages.Keys)
+            // A single page is already in heap order. Avoid walking the
+            // entire page directory for a short range or list of keys.
+            foreach (int page in selected.Count == 1 ? selected.Keys : db.pages.Keys)
             {
                 if (!selected.Remove(page, out var slots)) continue;
+                if (!db.pages.ContainsKey(page)) throw new InvalidDataException("Missing record page.");
                 // Keep one decoded page alive while consuming all matching slots.
                 var memory = db.pages.ReadPage(page, scan);
                 slots.Sort();
