@@ -109,23 +109,47 @@ public static partial class Program
         db.Close();
     }
 
-    static void Read(DbConnection db, int start, int count, bool range)
+    static void Read(DbConnection db, int start, int count, bool range, string workload = null)
     {
-        var seen = new System.Collections.BitArray(count);
+        LabelRow[] result = null;
         int n = 0;
-        using (var q = Query(db, "SELECT Id, Payload FROM Entries" +
-            (range ? " WHERE Id >= " + start + " AND Id < " + (start + count) : "")))
-        using (var r = q.ExecuteReader())
-        {
-            while (r.Read())
-            {
-                int id = r.GetInt32(0);
-                Check(id >= start && id < start + count && !seen[id - start] && r.GetString(1) == Value(id));
-                seen[id - start] = true;
-                n++;
-            }
-        }
+        Action load = delegate {
+            result = new LabelRow[count];
+            using (var q = Query(db, "SELECT Id, Payload FROM Entries" +
+                (range ? " WHERE Id >= " + start + " AND Id < " + (start + count) : "")))
+            using (var r = q.ExecuteReader())
+                while (r.Read())
+                    result[n++] = new LabelRow { Id = r.GetInt32(0), Text = r.GetString(1) };
+        };
+        if (workload == null) load();
+        else Measure(workload, load);
         Check(n == count);
+        var seen = new System.Collections.BitArray(count);
+        foreach (var row in result)
+        {
+            int offset = row.Id - start;
+            Check(offset >= 0 && offset < count && !seen[offset] && row.Text == Value(row.Id));
+            seen[offset] = true;
+        }
+    }
+
+    static void Lookup(DbConnection db)
+    {
+        string[] result = null;
+        Measure("Lookup", delegate {
+            result = new string[100];
+            using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = @id"))
+            {
+                var p = Parameter(q, "@id", DbType.Int32);
+                q.Prepare();
+                for (int i = 0; i < result.Length; ++i)
+                {
+                    p.Value = (i * 7919) % rows;
+                    result[i] = (string)q.ExecuteScalar();
+                }
+            }
+        });
+        for (int i = 0; i < result.Length; ++i) Check(result[i] == Value((i * 7919) % rows));
     }
 
     static void Run(string path, bool seedOnly = false)
@@ -149,21 +173,9 @@ public static partial class Program
             Measure("Insert", delegate { Insert(db); });
             if (seedOnly) return;
             Measure("Open", db.Open);
-            Measure("Scan", delegate { Read(db, 0, rows, false); });
-            Measure("Range", delegate { Read(db, rows / 2, 1000, true); });
-            Measure("Lookup", delegate {
-                using (var q = Query(db, "SELECT Payload FROM Entries WHERE Id = @id"))
-                {
-                    var p = Parameter(q, "@id", DbType.Int32);
-                    q.Prepare();
-                    for (int i = 0; i < 100; ++i)
-                    {
-                        int id = (i * 7919) % rows;
-                        p.Value = id;
-                        Check((string)q.ExecuteScalar() == Value(id));
-                    }
-                }
-            });
+            Read(db, 0, rows, false, "Scan");
+            Read(db, rows / 2, 1000, true, "Range");
+            Lookup(db);
             Measure("Max", delegate {
                 using (var q = Query(db, "SELECT MAX(Id) FROM Entries"))
                     Check(Convert.ToInt32(q.ExecuteScalar()) == rows - 1);
