@@ -165,7 +165,7 @@ public static class Client
 
     static int Main(string[] args)
     {
-        if (Environment.Version.Major != 10) throw new Exception("Expected .NET 10.");
+        if (Environment.Version.Major != int.Parse(args[2])) throw new Exception("Unexpected .NET runtime.");
         ReplicationTests.Run();
         using (var command = new SqlCeCommand(commandText: "SELECT @id"))
         {
