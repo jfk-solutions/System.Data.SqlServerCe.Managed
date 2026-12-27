@@ -417,7 +417,8 @@ internal sealed partial class Sdf
                         new(DbRangeOptions.Match, reverse ? [value, first.Start![0]] : [first.Start![0], value], null));
                     var fixedPair = Pair(placeholder.Start![0]);
                     if (read == null) return () => RangeEdge(root, fixedPair, false) != null;
-                    return () => read() is { } value && value is not DBNull && RangeEdge(root, Pair(value), false) != null;
+                    var cache = new EqualityLeaf(this, root);
+                    return () => read() is { } value && value is not DBNull && cache.Find(Pair(value)) != null;
                 }
                 var suffix = new IndexCursor(index.Name, [index.Parts[1]], heap.Columns, match);
                 // SQL comparisons exclude NULL leading keys, so the first
@@ -484,25 +485,56 @@ internal sealed partial class Sdf
     internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read, RecordTest? check)
     {
         var root = IndexRoot(heap, index);
+        var cache = read == null ? null : new EqualityLeaf(this, root);
+        var records = check == null ? null : new PredicateRecords(this, heap.IndexOwner!.Value, check);
+        IndexCursor? integer = null;
         return () =>
         {
             var value = read?.Invoke();
             if (value is DBNull) return false;
-            var cursor = value == null ? index : index.Match(value);
-            if (RangeEdge(root, cursor, false) is not { } edge) return false;
-            return check == null || AnyMatchingRecord(heap, root, cursor, edge, check);
+            var cursor = index;
+            if (value is int or long)
+            {
+                // This cursor belongs only to this synchronous probe. Reuse
+                // its encoded bound after the preceding search has finished.
+                if (integer == null) integer = index.Match(value);
+                else WriteIntegerKey(integer.MatchKey, value is int i ? i : (long)value, index.Parts[0].Descending);
+                cursor = integer;
+            }
+            else if (value != null) cursor = index.Match(value);
+            if ((cache == null ? RangeEdge(root, cursor, false) : cache.Find(cursor)) is not { } edge) return false;
+            return records == null || AnyMatchingRecord(root, cursor, edge, records);
         };
+    }
+
+    // Consecutive probes commonly refer to the same data page. Keep one
+    // statement-local read buffer, including for mapped and encrypted pages.
+    sealed class PredicateRecords(Sdf db, int owner, RecordTest check)
+    {
+        readonly ExtentCache.Sequential scan = new(sparse: true);
+        int pageId = -1;
+        ReadOnlyMemory<byte> page;
+
+        internal bool Matches(int pointer, bool first)
+        {
+            int id = pointer >>> 12;
+            if (pageId != id)
+            {
+                if (!db.pages.ContainsKey(id)) throw new InvalidDataException("Missing record page.");
+                page = db.pages.ReadPage(id, scan);
+                pageId = id;
+            }
+            var head = RecordPart(page.Span, owner, pointer & 4095, true);
+            return check(Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer), first);
+        }
     }
 
     // EXISTS does not expose row order. Follow the range one leaf at a time
     // so the first qualifying record can end the search immediately.
-    bool AnyMatchingRecord(Heap heap, byte[] root, IndexCursor cursor, (byte[] Leaf, int Lower, int Upper) edge,
-        RecordTest check)
+    bool AnyMatchingRecord(byte[] root, IndexCursor cursor, (byte[] Leaf, int Lower, int Upper) edge,
+        PredicateRecords records)
     {
         var (leaf, lower, upper) = edge;
-        int owner = heap.IndexOwner!.Value;
-        int pageId = -1;
-        ReadOnlySpan<byte> page = default;
         HashSet<int>? visited = null;
         bool first = true;
         int lastPage = -1;
@@ -512,13 +544,7 @@ internal sealed partial class Sdf
             for (int i = lower; i < upper; i++)
             {
                 int pointer = IndexSlot(leaf, i, count, false).Pointer;
-                if (pageId != pointer >>> 12)
-                {
-                    pageId = pointer >>> 12;
-                    page = pages.Read(pageId, point: true);
-                }
-                var head = RecordPart(page, owner, pointer & 4095, true);
-                if (check(Int(head, 0) == 0 ? head : IndexedRecord(owner, pointer), first)) return true;
+                if (records.Matches(pointer, first)) return true;
                 first = false;
             }
             if (upper < count || cursor.SingleLookup || AdjacentLeaf(leaf, previous: false) is not { } next) break;
@@ -532,8 +558,7 @@ internal sealed partial class Sdf
                 for (int i = last.Upper - 1; i >= last.Lower; i--)
                 {
                     int pointer = IndexSlot(last.Leaf, i, slots, false).Pointer;
-                    var head = RecordPart(owner, pointer, true, point: true);
-                    if (check(Int(head, 0) == 0 ? head : IndexedRecord(owner, pointer), false)) return true;
+                    if (records.Matches(pointer, false)) return true;
                 }
             }
             if ((Int(next, 4) & Mask) == lastPage) break;
@@ -1106,6 +1131,14 @@ internal sealed partial class Sdf
         return true;
     }
 
+    static void WriteIntegerKey(Span<byte> key, long value, bool descending)
+    {
+        key[0] = descending ? (byte)0xba : (byte)0x45;
+        if (descending) value = ~value;
+        if (key.Length == 5) WriteInt32BigEndian(key[1..], (int)value ^ int.MinValue);
+        else WriteInt64BigEndian(key[1..], value ^ long.MinValue);
+    }
+
     ref struct IntegerLeaves(Heap heap, RowPointers pointers, IndexPart part)
     {
         Heap.RowReader rows = heap.ReadRows();
@@ -1115,10 +1148,7 @@ internal sealed partial class Sdf
         internal void Next(scoped Span<byte> key)
         {
             long value = heap.IntegerKey(rows.Next(), part.Ordinal);
-            key[0] = part.Descending ? (byte)0xba : (byte)0x45;
-            if (part.Descending) value = ~value;
-            if (Width == 5) WriteInt32BigEndian(key[1..], (int)value ^ int.MinValue);
-            else WriteInt64BigEndian(key[1..], value ^ long.MinValue);
+            WriteIntegerKey(key[..Width], value, part.Descending);
         }
 
         internal void Rewind()

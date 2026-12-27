@@ -313,6 +313,17 @@ public static class IndexAggregateTests
         Check(q, exists + "y.V=x.V AND y.N<1000)", 0);
         Check(q, exists + "y.V=-100 AND y.N BETWEEN 1100 AND 1300)", 11);
         Check(q, exists + "y.V=x.V GROUP BY y.V HAVING COUNT(*)>2)", 0);
+        const string sweep = "SELECT COUNT(*) FROM Entries x WHERE EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE ";
+        Check(q, sweep + "y.V=x.V)", 2000);
+        Check(q, sweep + "y.N=x.N)", 1000);
+        Check(q, sweep + "x.Id=y.Id)", 2000);
+        Check(q, sweep + "y.V=x.V AND y.N IS NULL)", 1000);
+        Check(q, sweep + "y.V=x.V AND y.N IS NOT NULL)", 1000);
+        Check(q, sweep + "y.V=x.N)", 0);
+        Check(q, sweep + "y.N=x.V)", 0);
+        Check(q, sweep + "y.D=x.D)", 1000);
+        Check(q, sweep + "y.V=x.V AND y.Id=101)", 2);
 #if NET8_0_OR_GREATER
         start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, correlated, 6);
@@ -330,6 +341,10 @@ public static class IndexAggregateTests
         Check(q, exists + "y.N BETWEEN 1100 AND 1900 AND y.V=x.V)", 0);
         allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 192 * 1024) throw new Exception("Covered EXISTS decoded table rows: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, sweep + "y.V=x.V AND y.N IS NULL)", 1000);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 1024 * 1024) throw new Exception("Correlated sweep rebuilt index probes: " + allocated);
 #endif
     }
 

@@ -84,6 +84,8 @@ In a read-only SELECT, a subquery can seek a local index before expanding refere
 
 For `WHERE EXISTS (SELECT 1 FROM Children c WHERE c.ParentId = p.Id)`, the provider can seek the ParentId index with each current parent ID. Either side of the equality can hold the outer reference. This optimization requires matching column types supported by index lookups. A NULL parent ID cannot match by equality. Additional conditions still run on the candidate rows.
 
+Repeated equality probes can reuse the compared key prefixes from one compressed index leaf during the query. A search at a page boundary checks for earlier duplicates before evaluating additional filters. When a filter needs table columns, consecutive probes can also reuse the current data page. Both buffers belong to the statement snapshot.
+
 When a single index covers the entire WHERE condition, a simple EXISTS or NOT EXISTS can check the first matching index leaf without loading table rows or sorting duplicate matches. This also applies to constant ranges.
 
 With an additional filter such as `c.ParentId = p.Id AND c.Status IS NULL`, the provider can visit index leaves incrementally and read just the referenced columns from candidate rows. The first qualifying row ends the search. A miss can still require checking every candidate. Grouping, paging and expressions that could raise row-dependent conversion errors keep their usual evaluation order.
