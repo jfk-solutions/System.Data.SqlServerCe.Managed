@@ -17,6 +17,66 @@ public static class AggregateTests
         throw new Exception("Expected error " + code + " for " + sql);
     }
 
+    static void CheckRecovery(SqlCeCommand q, string sql, int[] errors, params object[] expected)
+    {
+        q.CommandText = sql;
+        using (var r = q.ExecuteReader())
+        {
+            foreach (var code in errors)
+            {
+                try { r.Read(); throw new Exception("Missing input error for " + sql); }
+                catch (SqlCeException e)
+                {
+                    Check(e.NativeError == code && e.HResult == (code == 26306 ? -2147217900 : -2147467259),
+                        "Unexpected input error for " + sql + " " + e);
+                }
+            }
+            Check(r.Read() && r.FieldCount == expected.Length, "Missing aggregate after errors for " + sql);
+            for (int i = 0; i < expected.Length; i++)
+                Check(Equals(r[i], expected[i]), sql + " column " + i + " returned " + r[i]);
+            Check(!r.Read(), "Extra aggregate row for " + sql);
+        }
+        if (errors.Length == 0) return;
+        foreach (var options in new[] { ResultSetOptions.None, ResultSetOptions.Scrollable })
+        {
+            try { q.ExecuteResultSet(options).Dispose(); throw new Exception("Missing cursor error for " + sql); }
+            catch (SqlCeException e) { Check(e.NativeError == errors[0], "Wrong cursor error for " + sql); }
+        }
+    }
+
+    static void CheckInputErrors(SqlCeCommand q)
+    {
+        const string input = " FROM (SELECT 1 AS id,1 AS v UNION ALL SELECT 2 AS id,'bad' AS v " +
+            "UNION ALL SELECT 3 AS id,'3' AS v) d";
+        int[] conversion = { 26306 };
+        CheckRecovery(q, "SELECT COUNT(*),SUM(d.v+1),AVG(d.v*2),MIN(-d.v),MAX(ABS(d.v))" + input,
+            conversion, 2, 6, 4, -3, 3);
+        CheckRecovery(q, "SELECT SUM(d.v+d.id),COUNT(d.v+1),SUM(CAST(d.v AS bigint))" + input,
+            conversion, 8, 2, 4L);
+        CheckRecovery(q, "SELECT COUNT(*),AVG(CASE WHEN d.id=2 THEN 0 ELSE d.v END)" + input,
+            new int[0], 3, 1);
+        CheckRecovery(q, "SELECT COUNT(*),AVG(CASE WHEN d.id=1 THEN 0 ELSE d.v END)" + input,
+            conversion, 2, 1);
+        CheckRecovery(q, "SELECT COUNT(*),SUM(d.v+1)" + input + " WHERE d.id=2", conversion, 0, DBNull.Value);
+        CheckRecovery(q, "SELECT COUNT(*),SUM(d.v*1000000000)" + input, new[] { 26306, 25901 }, 1, 1000000000);
+
+        q.CommandText = "CREATE TABLE OverflowInputs (Id int, V int)";
+        q.ExecuteNonQuery();
+        foreach (var values in new[] { "1,2147483647", "2,1", "3,-1" })
+        {
+            q.CommandText = "INSERT INTO OverflowInputs VALUES (" + values + ")";
+            q.ExecuteNonQuery();
+        }
+        // The middle value overflows the running total. Neither the earlier
+        // count nor the later minimum may include the rejected row.
+        CheckRecovery(q, "SELECT COUNT(*),SUM(Id),SUM(V),AVG(V),MIN(ABS(Id-2)) FROM OverflowInputs",
+            new[] { 25901 }, 2, 4, 2147483646, 1073741823, 1);
+        CheckRecovery(q, "SELECT SUM(V),COUNT(*) FROM OverflowInputs", new[] { 25901 }, 2147483646, 2);
+        CheckRecovery(q, "SELECT COUNT(*),SUM(1/(Id-2)) FROM OverflowInputs", new[] { 25901 }, 2, 0);
+        CheckRecovery(q, "SELECT COUNT(*),SUM(V/0) FROM OverflowInputs",
+            new[] { 25901, 25901, 25901 }, 0, DBNull.Value);
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -26,6 +86,7 @@ public static class AggregateTests
             using (var q = db.CreateCommand())
             {
                 q.Transaction = tx;
+                CheckInputErrors(q);
                 q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
                     " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
                 q.ExecuteNonQuery();

@@ -196,17 +196,26 @@ public class SqlCeDataReader : DbDataReader
                 }
                 if (stream.Deleted) return true;
             }
-            if (streamed != null) return true;
+            if (streamed != null)
+            {
+                RecordScanFetch();
+                return true;
+            }
             reader.Read();
             return false;
         }
         if (pendingSeek < 0) RefreshRows(1);
         bool hadRow = onRow;
         bool found = Advance();
-        if (found && rowsUntilEscalation > 0 && --rowsUntilEscalation == 0)
-            session?.PromoteScan(scanTable!);
+        if (found) RecordScanFetch();
         if (found || hadRow) OnMove();
         return found;
+    }
+
+    void RecordScanFetch()
+    {
+        if (rowsUntilEscalation > 0 && --rowsUntilEscalation == 0)
+            session?.PromoteScan(scanTable!);
     }
 
     private protected bool Advance()

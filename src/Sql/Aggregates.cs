@@ -118,71 +118,67 @@ internal sealed partial class Statement
             }
         }
 
-        internal object Evaluate(IEnumerable<Row> rows)
+        internal void Add(ref AggregateState state, object[] row)
         {
-            if (Function == "GROUP_CONCAT")
+            if (Argument == null) { state.Integer++; return; }
+            object value = Argument.Read(row);
+            if (value is DBNull) return;
+            switch (Function)
             {
-                var text = new System.Text.StringBuilder();
-                bool any = false;
-                foreach (var row in rows)
-                {
-                    var value = Argument!.Read(row.Values);
-                    if (value is DBNull) continue;
-                    if (any) text.Append(Separator == null ? "," : Convert.ToString(Separator.Read(row.Values), CultureInfo.InvariantCulture));
+                case "COUNT":
+                case "COUNT_BIG":
+                    state.Integer++;
+                    return;
+                case "MIN":
+                case "MAX":
+                    if (state.Best == null || (Function == "MAX" ?
+                        Compare(value, state.Best, Result.Collation) > 0 : Compare(value, state.Best, Result.Collation) < 0))
+                        state.Best = value;
+                    return;
+                case "GROUP_CONCAT":
+                    if (state.Best is not System.Text.StringBuilder text)
+                        state.Best = text = new System.Text.StringBuilder();
+                    else text.Append(Separator == null ? "," : Convert.ToString(Separator.Read(row), CultureInfo.InvariantCulture));
                     text.Append(Convert.ToString(value, CultureInfo.InvariantCulture));
-                    any = true;
-                }
-                return any ? text.ToString() : DBNull.Value;
+                    return;
             }
-            if (Argument == null) return Function == "COUNT_BIG" ? (object)rows.LongCount() : rows.Count();
-            var values = rows.Select(r => Argument.Read(r.Values)).Where(v => v is not DBNull);
-            if (Function == "COUNT_BIG") return values.LongCount();
-            if (Function == "COUNT") return values.Count();
-            if (Function is "MIN" or "MAX")
+            state.Count++;
+            switch (Result.Code)
             {
-                object best = DBNull.Value;
-                foreach (var value in values)
-                    if (best is DBNull || (Function == "MAX" ? Compare(value, best, Result.Collation) > 0 : Compare(value, best, Result.Collation) < 0))
-                        best = value;
-                return best;
-            }
-            try
-            {
-                int count = 0;
-                long integer = 0;
-                double floating = 0;
-                NumericTotal numeric = default;
-                foreach (object value in values)
-                {
-                    count++;
-                    switch (Result.Code)
-                    {
-                        case CeType.Int: integer = checked((int)integer + Convert.ToInt32(value)); break;
-                        case CeType.BigInt: integer = checked(integer + (long)value); break;
-                        case CeType.Money: integer = checked(integer + (long)((decimal)value * 10000m)); break;
-                        case CeType.Float: floating += Convert.ToDouble(value); break;
-                        case CeType.Numeric:
-                            numeric.Change(value, 1);
-                            break;
-                    }
-                }
-                if (count == 0) return DBNull.Value;
-                int divisor = Function == "AVG" ? count : 1;
-                switch (Result.Code)
-                {
-                    case CeType.Int: return (int)(integer / divisor);
-                    case CeType.BigInt: return integer / divisor;
-                    case CeType.Money: return (integer / divisor) / 10000m;
-                    case CeType.Float: return floating / divisor;
-                    default: return numeric.Result(Result, Input!, divisor, Function == "AVG");
-                }
-            }
-            catch (OverflowException)
-            {
-                throw new SqlCeException(new SqlCeError(25901, -2147467259,
-                    "Expression evaluation caused an overflow. [ Name of function (if known) =  ]", ["", "", ""]));
+                case CeType.Int: state.Integer = checked((int)state.Integer + Convert.ToInt32(value)); break;
+                case CeType.BigInt: state.Integer = checked(state.Integer + (long)value); break;
+                case CeType.Money: state.Integer = checked(state.Integer + (long)((decimal)value * 10000m)); break;
+                case CeType.Float: state.Floating += Convert.ToDouble(value); break;
+                case CeType.Numeric: state.Numeric.Change(value, 1); break;
             }
         }
+
+        internal object Finish(in AggregateState state)
+        {
+            if (Function == "COUNT_BIG") return state.Integer;
+            if (Function == "COUNT") return checked((int)state.Integer);
+            if (Function == "GROUP_CONCAT") return state.Best == null ? DBNull.Value : state.Best.ToString()!;
+            if (Function is "MIN" or "MAX") return state.Best ?? DBNull.Value;
+            if (state.Count == 0) return DBNull.Value;
+            int divisor = Function == "AVG" ? state.Count : 1;
+            return Result.Code switch
+            {
+                CeType.Int => (int)(state.Integer / divisor),
+                CeType.BigInt => state.Integer / divisor,
+                CeType.Money => (state.Integer / divisor) / 10000m,
+                CeType.Float => state.Floating / divisor,
+                _ => state.Numeric.Result(Result, Input!, divisor, Function == "AVG")
+            };
+        }
+    }
+
+    struct AggregateState
+    {
+        internal long Integer;
+        internal double Floating;
+        internal int Count;
+        internal NumericTotal Numeric;
+        internal object? Best;
     }
 
     // The accumulator can temporarily exceed 38 digits. Only a returned
@@ -203,7 +199,8 @@ internal sealed partial class Statement
             }
             else
             {
-                var bits = decimal.GetBits((decimal)value);
+                Span<int> bits = stackalloc int[4];
+                decimal.GetBits((decimal)value, bits);
                 digits = (bits[3] >> 16) & 255;
                 n = ((BigInteger)(uint)bits[2] << 64) |
                     ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
@@ -329,53 +326,64 @@ internal sealed partial class Statement
             return values;
         }
 
-        internal bool CanResume => keys.Length == 0 && aggregates.All(a => a.Argument == null || a.Argument.Ordinal >= 0);
-
-        // A failed conversion rejects the entire input row for every aggregate,
-        // including COUNT(*). Preserve the error before the final aggregate row.
-        IEnumerable<Row> ValidInputs(IEnumerable<Row> rows, List<Row> failures)
-        {
-            var ordinals = aggregates.Where(a => a.Argument != null).Select(a => a.Argument!.Ordinal).Distinct().ToArray();
-            foreach (var row in rows)
-            {
-                if (row.Values is [SqlCeException]) { failures.Add(row); continue; }
-                try
-                {
-                    foreach (int i in ordinals) row.Values[i] = Materialize(row.Values[i]);
-                }
-                catch (SqlCeException e) when (e.NativeError is 26306 or 25901)
-                {
-                    failures.Add(new([e], -1));
-                    continue;
-                }
-                yield return row;
-            }
-        }
+        // GROUP_CONCAT uses a mutable text buffer which cannot be rolled back by copying the state.
+        internal bool CanResume => keys.Length == 0 && aggregates.All(a => a.Function != "GROUP_CONCAT");
 
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
             bool recover = false)
         {
+            if (keys.Length == 0 && wholeTable != null && Summary(db, wholeTable) is { } summary)
+            {
+                yield return new(summary, -1);
+                yield break;
+            }
+
+            var states = new AggregateState[aggregates.Count];
+            var pending = recover ? new AggregateState[aggregates.Count] : states;
+            List<Row>? failures = null;
             Row Project(object[] key, IEnumerable<Row> rows)
             {
+                if (keys.Length != 0) Array.Clear(states);
+                foreach (var row in aggregates.Count == 0 ? Array.Empty<Row>() : rows)
+                {
+                    if (recover && row.Values is [SqlCeException])
+                    {
+                        (failures ??= []).Add(row);
+                        continue;
+                    }
+                    // Commit the row only after every expression and running total succeeds.
+                    // Failed rows must not increment COUNT(*) or change an earlier aggregate.
+                    try
+                    {
+                        for (int i = 0; i < aggregates.Count; i++)
+                        {
+                            if (recover) pending[i] = states[i];
+                            aggregates[i].Add(ref pending[i], row.Values);
+                        }
+                        if (recover) (states, pending) = (pending, states);
+                    }
+                    catch (OverflowException)
+                    {
+                        if (!recover) throw ArithmeticError();
+                        (failures ??= []).Add(new([ArithmeticError()], -1));
+                    }
+                    catch (SqlCeException e) when (recover && e.NativeError is 26306 or 25901)
+                    {
+                        (failures ??= []).Add(new([e], -1));
+                    }
+                }
                 var values = new object[Keys.Length + aggregates.Count];
                 key.CopyTo(values, 0);
                 for (int i = keys.Length; i < Keys.Length; i++) values[i] = Keys[i].OuterValue!();
-                for (int i = 0; i < aggregates.Count; i++) values[Keys.Length + i] = aggregates[i].Evaluate(rows);
+                for (int i = 0; i < aggregates.Count; i++) values[Keys.Length + i] = aggregates[i].Finish(states[i]);
                 return new(values, -1);
             }
             if (keys.Length == 0)
             {
                 // A scalar aggregate produces one row even for an empty input.
-                if (wholeTable != null && Summary(db, wholeTable) is { } summary)
-                    yield return new(summary, -1);
-                else
-                {
-                    List<Row>? failures = recover ? [] : null;
-                    if (failures != null) source = ValidInputs(source, failures);
-                    var result = Project([], aggregates.Count == 1 ? source : source.ToArray());
-                    if (failures != null) foreach (var failure in failures) yield return failure;
-                    yield return result;
-                }
+                var result = Project([], source);
+                if (failures != null) foreach (var failure in failures) yield return failure;
+                yield return result;
                 yield break;
             }
             bool indexed = keys.Length == 1 && keys[0].Ordinal >= 0 && wholeTable?.Name is { } name &&

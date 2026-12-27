@@ -958,7 +958,7 @@ internal sealed partial class Statement
                 result.ExtendedProperties["ScanLock"] = (lockedTable, plan == null ? threshold : 1);
         }
         bool externalReader = (forwardReader || forResultSet) && depth == 0 && !insertSource && query == null && collect == null;
-        bool recoverAggregate = deferred && externalReader && forwardReader &&
+        bool recoverAggregate = externalReader && forwardReader &&
             plan is { CanResume: true } && !distinct && windows.Count == 0;
         if (deferred && !recoverAggregate && (plan != null || windows.Count != 0 || query != null || collect != null))
             rows = rows.Select(RequireRow);
@@ -1162,7 +1162,7 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
-        if (deferred)
+        if (deferred || recoverAggregate)
         {
             bool buffer = (bufferDerived || externalReader) && !ordered && !distinct && (plan == null || recoverAggregate) && windows.Count == 0;
             ProjectDerived(result, rows, readers, buffer, derivedAlias, forResultSet, externalReader, seen,
