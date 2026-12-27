@@ -234,6 +234,8 @@ The same C# source runs in separate x86 processes. The original SQL CE 4 provide
 
 ### Repeated range reads
 
+Run `./benchmarks/CompareProviders.ps1 -Provider $p -Ranges | Set-Content ranges-x86.csv -Encoding ascii` for the homepage comparison. The script rotates the six configurations across three rounds. Each round uses a new process per configuration, the same million-row SDF for all CE clients and one separately seeded file per SQLite provider. The tables report the median of 303 samples per cell. Allocations cover the calling thread, including the result objects.
+
 Use the same seed to compare provider builds. Each process opens one connection and runs 15 warm-ups and 101 measured queries per range width. The starting key advances by 100 for each query around the midpoint of the table. Each sample includes the C# object array and strings, with verification after timing. Take the median per workload. These warm reads differ from the homepage's single range query after a full scan.
 
 ```powershell
