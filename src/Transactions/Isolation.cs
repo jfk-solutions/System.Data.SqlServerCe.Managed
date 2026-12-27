@@ -17,7 +17,8 @@ internal sealed partial class Sdf
             string child = Name(fk, 0);
             if (Same(child, table)) return null;
             if (!Same(Name(fk, 7), table)) continue;
-            if (Int(fk, delete ? 65 : 69) != (int)ReferenceAction.Cascade ||
+            var action = (ReferenceAction)Int(fk, delete ? 65 : 69);
+            if (action is not (ReferenceAction.Cascade or ReferenceAction.SetNull or ReferenceAction.SetDefault) ||
                 Short(ReferenceIndex(table, fk), 59) != 1 || batches.ContainsKey(child) ||
                 locks.ContainsKey(child) || catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
                     (Same(Name(r, 7), child) || r != fk && Same(Name(r, 0), child)))) return null;
@@ -28,7 +29,10 @@ internal sealed partial class Sdf
             if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
                 heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
             locks.Add(child, null);
-            if (delete) continue;
+            // SET NULL and SET DEFAULT rewrite the child even when the
+            // initiating statement deletes its parent. Integer defaults are
+            // literals, so replay on a newer snapshot yields the same value.
+            if (delete && action == ReferenceAction.Cascade) continue;
             var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), child)).ToArray();
             var primary = indexes.FirstOrDefault(r => Short(r, 59) == 1);
             if (primary == null || ReadParts(primary, heap.Columns) is not [var part] ||

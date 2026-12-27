@@ -482,6 +482,66 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void ReferenceDefaults(string cs, bool useDefault)
+    {
+        string parent = useDefault ? "DefaultOwners" : "NullOwners";
+        string child = useDefault ? "DefaultParts" : "NullParts";
+        string action = useDefault ? "SET DEFAULT" : "SET NULL";
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE " + parent + "(Id int PRIMARY KEY)");
+            Exec(a, null, "CREATE TABLE " + child + "(Id int PRIMARY KEY, V int, OwnerId int " +
+                (useDefault ? "DEFAULT 3 " : "") + "REFERENCES " + parent + "(Id) ON UPDATE " + action + " ON DELETE " + action + ")");
+            for (int i = 1; i <= 3; i++)
+            {
+                Exec(a, null, "INSERT " + parent + " VALUES(" + i + ")");
+                Exec(a, null, "INSERT " + child + " VALUES(" + i + ",0," + i + ")");
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM " + parent + " WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE " + child + " SET V=99 WHERE Id=1");
+                Exec(b, null, "UPDATE " + child + " SET V=1 WHERE Id=2");
+                x.Rollback();
+            }
+            using (var read = new SqlCeCommand("SELECT OwnerId FROM " + child + " WHERE Id=1", b))
+                Check(Convert.ToInt32(read.ExecuteScalar()) == 1, "rollback " + action);
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE " + parent + " SET Id=9 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE " + child + " SET V=99 WHERE Id=1");
+                Exec(b, null, "UPDATE " + child + " SET V=V+1 WHERE Id=2");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM " + parent + " WHERE Id=2");
+                CheckIndexTimeout(b, "UPDATE " + child + " SET V=99 WHERE Id=2");
+                Exec(b, y, "UPDATE " + child + " SET V=3 WHERE Id=3");
+                x.Commit();
+                y.Commit();
+            }
+            VerifyReferenceDefaults(b, useDefault);
+        }
+    }
+
+    static void VerifyReferenceDefaults(SqlCeConnection db, bool useDefault)
+    {
+        string child = useDefault ? "DefaultParts" : "NullParts";
+        using (var q = new SqlCeCommand("SELECT Id,V,OwnerId FROM " + child + " ORDER BY Id", db))
+        using (var rows = q.ExecuteReader())
+        {
+            for (int i = 1; i <= 3; i++)
+                Check(rows.Read() && rows.GetInt32(0) == i && rows.GetInt32(1) == (i == 1 ? 0 : i) &&
+                    (useDefault || i == 3 ? rows.GetInt32(2) == 3 : rows.IsDBNull(2)), child + " row " + i);
+            Check(!rows.Read(), "extra " + child);
+        }
+    }
+
     static void CascadeWrites(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -1153,6 +1213,8 @@ public static class ParallelUpdateTests
             VerifyIdentityRows(db);
             VerifyForeignKeys(db);
             VerifyCascades(db);
+            VerifyReferenceDefaults(db, false);
+            VerifyReferenceDefaults(db, true);
             VerifyLinks(db);
             VerifyIndexes(db);
             VerifyPageKeys(db);
@@ -1203,6 +1265,8 @@ public static class ParallelUpdateTests
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             ForeignKeys(cs);
             CascadeWrites(cs);
+            ReferenceDefaults(cs, false);
+            ReferenceDefaults(cs, true);
             string cascadeWait = new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString;
             CascadeWait(cascadeWait, false);
             CascadeWait(cascadeWait, true);
