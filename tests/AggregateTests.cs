@@ -77,6 +77,64 @@ public static class AggregateTests
             new[] { 25901, 25901, 25901 }, 0, DBNull.Value);
     }
 
+    static void CheckGroupErrors(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE GroupInputs (Id int, G int)";
+        q.ExecuteNonQuery();
+        foreach (var values in new[] { "1,4", "5,2", "0,2", "3,1", "2,2", "1,3" })
+        {
+            q.CommandText = "INSERT INTO GroupInputs VALUES (" + values + ")";
+            q.ExecuteNonQuery();
+        }
+        const string sql = "SELECT G, SUM(10/Id), COUNT(*) FROM GroupInputs GROUP BY G";
+        foreach (bool terminal in new[] { false, true })
+        {
+            if (terminal)
+            {
+                q.CommandText = "UPDATE GroupInputs SET Id=0 WHERE G=3";
+                q.ExecuteNonQuery();
+            }
+            foreach (var order in new[] { "", " ORDER BY G" })
+            foreach (int mode in new[] { 0, 1, 2 })
+            {
+                q.CommandText = sql + order;
+                using (var r = mode == 0 ? q.ExecuteReader() :
+                    q.ExecuteResultSet(mode == 1 ? ResultSetOptions.None : ResultSetOptions.Scrollable))
+                {
+                    Check(r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == 3, "First group.");
+                    CheckGroupError(r);
+                    Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 7 && r.GetInt32(2) == 2,
+                        "Rejected input changed grouped totals.");
+                    if (terminal)
+                    {
+                        CheckGroupError(r);
+                        CheckGroupError(r);
+                    }
+                    else
+                        Check(r.Read() && r.GetInt32(0) == 3 && r.Read() && r.GetInt32(0) == 4 && !r.Read(),
+                            "Missing later groups.");
+                }
+            }
+        }
+        foreach (var suffix in new[] { " ORDER BY G DESC", " HAVING COUNT(*)>1" })
+        {
+            q.CommandText = sql + suffix;
+            using (var r = q.ExecuteReader())
+            {
+                CheckGroupError(r);
+                if (suffix.Contains("DESC")) CheckGroupError(r);
+                else Check(r.Read() && r.GetInt32(0) == 2, "Missing group after HAVING.");
+            }
+        }
+    }
+
+    static void CheckGroupError(SqlCeDataReader reader)
+    {
+        try { reader.Read(); }
+        catch (SqlCeException e) { if (e.NativeError == 25901 && e.HResult == -2147467259) return; throw; }
+        throw new Exception("Missing grouped arithmetic error.");
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -87,6 +145,7 @@ public static class AggregateTests
             {
                 q.Transaction = tx;
                 CheckInputErrors(q);
+                CheckGroupErrors(q);
                 q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
                     " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
                 q.ExecuteNonQuery();

@@ -327,7 +327,9 @@ internal sealed partial class Statement
         }
 
         // GROUP_CONCAT uses a mutable text buffer which cannot be rolled back by copying the state.
-        internal bool CanResume => keys.Length == 0 && aggregates.All(a => a.Function != "GROUP_CONCAT");
+        internal int GroupSize => keys.Length;
+        internal bool RecoverGroups;
+        internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
 
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
             bool recover = false)
@@ -338,12 +340,14 @@ internal sealed partial class Statement
                 yield break;
             }
 
+            recover |= RecoverGroups;
             var states = new AggregateState[aggregates.Count];
             var pending = recover ? new AggregateState[aggregates.Count] : states;
             List<Row>? failures = null;
             Row Project(object[] key, IEnumerable<Row> rows)
             {
                 if (keys.Length != 0) Array.Clear(states);
+                bool started = keys.Length == 0;
                 foreach (var row in aggregates.Count == 0 ? Array.Empty<Row>() : rows)
                 {
                     if (recover && row.Values is [SqlCeException])
@@ -361,13 +365,14 @@ internal sealed partial class Statement
                             aggregates[i].Add(ref pending[i], row.Values);
                         }
                         if (recover) (states, pending) = (pending, states);
+                        started = true;
                     }
                     catch (OverflowException)
                     {
-                        if (!recover) throw ArithmeticError();
+                        if (!recover || !started) throw ArithmeticError();
                         (failures ??= []).Add(new([ArithmeticError()], -1));
                     }
-                    catch (SqlCeException e) when (recover && e.NativeError is 26306 or 25901)
+                    catch (SqlCeException e) when (recover && started && e.NativeError is 26306 or 25901)
                     {
                         (failures ??= []).Add(new([e], -1));
                     }
@@ -394,8 +399,27 @@ internal sealed partial class Statement
                 var values = keys.Select(k => k.Value.Read(row.Values)).ToArray();
                 return work?.Track(values) ?? values;
             }
-            foreach (var group in source.GroupBy(GroupValues, new ValueComparer(collation)))
-                yield return Project(group.Key, group);
+            // Sort the distinct keys while retaining input order within each group.
+            int CompareKeys(object[] a, object[] b)
+            {
+                for (int i = 0; i < a.Length; i++)
+                {
+                    int order = Compare(a[i], b[i], collation);
+                    if (order != 0) return order;
+                }
+                return 0;
+            }
+            var groups = source.GroupBy(GroupValues, new ValueComparer(collation));
+            foreach (var group in groups.OrderBy(g => g.Key, Comparer<object[]>.Create(CompareKeys)))
+            {
+                var result = Project(group.Key, group);
+                if (failures != null)
+                {
+                    foreach (var failure in failures) yield return failure;
+                    failures.Clear();
+                }
+                yield return result;
+            }
         }
     }
 }

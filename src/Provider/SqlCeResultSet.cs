@@ -270,8 +270,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
         if (unionRows == null) return;
         try
         {
-            while (table.Rows.Count <= target && unionRows.TryDequeue(out var row))
-                AppendUnionRow(table, row);
+            while (table.Rows.Count <= target && unionRows.TryPeek(out var row))
+            {
+                if (row is [Statement.RepeatedReadError terminal]) throw terminal.Error;
+                AppendUnionRow(table, unionRows.Dequeue());
+            }
         }
         catch (SqlCeException)
         {

@@ -181,7 +181,9 @@ public class SqlCeDataReader : DbDataReader
             {
                 if (rangeIndex < rangeRows.Count)
                 {
-                    var row = rangeRows[rangeIndex++];
+                    var row = rangeRows[rangeIndex];
+                    if (row is [Statement.RepeatedReadError terminal]) throw terminal.Error;
+                    rangeIndex++;
                     if (row is [SqlCeException failure]) throw failure;
                     streamed = row;
                 }

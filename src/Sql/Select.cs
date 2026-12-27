@@ -959,7 +959,10 @@ internal sealed partial class Statement
         }
         bool externalReader = (forwardReader || forResultSet) && depth == 0 && !insertSource && query == null && collect == null;
         bool recoverAggregate = externalReader && forwardReader &&
-            plan is { CanResume: true } && !distinct && windows.Count == 0;
+            plan is { CanResume: true, GroupSize: 0 } && !distinct && windows.Count == 0;
+        bool groupedReader = externalReader && plan is { CanResume: true, GroupSize: > 0 } &&
+            !distinct && windows.Count == 0;
+        bool groupOrder = groupedReader;
         if (deferred && !recoverAggregate && (plan != null || windows.Count != 0 || query != null || collect != null))
             rows = rows.Select(RequireRow);
         if (plan != null)
@@ -971,7 +974,7 @@ internal sealed partial class Statement
             {
                 plan.Clause = GroupClause.Having;
                 var having = Expression(db, plan.Keys, depth, plan);
-                rows = rows.Where(row => recoverAggregate && row.Values is [SqlCeException] || having(row.Values) == true);
+                rows = rows.Where(row => (recoverAggregate || groupedReader) && row.Values is [SqlCeException] || having(row.Values) == true);
             }
             plan.Clause = GroupClause.Order;
             source = new(plan.Keys, rows, null);
@@ -1032,6 +1035,8 @@ internal sealed partial class Statement
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
+                if (groupOrder && (desc || ordinal != orderPosition - 1 || orderPosition > plan!.GroupSize))
+                    groupOrder = false;
                 TextSort collation = db.Collation;
                 var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));
                 orderFields.Add(ordinal);
@@ -1055,8 +1060,9 @@ internal sealed partial class Statement
                 work = new WorkTable(command.ExecutionConnection.WorkSpace(db));
                 stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
             }
-            rows = sorted;
+            if (!groupOrder) rows = sorted;
         }
+        if (groupOrder) plan!.RecoverGroups = true;
         int offset = 0;
         if (collect == null)
             (offset, limit) = ReadPaging(ordered, top, limit, query != null || derivedAlias != null,
@@ -1162,10 +1168,10 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
-        if (deferred || recoverAggregate)
+        if (deferred || recoverAggregate || groupedReader)
         {
-            bool buffer = (bufferDerived || externalReader) && !ordered && !distinct && (plan == null || recoverAggregate) && windows.Count == 0;
-            ProjectDerived(result, rows, readers, buffer, derivedAlias, forResultSet, externalReader, seen,
+            bool buffer = groupOrder || (bufferDerived || externalReader) && !ordered && !distinct && (plan == null || recoverAggregate) && windows.Count == 0;
+            ProjectDerived(result, rows, readers, buffer, derivedAlias, forResultSet, externalReader, groupOrder, seen,
                 distinctWork, offset, limit);
             return result;
         }

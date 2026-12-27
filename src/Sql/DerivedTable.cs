@@ -70,8 +70,10 @@ internal sealed partial class Statement
         catch (SqlCeException e) when (e.NativeError is 26306 or 25901) { return new([e], -1); }
     }
 
+    internal sealed record RepeatedReadError(SqlCeException Error);
+
     static void ProjectDerived(DataTable result, IEnumerable<Row> rows, Func<object[], object>[] readers,
-        bool buffer, string? alias, bool resultSet, bool deferErrors, HashSet<object[]>? seen, WorkTable? work, int offset, int limit)
+        bool buffer, string? alias, bool resultSet, bool deferErrors, bool groupOrder, HashSet<object[]>? seen, WorkTable? work, int offset, int limit)
     {
         var batch = buffer ? new List<object[]>() : null;
         if (batch != null) result.ExtendedProperties[RowBufferKey(alias, resultSet)] = batch;
@@ -106,8 +108,13 @@ internal sealed partial class Statement
                 if (--limit == 0) break;
             }
         }
-        catch (SqlCeException e) when (!buffer && deferErrors && e.NativeError is 26306 or 25901)
+        catch (SqlCeException e) when ((!buffer || groupOrder) && deferErrors && e.NativeError is 26306 or 25901)
         {
+            if (batch is { Count: > 0 })
+            {
+                batch.Add([new RepeatedReadError(e)]);
+                return;
+            }
             result.Rows.Clear();
             result.ExtendedProperties["ReadError"] = e;
         }
