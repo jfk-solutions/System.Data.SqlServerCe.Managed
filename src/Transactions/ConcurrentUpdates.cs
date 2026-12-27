@@ -64,8 +64,8 @@ internal sealed partial class Sdf
         return true;
     }
 
-    // Only allow overlapping changes when the set of parent keys is stable.
-    // Key changes and cascades still go through the full relationship writer.
+    // The ordinary point path requires stable parent keys. Cascades use
+    // separate locks and replay the full relationship writer.
     internal bool CanMergeRows(string table, Heap heap, string? assignment, bool delete, out List<ParentLink>? links)
     {
         links = null;
@@ -78,7 +78,11 @@ internal sealed partial class Sdf
             string parent = Name(fk, 7);
             bool referenced = Same(parent, table);
             if (!child && !referenced) continue;
-            if (delete) return false;
+            if (delete)
+            {
+                if (referenced) return false;
+                continue;
+            }
             if (referenced)
             {
                 if (assignment == null && !child) return false;
@@ -195,6 +199,7 @@ public sealed partial class SqlCeConnection
     readonly List<IRowEdit> edits = [];
     internal bool PointWriter => file?.PointWriter == true;
     internal bool CheckSecondary => file?.CheckSecondary == true;
+    internal bool ParentChanged => file is { MovingParent: true } session && database!.Version != session.Shared.Version;
 
     internal void ProtectParents(Sdf db, Heap heap, byte[] record, object[]? before = null)
     {
@@ -210,6 +215,17 @@ public sealed partial class SqlCeConnection
                 if (!changed && !after[i].Equals(before![i])) changed = true;
             }
             if (!changed) continue;
+            // A direct integer cascade may be creating the requested key.
+            // Wait before probing the index, including for a key absent from
+            // the old snapshot. NULL references never reach this point.
+            if (session.MovingParent && link.Index.Primary && link.PrimaryName != null)
+            {
+                session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
+                    settings.DefaultLockTimeout, false, false, Convert.ToInt64(after[link.Sources[0]]), true, reference: true);
+                var latest = ParentChanged ? Sdf.OpenSession(session.Shared.Version, settings) : db;
+                latest.ParentKey(link, heap, after, before == null);
+                continue;
+            }
             long? key = db.ParentKey(link, heap, after, before == null);
             session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
                 settings.DefaultLockTimeout, false, false, key, true, reference: true);

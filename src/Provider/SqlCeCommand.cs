@@ -806,7 +806,7 @@ internal sealed partial class Statement
         scalarDatabase = db;
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
-            db.Table(tableName, true, indexOnly: verb == "UPDATE" && connection.PointWriter, pointWrite: !conflict);
+            db.Table(tableName, true, indexOnly: verb != "INSERT" && connection.PointWriter, pointWrite: !conflict);
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -957,7 +957,7 @@ internal sealed partial class Statement
                     output?.Add(heap.Decode(updated));
                     connection.ProtectParents(db, heap, updated, hit.Values);
                     bool changed = db.ChangedIndexes(heap, hit.Values, updated, connection.PointWriter, out var locks);
-                    if (locks != null && connection.ReserveIndexes(tableName, locks))
+                    if ((locks != null && connection.ReserveIndexes(tableName, locks)) || connection.ParentChanged)
                     {
                         // A prior owner may have committed while we waited.
                         // Validate uniqueness on its image using the evaluated row.

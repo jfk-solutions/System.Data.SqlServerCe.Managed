@@ -6,7 +6,10 @@ internal sealed partial class Sdf
 {
     internal void SaveIndexedDelete(Heap heap, int pointer, int ordinal, object[] values)
     {
-        if (TryDeleteSlot(heap, pointer, ordinal, values)) return;
+        // A parent delete must run referential actions on both initial
+        // execution and replay, even when the slot can be removed in place.
+        if (!catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 && Same(Name(r, 7), heap.Name!)) &&
+            TryDeleteSlot(heap, pointer, ordinal, values)) return;
 
         // A page removal or separator change needs the full
         // writer. No pages have been modified while planning the deletion.

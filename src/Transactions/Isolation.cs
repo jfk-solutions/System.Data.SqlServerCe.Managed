@@ -2,6 +2,51 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
+    // Replay is safe for direct integer cascades when no generated values or
+    // downstream relationships need to be re-evaluated. A null list reserves
+    // the whole child index, as required for deletes and indexed child keys.
+    internal Dictionary<string, List<long>?>? CascadeLocks(string table, Heap parent, long key, bool delete, int threshold)
+    {
+        if (parent.IndexOwner == null || parent.RowVersionOrdinal >= 0 || parent.Columns.Any(c => c.Long) ||
+            HasTable(TrackingTable) || HasTable(ObjectTable) || table.StartsWith("__", StringComparison.Ordinal))
+            return null;
+        var locks = new Dictionary<string, List<long>?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fk in catalog)
+        {
+            if (Short(fk, 15) != 8 || Int(fk, 61) != 2) continue;
+            string child = Name(fk, 0);
+            if (Same(child, table)) return null;
+            if (!Same(Name(fk, 7), table)) continue;
+            if (Int(fk, delete ? 65 : 69) != (int)ReferenceAction.Cascade ||
+                Short(ReferenceIndex(table, fk), 59) != 1 || batches.ContainsKey(child) ||
+                locks.ContainsKey(child) || catalog.Any(r => Short(r, 15) == 8 && Int(r, 61) == 2 &&
+                    (Same(Name(r, 7), child) || r != fk && Same(Name(r, 0), child)))) return null;
+            int start = 93 + (Short(fk, 89) & 32767);
+            if (start + 20 != fk.Length) return null;
+            int source = Int(fk, start) & 4095;
+            var heap = Table(child, false, indexOnly: true);
+            if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
+                heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
+            locks.Add(child, null);
+            if (delete) continue;
+            var indexes = catalog.Where(r => Short(r, 15) == 2 && Same(Name(r, 0), child)).ToArray();
+            var primary = indexes.FirstOrDefault(r => Short(r, 59) == 1);
+            if (primary == null || ReadParts(primary, heap.Columns) is not [var part] ||
+                heap.Columns[part.Ordinal].Code is not (CeType.Int or CeType.BigInt) ||
+                indexes.Any(r => ReadParts(r, heap.Columns).Any(p => p.Ordinal == source))) continue;
+            var rows = new List<long>();
+            using var reader = new HeapReader(this, heap, [], int.MaxValue);
+            while (reader.ReadRecord() is { IsEmpty: false } row)
+            {
+                if (heap.NullableIntegerKey(row, source) != key) continue;
+                rows.Add(heap.IntegerKey(row, part.Ordinal));
+                if (rows.Count >= threshold) break;
+            }
+            if (rows.Count < threshold) locks[child] = rows;
+        }
+        return locks.Count == 0 ? null : locks;
+    }
+
     // SET NULL and SET DEFAULT turn a delete into an update downstream.
     internal HashSet<string> CascadeTargets(string table, bool deleting)
     {
@@ -34,6 +79,7 @@ public sealed partial class SqlCeConnection
             HashSet<long>? keys = [];
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
+            internal bool MovingKey;
             internal Sequence? Identity;
             internal List<Sdf.IndexLock>? Secondary;
             internal bool Escalated { get; private set; }
@@ -181,6 +227,22 @@ public sealed partial class SqlCeConnection
                     (changes.Overlaps(key) || writing && changes.IndexChanged))
                     return changes;
             return null;
+        }
+
+        bool CascadeBlocked(int session, Dictionary<string, List<long>?> cascade)
+        {
+            foreach (string child in cascade.Keys)
+                if (OtherWrite(session, child, null) != null) return true;
+            return false;
+        }
+
+        bool HasMovingParent(int session, List<Sdf.ParentLink> links)
+        {
+            foreach (var (number, tables) in writers)
+                if (number != session)
+                    foreach (var link in links)
+                        if (tables.TryGetValue(link.Index.Table, out var parent) && parent.MovingKey) return true;
+            return false;
         }
 
         bool HasSecondaryWriter(int session, string table)
@@ -336,12 +398,24 @@ public sealed partial class SqlCeConnection
                     Heap? targetHeap = null;
                     long? key = upgrading ? null : current.LockKey(table, point, out found, out targetHeap, owner.transaction != null);
                     List<Sdf.ParentLink>? links = null;
-                    bool share = exclusiveWriter == 0 && !upgrading && (singleInsert
+                    bool movesKey = point is { MovesKey: true };
+                    bool share = exclusiveWriter == 0 && !upgrading && !movesKey && (singleInsert
                         ? current.CanMergeInsert(table, out links)
                         : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Assignment, delete, out links));
+                    var cascade = !share && exclusiveWriter == 0 && (delete || movesKey) &&
+                        key != null && point?.Encoded == null
+                        ? current.CascadeLocks(table, targetHeap!, key.Value, delete, session.Shared.LockEscalation) : null;
+                    if (cascade != null)
+                    {
+                        share = true;
+                        links = null;
+                    }
+                    // A primary key move reserves both the old and new key.
+                    if (movesKey || cascade != null) key = null;
                     bool peers = writers.Count > (session.Writing ? 1 : 0);
                     if (peers &&
-                        (!share || (singleInsert
+                        (!share || cascade != null && CascadeBlocked(session.Number, cascade) ||
+                        (singleInsert
                             ? InsertBlocked(session.Number, table)
                             : OtherWrite(session.Number, table, key, writing: true) != null)))
                     {
@@ -363,6 +437,7 @@ public sealed partial class SqlCeConnection
                             tableConflict |= footprint.Escalated;
                         }
                         else if (affected != null) blocked = affected.FirstOrDefault(pair.Value.ContainsKey);
+                        else if (cascade != null) blocked = cascade.Keys.FirstOrDefault(pair.Value.ContainsKey);
                         if (blocked != null) break;
                     }
                     if (blocked != null)
@@ -379,6 +454,7 @@ public sealed partial class SqlCeConnection
                         exclusiveWriter = session.Number;
                     }
                     session.ParentLinks = share ? links : null;
+                    session.MovingParent = peers && share && links != null && HasMovingParent(session.Number, links);
                     // Earlier updates may own only part of a secondary index.
                     // Check their ranges once the stored row values are known.
                     session.CheckSecondary = peers && share && found && (delete || insert) &&
@@ -389,10 +465,24 @@ public sealed partial class SqlCeConnection
                     {
                         var writes = For(written, table);
                         // INSERT and DELETE still block subsequent point writers.
-                        writes.IndexChanged |= delete || insert;
+                        writes.IndexChanged |= delete || insert || movesKey;
+                        writes.MovingKey |= cascade != null;
                         if (upgrading) writes.Escalate();
                         else if (key is long value && owner.transaction != null) Retain(session, table, value, writes);
                         else writes.Add(key);
+                        if (cascade != null)
+                        {
+                            foreach (var (child, rows) in cascade)
+                            {
+                                var dependent = For(written, child);
+                                if (rows == null)
+                                {
+                                    dependent.IndexChanged = true;
+                                    dependent.Add(null);
+                                }
+                                else foreach (long id in rows) dependent.Add(id);
+                            }
+                        }
                     }
                     if (affected != null)
                         foreach (var target in affected) For(written, target).Add(null);

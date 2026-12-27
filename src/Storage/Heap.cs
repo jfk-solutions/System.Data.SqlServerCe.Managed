@@ -407,11 +407,14 @@ internal sealed class Heap
             throw new InvalidDataException("Unexpected row layout.");
     }
 
-    internal long IntegerKey(ReadOnlySpan<byte> row, int ordinal)
+    internal long IntegerKey(ReadOnlySpan<byte> row, int ordinal) =>
+        NullableIntegerKey(row, ordinal) ?? throw new InvalidDataException("Null in a required integer key.");
+
+    internal long? NullableIntegerKey(ReadOnlySpan<byte> row, int ordinal)
     {
         CheckLayout(row);
         if ((row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
-            throw new InvalidDataException("Null in a required integer key.");
+            return null;
         var column = Columns[ordinal];
         var bytes = row.Slice(fixedStart + column.Position, column.Size);
         return column.Code == CeType.Int ? ReadInt32LittleEndian(bytes) : ReadInt64LittleEndian(bytes);

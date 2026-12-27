@@ -3,7 +3,10 @@ using System.Globalization;
 namespace System.Data.SqlServerCe;
 
 internal readonly record struct PointLock(string Column, long Key, string? Assignment = null,
-    EncodedPoint? Encoded = null);
+    EncodedPoint? Encoded = null)
+{
+    internal bool MovesKey => Assignment != null && Column.Equals(Assignment, StringComparison.OrdinalIgnoreCase);
+}
 
 internal sealed class EncodedPoint((string Name, object Value)[] terms)
 {
@@ -70,10 +73,10 @@ internal sealed partial class Statement
             while (where >= position + 4 && Same(tokens[where], "AND")) where -= 4;
         if (PointPredicate(where) is not { } point) return null;
         if (delete) return where == position ? point : null;
-        // Allow one non-key assignment only. A change to the key itself
-        // needs protection for both the original and destination keys.
+        // A single integer key assignment requires a separate cascade plan
+        // that protects the parent index and both ends of the change.
         if (where < position + 4 || !Same(tokens[position], "SET") || tokens[position + 2] != "=" ||
-            DecodeIdentifier(tokens[position + 1]) is not { } target || Same(target, point.Column) ||
+            DecodeIdentifier(tokens[position + 1]) is not { } target ||
             point.Encoded?.Terms.Any(t => Same(t.Name, target)) == true) return null;
         for (int i = position + 3; i < where; i++)
             if (tokens[i] is "," or "(" or ")" || Same(tokens[i], "WHERE")) return null;

@@ -482,6 +482,127 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void CascadeWrites(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Owners(Id int PRIMARY KEY, V int)");
+            Exec(a, null, "CREATE TABLE Parts(Id int PRIMARY KEY, OwnerId int REFERENCES Owners(Id) ON UPDATE CASCADE ON DELETE CASCADE, V int)");
+            Exec(a, null, "CREATE TABLE Notes(Id int PRIMARY KEY, V int)");
+            Exec(a, null, "INSERT Notes VALUES(1,0)");
+            Exec(a, null, "INSERT Owners VALUES(1,1)");
+            Exec(a, null, "INSERT Owners VALUES(2,2)");
+            Exec(a, null, "INSERT Parts VALUES(1,1,1)");
+            Exec(a, null, "INSERT Parts VALUES(2,2,2)");
+            Exec(a, null, "INSERT Parts VALUES(3,1,3)");
+            Exec(a, null, "INSERT Parts VALUES(4,NULL,4)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Owners SET Id=9 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Parts SET V=99 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Parts SET V=99 WHERE Id=3");
+                CheckIndexTimeout(b, "UPDATE Owners SET V=99 WHERE Id=2");
+                CheckIndexTimeout(b, "UPDATE Parts SET OwnerId=2 WHERE Id=4");
+                CheckIndexTimeout(b, "UPDATE Parts SET OwnerId=9 WHERE Id=4");
+                CheckIndexTimeout(b, "INSERT Parts VALUES(6,1,6)");
+                Exec(b, null, "INSERT Parts VALUES(6,NULL,6)");
+                Exec(b, null, "DELETE FROM Parts WHERE Id=6");
+                Exec(b, null, "UPDATE Parts SET V=20 WHERE Id=2");
+                Exec(b, null, "UPDATE Notes SET V=1 WHERE Id=1");
+                x.Commit(CommitMode.Immediate);
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Owners SET Id=10 WHERE Id=9");
+                Exec(b, y, "UPDATE Parts SET V=21 WHERE Id=2");
+                x.Commit();
+                y.Commit();
+            }
+            using (var q = new SqlCeCommand("SELECT V FROM Parts WHERE Id=2", b))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == 21, "peer update lost after cascade");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Owners WHERE Id=10");
+                CheckIndexTimeout(b, "UPDATE Parts SET V=99 WHERE Id=2");
+                Exec(b, null, "UPDATE Notes SET V=2 WHERE Id=1");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Owners WHERE Id=2");
+                Exec(b, null, "UPDATE Notes SET V=3 WHERE Id=1");
+                x.Commit();
+            }
+            VerifyCascades(b);
+        }
+    }
+
+    static void CascadeWait(string cs, bool oldKey)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        using (var started = new System.Threading.ManualResetEventSlim())
+        {
+            a.Open();
+            b.Open();
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, oldKey ? "UPDATE Owners SET Id=10 WHERE Id=11" : "UPDATE Owners SET Id=11 WHERE Id=10");
+#if NET
+                Exception? failure = null;
+#else
+                Exception failure = null;
+#endif
+                var worker = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        using (var y = b.BeginTransaction())
+                        {
+                            started.Set();
+                            Exec(b, y, oldKey ? "UPDATE Parts SET OwnerId=11 WHERE Id=4" : "INSERT Parts VALUES(7,11,7)");
+                            y.Commit();
+                        }
+                    }
+                    catch (Exception ex) { failure = ex; started.Set(); }
+                });
+                worker.Start();
+                started.Wait();
+                bool completed = worker.Join(75);
+                x.Commit(CommitMode.Immediate);
+                worker.Join();
+                Check(!completed, "child did not wait for moving parent");
+                if (oldKey)
+                    Check(failure is SqlCeException && ((SqlCeException)failure).NativeError == 25026, "retired key accepted " + failure);
+                else Check(failure == null, "new key rejected " + failure);
+            }
+            if (oldKey)
+            {
+                using (var q = new SqlCeCommand("SELECT OwnerId FROM Parts WHERE Id=7", b))
+                    Check(Convert.ToInt32(q.ExecuteScalar()) == 10, "new reference did not follow next cascade");
+                Exec(b, null, "DELETE FROM Parts WHERE Id=7");
+            }
+        }
+    }
+
+    static void VerifyCascades(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,OwnerId,V FROM Parts ORDER BY Id", db))
+        using (var rows = q.ExecuteReader())
+        {
+            foreach (int i in new int[] { 1, 3, 4 })
+                Check(rows.Read() && rows.GetInt32(0) == i && rows.GetInt32(2) == i &&
+                    (i == 4 ? rows.IsDBNull(1) : rows.GetInt32(1) == 10), "cascade row " + i);
+            Check(!rows.Read(), "extra cascade row");
+        }
+        using (var q = new SqlCeCommand("SELECT V FROM Notes WHERE Id=1", db))
+            Check(Convert.ToInt32(q.ExecuteScalar()) == 3, "independent write during cascade");
+    }
+
     static void CompositePrimary(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -1031,6 +1152,7 @@ public static class ParallelUpdateTests
             db.Open();
             VerifyIdentityRows(db);
             VerifyForeignKeys(db);
+            VerifyCascades(db);
             VerifyLinks(db);
             VerifyIndexes(db);
             VerifyPageKeys(db);
@@ -1080,6 +1202,10 @@ public static class ParallelUpdateTests
             ParallelIdentity(cs);
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             ForeignKeys(cs);
+            CascadeWrites(cs);
+            string cascadeWait = new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString;
+            CascadeWait(cascadeWait, false);
+            CascadeWait(cascadeWait, true);
             CompositeAndSelfReferences(cs);
             CompositePrimary(cs);
             AlternateParentKey(cs);

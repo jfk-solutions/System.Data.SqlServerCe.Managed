@@ -334,7 +334,7 @@ public sealed partial class SqlCeConnection : DbConnection
 
     internal int Insert(Sdf db, Heap heap, byte[] row, object[]? values)
     {
-        if (CheckSecondary && ReserveIndexes(heap.Name!, db.SecondaryLocks(heap, heap.Decode(row))))
+        if ((CheckSecondary && ReserveIndexes(heap.Name!, db.SecondaryLocks(heap, heap.Decode(row)))) || ParentChanged)
         {
             // Validate uniqueness against the image published during the wait.
             // Keep the original defaults and identity instead of evaluating twice.

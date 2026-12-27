@@ -229,7 +229,15 @@ The shared tests also cover a two-column foreign key referencing a unique pair. 
 
 For a primary key on (Area NVARCHAR, N INT), the same tests run on both providers. A child reassignment to ('North', 2) blocks an update to ('NORTH', 2) in the default case-insensitive database but permits an update to ('North', 1). A parent update also blocks a competing child reference. The tests check parameter truncation, reversed predicate order, partial keys, OR predicates, rollback, peer commits, RepeatableRead and rejection of a missing pair. Only equalities joined by AND that cover every key column exactly once qualify for this narrower lock. Other predicates can lock the entire table.
 
-Two rows in a self-referencing table can point to the same parent concurrently. The comparison includes a row referencing itself and a second insert referencing an earlier row in the same transaction. Both providers read back the links after a peer commit. Parent key changes, deletes on related tables, inserts into a parent with external dependents, self inserts referencing an alternate key and wide numeric references still use the exclusive writer.
+Two rows in a self-referencing table can point to the same parent concurrently. The comparison includes a row referencing itself and a second insert referencing an earlier row in the same transaction. Both providers read back the links after a peer commit. Inserts into a parent with external dependents, self inserts referencing an alternate key and wide numeric references still use the exclusive writer.
+
+#### Concurrent cascades
+
+For a single INT or BIGINT primary key, a point update or delete with direct CASCADE relationships can run alongside writes to unrelated tables. The parent index remains protected until transaction completion. The provider replays the original encoded parent edit and its referential actions on the latest committed image, preserving independent writes without evaluating the SQL assignment again.
+
+For an update with an unindexed foreign key and an integer child primary key, only matching child rows need write locks below the escalation threshold. A peer can update an unrelated child value or insert a NULL reference. A non-NULL reference waits for the parent change. After commit the new key is available and the retired key fails with error 25026. A cascading delete reserves the child table, as does a cascade that changes an indexed child column.
+
+The two-connection tests compare both commit orders, rollback, competing parent and child writes, a waiting insert and a waiting reassignment with Microsoft CE 4. Native verification reads the surviving children and the unrelated table from the managed file. Cascades through additional levels, composite parent keys, SET NULL, SET DEFAULT and schemas with tracking, rowversion or large values can still require exclusive writes.
 
 The provider uses one writer per file for other statements and for tables with large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 
