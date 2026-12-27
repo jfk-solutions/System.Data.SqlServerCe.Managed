@@ -14,6 +14,7 @@ Track storage interoperability, API shape and observable behavior separately. Ch
 Preserve the SQL CE file format throughout optimization. Keep existing page layouts, checksums, encryption, transaction visibility and commit guarantees. Require native reopen and mutation checks for storage changes. Include page comparisons for each optimized write path. Record any remaining binary differences explicitly.
 
 - [x] Establish a [four-provider baseline](../benchmarks/README.md#four-provider-sql-comparison) from 5,000 to one million rows. Verify inserted values and persisted changes.
+- [x] Read slices of external image and ntext values on snapshot scans and table-direct index readers. Check allocation bounds, encrypted pages, map boundaries, split surrogate pairs and subsequent full reads.
 - [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
 - [x] Stream simple committed table scans without copying the heap. Check allocations, snapshot visibility, projected columns and unchanged native file bytes after reads.
 - [x] Share validated unencrypted heap pages with the file image on open. Test allocations, corruption detection and isolation from later writes.

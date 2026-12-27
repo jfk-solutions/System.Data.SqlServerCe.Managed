@@ -10,6 +10,7 @@ internal static class LargeValueTests
 
     internal static void ReadNative()
     {
+        CheckPartialReads();
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CursorPayloads.sdf"), path);
         try
@@ -147,18 +148,77 @@ internal static class LargeValueTests
             var bytes = new byte[length];
             for (int i = 0; i < Math.Min(length, 256); i++) bytes[i] = (byte)i;
             if (length > 0) bytes[^1] = 239;
-            Check(reader.GetBytes(1, 0, null, 0, 0) == length && ((byte[])reader[1]).SequenceEqual(bytes),
-                $"Image mismatch at length {length}.");
+            Check(reader.GetBytes(1, 0, null, 0, 0) == length, $"Image length mismatch at {length}.");
             if (length > 4080)
             {
                 var chunk = new byte[7];
                 long n = reader.GetBytes(1, 4078, chunk, 0, chunk.Length);
                 Check(chunk.AsSpan(0, (int)n).SequenceEqual(bytes.AsSpan(4078, (int)n)), "Image slice across pages.");
             }
+            Check(((byte[])reader[1]).SequenceEqual(bytes), $"Image mismatch at length {length}.");
             Check(length < 50000 ? reader.GetString(2) == new string('一', length) : reader.IsDBNull(2),
                 "NText value mismatch.");
             Check(reader.GetString(3) == "ok", "Trailing variable column.");
         }
         Check(remaining.Count == 0, "Missing large value rows.");
+    }
+
+    static void CheckPartialReads()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        string settings = "Data Source=" + path + ";Password=PartialReads";
+        try
+        {
+            using var engine = new SqlCeEngine(settings);
+            engine.CreateDatabase();
+            using var db = new SqlCeConnection(settings);
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "CREATE TABLE Parts (Id int NOT NULL, Picture image, Notes ntext)";
+            command.ExecuteNonQuery();
+            command.CommandText = "CREATE UNIQUE INDEX IXParts ON Parts(Id)";
+            command.ExecuteNonQuery();
+            byte[] data = Pattern(7000000);
+            string text = new string('界', 2039) + "🌍" + new string('a', 500000);
+            command.CommandText = "INSERT INTO Parts VALUES (1, @p, @t)";
+            command.Parameters.AddWithValue("@p", data);
+            command.Parameters.AddWithValue("@t", text);
+            command.ExecuteNonQuery();
+            command.Parameters.Clear();
+            db.Close();
+            db.Open();
+            foreach (bool indexed in new[] { false, true })
+            {
+                command.CommandType = indexed ? CommandType.TableDirect : CommandType.Text;
+                command.CommandText = indexed ? "Parts" : "SELECT * FROM Parts";
+                if (indexed) command.IndexName = "IXParts";
+                using var reader = command.ExecuteReader();
+                var bytes = new byte[16];
+                var chars = new char[16];
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                Check(reader.Read() && !reader.IsDBNull(1) && !reader.IsDBNull(2), "Missing long fields.");
+                Check(reader.GetBytes(1, 0, null, 0, 0) == data.Length &&
+                    reader.GetChars(2, 0, null, 0, 0) == text.Length, "Partial field lengths.");
+                foreach (int offset in new[] { 4080 * 1527 - 3, 4079, data.Length - 1, data.Length + 1 })
+                {
+                    int count = Math.Clamp(data.Length - offset, 0, 12);
+                    Check(reader.GetBytes(1, offset, bytes, 2, 12) == count &&
+                        (count == 0 || bytes.AsSpan(2, count).SequenceEqual(data.AsSpan(offset, count))),
+                        "Partial binary read across page or map.");
+                }
+                foreach (int offset in new[] { 2040, 2039, 2038, text.Length - 1 })
+                {
+                    int count = offset == 2038 ? 12 : 1;
+                    Check(reader.GetChars(2, offset, chars, 1, count) == count &&
+                        chars.AsSpan(1, count).SequenceEqual(text.AsSpan(offset, count)), "Split UTF-16 pair.");
+                }
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+                Console.WriteLine($"Partial reads indexed={indexed}, allocated={allocated} bytes.");
+                Check(allocated < 800000, $"Partial large value reads allocated {allocated} bytes.");
+                Check(reader.GetString(2) == text && ((byte[])reader.GetValue(1)).AsSpan().SequenceEqual(data),
+                    "Full value after partial reads.");
+            }
+        }
+        finally { File.Delete(path); }
     }
 }

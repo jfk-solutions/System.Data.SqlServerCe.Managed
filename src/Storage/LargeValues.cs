@@ -174,7 +174,7 @@ internal sealed partial class Sdf
                 throw new InvalidDataException("Invalid or duplicate large value page.");
         }
 
-        internal byte[] Read(ReadOnlySpan<byte> descriptor, HashSet<int>? references = null)
+        int PayloadLength(ReadOnlySpan<byte> descriptor)
         {
             if (descriptor.Length < 8) throw new InvalidDataException("Missing large value length.");
             // CE command parameters leave the second DWORD zero. Result-set
@@ -184,16 +184,41 @@ internal sealed partial class Sdf
             if (length < 0 || length > 0x3fffffff || length > db.Length ||
                 (secondary != 0 && secondary != length))
                 throw new InvalidDataException("Invalid large value size.");
+            if (length <= Inline && descriptor.Length < 8 + length)
+                throw new InvalidDataException("Truncated inline value.");
+            if (length > Inline && (length + Block - 1) / Block > owned.Count)
+                throw new InvalidDataException("Missing large value pages.");
+            return length;
+        }
+
+        internal byte[] Read(ReadOnlySpan<byte> descriptor, HashSet<int>? references = null)
+        {
+            int length = PayloadLength(descriptor);
+            if (length <= Inline) return references == null ? descriptor.Slice(8, length).ToArray() : [];
+            var result = references == null ? new byte[length] : [];
+            Visit(descriptor, length, references ?? [], result, null);
+            return result;
+        }
+
+        // A snapshot reader may reuse its row buffer on the next fetch. Keep
+        // validated page numbers only, never a span into that buffer.
+        internal object Project(ReadOnlySpan<byte> descriptor, bool text)
+        {
+            int length = PayloadLength(descriptor);
             if (length <= Inline)
             {
-                if (descriptor.Length < 8 + length) throw new InvalidDataException("Truncated inline value.");
-                return references == null ? descriptor.Slice(8, length).ToArray() : [];
+                var data = descriptor.Slice(8, length);
+                return text ? System.Text.Encoding.Unicode.GetString(data) : data.ToArray();
             }
+            if (text && (length & 1) != 0) return System.Text.Encoding.Unicode.GetString(Read(descriptor));
+            var pages = new int[(length + Block - 1) / Block];
+            Visit(descriptor, length, new HashSet<int>(pages.Length), default, pages);
+            return new Field(db, pages, length, text);
+        }
 
-            var visited = references ?? [];
+        void Visit(ReadOnlySpan<byte> descriptor, int length, HashSet<int> visited, Span<byte> result, int[]? pages)
+        {
             int count = (length + Block - 1) / Block;
-            if (count > owned.Count) throw new InvalidDataException("Missing large value pages.");
-            var result = references == null ? new byte[length] : [];
             ReadOnlySpan<byte> map = default;
             for (int i = 0; i < count; i++)
             {
@@ -207,10 +232,66 @@ internal sealed partial class Sdf
                 }
                 int id = map.IsEmpty ? Slot(descriptor, i) : Address(map, i % MapSlots);
                 CheckReference(id, 5, visited);
-                if (references == null)
-                    db.pages.Read(id).Slice(16, Math.Min(Block, length - i * Block)).CopyTo(result.AsSpan(i * Block));
+                if (pages != null) pages[i] = id;
+                if (!result.IsEmpty)
+                    db.pages.Read(id).Slice(16, Math.Min(Block, length - i * Block)).CopyTo(result[(i * Block)..]);
             }
-            return result;
+        }
+
+        internal sealed class Field(Sdf db, int[] pages, int bytes, bool text) : Statement.DeferredField
+        {
+            internal bool IsText => text;
+            internal int Length => text ? bytes / 2 : bytes;
+
+            internal void CopyBytes(int offset, Span<byte> target)
+            {
+                while (!target.IsEmpty)
+                {
+                    int start = offset % Block;
+                    int n = Math.Min(Block - start, target.Length);
+                    db.pages.Read(pages[offset / Block]).Slice(16 + start, n).CopyTo(target);
+                    offset += n;
+                    target = target[n..];
+                }
+            }
+
+            char Unit(int index)
+            {
+                int offset = index * 2;
+                return (char)ReadUInt16LittleEndian(db.pages.Read(pages[offset / Block])[(16 + offset % Block)..]);
+            }
+
+            internal void CopyChars(int offset, Span<char> target)
+            {
+                CopyBytes(offset * 2, System.Runtime.InteropServices.MemoryMarshal.AsBytes(target));
+                if (!BitConverter.IsLittleEndian)
+                    for (int i = 0; i < target.Length; i++) target[i] = (char)ReverseEndianness((ushort)target[i]);
+
+                // Match Encoding.Unicode replacement for malformed UTF-16 while
+                // allowing a caller to read either half of a valid pair.
+                for (int i = 0; i < target.Length; i++)
+                {
+                    int skip = target[i..].IndexOfAnyInRange('\ud800', '\udfff');
+                    if (skip < 0) break;
+                    i += skip;
+                    if (char.IsHighSurrogate(target[i]))
+                    {
+                        if (i + 1 < target.Length && char.IsLowSurrogate(target[i + 1])) { i++; continue; }
+                        if (i + 1 == target.Length && offset + i + 1 < Length && char.IsLowSurrogate(Unit(offset + i + 1)))
+                            continue;
+                    }
+                    else if (i == 0 && offset > 0 && char.IsHighSurrogate(Unit(offset - 1))) continue;
+                    target[i] = '\ufffd';
+                }
+            }
+
+            internal override object Read(bool materialize = false)
+            {
+                if (text) return string.Create(Length, this, static (span, field) => field.CopyChars(0, span));
+                var data = new byte[bytes];
+                CopyBytes(0, data);
+                return data;
+            }
         }
     }
 }

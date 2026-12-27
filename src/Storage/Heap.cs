@@ -444,7 +444,7 @@ internal sealed class Heap
             var column = Columns[ordinal];
             if (column.Code != CeType.Int)
             {
-                values[i] = ReadStorageColumn(row, ordinal);
+                values[i] = ReadStorageColumn(row, ordinal, deferLong: true);
                 continue;
             }
             if ((row[8 + ordinal / 8] & (1 << (ordinal % 8))) != 0)
@@ -478,7 +478,7 @@ internal sealed class Heap
 
     // Keep all four magnitude words during storage operations. Converting
     // through System.Decimal would overflow for some valid CE numerics.
-    internal object[] DecodeStorage(byte[] row) => Decode(row, true);
+    internal object[] DecodeStorage(byte[] row, bool deferLong = false) => Decode(row, true, deferLong);
 
     // Keep source ordinals for composite indexes and foreign keys. A key
     // check must use the encoded column values but need not fetch other LOBs.
@@ -509,18 +509,20 @@ internal sealed class Heap
         foreach (int i in ordinals) values[i] = ReadColumn(row, i);
     }
 
-    object[] Decode(ReadOnlySpan<byte> row, bool storage)
+    object[] Decode(ReadOnlySpan<byte> row, bool storage, bool deferLong = false)
     {
         CheckLayout(row);
         var values = new object[Columns.Length];
         for (int i = 0; i < values.Length; i++)
-            values[i] = storage ? ReadStorageColumn(row, i) : ReadColumn(row, i);
+            values[i] = storage ? ReadStorageColumn(row, i, deferLong) : ReadColumn(row, i);
         return values;
     }
 
-    object ReadStorageColumn(ReadOnlySpan<byte> row, int i)
+    object ReadStorageColumn(ReadOnlySpan<byte> row, int i, bool deferLong = false)
     {
         var c = Columns[i];
+        if (deferLong && c.Long && (row[8 + i / 8] & (1 << (i % 8))) == 0)
+            return LongValues!.Project(VariableData(row, c, out _), c.Code != CeType.Image);
         return c.Code == CeType.Numeric && (row[8 + i / 8] & (1 << (i % 8))) == 0
             ? Column.ReadNumeric(row.Slice(fixedStart + c.Position, c.Size))
             : ReadColumn(row, i);

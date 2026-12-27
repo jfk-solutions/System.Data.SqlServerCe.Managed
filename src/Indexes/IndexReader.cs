@@ -379,7 +379,7 @@ internal sealed partial class Sdf
             if (next >= end) return null;
             int pointer = Pointer(next);
             var bytes = db.IndexedRecord(heap.IndexOwner!.Value, pointer);
-            var values = heap.DecodeStorage(heap.ExpandOlderRow(bytes));
+            var values = heap.DecodeStorage(heap.ExpandOlderRow(bytes), deferLong: transaction == null);
             if (transaction != null) anchor = (Key(next).ToArray(), Bookmark(next), false);
             next = single ? end : next + 1;
             return values;

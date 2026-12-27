@@ -398,39 +398,58 @@ public class SqlCeDataReader : DbDataReader
     }
     public override long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
     {
+        if (streamed?[ordinal] is Sdf.LargeValues.Field { IsText: false } field)
+        {
+            int count = CopyCount(field.Length, dataIndex, buffer, bufferIndex, length);
+            if (buffer != null && count > 0) field.CopyBytes((int)dataIndex, buffer.AsSpan(bufferIndex, count));
+            return count;
+        }
         if (IsDBNull(ordinal)) throw new SqlNullValueException();
         return CopyField((byte[])GetValue(ordinal), dataIndex, buffer, bufferIndex, length);
     }
 
     public override long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
     {
+        if (streamed?[ordinal] is Sdf.LargeValues.Field { IsText: true } field)
+        {
+            int count = CopyCount(field.Length, dataIndex, buffer, bufferIndex, length);
+            if (buffer != null && count > 0) field.CopyChars((int)dataIndex, buffer.AsSpan(bufferIndex, count));
+            return count;
+        }
         if (IsDBNull(ordinal)) throw new SqlNullValueException();
         return CopyField(GetString(ordinal).AsSpan(), dataIndex, buffer, bufferIndex, length);
     }
 
     internal static long CopyField<T>(ReadOnlySpan<T> source, long offset, T[]? buffer, int index, int length)
     {
-        if (buffer == null) return source.Length;
-        if (offset > source.Length) return 0;
+        int count = CopyCount(source.Length, offset, buffer, index, length);
+        if (buffer != null && count > 0) source.Slice((int)offset, count).CopyTo(buffer.AsSpan(index));
+        return count;
+    }
+
+    static int CopyCount<T>(int size, long offset, T[]? buffer, int index, int length)
+    {
+        if (buffer == null) return size;
+        if (offset > size) return 0;
         if (offset < 0)
             throw new ArgumentOutOfRangeException($"Invalid source buffer (size of {buffer.Length}) offset: {offset}");
         if ((uint)index >= buffer.Length)
             throw new ArgumentOutOfRangeException($"Invalid destination buffer (size of {buffer.Length}) offset: {index}");
         if (length < 0) throw new IndexOutOfRangeException();
-        var remaining = source[(int)offset..];
-        int count = Math.Min(remaining.Length, length);
+        int remaining = size - (int)offset;
+        int count = Math.Min(remaining, length);
         if (count > buffer.Length - index)
         {
             string units = typeof(T) == typeof(char) ? "characters" : "bytes";
-            throw new ArgumentOutOfRangeException($"The number of {units} available to read ({remaining.Length}) " +
+            throw new ArgumentOutOfRangeException($"The number of {units} available to read ({remaining}) " +
                 $"is greater than the number of {units} left in the destination buffer ({buffer.Length - index}). " +
                 $"The number of {units} requested to read was too large.");
         }
-        remaining[..count].CopyTo(buffer.AsSpan(index));
         return count;
     }
 
-    public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) : StreamValue(ordinal) is DBNull;
+    public override bool IsDBNull(int ordinal) => streamed == null ? Current.IsDBNull(ordinal) :
+        streamed[ordinal] is not Sdf.LargeValues.Field && StreamValue(ordinal) is DBNull;
     object StreamValue(int ordinal)
     {
         var value = streamed![ordinal];
