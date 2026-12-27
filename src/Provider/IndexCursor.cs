@@ -141,9 +141,9 @@ internal sealed class IndexCursor
                 return descending ? 1 : -1;
         }
         if ((options & (DbRangeOptions.Match | DbRangeOptions.Prefix)) != 0) return 0;
-        if (start != null && Compare(key, start) < (options.HasFlag(DbRangeOptions.ExclusiveStart) ? 1 : 0))
+        if (start != null && Compare(key, start) < ((options & DbRangeOptions.ExclusiveStart) != 0 ? 1 : 0))
             return -1;
-        if (end != null && Compare(key, end) > (options.HasFlag(DbRangeOptions.ExclusiveEnd) ? -1 : 0))
+        if (end != null && Compare(key, end) > ((options & DbRangeOptions.ExclusiveEnd) != 0 ? -1 : 0))
             return 1;
         return 0;
     }

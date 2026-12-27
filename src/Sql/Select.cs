@@ -287,15 +287,17 @@ internal sealed partial class Statement
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
-        Expression(db, fields, depth, plan, lookup, out _);
+        Expression(db, fields, depth, plan, lookup, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out NullFilter? nullFilter)
+        out NullFilter? nullFilter, out bool exactRange)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
         bool deferred = Array.Exists(fields, f => f.Deferred);
         int key = -1;
+        int covered = 0;
+        bool residual = false;
         KeyRange? bound = null;
         void Capture(int ordinal, KeyRange value)
         {
@@ -303,10 +305,14 @@ internal sealed partial class Statement
             {
                 key = ordinal;
                 bound = value;
+                covered++;
             }
             else if (key == ordinal && value.Options != DbRangeOptions.Match &&
                 (bound.Start == null && value.End == null || bound.End == null && value.Start == null))
+            {
                 bound = new(bound.Options | value.Options, bound.Start ?? value.Start, bound.End ?? value.End);
+                covered++;
+            }
         }
         do
         {
@@ -327,7 +333,8 @@ internal sealed partial class Statement
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
-                    term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter);
+                    term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange);
+                    residual |= !nestedRange;
                     Require(")");
                     if (position < tokens.Count && (IsComparison(tokens[position]) || Same(tokens[position], "IS")))
                         throw TokenError(position);
@@ -348,6 +355,7 @@ internal sealed partial class Statement
         } while (Take("OR"));
         // A count from an index is exact only if this test is the entire predicate.
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
+        exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
         if (deferred) alternatives.Reverse();
         if (alternatives.Count == 1)
         {
@@ -837,6 +845,7 @@ internal sealed partial class Statement
         int filterOrdinal = -1;
         KeyRange? filterRange = null;
         NullFilter? nullFilter = null;
+        bool exactRange = false;
         int? rangeCount = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
@@ -853,13 +862,27 @@ internal sealed partial class Statement
                     point = cursor;
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
                 }
+                else if (aggregated)
+                {
+                    // A scalar range summary can avoid building the row reader entirely.
+                    rows = RangeRows(rows, heap, cursor);
+                }
                 else if (db.SelectRange(heap, cursor) is { } matches)
                 {
                     rangeCount = matches.RangeCount;
                     rows = matches.HeapOrder().Select(values => new Row(values, -1));
                 }
             }
-            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null, out nullFilter);
+            IEnumerable<Row> RangeRows(IEnumerable<Row> scan, Heap heap, IndexCursor cursor)
+            {
+                if (db.SelectRange(heap, cursor) is { } matches)
+                {
+                    foreach (var values in matches.HeapOrder()) yield return new Row(values, -1);
+                }
+                else foreach (var row in scan) yield return row;
+            }
+            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
+                out nullFilter, out exactRange);
             predicate = row => test(row) == true;
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
@@ -991,6 +1014,9 @@ internal sealed partial class Statement
             var wholeTable = (predicate == null || nullFilter != null && plan.GroupSize == 0) && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
             if (!schemaOnly) plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal, filterRange, predicate != null);
+            if (exactRange && plan.GroupSize == 0 && !forResultSet && command.CommandType == CommandType.Text &&
+                source.Heap is { IndexOwner: not null } indexedSource && filterRange != null)
+                plan.Range = (indexedSource, filterOrdinal, filterRange);
             rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate, nullFilter);
             if (Take("HAVING"))
             {

@@ -331,11 +331,12 @@ internal sealed partial class Sdf
         return null;
     }
 
-    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range)
+    internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool aggregate = false)
     {
         if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int
             or CeType.BigInt or CeType.UniqueIdentifier)) return null;
-        bool point = range.Options == DbRangeOptions.Match;
+        bool equality = range.Options == DbRangeOptions.Match;
+        bool point = equality && !aggregate;
         foreach (var row in catalog)
         {
             if (Short(row, 15) != 2 || point && (row[13] & 128) == 0 || !Same(Name(row, 0), heap.Name!)) continue;
@@ -344,7 +345,10 @@ internal sealed partial class Sdf
             catch (NotSupportedException) { continue; }
             if (parts[0].Ordinal != ordinal || point && parts.Length != 1) continue;
             if (!point && Short(row, 59) > 1) continue;
-            if (!point && parts[0].Descending)
+            // SQL comparisons exclude NULL even when the only bound is an upper limit.
+            if (aggregate && range.Start == null && heap.Columns[ordinal].Nullable)
+                range = new(range.Options | DbRangeOptions.ExclusiveStart, [DBNull.Value], range.End);
+            if (!equality && parts[0].Descending)
             {
                 var options = DbRangeOptions.Default;
                 if (range.Options.HasFlag(DbRangeOptions.ExclusiveEnd)) options |= DbRangeOptions.ExclusiveStart;
@@ -354,6 +358,73 @@ internal sealed partial class Sdf
             return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point };
         }
         return null;
+    }
+
+    internal (int Count, object Min, object Max)? RangeSummary(Heap heap, int ordinal, KeyRange range,
+        bool countRows, bool minimum, bool maximum)
+    {
+        if (heap.IndexOwner is not int owner || Lookup(heap, ordinal, range, aggregate: true) is not { } cursor)
+            return null;
+        var root = IndexRoot(heap, cursor);
+        bool descending = cursor.Parts[0].Descending;
+        var empty = (0, (object)DBNull.Value, (object)DBNull.Value);
+
+        // A separator is a lower bound for its right child. Equal keys can
+        // straddle it, so check the adjacent leaf when a boundary falls in a gap.
+        (byte[] Leaf, int Lower, int Upper)? Edge(bool last)
+        {
+            var leaf = IndexLeaves(root, range: cursor, last: last).Single();
+            var (lower, upper) = PointBounds(leaf, cursor, branch: false);
+            if (lower == upper)
+            {
+                if (AdjacentLeaf(leaf, previous: last) is not { } neighbor) return null;
+                leaf = neighbor;
+                (lower, upper) = PointBounds(leaf, cursor, branch: false);
+                if (lower == upper) return null;
+            }
+            return (leaf, lower, upper);
+        }
+
+        object Read(byte[] leaf, int slot)
+        {
+            int pointer = IndexSlot(leaf, slot, Int(leaf, 24) & 4095, false).Pointer;
+            return heap.DecodeColumn(heap.ExpandOlderRow(IndexedRecord(owner, pointer)), ordinal);
+        }
+
+        object low = DBNull.Value, high = DBNull.Value;
+        bool readFirst = descending ? maximum : minimum;
+        bool readLast = descending ? minimum : maximum;
+        int count = 0;
+        if (countRows || readFirst)
+        {
+            if (Edge(false) is not { } first) return empty;
+            if (readFirst) low = Read(first.Leaf, first.Lower);
+            if (countRows)
+            {
+                // Secondary indexes only maintain exact counts in their leaves.
+                if (Edge(true) is not { } end) return null;
+                count = end.Upper - first.Lower;
+                int lastId = Int(end.Leaf, 4) & Mask;
+                int total = RowCount(heap);
+                var leaf = first.Leaf;
+                while ((Int(leaf, 4) & Mask) != lastId)
+                {
+                    int slots = Int(leaf, 24) & 4095;
+                    if (slots is 0 or > 677 || count > total - slots) return null;
+                    count += slots;
+                    if (AdjacentLeaf(leaf, previous: false) is not { } next) return null;
+                    leaf = next;
+                }
+                if (count < 0 || count > total) return null;
+                if (readLast) high = Read(end.Leaf, end.Upper - 1);
+            }
+        }
+        if (!countRows && readLast)
+        {
+            if (Edge(true) is not { } last) return empty;
+            high = Read(last.Leaf, last.Upper - 1);
+        }
+        return descending ? (count, high, low) : (count, low, high);
     }
 
     internal IndexCursor OpenIndex(Heap heap, string name, KeyRange? range)

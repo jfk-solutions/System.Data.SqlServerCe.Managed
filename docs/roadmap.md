@@ -229,6 +229,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Seek past NULL runs for indexed MIN in both directions. Check nullable numeric and floating-point extrema, all-NULL keys and managed allocations after reopening.
 - [x] Count non-NULL inputs from leading index columns in both directions. Check pending inserts, committed changes, rollback, mixed projections and all-NULL keys.
 - [x] Use index counts for standalone IS NULL and IS NOT NULL filters. Compare nested negation, conjunctions, disjunctions and mixed aggregates with CE 4.
+- [x] Count rows and read integer extrema from exact index ranges. Compare duplicates across leaves, ascending and descending composite indexes, GUID counts, empty intervals, NULL inputs and residual predicates with CE 4.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.

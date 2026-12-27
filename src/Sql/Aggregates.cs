@@ -321,6 +321,40 @@ internal sealed partial class Statement
             return new(result, row => row[slot]);
         }
 
+        internal (Heap Heap, int Ordinal, KeyRange Bounds)? Range;
+
+        object[]? RangeValues(Sdf db)
+        {
+            if (Range is not { } range) return null;
+            bool count = false, min = false, max = false;
+            foreach (var a in aggregates)
+            {
+                if (a.Argument is { Ordinal: < 0 }) return null;
+                bool same = a.Argument?.Ordinal == range.Ordinal;
+                switch (a.Function)
+                {
+                    case "COUNT" or "COUNT_BIG" when same || a.Argument == null || !a.Argument.Column.Nullable:
+                        count = true;
+                        break;
+                    case "MIN" when same: min = true; break;
+                    case "MAX" when same: max = true; break;
+                    default: return null;
+                }
+            }
+            if (db.RangeSummary(range.Heap, range.Ordinal, range.Bounds, count, min, max) is not { } result)
+                return null;
+            var values = new object[aggregates.Count];
+            for (int i = 0; i < aggregates.Count; i++)
+                values[i] = aggregates[i].Function switch
+                {
+                    "COUNT" => (object)result.Count,
+                    "COUNT_BIG" => (long)result.Count,
+                    "MIN" => result.Min,
+                    _ => result.Max
+                };
+            return values;
+        }
+
         // Only direct base columns can use persisted statistics.
         // Fall back as a group so mixed aggregates share one scan.
         object[]? Summary(Sdf db, Heap heap, NullFilter? filter)
@@ -460,7 +494,7 @@ internal sealed partial class Statement
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
             bool recover, NullFilter? filter)
         {
-            if (keys.Length == 0 && wholeTable != null && Summary(db, wholeTable, filter) is { } summary)
+            if (keys.Length == 0 && (wholeTable != null ? Summary(db, wholeTable, filter) : RangeValues(db)) is { } summary)
             {
                 yield return new(summary, -1);
                 yield break;

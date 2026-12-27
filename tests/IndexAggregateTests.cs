@@ -26,6 +26,39 @@ public static class IndexAggregateTests
 
     const string Summary = "SELECT COUNT(*), COUNT(x.Id), MIN(x.Id), MAX(x.Id), MIN(V), MAX(V) FROM Entries x";
 
+    static void CheckRangeSummaries(SqlCeCommand q)
+    {
+        const string prefix = "SELECT COUNT(*),COUNT(Bucket),COUNT(Id),MIN(Bucket),MAX(Bucket) FROM Entries WHERE ";
+        const string equal = prefix + "Bucket=1";
+        const string upper = prefix + "Bucket<2";
+        const string both = prefix + "Bucket<=2 AND Bucket>0";
+        const string ascending = "SELECT COUNT(N),MIN(N),MAX(N) FROM Entries WHERE N BETWEEN 1000 AND 1800";
+        Check(q, equal, 1000, 1000, 1000, 1, 1);
+        Check(q, upper, 1000, 1000, 1000, 1, 1);
+        Check(q, both, 1500, 1500, 1500, 1, 2);
+        Check(q, ascending, 801, 1000, 1800);
+        Check(q, prefix + "Bucket>1 AND Bucket<2", 0, 0, 0, DBNull.Value, DBNull.Value);
+        Check(q, prefix + "Bucket BETWEEN 2 AND 1", 0, 0, 0, DBNull.Value, DBNull.Value);
+        Check(q, prefix + "Bucket BETWEEN NULL AND 2", 0, 0, 0, DBNull.Value, DBNull.Value);
+        Check(q, prefix + "(Bucket>=1 AND Id<0)", 500, 500, 500, 1, 1);
+        Check(q, prefix + "Bucket>=1 AND (Bucket<=2 AND Id<0)", 500, 500, 500, 1, 1);
+        Check(q, prefix + "Bucket=2 OR Id=-1000", 501, 500, 501, 2, 2);
+        Check(q, prefix + "NOT (Bucket=1)", 500, 500, 500, 2, 2);
+        Check(q, "SELECT COUNT(N),MIN(Id),MAX(Id) FROM Entries WHERE Bucket=1", 500, -500L, 499L);
+        Check(q, "SELECT MIN(Bucket) FROM Entries WHERE Bucket>=1", 1);
+        Check(q, "SELECT MAX(Bucket) FROM Entries WHERE Bucket>=1", 2);
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, equal, 1000, 1000, 1000, 1, 1);
+        Check(q, upper, 1000, 1000, 1000, 1, 1);
+        Check(q, both, 1500, 1500, 1500, 1, 2);
+        Check(q, ascending, 801, 1000, 1800);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Range aggregates materialized rows: " + allocated);
+        Check(q, "SELECT COUNT_BIG(*),COUNT_BIG(Bucket) FROM Entries WHERE Bucket=2", 500L, 500L);
+#endif
+    }
+
     static void CheckNullableCounts(SqlCeCommand q)
     {
         const string counts = "SELECT COUNT(*),COUNT(N),COUNT(D),COUNT(F),COUNT(R),COUNT(EmptyValue) FROM Entries";
@@ -104,7 +137,7 @@ public static class IndexAggregateTests
                 db.Open();
                 CheckBinaryExtremes(q);
                 Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
-                    " D numeric(12,2), F float, R real, EmptyValue int)");
+                    " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");
                 Execute(q, "CREATE INDEX IXV ON Entries (V DESC, Id)");
                 Execute(q, "CREATE INDEX IXN ON Entries (N)");
                 Check(q, Summary, 0, 0, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
@@ -123,13 +156,14 @@ public static class IndexAggregateTests
                 using (var tx = db.BeginTransaction())
                 {
                     q.Transaction = tx;
-                    q.CommandText = "INSERT INTO Entries (Id,V,N,D,F,R) VALUES(@i,@v,@n,@d,@f,@r)";
+                    q.CommandText = "INSERT INTO Entries (Id,V,N,D,F,R,Bucket) VALUES(@i,@v,@n,@d,@f,@r,@b)";
                     var id = q.Parameters.AddWithValue("@i", 0L);
                     var v = q.Parameters.AddWithValue("@v", 0);
                     var n = q.Parameters.AddWithValue("@n", 0);
                     var d = q.Parameters.AddWithValue("@d", 0.25m);
                     var f = q.Parameters.AddWithValue("@f", 0.25d);
                     var r = q.Parameters.AddWithValue("@r", 0.25f);
+                    var bucket = q.Parameters.AddWithValue("@b", 0);
                     for (int i = 0; i < 2000; i++)
                     {
                         id.Value = (long)i - 1000;
@@ -138,6 +172,7 @@ public static class IndexAggregateTests
                         d.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25m;
                         f.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25d;
                         r.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25f;
+                        bucket.Value = i < 500 ? (object)DBNull.Value : i < 1500 ? 1 : 2;
                         q.ExecuteNonQuery();
                     }
                     q.Parameters.Clear();
@@ -150,10 +185,12 @@ public static class IndexAggregateTests
                 Execute(q, "CREATE INDEX IXF ON Entries (F)");
                 Execute(q, "CREATE INDEX IXR ON Entries (R DESC)");
                 Execute(q, "CREATE INDEX IXEmpty ON Entries (EmptyValue DESC,Id)");
+                Execute(q, "CREATE INDEX IXBucket ON Entries (Bucket DESC,Id)");
                 db.Close();
                 db.Open();
                 CheckNullableExtremes(q);
                 CheckNullableCounts(q);
+                CheckRangeSummaries(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
 #if NET8_0_OR_GREATER
                 long before = GC.GetAllocatedBytesForCurrentThread();
