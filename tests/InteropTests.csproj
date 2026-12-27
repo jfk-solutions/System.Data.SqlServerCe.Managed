@@ -2,7 +2,7 @@
 
   <ItemGroup>
     <None Update="Relationships.sql" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Remove="Framework/*.cs" />
+    <Compile Remove="Framework/**/*.cs" />
     <None Update="SqlCe4.metadata" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.contract" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/*.sdf" CopyToOutputDirectory="PreserveNewest" />

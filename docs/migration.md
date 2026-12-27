@@ -92,6 +92,19 @@ The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0
 
 To roll back, close the test application, restore the original dependencies and deploy the original binaries with the untouched database backup. Preserve any changed test files separately for comparison. Replacing the assembly does not reverse database changes.
 
+## Plug-in hosts
+
+When a plug-in has its own `AssemblyLoadContext`, decide which copy of the provider owns connections to a database. The [test host](../tests/Framework/PluginHost.cs) runs the same precompiled CE 4 client with two loading policies.
+
+| Policy | How the host resolves the provider | When to use it |
+| --- | --- | --- |
+| Shared | Return the host's provider assembly from the plug-in context's `Load` override. | The host and plug-in exchange SQL CE objects or open the same database. |
+| Private | Call `LoadFromAssemblyPath` on the plug-in context with the absolute path to the managed DLL. | The plug-in owns its database and keeps all SQL CE objects inside its context. |
+
+Each private copy has separate static state, including the open-file registry. Types from different copies have different identities even when their full names match. Dispose readers, commands, transactions and connections before unloading the plug-in. Release host references to plug-in objects and event handlers.
+
+On Windows, the [verification script](../tests/Framework/Verify.ps1) checks both policies on .NET 8 and 10. It verifies which assembly handled the request and checks that the collectible context can be reclaimed after the client exits. Each run uses its own database. These checks do not cover simultaneous writes from independent provider copies or hosts that enforce Microsoft's public key token.
+
 ## Data directory
 
 Set `AppDomain.CurrentDomain.SetData("DataDirectory", directory)` before opening a connection or running an engine operation. A leading `|DataDirectory|` in the data source resolves against this directory, falling back to the application base directory. The connection's public `DataSource` retains the token. Use relative paths after the token. The managed provider accepts either slash direction on all hosts. The token does not restrict access to that directory.

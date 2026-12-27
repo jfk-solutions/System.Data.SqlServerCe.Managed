@@ -21,6 +21,8 @@ try {
         if ($LASTEXITCODE) { throw "CE 4 reference generation failed." }
     }
     Copy-Item "$PSScriptRoot/../../src/bin/Release/net8.0/System.Data.SqlServerCe.dll" $root
+    & dotnet build "$PSScriptRoot/PluginHost.csproj" -c Release -warnaserror
+    if ($LASTEXITCODE) { throw "Plugin host compilation failed." }
     foreach ($major in 8, 10) {
         $config = "$root/net$major.runtimeconfig.json"
         @{ runtimeOptions = @{ tfm = "net$major.0"; framework = @{ name = 'Microsoft.NETCore.App'; version = "$major.0.0" } } } |
@@ -30,6 +32,8 @@ try {
         Copy-Item "$PSScriptRoot/../Fixtures/Legacy.sdf" "$root/Legacy$major.sdf"
         & dotnet exec --runtimeconfig $config "$root/Client.exe" "$root/Legacy$major.sdf" "$root/Created$major.sdf" $major
         if ($LASTEXITCODE) { throw "Precompiled client failed on .NET $major." }
+        & dotnet exec --runtimeconfig $config "$PSScriptRoot/bin/Release/net8.0/PluginHost.dll" $root "$PSScriptRoot/../Fixtures/Legacy.sdf"
+        if ($LASTEXITCODE) { throw "Plugin loading failed on .NET $major." }
     }
     if ($ExportClients) {
         New-Item -ItemType Directory -Path $ExportClients | Out-Null
