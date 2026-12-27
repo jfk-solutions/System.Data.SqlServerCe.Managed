@@ -1,16 +1,25 @@
-param([Parameter(Mandatory=$true)][string]$Provider)
+param(
+    [Parameter(Mandatory, ParameterSetName='Compile')][string]$Provider,
+    [Parameter(ParameterSetName='Compile')][string]$ExportClients,
+    [Parameter(Mandatory, ParameterSetName='Run')][string]$Clients
+)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ce-framework-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
-    $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
-    $original = (Resolve-Path $Provider).Path
-    & $compiler /nologo /target:exe /platform:anycpu /reference:System.Transactions.dll "/reference:$original" "/out:$root\Client.exe" "$PSScriptRoot\Client.cs" "$PSScriptRoot/../ReplicationTests.cs"
-    if ($LASTEXITCODE) { throw "Framework compilation failed." }
-    & $compiler /nologo /target:exe /platform:anycpu "/out:$root/ReferenceProbe.exe" "$PSScriptRoot\ReferenceProbe.cs"
-    if ($LASTEXITCODE) { throw "Reference probe compilation failed." }
-    & "$root/ReferenceProbe.exe" $original
-    if ($LASTEXITCODE) { throw "CE 4 reference generation failed." }
+    $files = 'Client.exe', 'ReferenceProbe.exe', 'ClientReferences.dll', 'tokens.txt'
+    if ($Clients) {
+        foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $Clients $file) -Destination $root }
+    } else {
+        $compiler = "$env:WINDIR/Microsoft.NET/Framework/v4.0.30319/csc.exe"
+        $original = (Resolve-Path $Provider).Path
+        & $compiler /nologo /target:exe /platform:anycpu /reference:System.Transactions.dll "/reference:$original" "/out:$root\Client.exe" "$PSScriptRoot\Client.cs" "$PSScriptRoot/../ReplicationTests.cs"
+        if ($LASTEXITCODE) { throw "Framework compilation failed." }
+        & $compiler /nologo /target:exe /platform:anycpu "/out:$root/ReferenceProbe.exe" "$PSScriptRoot\ReferenceProbe.cs"
+        if ($LASTEXITCODE) { throw "Reference probe compilation failed." }
+        & "$root/ReferenceProbe.exe" $original
+        if ($LASTEXITCODE) { throw "CE 4 reference generation failed." }
+    }
     Copy-Item "$PSScriptRoot/../../src/bin/Release/net8.0/System.Data.SqlServerCe.dll" $root
     foreach ($major in 8, 10) {
         $config = "$root/net$major.runtimeconfig.json"
@@ -21,6 +30,10 @@ try {
         Copy-Item "$PSScriptRoot/../Fixtures/Legacy.sdf" "$root/Legacy$major.sdf"
         & dotnet exec --runtimeconfig $config "$root/Client.exe" "$root/Legacy$major.sdf" "$root/Created$major.sdf" $major
         if ($LASTEXITCODE) { throw "Precompiled client failed on .NET $major." }
+    }
+    if ($ExportClients) {
+        New-Item -ItemType Directory -Path $ExportClients | Out-Null
+        foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $root $file) -Destination $ExportClients }
     }
 }
 finally {

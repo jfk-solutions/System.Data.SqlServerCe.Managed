@@ -46,7 +46,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compile a .NET Framework client against CE 4 and run the unchanged executable on .NET 10 with the unsigned managed provider.
 - [x] Compare public property accessors, events, field flags, layout flags and protected method signatures with CE 4. Exercise a precompiled result set subclass on .NET 10, including movement callbacks and invalid bookmarks.
 - [x] Check design-time connection string construction and the provider-specific parameter type marker against both providers.
-- [ ] Verify additional binary references, assembly loading policies and public type layouts.
+- [x] Resolve 791 CE 4 binary references on Windows with the default .NET 8 and 10 loaders. Check public layout metadata, calling conventions and declaring types.
+- [ ] Verify the same precompiled clients on Linux and macOS and document custom assembly loading policies.
 - [x] Compare enum storage, designer attributes, default members and provider deprecations against a checked-in reference on each platform and a fresh CE 4 export on Windows.
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.

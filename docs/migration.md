@@ -88,7 +88,7 @@ Run `./tests/VerifyPackage.ps1 -VerifyTransitive` to also restore the Microsoft 
 
 ## Existing binaries and rollback
 
-The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. A .NET 10 host has run the [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
+The assembly name is System.Data.SqlServerCe and its assembly version is 4.0.0.0. The DLL is unsigned. On Windows, .NET 8 and 10 have both run the same [precompiled test client](../tests/Framework/Client.cs) built against the Microsoft provider. Programs that enforce Microsoft's public key token, use unsupported members or run on the .NET Framework runtime need separate evaluation. The package does not target .NET Framework.
 
 To roll back, close the test application, restore the original dependencies and deploy the original binaries with the untouched database backup. Preserve any changed test files separately for comparison. Replacing the assembly does not reverse database changes.
 
