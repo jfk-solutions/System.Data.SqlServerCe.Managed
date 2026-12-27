@@ -505,6 +505,7 @@ internal sealed class Heap
     // such as sorts and aggregates continue to receive complete rows.
     internal sealed class SnapshotProjection
     {
+        internal ForwardRange? Forward;
         internal int[]? Outputs;
         internal int[] Inputs = [];
         internal int[] Slices = [];
@@ -514,10 +515,29 @@ internal sealed class Heap
         internal object[]? Rejected;
     }
 
+    // Only a forward reader can consume this buffer. Sorting, grouping and
+    // result sets retain rows and need independent arrays instead.
+    internal sealed class ForwardRange(int key, long low, long high, DbRangeOptions flags, int[] columns)
+    {
+        readonly object[] values = new object[columns.Length];
+        readonly int[] integers = new int[columns.Length];
+
+        internal object[]? Read(Heap heap, ReadOnlySpan<byte> row)
+        {
+            if (heap.NullableIntegerKey(row, key) is not long value ||
+                value < low || value > high ||
+                value == low && (flags & DbRangeOptions.ExclusiveStart) != 0 ||
+                value == high && (flags & DbRangeOptions.ExclusiveEnd) != 0) return null;
+            heap.Project(row, columns, values, integers);
+            return values;
+        }
+    }
+
     internal object[]? DecodeRange(ReadOnlySpan<byte> row, SnapshotProjection? projection = null)
     {
         if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length)
             row = ExpandOlderRow(row.ToArray());
+        if (projection?.Forward is { } forward) return forward.Read(this, row);
         if (projection?.Outputs == null) return Decode(row, false);
         CheckLayout(row);
         var values = projection.Rejected ?? new object[Columns.Length];

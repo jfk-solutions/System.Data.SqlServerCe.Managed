@@ -55,6 +55,21 @@ static class HeapReaderTests
         }
         q.Parameters["@first"].Value = 15;
         q.Parameters["@end"].Value = 21;
+        q.CommandText = "SELECT TOP (3) B, Id AS K, Id" + bounds;
+        using (var range = q.ExecuteReader(CommandBehavior.SequentialAccess))
+        {
+            q.Parameters["@first"].Value = 20;
+            object[] saved = new object[3];
+            Check(range.Read() && range.GetValues(saved) == 3 && range["K"] is 15, "First forward range key.");
+            using (var peer = q.ExecuteReader())
+                Check(peer.Read() && peer.GetInt32(1) == 20 && !peer.Read(), "Independent forward range parameters.");
+            for (int i = 16; i <= 17; i++)
+                Check(range.Read() && range.GetInt32(1) == i && range.GetSqlInt32(2).Value == i &&
+                    BitConverter.ToInt32((byte[])range[0]) == i, "Repeated forward range key.");
+            Check(!range.Read() && !range.Read() && saved[1] is 15 && saved[2] is 15 &&
+                BitConverter.ToInt32((byte[])saved[0]) == 15, "Forward range buffer escaped or TOP ignored.");
+        }
+        q.Parameters["@first"].Value = 15;
         q.CommandText = "SELECT TOP (3) B, Id AS K, Id" + bounds + " AND Id <> 16";
         using (var range = q.ExecuteReader(CommandBehavior.SequentialAccess))
         {
@@ -219,6 +234,9 @@ static class HeapReaderTests
 
             q.CommandText = "SELECT Payload, B, Id FROM Entries";
             using var reader = q.ExecuteReader(CommandBehavior.SequentialAccess);
+            using var bounded = new SqlCeCommand("SELECT Payload FROM Entries WHERE Id >= 4 AND Id < 7", db);
+            using var prior = bounded.ExecuteReader();
+            Check(prior.Read() && prior.GetString(0).Length == 500, "Missing first snapshot range row.");
             using (var tx = db.BeginTransaction())
             {
                 using var change = new SqlCeCommand("UPDATE Entries SET Payload='local' WHERE Id=5", db, tx);
@@ -239,6 +257,8 @@ static class HeapReaderTests
                 Check(bytes < length, $"Deferred commit allocated {bytes} bytes for a {length}-byte file.");
             }
             CheckPeer(5, "saved");
+            Check(prior.Read() && prior.GetString(0).Length == 500 && prior.Read() && !prior.Read(),
+                "A later commit changed an active forward range.");
             // Include the prior deferred write in an immediate checkpoint.
             // A second checkpoint must also compare a sparse original correctly.
             foreach (int id in new[] { 95, 750 })

@@ -42,6 +42,7 @@ public class SqlCeDataReader : DbDataReader
 
     Sdf.IndexReader? stream;
     Sdf.HeapReader? scan;
+    IEnumerator<object[]>? forwardRange;
     List<object[]>? rangeRows;
     readonly SqlCeException? readError;
     int rangeIndex;
@@ -58,6 +59,8 @@ public class SqlCeDataReader : DbDataReader
         readError = table.ExtendedProperties["ReadError"] as SqlCeException;
         rangeRows = table.ExtendedProperties["RangeRows"] as List<object[]>;
         if (rangeRows != null) table.ExtendedProperties.Remove("RangeRows");
+        forwardRange = table.ExtendedProperties["ForwardRange"] as IEnumerator<object[]>;
+        if (forwardRange != null) table.ExtendedProperties.Remove("ForwardRange");
         scan = table.ExtendedProperties["HeapReader"] as Sdf.HeapReader;
         if (scan != null) table.ExtendedProperties.Remove("HeapReader");
         stream = table.ExtendedProperties["IndexReader"] as Sdf.IndexReader;
@@ -174,7 +177,7 @@ public class SqlCeDataReader : DbDataReader
         // SingleRow stops before moving off the returned record.
         if (IsCommandBehavior(CommandBehavior.SingleRow) && (streamed != null || onRow)) return false;
         BeforeMove();
-        if (scan != null || stream != null || rangeRows != null)
+        if (scan != null || stream != null || rangeRows != null || forwardRange != null)
         {
             streamed = null;
             if (rangeRows != null)
@@ -189,6 +192,10 @@ public class SqlCeDataReader : DbDataReader
                 }
             }
             else if (scan != null) streamed = scan.Read();
+            else if (forwardRange != null)
+            {
+                if (forwardRange.MoveNext()) streamed = forwardRange.Current;
+            }
             else
             {
                 lock (stream!.Gate)
@@ -250,6 +257,8 @@ public class SqlCeDataReader : DbDataReader
     {
         streamed = null;
         rangeRows = null;
+        forwardRange?.Dispose();
+        forwardRange = null;
         scan?.Dispose();
         scan = null;
         stream = null;

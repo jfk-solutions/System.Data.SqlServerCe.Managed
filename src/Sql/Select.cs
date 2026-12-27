@@ -1191,6 +1191,7 @@ internal sealed partial class Statement
         NullFilter? nullFilter = null;
         bool exactRange = false;
         int? rangeCount = null;
+        Sdf.IndexReader? forwardRange = null;
         var snapshot = stream ? source.Snapshot : null;
         bool sliceFilter = false, sortingSlices = false, reverseSliceScan = false;
         Func<object[], bool>? predicate = null;
@@ -1352,6 +1353,8 @@ internal sealed partial class Statement
                 else if (Narrowest(heap, cursor) is { } matches)
                 {
                     rangeCount = matches.RangeCount;
+                    if (snapshot != null && exactRange && alternatives == null)
+                        forwardRange = matches;
                     rows = matches.HeapOrder(projection: snapshot).Select(values => new Row(values, -1));
                 }
             }
@@ -1672,6 +1675,19 @@ internal sealed partial class Statement
         {
             if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
             result.ExtendedProperties["HeapReader"] = new Sdf.HeapReader(db, scan, indices.ToArray(), limit);
+            return result;
+        }
+        if (forwardRange != null && !slices && !ordered && offset == 0 && plan == null &&
+            command.CommandType == CommandType.Text && filterOrdinal >= 0 && filterOrdinal < localCount &&
+            source.Fields[filterOrdinal].Column.Code is CeType.Int or CeType.BigInt &&
+            filterRange is { Options: not DbRangeOptions.Match, Start: null or [int or long], End: null or [int or long] })
+        {
+            long low = filterRange.Start == null ? long.MinValue : Convert.ToInt64(filterRange.Start[0]);
+            long high = filterRange.End == null ? long.MaxValue : Convert.ToInt64(filterRange.End[0]);
+            snapshot!.Forward = new(filterOrdinal, low, high, filterRange.Options, indices.ToArray());
+            if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
+            var matches = forwardRange.HeapOrder(projection: snapshot);
+            result.ExtendedProperties["ForwardRange"] = (limit == int.MaxValue ? matches : matches.Take(limit)).GetEnumerator();
             return result;
         }
         var readers = indices.Select(Reader).ToArray();
