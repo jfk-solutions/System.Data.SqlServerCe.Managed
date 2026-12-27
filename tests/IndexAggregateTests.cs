@@ -29,13 +29,28 @@ public static class IndexAggregateTests
     static void CheckNullableCounts(SqlCeCommand q)
     {
         const string counts = "SELECT COUNT(*),COUNT(N),COUNT(D),COUNT(F),COUNT(R),COUNT(EmptyValue) FROM Entries";
+        const string missing = "SELECT COUNT(*),COUNT(Id),COUNT(N) FROM Entries WHERE N IS NULL";
+        const string present = "SELECT COUNT(*),COUNT(D),MIN(D),MAX(D) FROM Entries WHERE NOT (D IS NULL)";
         Check(q, counts, 2000, 1000, 1000, 1000, 1000, 0);
+        Check(q, missing, 1000, 1000, 0);
+        Check(q, present, 1000, 1000, -499.25m, 499.75m);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE EmptyValue IS NOT NULL", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id IS NOT NULL", 2000);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id IS NULL", 0);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE N IS NULL AND Id < -500", 500);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE Id < -500 OR N IS NOT NULL", 1500);
+        Check(q, "SELECT COUNT(*) FROM Entries WHERE (N IS NULL AND D IS NOT NULL)", 0);
+        Check(q, "SELECT COUNT(D),MIN(D),MAX(D) FROM Entries WHERE N IS NULL", 0, DBNull.Value, DBNull.Value);
+        Check(q, "SELECT COUNT(N+1),COUNT(1) FROM Entries WHERE N IS NULL", 0, 1000);
 #if NET8_0_OR_GREATER
         long start = GC.GetAllocatedBytesForCurrentThread();
         Check(q, counts, 2000, 1000, 1000, 1000, 1000, 0);
+        Check(q, missing, 1000, 1000, 0);
+        Check(q, present, 1000, 1000, -499.25m, 499.75m);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 128 * 1024) throw new Exception("Nullable counts scanned the heap: " + allocated);
         Check(q, "SELECT COUNT_BIG(N),COUNT_BIG(D),COUNT_BIG(EmptyValue) FROM Entries", 1000L, 1000L, 0L);
+        Check(q, "SELECT COUNT_BIG(*),COUNT_BIG(N) FROM Entries WHERE N IS NULL", 1000L, 0L);
 #endif
     }
 

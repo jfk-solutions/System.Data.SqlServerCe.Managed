@@ -284,7 +284,13 @@ internal sealed partial class Statement
         return false;
     }
 
-    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null)
+    readonly record struct NullFilter(int Ordinal, bool IsNotNull);
+
+    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
+        Expression(db, fields, depth, plan, lookup, out _);
+
+    Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
+        out NullFilter? nullFilter)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -321,7 +327,7 @@ internal sealed partial class Statement
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
-                    term = Expression(db, fields, depth + 1, plan, candidate);
+                    term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter);
                     Require(")");
                     if (position < tokens.Count && (IsComparison(tokens[position]) || Same(tokens[position], "IS")))
                         throw TokenError(position);
@@ -329,8 +335,9 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate, out priority);
+                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter);
                 }
+                if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
                 terms.Add(invert ? row => !term(row) : term);
                 priorities?.Add(priority);
             } while (Take("AND"));
@@ -339,6 +346,8 @@ internal sealed partial class Statement
             if (priorities != null && terms.Count > 1) terms = OrderDerivedTerms(terms, priorities);
             alternatives.Add(terms);
         } while (Take("OR"));
+        // A count from an index is exact only if this test is the entire predicate.
+        if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         if (deferred) alternatives.Reverse();
         if (alternatives.Count == 1)
         {
@@ -644,8 +653,10 @@ internal sealed partial class Statement
         return next == mask.Length;
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup, out int priority)
+    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
+        out int priority, out NullFilter? nullFilter)
     {
+        nullFilter = null;
         priority = 0;
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
@@ -692,6 +703,7 @@ internal sealed partial class Statement
         {
             bool invert = Take("NOT");
             if (!Take("NULL")) throw TokenError(position);
+            if (ordinal >= 0) nullFilter = new(ordinal, invert);
             return row => (read(row) is DBNull) != invert;
         }
         bool negate = Take("NOT");
@@ -824,6 +836,7 @@ internal sealed partial class Statement
         IndexCursor? point = null;
         int filterOrdinal = -1;
         KeyRange? filterRange = null;
+        NullFilter? nullFilter = null;
         int? rangeCount = null;
         Func<object[], bool>? predicate = null;
         if (Take("WHERE"))
@@ -846,7 +859,8 @@ internal sealed partial class Statement
                     rows = matches.HeapOrder().Select(values => new Row(values, -1));
                 }
             }
-            predicate = Predicate(db, source.Fields, depth, query == null && !insertSource ? Lookup : null);
+            var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null, out nullFilter);
+            predicate = row => test(row) == true;
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
@@ -974,10 +988,10 @@ internal sealed partial class Statement
             rows = rows.Select(RequireRow);
         if (plan != null)
         {
-            var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
+            var wholeTable = (predicate == null || nullFilter != null && plan.GroupSize == 0) && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
             if (!schemaOnly) plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal, filterRange, predicate != null);
-            rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate);
+            rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate, nullFilter);
             if (Take("HAVING"))
             {
                 plan.Clause = GroupClause.Having;

@@ -321,10 +321,20 @@ internal sealed partial class Statement
             return new(result, row => row[slot]);
         }
 
-        // Only direct, unfiltered base columns can use persisted statistics.
+        // Only direct base columns can use persisted statistics.
         // Fall back as a group so mixed aggregates share one scan.
-        object[]? Summary(Sdf db, Heap heap)
+        object[]? Summary(Sdf db, Heap heap, NullFilter? filter)
         {
+            int total = db.RowCount(heap);
+            if (filter is { } test)
+            {
+                if (heap.Columns[test.Ordinal].Nullable)
+                {
+                    if (db.IndexCount(heap, test.Ordinal) is not int present) return null;
+                    total = test.IsNotNull ? present : total - present;
+                }
+                else if (!test.IsNotNull) total = 0;
+            }
             var values = new object[aggregates.Count];
             for (int i = 0; i < aggregates.Count; ++i)
             {
@@ -332,12 +342,21 @@ internal sealed partial class Statement
                 if (a.Function is "COUNT" or "COUNT_BIG")
                 {
                     if (a.Argument is { Ordinal: < 0 }) return null;
-                    int? count = a.Argument is { Column.Nullable: true } column
-                        ? db.IndexCount(heap, column.Ordinal) : db.RowCount(heap);
-                    if (!count.HasValue) return null;
-                    values[i] = a.Function == "COUNT_BIG" ? (object)(long)count.Value : count.Value;
+                    int count = total;
+                    if (a.Argument is { Column.Nullable: true } column)
+                    {
+                        if (filter is { } condition)
+                        {
+                            if (condition.Ordinal != column.Ordinal) return null;
+                            if (!condition.IsNotNull) count = 0;
+                        }
+                        else if (db.IndexCount(heap, column.Ordinal) is int present) count = present;
+                        else return null;
+                    }
+                    values[i] = a.Function == "COUNT_BIG" ? (object)(long)count : count;
                 }
                 else if (a.Function is "MIN" or "MAX" && a.Argument is { Ordinal: >= 0 } arg &&
+                    (filter == null || filter.Value.Ordinal == arg.Ordinal && filter.Value.IsNotNull) &&
                     db.IndexExtreme(heap, arg.Ordinal, a.Function == "MAX") is { } value)
                     values[i] = value;
                 else return null;
@@ -439,9 +458,9 @@ internal sealed partial class Statement
         internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
 
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
-            bool recover = false)
+            bool recover, NullFilter? filter)
         {
-            if (keys.Length == 0 && wholeTable != null && Summary(db, wholeTable) is { } summary)
+            if (keys.Length == 0 && wholeTable != null && Summary(db, wholeTable, filter) is { } summary)
             {
                 yield return new(summary, -1);
                 yield break;
