@@ -220,14 +220,17 @@ internal sealed partial class Statement
         return Compare(a, b, collation);
     }
 
+    static SqlCeException InvalidComparison(string left, string right) =>
+        new(new SqlCeError(25955, -2147467259,
+            $"The data type is not valid for the boolean operation. [ Data type (if known) = {left},Data type (if known) = {right} ]",
+            [left, right, ""]));
+
     static Guid GuidOperand(string text, bool first)
     {
         if (Guid.TryParse(text, out var guid)) return guid;
         string left = first ? "nvarchar" : "uniqueidentifier";
         string right = first ? "uniqueidentifier" : "nvarchar";
-        throw new SqlCeException(new SqlCeError(25955, -2147467259,
-            $"The data type is not valid for the boolean operation. [ Data type (if known) = {left},Data type (if known) = {right} ]",
-            [left, right, ""]));
+        throw InvalidComparison(left, right);
     }
 
     static int Compare(object a, object b, TextSort collation)
@@ -607,9 +610,45 @@ internal sealed partial class Statement
             int index = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
             return FieldReader(fields, index);
         }
-        object value = Value(column);
+        object value = ComparisonValue(Value(column), column, token);
         constant?.Invoke(value);
         return _ => value;
+    }
+
+    // Bind once so index bounds and row comparisons use identical precision.
+    static object ComparisonValue(object value, Column column, string token)
+    {
+        if (value is DBNull) return value;
+        bool parameter = token[0] is '@' or '?';
+        if (column.Code == CeType.DateTime && value is DateTime stamp)
+            return DateValue(stamp).Value;
+        if (column.Code == CeType.Numeric && column.Precision != 0)
+        {
+            var number = AsNumeric(value);
+            try
+            {
+                if (parameter) return NumericValue(number, column);
+                if (number.Scale > column.Scale)
+                    return SqlTypes.SqlDecimal.AdjustScale(number, column.Scale - number.Scale, true);
+            }
+            catch (Exception ex) when (ex is OverflowException or SqlTypes.SqlTypeException)
+            {
+                throw ConversionError();
+            }
+        }
+        if (column.Code == CeType.Money && value is decimal amount)
+        {
+            // CE binds currency parameters as a scaled integer. Numeric literals
+            // round to even, while text rounds the fractional digits separately.
+            if (parameter) return decimal.FromOACurrency((long)(amount * 10000m));
+            if (token.EndsWith('\'') && amount < 0)
+            {
+                decimal truncated = Math.Round(amount, 4, MidpointRounding.ToZero);
+                return truncated - amount >= 0.00005m ? truncated + 0.0001m : truncated;
+            }
+            return decimal.Round(amount, 4, token.EndsWith('\'') ? MidpointRounding.AwayFromZero : MidpointRounding.ToEven);
+        }
+        return value;
     }
 
     static bool? Like(object value, object pattern, object? escape, bool caseSensitive)
@@ -659,6 +698,19 @@ internal sealed partial class Statement
         if (retry < 0 && next == mask.Length - 1 && mask[next] == marker) throw InvalidEscape();
         while (next < mask.Length && mask[next] == '%' && marker != '%') next++;
         return next == mask.Length;
+    }
+
+    int textComparisons;
+
+    static bool RequiresNumericText(string token, Column column)
+    {
+        var literal = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
+        try
+        {
+            var number = SqlTypes.SqlDecimal.Parse(literal);
+            return number.Precision - number.Scale > column.Precision - column.Scale && (number != 0).Value;
+        }
+        catch (FormatException) { throw InvalidComparison("numeric", "nvarchar"); }
     }
 
     Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
@@ -778,6 +830,21 @@ internal sealed partial class Statement
         if (!IsComparison(op)) throw TokenError(position - 1);
         priority = op switch { "=" => 0, "!=" or "<>" => 2, _ => 1 };
         if (position == tokens.Count || IsComparison(tokens[position])) throw TokenError(position);
+        // When the integral digits of a quoted number exceed the column's
+        // capacity, CE instead compares the row as text of the literal's width.
+        string token = tokens[position];
+        bool numericText = column.Code == CeType.Numeric && column.Precision > 0 && token.EndsWith('\'') &&
+            !HasArithmetic && RequiresNumericText(token, column);
+        if (numericText)
+        {
+            var source = column;
+            var original = read;
+            column = new("", CeType.NVarChar, 2 * (token.Length - token.IndexOf('\'') - 2), 0, true, Collation: db.Collation);
+            read = row => original(row) is { } value && value is not DBNull
+                ? CastValue(value, source, column, 0, altering: true) : DBNull.Value;
+            ordinal = -1;
+            textComparisons++;
+        }
         void Capture(object value)
         {
             if (value is DBNull) return;
@@ -797,7 +864,11 @@ internal sealed partial class Statement
         {
             object value = read(row), right = operand(row);
             if (value is DBNull || right is DBNull) return null;
-            int cmp = ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"));
+            // The sign consumes space during conversion but CE compares the
+            // digits before the hyphen in these out-of-domain text bounds.
+            int cmp = numericText
+                ? ((string)value).AsSpan().TrimStart('-').SequenceCompareTo(((string)right).AsSpan().TrimStart('-'))
+                : ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"));
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
@@ -881,8 +952,10 @@ internal sealed partial class Statement
                 }
                 else foreach (var row in scan) yield return row;
             }
+            int beforeText = textComparisons;
             var test = Expression(db, source.Fields, depth, null, query == null && !insertSource ? Lookup : null,
                 out nullFilter, out exactRange);
+            deferred |= beforeText != textComparisons;
             predicate = row => test(row) == true;
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }

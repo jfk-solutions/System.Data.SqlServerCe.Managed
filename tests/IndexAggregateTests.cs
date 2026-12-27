@@ -26,6 +26,66 @@ public static class IndexAggregateTests
 
     const string Summary = "SELECT COUNT(*), COUNT(x.Id), MIN(x.Id), MAX(x.Id), MIN(V), MAX(V) FROM Entries x";
 
+    static void CheckTypedBounds(SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE TextBounds (N numeric(4,2))");
+        foreach (var literal in new[] { "-0.01", "0.00", "0.01", "1.11" })
+            Execute(q, "INSERT INTO TextBounds VALUES (" + literal + ")");
+        q.CommandText = "SELECT N FROM TextBounds WHERE N<'100'";
+        using (var r = q.ExecuteReader())
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (i == 0 || i == 3)
+                {
+                    try { r.Read(); throw new Exception("Missing text conversion error."); }
+                    catch (SqlCeException e) { if (e.NativeError != 25920 || e.HResult != -2147467259) throw; }
+                }
+                else if (!r.Read() || r.GetDecimal(0) != (i - 1) / 100m)
+                    throw new Exception("Missing numeric row after truncation.");
+            }
+            if (r.Read()) throw new Exception("Unexpected numeric row.");
+        }
+        Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<100", 4);
+        Execute(q, "INSERT INTO TextBounds VALUES (-11.12)");
+        Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<'100.00'", 4);
+        Check(q, "SELECT COUNT(*) FROM TextBounds WHERE N<'-100.00'", 4);
+        Execute(q, "CREATE TABLE BoundsTest (Id int NOT NULL, N numeric(12,2), M money, D datetime, W numeric(35,3))");
+        Execute(q, "INSERT INTO BoundsTest VALUES (1,-1.23,-0.0002,'2024-01-01',123456789012345678901234567890.125)");
+        Execute(q, "INSERT INTO BoundsTest VALUES (2,0,0,'2024-01-01 00:00:00.003',123456789012345678901234567890.126)");
+        Execute(q, "INSERT INTO BoundsTest VALUES (3,1.23,0.0001,'2024-01-01 00:00:00.007',NULL)");
+        Execute(q, "INSERT INTO BoundsTest VALUES (4,1.24,0.0002,NULL,NULL)");
+        Execute(q, "INSERT INTO BoundsTest VALUES (5,NULL,NULL,NULL,NULL)");
+        foreach (bool indexed in new[] { false, true })
+        {
+            if (indexed)
+            {
+                Execute(q, "CREATE INDEX IXBN ON BoundsTest(N DESC,Id)");
+                Execute(q, "CREATE INDEX IXBM ON BoundsTest(M)");
+                Execute(q, "CREATE INDEX IXBD ON BoundsTest(D DESC)");
+                Execute(q, "CREATE INDEX IXBW ON BoundsTest(W)");
+            }
+            Check(q, "SELECT COUNT(*),MIN(N),MAX(N) FROM BoundsTest WHERE N BETWEEN -1.231 AND 1.234",
+                3, -1.23m, 1.23m);
+            Check(q, "SELECT COUNT(*) FROM BoundsTest WHERE N=1.235", 1);
+            Check(q, "SELECT Id FROM BoundsTest WHERE N=1.235", 4);
+            Check(q, "SELECT COUNT(*) FROM BoundsTest WHERE N IN (-1.229,1.235)", 2);
+            Check(q, "SELECT COUNT(*),MIN(M),MAX(M) FROM BoundsTest WHERE M>=-0.00015 AND M<0.00015",
+                3, -0.0002m, 0.0001m);
+            Check(q, "SELECT Id FROM BoundsTest WHERE M=-0.00005", 2);
+            Check(q, "SELECT Id FROM BoundsTest WHERE M='-0.00015'", 2);
+            Check(q, "SELECT COUNT(*),MIN(D),MAX(D) FROM BoundsTest WHERE D>'2024-01-01 00:00:00.001'",
+                2, new DateTime(2024, 1, 1).AddMilliseconds(3), new DateTime(2024, 1, 1).AddMilliseconds(7));
+            Check(q, "SELECT COUNT(*) FROM BoundsTest WHERE W=123456789012345678901234567890.125", 1);
+            q.Parameters.AddWithValue("@p", 0.00019m);
+            Check(q, "SELECT COUNT(*),MIN(M) FROM BoundsTest WHERE M=@p", 1, 0.0001m);
+            q.Parameters.Clear();
+            q.Parameters.AddWithValue("@p", 1.235m);
+            Check(q, "SELECT COUNT(*),MAX(N) FROM BoundsTest WHERE N=@p", 1, 1.24m);
+            q.Parameters.Clear();
+        }
+    }
+
     static void CheckRangeSummaries(SqlCeCommand q)
     {
         const string prefix = "SELECT COUNT(*),COUNT(Bucket),COUNT(Id),MIN(Bucket),MAX(Bucket) FROM Entries WHERE ";
@@ -135,6 +195,7 @@ public static class IndexAggregateTests
             using (var q = db.CreateCommand())
             {
                 db.Open();
+                CheckTypedBounds(q);
                 CheckBinaryExtremes(q);
                 Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
                     " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");

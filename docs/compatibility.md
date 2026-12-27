@@ -72,6 +72,10 @@ A SELECT can narrow a heap scan using an integer or GUID at the start of an inde
 
 When the index range covers the entire WHERE clause, an ungrouped COUNT(*) can count matching slots on the boundary pages and add the counts of intervening leaves. COUNT of the filtered column or a required column and COUNT_BIG use the same path. MIN and MAX of the filtered column read the records at the range edges. For example, `SELECT COUNT(*), MIN(Id), MAX(Id) FROM Items WHERE Id BETWEEN 10 AND 500` can use a nonunique index starting with Id in either direction. A remaining condition such as `AND Status = 1` requires row evaluation.
 
+Exact aggregate ranges also support `numeric`, `money` and `datetime` keys. Scans and index lookups use the same comparison precision. For example, a comparison with `1.235` on a `numeric(12,2)` column matches `1.24`. A decimal parameter compared to `money` drops digits after the fourth decimal place, while an unquoted decimal literal rounds to the nearest even value at a midpoint.
+
+Quoting a number can change the comparison. For a `numeric(4,2)` column, `N < 100` includes every non-NULL value. With `N < '100'`, CE converts each value to text with room for three characters. A value that needs more space raises error 25920 on `Read()`. The next call can return a shorter value. This comparison requires row evaluation.
+
 Unfiltered scalar aggregates can use a table's row count for COUNT(*) and COUNT of a required column. For a nullable leading index column, COUNT and COUNT_BIG seek to the NULL boundary and subtract the NULL entries using leaf counts. This works with ascending and descending indexes, including composite keys. A pending batch or an unsupported index layout uses a scan.
 
 When the entire WHERE clause tests a single column for IS NULL or IS NOT NULL, the same counts can answer queries such as `SELECT COUNT(*), COUNT(N) FROM Entries WHERE N IS NULL`. The first result counts the missing values and the second is zero. Parentheses and NOT preserve this optimization. Additional predicates, computed arguments or counts of another nullable column require row evaluation.

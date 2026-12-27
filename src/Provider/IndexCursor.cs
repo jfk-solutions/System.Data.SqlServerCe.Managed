@@ -99,8 +99,9 @@ internal sealed class IndexCursor
         for (int i = 0; i < values.Length; i++)
         {
             var column = columns[parts[i].Ordinal];
-            object value = RecordValues.Unwrap(values[i]) ?? DBNull.Value;
-            if (value is not DBNull && !column.Type.IsInstanceOfType(value))
+            bool sqlNumeric = column.Code == CeType.Numeric && values[i] is SqlTypes.SqlDecimal { IsNull: false };
+            object value = sqlNumeric ? values[i] : RecordValues.Unwrap(values[i]) ?? DBNull.Value;
+            if (!sqlNumeric && value is not DBNull && !column.Type.IsInstanceOfType(value))
                 value = column.Code == CeType.UniqueIdentifier ? Guid.Parse((string)value) :
                     Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
             var bytes = Component(i, value, prefix && i + 1 == values.Length);

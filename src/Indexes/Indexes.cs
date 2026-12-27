@@ -333,8 +333,9 @@ internal sealed partial class Sdf
 
     internal IndexCursor? Lookup(Heap heap, int ordinal, KeyRange range, bool aggregate = false)
     {
-        if (heap.Columns[ordinal].Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int
-            or CeType.BigInt or CeType.UniqueIdentifier)) return null;
+        var type = heap.Columns[ordinal].Code;
+        if (type is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.UniqueIdentifier) &&
+            !(aggregate && type is CeType.Numeric or CeType.Money or CeType.DateTime)) return null;
         bool equality = range.Options == DbRangeOptions.Match;
         bool point = equality && !aggregate;
         foreach (var row in catalog)
@@ -355,7 +356,13 @@ internal sealed partial class Sdf
                 if (range.Options.HasFlag(DbRangeOptions.ExclusiveStart)) options |= DbRangeOptions.ExclusiveEnd;
                 range = new(options, range.End, range.Start);
             }
-            return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point };
+            try { return new IndexCursor(Name(row, 1), parts, heap.Columns, range) { SingleLookup = point }; }
+            catch (Exception ex) when (aggregate && ex is OverflowException or SqlTypes.SqlTypeException)
+            {
+                // A comparison can be valid even when its boundary lies outside
+                // the column's storage domain. Evaluate it against the rows.
+                return null;
+            }
         }
         return null;
     }

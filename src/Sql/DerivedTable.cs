@@ -25,7 +25,7 @@ internal sealed partial class Statement
     {
         failure = null;
         try { return predicate(values); }
-        catch (SqlCeException e) when (e.NativeError is 26306 or 25901)
+        catch (SqlCeException e) when (e.NativeError is 26306 or 25901 or 25920)
         {
             failure = e;
             return false;
