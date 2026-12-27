@@ -138,9 +138,15 @@ internal sealed partial class Statement
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
         IEnumerable<Row> Scan()
         {
-            var data = deferred && heap.IndexOwner != null ? db.Table(table, false) : heap;
-            for (int i = 0; i < data.Rows.Count; i++)
-                yield return new Row(data.Decode(data.Rows[i]), i);
+            if (deferred && heap.IndexOwner != null)
+            {
+                using var reader = new Sdf.HeapReader(db, heap, [], int.MaxValue);
+                int index = 0;
+                while (reader.ReadDecoded() is { } values) yield return new Row(values, index++);
+                yield break;
+            }
+            for (int i = 0; i < heap.Rows.Count; i++)
+                yield return new Row(heap.Decode(heap.Rows[i]), i);
         }
         return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
     }

@@ -24,7 +24,13 @@ internal sealed partial class Sdf
             slot = count = 0;
         }
 
-        internal object[]? Read()
+        internal object[]? Read() => Read(false);
+
+        // Predicates and sorts can retain their input rows. Decode those
+        // directly from the page into independent values before advancing.
+        internal object[]? ReadDecoded() => Read(true);
+
+        object[]? Read(bool decode)
         {
             if (remaining <= 0) return null;
             while (true)
@@ -50,6 +56,12 @@ internal sealed partial class Sdf
                     row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
                 if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)
                     row = heap.ExpandOlderRow(row.ToArray());
+                if (decode)
+                {
+                    var decoded = heap.DecodeRange(row);
+                    remaining--;
+                    return decoded;
+                }
                 heap.Project(row, projection, values, integers);
                 remaining--;
                 return values;

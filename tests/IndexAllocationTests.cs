@@ -26,6 +26,22 @@ internal static class IndexAllocationTests
                 q.CommandText = $"INSERT INTO Payloads SELECT Id+{n},Label FROM Payloads";
                 if (q.ExecuteNonQuery() != n) throw new Exception("Could not grow indexed test table.");
             }
+            // A filtered TOP can stop before copying the rest of the
+            // fragmented records. No index exists on this table yet.
+            q.CommandText = "SELECT TOP (1) Label FROM Payloads WHERE Id=1";
+            if ((string?)q.ExecuteScalar() != label) throw new Exception("Missing first scan row.");
+            long scanStart = GC.GetAllocatedBytesForCurrentThread();
+            if ((string?)q.ExecuteScalar() != label) throw new Exception("Missing first fragmented row.");
+            long scanBytes = GC.GetAllocatedBytesForCurrentThread() - scanStart;
+            if (scanBytes >= 384000) throw new Exception($"Filtered TOP copied later rows: {scanBytes} bytes.");
+            q.CommandText = "SELECT Id, Label FROM Payloads WHERE Id IN (1,64,127) ORDER BY Id DESC";
+            using (var rows = q.ExecuteReader())
+            {
+                foreach (int id in new[] { 127, 64, 1 })
+                    if (!rows.Read() || rows.GetInt32(0) != id || rows.GetString(1) != label)
+                        throw new Exception("Filtered sort did not retain the expected row.");
+                if (rows.Read()) throw new Exception("Unexpected filtered row.");
+            }
             q.CommandText = "CREATE UNIQUE INDEX IX ON Payloads(Id)";
             q.ExecuteNonQuery();
             q.CommandText = "SELECT p.Label FROM Payloads p WHERE (p.Id=@key) AND p.Id > 0";
