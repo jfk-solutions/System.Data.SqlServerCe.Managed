@@ -236,6 +236,54 @@ internal sealed partial class Sdf
         return false;
     }
 
+    byte[]? AdjacentLeaf(byte[] leaf, bool previous)
+    {
+        int adjacent = Int(leaf, previous ? 24 : 20) >>> 12;
+        if (adjacent == 0) return null;
+        if (!pages.TryGetValue(adjacent, out var next) || Int(next, 4) >> 20 != 6 ||
+            Int(next, 16) != 0 || Int(next, previous ? 20 : 24) >>> 12 != (Int(leaf, 4) & Mask))
+            throw new InvalidDataException("Invalid index neighbor.");
+        return next;
+    }
+
+    // Secondary branch counts need not be current. Seek to the NULL boundary
+    // and subtract whole leaf counts on its NULL side from the table count.
+    internal int? IndexCount(Heap heap, int ordinal)
+    {
+        if (heap.IndexOwner == null) return null;
+        int total = RowCount(heap);
+        if (total == 0) return 0;
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 2 || Short(row, 59) != 0 || !Same(Name(row, 0), heap.Name!)) continue;
+            IndexPart[] parts;
+            try { parts = ReadParts(row, heap.Columns); }
+            catch (NotSupportedException) { continue; }
+            if (parts[0].Ordinal != ordinal) continue;
+            bool descending = parts[0].Descending;
+            var nonNull = new IndexCursor(Name(row, 1), parts, heap.Columns,
+                new KeyRange(DbRangeOptions.ExcludeNulls, null, null));
+            var leaf = IndexLeaves(pages[Int(row, 55)], range: nonNull, last: descending).Single();
+            var (lower, upper) = PointBounds(leaf, nonNull, branch: false);
+            int count = Int(leaf, 24) & 4095;
+            if (count == 0) return null;
+            if (lower == upper && (Int(leaf, descending ? 24 : 20) >>> 12) == 0) return 0;
+            int remaining = total - (descending ? count - upper : lower);
+            while (AdjacentLeaf(leaf, previous: !descending) is { } next)
+            {
+                leaf = next;
+                count = Int(leaf, 24) & 4095;
+                if (count == 0) return null;
+                if (count > 677 || count > remaining)
+                    throw new InvalidDataException("Invalid index count.");
+                remaining -= count;
+            }
+            if (remaining < 0) throw new InvalidDataException("Invalid index count.");
+            return remaining;
+        }
+        return null;
+    }
+
     // null requests a regular scan. DBNull represents an empty input.
     internal object? IndexExtreme(Heap heap, int ordinal, bool maximum, bool forRange = false)
     {
@@ -272,12 +320,8 @@ internal sealed partial class Sdf
             if (lower == upper)
             {
                 // A separator can be the first key of the neighboring leaf.
-                int adjacent = Int(leaf, last ? 24 : 20) >>> 12;
-                if (adjacent == 0) return DBNull.Value;
-                if (!pages.TryGetValue(adjacent, out var next) || Int(next, 4) >> 20 != 6 ||
-                    Int(next, 16) != 0 || Int(next, last ? 20 : 24) >>> 12 != (Int(leaf, 4) & Mask))
-                    throw new InvalidDataException("Invalid index neighbor.");
-                leaf = next;
+                if (AdjacentLeaf(leaf, previous: last) is not { } adjacent) return DBNull.Value;
+                leaf = adjacent;
                 (lower, upper) = PointBounds(leaf, nonNull, branch: false);
                 if (lower == upper) return null;
             }

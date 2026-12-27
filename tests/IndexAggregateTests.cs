@@ -26,6 +26,19 @@ public static class IndexAggregateTests
 
     const string Summary = "SELECT COUNT(*), COUNT(x.Id), MIN(x.Id), MAX(x.Id), MIN(V), MAX(V) FROM Entries x";
 
+    static void CheckNullableCounts(SqlCeCommand q)
+    {
+        const string counts = "SELECT COUNT(*),COUNT(N),COUNT(D),COUNT(F),COUNT(R),COUNT(EmptyValue) FROM Entries";
+        Check(q, counts, 2000, 1000, 1000, 1000, 1000, 0);
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, counts, 2000, 1000, 1000, 1000, 1000, 0);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 128 * 1024) throw new Exception("Nullable counts scanned the heap: " + allocated);
+        Check(q, "SELECT COUNT_BIG(N),COUNT_BIG(D),COUNT_BIG(EmptyValue) FROM Entries", 1000L, 1000L, 0L);
+#endif
+    }
+
     static void CheckNullableExtremes(SqlCeCommand q)
     {
         const string extrema = "SELECT MIN(N),MAX(N),MIN(D),MAX(D),MIN(F),MAX(F)," +
@@ -80,6 +93,7 @@ public static class IndexAggregateTests
                 Execute(q, "CREATE INDEX IXV ON Entries (V DESC, Id)");
                 Execute(q, "CREATE INDEX IXN ON Entries (N)");
                 Check(q, Summary, 0, 0, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+                Check(q, "SELECT COUNT(N) FROM Entries", 0);
                 using (var tx = db.BeginTransaction())
                 {
                     q.Transaction = tx;
@@ -113,6 +127,7 @@ public static class IndexAggregateTests
                     }
                     q.Parameters.Clear();
                     Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
+                    Check(q, "SELECT COUNT(N) FROM Entries", 1000);
                     tx.Commit(CommitMode.Immediate);
                 }
                 q.Transaction = null;
@@ -123,6 +138,7 @@ public static class IndexAggregateTests
                 db.Close();
                 db.Open();
                 CheckNullableExtremes(q);
+                CheckNullableCounts(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
 #if NET8_0_OR_GREATER
                 long before = GC.GetAllocatedBytesForCurrentThread();
@@ -172,12 +188,18 @@ public static class IndexAggregateTests
                     Execute(q, "UPDATE Entries SET V=12 WHERE Id >= 995 AND Id < 998");
                     Check(q, "SELECT COUNT(*) FROM Entries WHERE Id >= 995 AND V = 12", 3);
                     Execute(q, "DELETE FROM Entries WHERE Id=999");
+                    Check(q, "SELECT COUNT(N),COUNT(D) FROM Entries", 999, 999);
+                    Execute(q, "UPDATE Entries SET N=NULL,D=NULL WHERE Id=0");
+                    Check(q, "SELECT COUNT(N),COUNT(D) FROM Entries", 998, 998);
+                    Execute(q, "UPDATE Entries SET N=2,D=2 WHERE Id=-1");
+                    Check(q, "SELECT COUNT(N),COUNT(D) FROM Entries", 999, 999);
                     Execute(q, "UPDATE Entries SET V=700 WHERE Id=-1000");
                     Check(q, Summary, 1999, 1999, -1000L, 998L, -499, 700);
                     tx.Rollback();
                 }
                 q.Transaction = null;
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
+                CheckNullableCounts(q);
             }
         }
         finally { File.Delete(path); }

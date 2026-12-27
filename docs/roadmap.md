@@ -227,6 +227,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare grouping with two competing integer indexes, including reversed creation order, matching and distinct leading columns, equality and inclusive and exclusive ranges.
 - [x] Compare competing indexes on fixed and variable text, numeric, real, float, datetime and varbinary keys, including numeric values outside the CLR decimal range.
 - [x] Seek past NULL runs for indexed MIN in both directions. Check nullable numeric and floating-point extrema, all-NULL keys and managed allocations after reopening.
+- [x] Count non-NULL inputs from leading index columns in both directions. Check pending inserts, committed changes, rollback, mixed projections and all-NULL keys.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.

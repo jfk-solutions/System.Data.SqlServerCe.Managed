@@ -329,9 +329,14 @@ internal sealed partial class Statement
             for (int i = 0; i < aggregates.Count; ++i)
             {
                 var a = aggregates[i];
-                if (a.Function is "COUNT" or "COUNT_BIG" && (a.Argument == null ||
-                    a.Argument is { Ordinal: >= 0, Column.Nullable: false }))
-                    values[i] = a.Function == "COUNT_BIG" ? (object)(long)db.RowCount(heap) : db.RowCount(heap);
+                if (a.Function is "COUNT" or "COUNT_BIG")
+                {
+                    if (a.Argument is { Ordinal: < 0 }) return null;
+                    int? count = a.Argument is { Column.Nullable: true } column
+                        ? db.IndexCount(heap, column.Ordinal) : db.RowCount(heap);
+                    if (!count.HasValue) return null;
+                    values[i] = a.Function == "COUNT_BIG" ? (object)(long)count.Value : count.Value;
+                }
                 else if (a.Function is "MIN" or "MAX" && a.Argument is { Ordinal: >= 0 } arg &&
                     db.IndexExtreme(heap, arg.Ordinal, a.Function == "MAX") is { } value)
                     values[i] = value;
