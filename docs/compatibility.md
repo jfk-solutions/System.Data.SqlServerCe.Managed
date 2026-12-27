@@ -70,6 +70,10 @@ For simple forward reads outside transactions, a query such as `SELECT Notes FRO
 
 On an updatable record, GetChars reads a slice of a stored string or referenced character array without copying the whole field. SetChars and SetBytes use the available part of the source buffer when the requested length exceeds it. A write beyond the current end fills the gap with zeros. Passing a null source sets the field to SQL NULL.
 
+For example, `SELECT TOP (1) Picture FROM Parts ORDER BY Flag DESC` can sort on Flag while retaining only references to external image data. This also applies to direct column projections with multiple sort keys, filters and paging in forward reads outside transactions. Sorting still buffers candidates. A direct `ORDER BY DATALENGTH(Picture)` uses the stored byte length. Other expressions that inspect the contents can load the entire field.
+
+CE 4 rejects image and ntext sort keys with error 25534, including aliases and keys in UNION ALL results. LEN on either type raises error 25922. Use DATALENGTH for bytes or convert to a bounded type before sorting.
+
 Simple forward SELECT readers over a committed base table decode projected columns directly from the current page. They retain the committed snapshot while later writers publish changes. TOP, SingleRow, KeyInfo and partial binary reads are covered. Predicates, ordered queries, computations, explicit transactions and updatable result sets can still materialize rows. A malformed record can now fail on Read instead of ExecuteReader. Opening reads the entire file. A [bounded cache](storage.md#snapshot-cache) serves committed heap and large value pages and uses temporary storage when the data exceeds the configured budget. Writers copy shared pages before modification.
 
 Tests compare all bytes of three native files before opening and after closing. These cover an integer primary key, records spanning pages and an encrypted file. The tests compare the results of range queries and aggregates against the streamed keys. They exercise reads only. Physical comparisons for writes have separate coverage and exclusions.

@@ -298,6 +298,7 @@ internal sealed partial class Statement
         if (expression.Target is { } target) return BindConversion(target, operands);
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
         if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
+        if (op == "LEN" && operands[0].Column.Long) throw InvalidArgument(expression.Spelling!, 1);
         return BindFunction(op, operands);
     }
 
@@ -364,6 +365,7 @@ internal sealed partial class Statement
             }
             if (name == "DATALENGTH") return first switch
             {
+                Sdf.LargeValues.Field field => field.ByteLength,
                 string s => s.Length * 2, byte[] bytes => bytes.Length, _ => operands[0].Column.Size
             };
             if (first is byte[] data && name == "LEN") return data.Length;

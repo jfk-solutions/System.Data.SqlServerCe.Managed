@@ -17,6 +17,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Read slices of external image and ntext values on snapshot scans and table-direct index readers. Check allocation bounds, encrypted pages, map boundaries, split surrogate pairs and subsequent full reads.
 - [x] Limit decoding to predicate and output columns for simple indexed lookups and bounded ranges on tables with large values. Check repeated scalar reads, parameter changes, duplicate output fields and residual filters.
 - [x] Filter snapshot rows before decoding output fields for additional conditions, IN lists and scans over more than 4,096 candidates. Check direct null tests against the row bitmap and preserve correlated predicates.
+- [x] Sort direct projections using references to external values. Check TOP, paging, unprojected keys, DATALENGTH and CE errors for image and ntext sort keys.
 - [ ] Match Microsoft SQL CE 4 median time for each comparable workload and size. Repeat measurements on the same host and architecture with equivalent transaction boundaries. Report the individual results and runtime differences.
 - [x] Stream simple committed table scans without copying the heap. Check allocations, snapshot visibility, projected columns and unchanged native file bytes after reads.
 - [x] Share validated unencrypted heap pages with the file image on open. Test allocations, corruption detection and isolation from later writes.

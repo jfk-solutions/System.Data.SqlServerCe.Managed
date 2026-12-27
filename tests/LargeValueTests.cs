@@ -258,6 +258,7 @@ internal static class LargeValueTests
             lookup.CommandText = "SELECT Id FROM Parts WHERE Id = @id AND Notes IS NULL";
             Check(lookup.ExecuteScalar() == null, "Residual condition on long field.");
             CheckFilteredReads(db, data, text);
+            CheckOrderedReads(db, data, text);
             CheckWideScan(db, data.Length);
         }
         finally { File.Delete(path); }
@@ -302,6 +303,62 @@ internal static class LargeValueTests
         Check(q.ExecuteScalar() is 3, "Null check and content read on the same field.");
         q.CommandText = "SELECT p.Id FROM Parts p WHERE EXISTS (SELECT x.Id FROM Parts x WHERE p.Picture IS NULL)";
         Check(q.ExecuteScalar() is 3, "Correlated null check.");
+    }
+
+    static void CheckOrderedReads(SqlCeConnection db, byte[] data, string text)
+    {
+        using var q = db.CreateCommand();
+        var chunk = new byte[8];
+        foreach (var (sql, expected) in new (string, int[])[]
+        {
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY Id DESC", [3, 1]),
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY Flag", [1, 3]),
+            ("SELECT TOP (1) Id, Picture, Notes FROM Parts ORDER BY Flag DESC", [3]),
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY Flag DESC OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY", [1]),
+            ("SELECT Id, Picture, Notes FROM Parts WHERE Flag=7 ORDER BY Id, Flag", [1]),
+            ("SELECT Id AS K, Picture, Notes FROM Parts WHERE Id BETWEEN 0 AND 4 ORDER BY K DESC", [3, 1]),
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY Flag + 1 DESC", [3, 1]),
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY DATALENGTH(Notes)", [3, 1]),
+            ("SELECT Id, Picture, Notes FROM Parts ORDER BY DATALENGTH(Picture) DESC", [1, 3])
+        })
+        {
+            q.CommandText = sql;
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            using var r = q.ExecuteReader();
+            foreach (int id in expected)
+            {
+                Check(r.Read() && r.GetInt32(0) == id, sql);
+                if (id == 3) Check(r.IsDBNull(1) && r.GetString(2) == "small", sql);
+                else Check(r.GetBytes(1, 4079, chunk, 0, chunk.Length) == chunk.Length &&
+                    chunk.AsSpan().SequenceEqual(data.AsSpan(4079, chunk.Length)) &&
+                    r.GetChars(2, 0, null, 0, 0) == text.Length, sql);
+            }
+            Check(!r.Read(), sql);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check(allocated < 1500000, $"Sorted read allocated {allocated} bytes for {sql}.");
+        }
+        q.CommandText = "SELECT Id FROM Parts ORDER BY DATALENGTH(Notes)";
+        Check(q.ExecuteScalar() is 3, "Sort by length of unprojected field.");
+        foreach (string sql in new[]
+        {
+            "SELECT Id FROM Parts ORDER BY Picture",
+            "SELECT Id FROM Parts WHERE Id = 99 ORDER BY Notes",
+            "SELECT Notes AS N FROM Parts ORDER BY N",
+            "SELECT * FROM Parts ORDER BY Id, (Notes)",
+            "SELECT Notes FROM Parts UNION ALL SELECT Notes FROM Parts ORDER BY Notes"
+        })
+        {
+            q.CommandText = sql;
+            try { using var r = q.ExecuteReader(); throw new Exception(sql); }
+            catch (SqlCeException e) when (e.NativeError == 25534 && e.HResult == -2147467259) { }
+        }
+        foreach (string name in new[] { "Notes", "Picture" })
+        {
+            q.CommandText = $"SELECT Id FROM Parts ORDER BY LEN({name})";
+            try { using var r = q.ExecuteReader(); throw new Exception(q.CommandText); }
+            catch (SqlCeException e) when (e.NativeError == 25922 && e.HResult == -2147217900 &&
+                e.Errors[0].NumericErrorParameters[0] == 1 && e.Errors[0].ErrorParameters[0] == "LEN") { }
+        }
     }
 
     static void CheckWideScan(SqlCeConnection db, int length)

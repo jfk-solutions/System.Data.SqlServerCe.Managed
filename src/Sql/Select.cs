@@ -139,7 +139,8 @@ internal sealed partial class Statement
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
         var snapshot = deferred && heap.IndexOwner != null && heap.LongValues != null &&
-            position < tokens.Count && Same(tokens[position], "WHERE") ? new Heap.SnapshotProjection() : null;
+            position < tokens.Count && (Same(tokens[position], "WHERE") || Same(tokens[position], "ORDER"))
+            ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()
         {
             if (deferred && heap.IndexOwner != null)
@@ -1489,12 +1490,21 @@ internal sealed partial class Statement
             if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
         bool ordered = collect == null && Take("ORDER");
+        int[] sortColumns = [];
         if (ordered)
         {
             if (deferred) rows = rows.Select(RequireRow);
             Require("BY");
             int orderPosition = 0;
             var orderFields = new List<int>();
+            var sortFields = source.Fields;
+            bool[]? sortInputs = null;
+            if (snapshot != null && plan == null)
+            {
+                sortFields = (Field[])source.Fields.Clone();
+                sortInputs = TrackColumns(sortFields, localCount);
+            }
+            var lengths = new List<int>();
             WorkTable? work = null;
             int[] stored = [];
             IOrderedEnumerable<Row>? sorted = null;
@@ -1521,13 +1531,22 @@ internal sealed partial class Statement
                         error.NumericErrorParameters[0] = orderPosition;
                         throw new SqlCeException(error);
                     }
-                    read = BindScalar(order, source.Fields, plan).Read;
+                    // A direct DATALENGTH needs the descriptor, even when the
+                    // underlying field is not in the SELECT list.
+                    bool lengthOnly = sortInputs != null && order.Op == "DATALENGTH" &&
+                        order.Arguments is [{ Field: not null }];
+                    if (lengthOnly) lengths.Add(Resolve(source.Fields, order.Arguments[0].Field!.Value));
+                    var bound = BindScalar(order, lengthOnly ? source.Fields : sortFields, plan);
+                    CheckSortType(bound.Column);
+                    read = bound.Read;
                 }
                 else
                 {
                     var item = ReadReference();
                     int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
                     ordinal = alias < 0 ? plan?.Key(item) ?? Resolve(source.Fields, item) : indices[alias];
+                    CheckSortType(ordinal >= 0 ? source.Fields[ordinal].Column :
+                        (Column)result.Columns[alias].ExtendedProperties["Column"]!);
                     read = deferred && ordinal >= 0 ? FieldReader(source.Fields, ordinal) : Reader(ordinal);
                 }
                 bool desc = Take("DESC");
@@ -1551,6 +1570,14 @@ internal sealed partial class Statement
                 sorted = sorted == null ? rows.OrderBy(FirstKey, comparer)
                     : sorted.ThenBy(r => read(r.Values), comparer);
             } while (Take(","));
+            if (sortInputs != null)
+            {
+                // Materialize expression inputs only after filtering. Direct
+                // sort keys and lengths can use the regular projected slots.
+                snapshot!.SortInputs = Enumerable.Range(0, localCount)
+                    .Where(i => sortInputs[i]).Except(snapshot.Inputs).ToArray();
+                sortColumns = orderFields.Where(i => i >= 0).Concat(lengths).ToArray();
+            }
             if (orderFields.Count != 1 || orderFields[0] < 0 || source.Heap?.Name is not { } name ||
                 !db.LeadingKey(name, source.Heap.Columns, orderFields[0]))
             {
@@ -1682,11 +1709,11 @@ internal sealed partial class Statement
         // Even a wide scan can keep external values as page references.
         // Bound initial capacity since a predicate can reject most candidates.
         List<object[]>? batch = null;
-        if (stream && !ordered && (rangeCount is <= 4096 || snapshot != null) && plan == null && computed.Count == 0)
+        if (stream && (snapshot != null || !ordered && rangeCount is <= 4096) && plan == null && computed.Count == 0)
         {
             if (snapshot != null)
             {
-                snapshot.Outputs = indices.Except(snapshot.Inputs).ToArray();
+                snapshot.Outputs = indices.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray();
                 snapshot.Filter = predicate;
             }
             int capacity = Math.Min(4096, Math.Min(rangeCount ?? 0, limit));
@@ -1726,6 +1753,13 @@ internal sealed partial class Statement
             result.Columns[0].ExtendedProperties["Origin"] is ColumnOrigin origin)
             PointSelects.AddOrUpdate(db, new(tokens, db.Revision, pointHeap, point.Name, point.Parts, origin.Ordinal));
         return result;
+    }
+
+    static void CheckSortType(Column column)
+    {
+        if (column.Long)
+            throw new SqlCeException(new SqlCeError(25534, -2147467259,
+                "Large objects (ntext and image) cannot be used in ORDER BY clauses.", ["", "", ""]));
     }
 
     sealed class ValueComparer(TextSort collation) : IEqualityComparer<object[]>

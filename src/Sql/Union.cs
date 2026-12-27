@@ -252,6 +252,7 @@ internal sealed partial class Statement
             int index = item.Source == null ? table.Columns.IndexOf(item.Name) : -1;
             if (index < 0 || table.Columns[index].ExtendedProperties["Unnamed"] is true)
                 index = Resolve(Fields(table.TableName, types), item);
+            CheckSortType(types[index]);
             bool desc = Take("DESC");
             if (!desc) Take("ASC");
             var comparer = Comparer<object>.Create((a, b) => desc ? Compare(b, a, collation) : Compare(a, b, collation));

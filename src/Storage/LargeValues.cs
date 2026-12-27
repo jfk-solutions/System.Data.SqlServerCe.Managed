@@ -213,7 +213,7 @@ internal sealed partial class Sdf
             if (text && (length & 1) != 0) return System.Text.Encoding.Unicode.GetString(Read(descriptor));
             var pages = new int[(length + Block - 1) / Block];
             Visit(descriptor, length, new HashSet<int>(pages.Length), default, pages);
-            return new Field(db, pages, length, text);
+            return new Field(db, pages, length, text, descriptor.Length);
         }
 
         void Visit(ReadOnlySpan<byte> descriptor, int length, HashSet<int> visited, Span<byte> result, int[]? pages)
@@ -238,9 +238,11 @@ internal sealed partial class Sdf
             }
         }
 
-        internal sealed class Field(Sdf db, int[] pages, int bytes, bool text) : Statement.DeferredField
+        internal sealed class Field(Sdf db, int[] pages, int bytes, bool text, int descriptorSize) : Statement.DeferredField
         {
             internal bool IsText => text;
+            internal int ByteLength => bytes;
+            internal int DescriptorSize => descriptorSize;
             internal int Length => text ? bytes / 2 : bytes;
 
             internal void CopyBytes(int offset, Span<byte> target)

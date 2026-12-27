@@ -37,6 +37,7 @@ internal sealed partial class Statement
             long or double or DateTime => 8,
             Guid => 16,
             decimal => 19,
+            Sdf.LargeValues.Field field => 2L + field.DescriptorSize,
             byte[] binary => 2L + binary.Length,
             string text => 2L + (text.AsSpan().ContainsAnyExceptInRange((char)0, (char)255)
                 ? 2L * text.Length : text.Length),

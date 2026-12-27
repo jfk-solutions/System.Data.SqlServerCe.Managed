@@ -504,6 +504,7 @@ internal sealed class Heap
     {
         internal int[]? Outputs;
         internal int[] Inputs = [];
+        internal int[] SortInputs = [];
         internal int[] NullChecks = [];
         internal Func<object[], bool>? Filter;
         internal object[]? Rejected;
@@ -530,6 +531,7 @@ internal sealed class Heap
             }
             projection.Rejected = null;
         }
+        foreach (int i in projection.SortInputs) values[i] = ReadColumn(row, i);
         foreach (int i in projection.Outputs) values[i] = ReadColumn(row, i, deferLong: true);
         return values;
     }
