@@ -74,6 +74,10 @@ Quoted literals can affect both the comparison and index use. With an int column
 
 When the index range covers the entire WHERE clause, an ungrouped COUNT(*) can count matching slots on the boundary pages and add the counts of intervening leaves. COUNT of the filtered column or a required column and COUNT_BIG use the same path. MIN and MAX of the filtered column read the records at the range edges. For example, `SELECT COUNT(*), MIN(Id), MAX(Id) FROM Items WHERE Id BETWEEN 10 AND 500` can use a nonunique index starting with Id in either direction. A remaining condition such as `AND Status = 1` requires row evaluation.
 
+For GROUP BY on one int or bigint column, the provider can update counts and integer MIN or MAX values while reading records. It retains one set of totals per group. An exact index range also tracks visited record pointers to detect duplicates. HAVING and ORDER BY operate on the completed groups. Computed keys, additional row filters and order-sensitive aggregates use the general grouping path.
+
+With competing indexes the provider uses matching row counts to choose the group input order. CE 4 can choose a different order when the two ranges have similar sizes. Specify ORDER BY to make the groups deterministic, especially with TOP.
+
 For a conjunction of simple comparisons, the reader can use a later key. For example, `WHERE Status = 1 AND Id = @id` can seek a unique Id even when many rows share the same Status. When several ranges qualify, the reader compares their candidate counts and checks the full predicate on the selected rows. A range that covers only part of the predicate cannot supply a final aggregate count.
 
 For `Id IN (@a, @b, 7)` or `Id = @a OR Id = @b`, a SELECT can search the same leading index column for all values in one traversal. It sorts encoded keys and skips subtrees outside the requested values. Repeated values and literals that round to the same key return each matching row once, including rows that share a nonunique key. The search follows index order, including descending key components. Use ORDER BY with TOP when the application requires a particular order.

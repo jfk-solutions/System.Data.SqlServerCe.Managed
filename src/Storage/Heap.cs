@@ -401,7 +401,7 @@ internal sealed class Heap
         return ids;
     }
 
-    void CheckLayout(ReadOnlySpan<byte> row)
+    internal void CheckLayout(ReadOnlySpan<byte> row)
     {
         if (row.Length < directory || ReadInt32LittleEndian(row.Slice(4)) != Columns.Length)
             throw new InvalidDataException("Unexpected row layout.");

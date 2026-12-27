@@ -244,6 +244,36 @@ public static class IndexAggregateTests
 #endif
     }
 
+    static void CheckIntegerGroups(SqlCeCommand q)
+    {
+        const string query = "SELECT Bucket, COUNT(*), COUNT(N), MIN(Id), MAX(Id), MIN(N), MAX(N) FROM Entries ";
+        Check(q, query + "GROUP BY Bucket HAVING COUNT(*)>500 ORDER BY Bucket", 1, 1000, 500, -500L, 499L, 1000, 1499);
+        Check(q, query + "GROUP BY Bucket HAVING COUNT(N)=0", DBNull.Value, 500, 0, -1000L, -501L, DBNull.Value, DBNull.Value);
+        Check(q, query + "WHERE Id BETWEEN -300 AND 300 GROUP BY Bucket HAVING COUNT(*)>500 ORDER BY Bucket",
+            1, 601, 301, -300L, 300L, 1000, 1300);
+        Check(q, query + "WHERE V BETWEEN -50 AND 50 GROUP BY Bucket", 1, 202, 102, -100L, 101L, 1000, 1101);
+        Check(q, "SELECT Id, COUNT(*) FROM Entries WHERE Id BETWEEN -2 AND 2 GROUP BY Id HAVING MIN(N)=1001", 1L, 1);
+        Check(q, "SELECT COUNT(*) FROM Entries GROUP BY Bucket HAVING COUNT(*)>999", 1000);
+        Check(q, "SELECT Bucket, MAX(N) FROM Entries WHERE Id BETWEEN -300 AND 300 AND N>1200 GROUP BY Bucket", 1, 1300);
+        foreach (var filter in new[] { "Bucket<=2 AND Id<800", "Id<800 AND Bucket<=2" })
+            Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE " + filter + " GROUP BY Bucket", 2);
+        foreach (var filter in new[] { "Bucket<=2 AND Id<300", "Id<300 AND Bucket<=2" })
+            Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE " + filter + " GROUP BY Bucket", 1);
+        Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE Bucket<=2 AND Id<550 GROUP BY Bucket ORDER BY Bucket", 1);
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, query + "GROUP BY Bucket HAVING COUNT(*)>500 ORDER BY Bucket", 1, 1000, 500, -500L, 499L, 1000, 1499);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Full grouping copied table rows: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, query + "WHERE Id BETWEEN -300 AND 300 GROUP BY Bucket HAVING COUNT(*)>500 ORDER BY Bucket",
+            1, 601, 301, -300L, 300L, 1000, 1300);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("Range grouping copied table rows: " + allocated);
+        Check(q, "SELECT Bucket, COUNT_BIG(N) FROM Entries GROUP BY Bucket HAVING COUNT_BIG(N)=0", DBNull.Value, 0L);
+#endif
+    }
+
     static void CheckSubqueryReads(SqlCeCommand q)
     {
         const string keys = "SELECT COUNT(*),MIN(Id),MAX(Id) FROM Entries WHERE Id IN " +
@@ -559,6 +589,7 @@ public static class IndexAggregateTests
                 CheckRangeReads(q);
                 CheckKeySets(q);
                 CheckSubqueryReads(q);
+                CheckIntegerGroups(q);
                 CheckNullableCounts(q);
                 CheckRangeSummaries(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);

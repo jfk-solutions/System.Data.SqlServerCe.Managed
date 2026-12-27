@@ -491,9 +491,77 @@ internal sealed partial class Statement
         internal bool RecoverGroups;
         internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
 
+        internal (Heap Heap, IndexCursor? Range)? GroupScan;
+
+        // Only direct columns qualify. Computed expressions, ordered ties and
+        // overflow-sensitive sums must preserve the engine's input order.
+        bool CanFoldIntegers() => keys is [{ Ordinal: >= 0, Field.Column.Code: CeType.Int or CeType.BigInt }] &&
+            Keys.Length == 1 && aggregates.Count > 0 && aggregates.All(a =>
+                a.Argument is not { Ordinal: < 0 } &&
+                (a.Function is "COUNT" or "COUNT_BIG" ||
+                 a.Function is "MIN" or "MAX" && a.Argument?.Column.Code is CeType.Int or CeType.BigInt));
+
+        IEnumerable<Row> FoldIntegers(Sdf db, Heap heap, IndexCursor? range, WorkLimit limit)
+        {
+            var groups = new Dictionary<(bool Present, long Value), long?[]>();
+            var work = groupOrder == null ? new WorkTable(limit) : null;
+            int ordinal = keys[0].Ordinal;
+            static bool Present(ReadOnlySpan<byte> row, int i) => (row[8 + i / 8] & (1 << (i % 8))) == 0;
+            void Accumulate(ReadOnlySpan<byte> row)
+            {
+                heap.CheckLayout(row);
+                bool present = Present(row, ordinal);
+                var key = (present, present ? heap.IntegerKey(row, ordinal) : 0L);
+                work?.Add(present ? heap.Columns[ordinal].Size : 0, 1);
+                if (!groups.TryGetValue(key, out var totals))
+                    groups.Add(key, totals = new long?[aggregates.Count]);
+                for (int i = 0; i < aggregates.Count; i++)
+                {
+                    var a = aggregates[i];
+                    int column = a.Argument?.Ordinal ?? -1;
+                    if (column >= 0 && !Present(row, column)) continue;
+                    if (a.Function is "COUNT" or "COUNT_BIG") totals[i] = totals[i].GetValueOrDefault() + 1;
+                    else
+                    {
+                        long value = heap.IntegerKey(row, column);
+                        if (totals[i] is not long best || (a.Function == "MIN" ? value < best : value > best))
+                            totals[i] = value;
+                    }
+                }
+            }
+            if (range == null)
+            {
+                using var reader = new Sdf.HeapReader(db, heap, [], int.MaxValue);
+                while (reader.ReadRecord() is { IsEmpty: false } row) Accumulate(row);
+            }
+            else new Sdf.IndexReader(db, heap, range, false, null).VisitRange(Accumulate);
+
+            static object Box(long value, Column column) =>
+                column.Code == CeType.Int ? (object)checked((int)value) : value;
+            var ordered = groupOrder?[0].Descending == true
+                ? groups.OrderByDescending(g => g.Key) : groups.OrderBy(g => g.Key);
+            return ordered.Select(group =>
+            {
+                var values = new object[1 + aggregates.Count];
+                values[0] = group.Key.Present ? Box(group.Key.Value, heap.Columns[ordinal]) : DBNull.Value;
+                for (int i = 0; i < aggregates.Count; i++)
+                {
+                    var a = aggregates[i];
+                    values[i + 1] = group.Value[i] is long value ? Box(value, a.Result) :
+                        a.Function is "COUNT" or "COUNT_BIG" ? Box(0, a.Result) : DBNull.Value;
+                }
+                return new Row(values, -1);
+            });
+        }
+
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
             bool recover, NullFilter? filter)
         {
+            if (GroupScan is { } scan && CanFoldIntegers())
+            {
+                foreach (var row in FoldIntegers(db, scan.Heap, scan.Range, tempLimit)) yield return row;
+                yield break;
+            }
             if (keys.Length == 0 && (wholeTable != null ? Summary(db, wholeTable, filter) : RangeValues(db)) is { } summary)
             {
                 yield return new(summary, -1);

@@ -1149,6 +1149,7 @@ internal sealed partial class Statement
         bool deferred = source.Heap == null && source.Fields.Any(f => f.Deferred);
         var rows = source.Rows;
         IndexCursor? point = null;
+        IndexCursor? aggregateRange = null;
         int filterOrdinal = -1;
         KeyRange? filterRange = null;
         NullFilter? nullFilter = null;
@@ -1158,11 +1159,12 @@ internal sealed partial class Statement
         if (Take("WHERE"))
         {
             IndexCursor? selected = null;
-            List<IndexCursor>? alternatives = null;
+            KeyRange? selectedRange = null;
+            List<(IndexCursor Cursor, KeyRange Range)>? alternatives = null;
             void Lookup(int ordinal, KeyRange range)
             {
-                // Keep the original filter for GROUP BY ordering and exact
-                // summaries. Additional keys only narrow the input rows.
+                // Preserve the original bound for exact summaries. Competing
+                // indexes can change the input order for grouped queries.
                 if (filterRange == null)
                 {
                     filterOrdinal = ordinal;
@@ -1171,8 +1173,12 @@ internal sealed partial class Statement
                 if (forResultSet || selected?.SingleLookup == true) return;
                 if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
-                if (selected == null || cursor.SingleLookup) selected = cursor;
-                else (alternatives ??= []).Add(cursor);
+                if (selected == null || cursor.SingleLookup)
+                {
+                    selected = cursor;
+                    selectedRange = range;
+                }
+                else (alternatives ??= []).Add((cursor, range));
             }
             Sdf.IndexReader? Narrowest(Heap heap, IndexCursor first)
             {
@@ -1181,7 +1187,7 @@ internal sealed partial class Statement
                     foreach (var other in alternatives)
                     {
                         if (best?.RangeCount <= 1) break;
-                        var next = db.SelectRange(heap, other);
+                        var next = db.SelectRange(heap, other.Cursor);
                         if (next != null && (best == null || next.RangeCount < best.RangeCount)) best = next;
                     }
                 return best;
@@ -1242,8 +1248,36 @@ internal sealed partial class Statement
                     point = cursor;
                     rows = db.ScanIndex(heap, cursor, false).Select(entry => new Row(entry.Values, entry.Index));
                 }
+                else if (alternatives != null && standalone && !schemaOnly &&
+                    position < tokens.Count && Same(tokens[position], "GROUP"))
+                {
+                    // GROUP BY must bind its ordering before consuming rows.
+                    // Even a wide bound can decide which index order CE uses.
+                    var best = new Sdf.IndexReader(db, heap, cursor, false, null);
+                    filterOrdinal = cursor.Parts[0].Ordinal;
+                    filterRange = selectedRange;
+                    foreach (var other in alternatives)
+                    {
+                        var next = new Sdf.IndexReader(db, heap, other.Cursor, false, null);
+                        if (next.RangeCount < best.RangeCount)
+                        {
+                            best = next;
+                            filterOrdinal = other.Cursor.Parts[0].Ordinal;
+                            filterRange = other.Range;
+                        }
+                        else if (next.RangeCount == best.RangeCount)
+                        {
+                            // Equally selective bounds leave the grouping index in control.
+                            filterOrdinal = -1;
+                            filterRange = null;
+                        }
+                    }
+                    if (best.RangeCount <= Math.Max(1024, db.RowCount(heap) / 4))
+                        rows = best.HeapOrder().Select(values => new Row(values, -1));
+                }
                 else if (aggregated)
                 {
+                    if (exactRange) aggregateRange = cursor;
                     // A scalar range summary can avoid building the row reader entirely.
                     rows = RangeRows(rows, heap, cursor);
                 }
@@ -1402,6 +1436,9 @@ internal sealed partial class Statement
             var wholeTable = (predicate == null || nullFilter != null && plan.GroupSize == 0) && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
             if (!schemaOnly) plan.BindGroupIndex(db, source.Heap, aggregateInputs, filterOrdinal, filterRange, predicate != null);
+            if (!schemaOnly && plan.GroupSize > 0 && standalone && command.CommandType == CommandType.Text &&
+                source.Heap is { IndexOwner: not null } groupHeap && (predicate == null || aggregateRange != null))
+                plan.GroupScan = (groupHeap, aggregateRange);
             if (exactRange && plan.GroupSize == 0 && !forResultSet && command.CommandType == CommandType.Text &&
                 source.Heap is { IndexOwner: not null } indexedSource && filterRange != null)
                 plan.Range = (indexedSource, filterOrdinal, filterRange);

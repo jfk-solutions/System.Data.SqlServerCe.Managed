@@ -24,20 +24,42 @@ internal sealed partial class Sdf
             slot = count = 0;
         }
 
-        internal object[]? Read() => Read(false);
+        internal object[]? Read()
+        {
+            var row = NextRecord();
+            if (row.IsEmpty) return null;
+            heap.Project(row, projection, values, integers);
+            remaining--;
+            return values;
+        }
 
         // Predicates and sorts can retain their input rows. Decode those
         // directly from the page into independent values before advancing.
-        internal object[]? ReadDecoded() => Read(true);
-
-        object[]? Read(bool decode)
+        internal object[]? ReadDecoded()
         {
-            if (remaining <= 0) return null;
+            var row = NextRecord();
+            if (row.IsEmpty) return null;
+            var decoded = heap.DecodeRange(row);
+            remaining--;
+            return decoded;
+        }
+
+        // Consume before advancing the scan, which can reuse the page buffer.
+        internal ReadOnlySpan<byte> ReadRecord()
+        {
+            var row = NextRecord();
+            if (!row.IsEmpty) remaining--;
+            return row;
+        }
+
+        ReadOnlySpan<byte> NextRecord()
+        {
+            if (remaining <= 0) return default;
             while (true)
             {
                 if (slot == count)
                 {
-                    if (!leaves.MoveNext()) return null;
+                    if (!leaves.MoveNext()) return default;
                     count = SlotCount(leaves.Current.Span);
                     slot = 0;
                     if (count == 0) continue;
@@ -56,15 +78,7 @@ internal sealed partial class Sdf
                     row = db.IndexedRecord(heap.IndexOwner!.Value, (Int(page, 4) & Mask) << 12 | index);
                 if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != heap.Columns.Length)
                     row = heap.ExpandOlderRow(row.ToArray());
-                if (decode)
-                {
-                    var decoded = heap.DecodeRange(row);
-                    remaining--;
-                    return decoded;
-                }
-                heap.Project(row, projection, values, integers);
-                remaining--;
-                return values;
+                return row;
             }
         }
 

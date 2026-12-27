@@ -210,6 +210,32 @@ internal sealed partial class Sdf
 
         internal int RangeCount => Math.Max(0, end - start);
 
+        internal delegate void VisitRecord(ReadOnlySpan<byte> record);
+
+        // Order-independent aggregates can consume the range directly.
+        internal void VisitRange(VisitRecord visit)
+        {
+            var scan = new ExtentCache.Sequential(sparse: true);
+            var seen = new HashSet<int>(RangeCount);
+            int current = -1, owner = heap.IndexOwner!.Value;
+            ReadOnlyMemory<byte> page = default;
+            for (int i = start; i < end; i++)
+            {
+                int pointer = Pointer(i);
+                if (!seen.Add(pointer)) throw new InvalidDataException("Duplicate index pointer.");
+                if (current != pointer >>> 12)
+                {
+                    current = pointer >>> 12;
+                    if (!db.pages.ContainsKey(current)) throw new InvalidDataException("Missing record page.");
+                    page = db.pages.ReadPage(current, scan);
+                }
+                var head = RecordPart(page.Span, owner, pointer & 4095, true);
+                ReadOnlySpan<byte> row = Int(head, 0) == 0 ? head : db.IndexedRecord(owner, pointer);
+                if (row.Length >= 8 && Int(row, 4) != heap.Columns.Length) row = heap.ExpandOlderRow(row.ToArray());
+                visit(row);
+            }
+        }
+
         internal (int Count, IEnumerable<object[]> Values) MatchKeys(List<byte[]> probes, bool heapOrder)
         {
             // Merge ordered bounds with compressed slots. Advancing only
