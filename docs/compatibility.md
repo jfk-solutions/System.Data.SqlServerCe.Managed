@@ -70,7 +70,7 @@ For simple forward reads outside transactions, a query such as `SELECT Notes FRO
 
 On an updatable record, GetChars reads a slice of a stored string or referenced character array without copying the whole field. SetChars and SetBytes use the available part of the source buffer when the requested length exceeds it. A write beyond the current end fills the gap with zeros. Passing a null source sets the field to SQL NULL.
 
-For example, `SELECT TOP (1) Picture FROM Parts ORDER BY Flag DESC` can sort on Flag while retaining only references to external image data. This also applies to direct column projections with multiple sort keys, filters and paging in forward reads outside transactions. Sorting still buffers candidates. A direct `ORDER BY DATALENGTH(Picture)` uses the stored byte length. Other expressions that inspect the contents can load the entire field.
+For example, `SELECT TOP (1) Picture FROM Parts ORDER BY Flag DESC` can find the first result in one pass, keeping the first row when keys tie. This applies to simple forward reads outside transactions with one direct sort key. Specify a unique tie breaker for deterministic results. General sorts buffer candidates but can retain references to external values for direct column projections, including queries with multiple sort keys, filters and paging. A direct `ORDER BY DATALENGTH(Picture)` uses the stored byte length. Other expressions that inspect the contents can load the entire field.
 
 CE 4 rejects image and ntext sort keys with error 25534, including aliases and keys in UNION ALL results. LEN on either type raises error 25922. Use DATALENGTH for bytes or convert to a bounded type before sorting.
 

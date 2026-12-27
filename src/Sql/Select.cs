@@ -1504,7 +1504,7 @@ internal sealed partial class Statement
                 sortFields = (Field[])source.Fields.Clone();
                 sortInputs = TrackColumns(sortFields, localCount);
             }
-            var lengths = new List<int>();
+            List<int>? lengths = null;
             WorkTable? work = null;
             int[] stored = [];
             IOrderedEnumerable<Row>? sorted = null;
@@ -1535,7 +1535,7 @@ internal sealed partial class Statement
                     // underlying field is not in the SELECT list.
                     bool lengthOnly = sortInputs != null && order.Op == "DATALENGTH" &&
                         order.Arguments is [{ Field: not null }];
-                    if (lengthOnly) lengths.Add(Resolve(source.Fields, order.Arguments[0].Field!.Value));
+                    if (lengthOnly) (lengths ??= []).Add(Resolve(source.Fields, order.Arguments[0].Field!.Value));
                     var bound = BindScalar(order, lengthOnly ? source.Fields : sortFields, plan);
                     CheckSortType(bound.Column);
                     read = bound.Read;
@@ -1576,7 +1576,7 @@ internal sealed partial class Statement
                 // sort keys and lengths can use the regular projected slots.
                 snapshot!.SortInputs = Enumerable.Range(0, localCount)
                     .Where(i => sortInputs[i]).Except(snapshot.Inputs).ToArray();
-                sortColumns = orderFields.Where(i => i >= 0).Concat(lengths).ToArray();
+                sortColumns = (lengths == null ? orderFields : orderFields.Concat(lengths)).Where(i => i >= 0).ToArray();
             }
             if (orderFields.Count != 1 || orderFields[0] < 0 || source.Heap?.Name is not { } name ||
                 !db.LeadingKey(name, source.Heap.Columns, orderFields[0]))
@@ -1584,7 +1584,9 @@ internal sealed partial class Statement
                 work = new WorkTable(command.ExecutionConnection.WorkSpace(db));
                 stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
             }
-            if (!groupOrder) rows = sorted;
+            if (!groupOrder)
+                rows = stream && !deferred && plan == null && source.Heap != null && top && limit == 1 &&
+                    orderPosition == 1 && orderFields[0] >= 0 ? FirstOrdered(sorted) : sorted;
         }
         if (groupOrder) plan!.RecoverGroups = true;
         int offset = 0;
@@ -1713,7 +1715,9 @@ internal sealed partial class Statement
         {
             if (snapshot != null)
             {
-                snapshot.Outputs = indices.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray();
+                snapshot.Outputs = ordered
+                    ? indices.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray()
+                    : indices.Except(snapshot.Inputs).ToArray();
                 snapshot.Filter = predicate;
             }
             int capacity = Math.Min(4096, Math.Min(rangeCount ?? 0, limit));
@@ -1753,6 +1757,14 @@ internal sealed partial class Statement
             result.Columns[0].ExtendedProperties["Origin"] is ColumnOrigin origin)
             PointSelects.AddOrUpdate(db, new(tokens, db.Revision, pointHeap, point.Name, point.Parts, origin.Ordinal));
         return result;
+    }
+
+    // On a single key, LINQ can find the stable first row in one pass.
+    // Defer enumeration until the snapshot projection and filter are bound.
+    static IEnumerable<Row> FirstOrdered(IOrderedEnumerable<Row> ordered)
+    {
+        var first = ordered.FirstOrDefault();
+        if (first.Values != null) yield return first;
     }
 
     static void CheckSortType(Column column)

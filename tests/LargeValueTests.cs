@@ -394,12 +394,24 @@ internal static class LargeValueTests
         q.CommandText = "SELECT Id, Picture, Notes, Flag FROM Parts WHERE Flag = @flag";
         using var matches = q.ExecuteReader();
         var seen = new HashSet<int>();
+        int first = -1;
         while (matches.Read())
         {
             int key = matches.GetInt32(0);
+            if (first < 0) first = key;
             Check(key is >= 4 and <= 4100 && seen.Add(key) && matches.IsDBNull(1) &&
                 matches.IsDBNull(2) && matches.GetInt32(3) == 0, "Buffered rows after rejected candidates.");
         }
         Check(seen.Count == 4097, "Missing rows in wide scan.");
+        matches.Close();
+        q.CommandText = "SELECT TOP (1) Id FROM Parts WHERE Flag = @flag ORDER BY Flag DESC";
+        Check(Equals(q.ExecuteScalar(), first), "TOP should keep the first equal sort key.");
+        flag.Value = 42;
+        Check(q.ExecuteScalar() == null, "TOP on an empty range.");
+        flag.Value = 0;
+        q.CommandText = "SELECT TOP (1) Id FROM Parts WHERE Flag = @flag ORDER BY Id DESC";
+        Check(q.ExecuteScalar() is 4100, "Maximum key in a filtered scan.");
+        q.CommandText = "SELECT TOP (1) Id FROM Parts WHERE Flag = @flag ORDER BY Flag, Id DESC";
+        Check(q.ExecuteScalar() is 4100, "Secondary key breaks ties.");
     }
 }
