@@ -86,6 +86,7 @@ internal sealed partial class Statement
     sealed record Aggregate(string Function, Column Result, BoundScalar? Argument, BoundScalar? Separator)
     {
         Column? Input => Argument?.Column;
+        internal bool? BinaryDescending;
 
         internal static Column Type(string function, Column? input)
         {
@@ -118,6 +119,21 @@ internal sealed partial class Statement
             }
         }
 
+        bool Prefer(object value, object best)
+        {
+            if (value is byte[] bytes && best is byte[] previous)
+            {
+                // CE compares zero-padded bytes, retaining the first physical
+                // representation in scan order when two values compare equal.
+                int order = ComparePredicate(bytes, previous, Result.Collation, binaryKey: false);
+                if (order != 0) return Function == "MAX" ? order > 0 : order < 0;
+                return BinaryDescending is bool desc &&
+                    (desc ? bytes.Length > previous.Length : bytes.Length < previous.Length);
+            }
+            int cmp = Compare(value, best, Result.Collation);
+            return Function == "MAX" ? cmp > 0 : cmp < 0;
+        }
+
         internal void Add(ref AggregateState state, object[] row)
         {
             if (Argument == null) { state.Integer++; return; }
@@ -131,9 +147,7 @@ internal sealed partial class Statement
                     return;
                 case "MIN":
                 case "MAX":
-                    if (state.Best == null || (Function == "MAX" ?
-                        Compare(value, state.Best, Result.Collation) > 0 : Compare(value, state.Best, Result.Collation) < 0))
-                        state.Best = value;
+                    if (state.Best == null || Prefer(value, state.Best)) state.Best = value;
                     return;
                 case "GROUP_CONCAT":
                     if (state.Best is not System.Text.StringBuilder text)
@@ -338,9 +352,24 @@ internal sealed partial class Statement
             return part.Ordinal == ordinal && part.Descending == descending;
         }
 
-        internal void BindGroupIndex(Sdf db, Heap? heap, bool[]? used, int filterOrdinal, KeyRange? range)
+        internal void BindGroupIndex(Sdf db, Heap? heap, bool[]? used, int filterOrdinal, KeyRange? range, bool filteredQuery)
         {
-            if (keys.Length == 0 || heap?.Name is not { } name || keys.Any(k => k.Ordinal < 0)) return;
+            if (heap?.Name is not { } name) return;
+            if (keys.Length == 0)
+            {
+                if (filteredQuery && filterOrdinal < 0 || !aggregates.Exists(a => a.Result.Code == CeType.VarBinary)) return;
+                foreach (var parts in db.IndexKeys(name, heap.Columns))
+                {
+                    if (filterOrdinal >= 0 && !parts.Any(p => p.Ordinal == filterOrdinal)) continue;
+                    if (!aggregates.All(a => a.Argument == null || parts.Any(p => p.Ordinal == a.Argument.Ordinal))) continue;
+                    foreach (var a in aggregates)
+                        if (a.Result.Code == CeType.VarBinary && a.Argument?.Ordinal == parts[0].Ordinal)
+                            a.BinaryDescending = parts[0].Descending;
+                    break;
+                }
+                return;
+            }
+            if (keys.Any(k => k.Ordinal < 0)) return;
             IndexPart[]? scan = null, filtered = null, covering = null;
             bool competingRanges = false;
             foreach (var parts in db.IndexKeys(name, heap.Columns))
@@ -392,13 +421,13 @@ internal sealed partial class Statement
             var sort = heap.Columns[ordinal].Collation;
             // CE distinguishes > min from >= min when choosing a scan, but
             // both < max and <= max can retain the grouping index.
-            if (range.Start is [var low] && db.IndexExtreme(root, ordinal, false) is { } min && min is not DBNull)
+            if (range.Start is [var low] && db.IndexExtreme(root, ordinal, false, forRange: true) is { } min && min is not DBNull)
             {
                 int comparison = Compare(low, min, sort);
                 if (comparison > 0 || comparison == 0 && range.Options.HasFlag(DbRangeOptions.ExclusiveStart))
                     return true;
             }
-            return range.End is [var high] && db.IndexExtreme(root, ordinal, true) is { } max &&
+            return range.End is [var high] && db.IndexExtreme(root, ordinal, true, forRange: true) is { } max &&
                 max is not DBNull && Compare(high, max, sort) < 0;
         }
         internal bool RecoverGroups;

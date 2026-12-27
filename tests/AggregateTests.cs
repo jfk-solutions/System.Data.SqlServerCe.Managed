@@ -273,6 +273,36 @@ public static class AggregateTests
         }
     }
 
+    static void CheckTypedRanges(SqlCeCommand q, string type, string prefix, string suffix)
+    {
+        q.CommandText = "CREATE TABLE TypedChoices (Id int, G " + type + ")";
+        q.ExecuteNonQuery();
+        foreach (var pair in new[] { 41, 25, 20, 13, 22, 31 })
+        {
+            q.CommandText = "INSERT INTO TypedChoices VALUES (" + pair % 10 + "," +
+                prefix + pair / 10 + suffix + ")";
+            q.ExecuteNonQuery();
+        }
+        q.CommandText = "CREATE INDEX IX_First ON TypedChoices(Id DESC,G)";
+        q.ExecuteNonQuery();
+        q.CommandText = "CREATE INDEX IX_Filter ON TypedChoices(G,Id DESC)";
+        q.ExecuteNonQuery();
+        foreach (int lower in new[] { 1, 2 })
+        {
+            q.CommandText = "SELECT Id,COUNT(*) FROM TypedChoices WHERE G>=" +
+                prefix + lower + suffix + " GROUP BY Id,G";
+            using (var r = q.ExecuteReader())
+            {
+                var ids = lower == 1 ? new[] { 5, 3, 2, 1, 1, 0 } : new[] { 5, 2, 0, 1, 1 };
+                foreach (int id in ids)
+                    Check(r.Read() && r.GetInt32(0) == id && r.GetInt32(1) == 1, type + " " + q.CommandText);
+                Check(!r.Read(), "Extra group for " + type);
+            }
+        }
+        q.CommandText = "DROP TABLE TypedChoices";
+        q.ExecuteNonQuery();
+    }
+
     public static void Run(string cs)
     {
         using (var db = new SqlCeConnection(cs))
@@ -286,6 +316,14 @@ public static class AggregateTests
                 CheckGroupErrors(q);
                 CheckCompositeGroups(q);
                 CheckCompetingIndexes(q);
+                CheckTypedRanges(q, "nvarchar(20)", "'T", "'");
+                CheckTypedRanges(q, "nchar(6)", "'T", "'");
+                CheckTypedRanges(q, "numeric(12,2)", "", ".25");
+                CheckTypedRanges(q, "numeric(35,3)", "12345678901234567890123456789", ".125");
+                CheckTypedRanges(q, "datetime", "'2024-01-0", "'");
+                CheckTypedRanges(q, "varbinary(8)", "0x0", "");
+                CheckTypedRanges(q, "real", "", ".25");
+                CheckTypedRanges(q, "float", "", ".25");
                 q.CommandText = "CREATE TABLE Totals (G nvarchar(10), I int, T tinyint, S smallint, B bigint," +
                     " N numeric(12,3), M money, R real, F float, L bit, D numeric(5,3), W numeric(30,8))";
                 q.ExecuteNonQuery();

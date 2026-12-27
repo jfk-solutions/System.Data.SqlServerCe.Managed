@@ -237,28 +237,52 @@ internal sealed partial class Sdf
     }
 
     // null requests a regular scan. DBNull represents an empty input.
-    internal object? IndexExtreme(Heap heap, int ordinal, bool maximum)
+    internal object? IndexExtreme(Heap heap, int ordinal, bool maximum, bool forRange = false)
     {
-        if (heap.IndexOwner is not int owner || heap.Columns[ordinal].Code is not
-            (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Money or
-             CeType.DateTime or CeType.UniqueIdentifier)) return null;
+        if (heap.IndexOwner is not int owner) return null;
+        var column = heap.Columns[ordinal];
+        if (column.Long || column.Bit || column.Code == CeType.RowVersion) return null;
+        // Text and varbinary ties can have different representations. A fixed
+        // binary key uses nine bytes per eight input bytes plus two markers.
+        if (!forRange && (column.Code is CeType.NChar or CeType.NVarChar or CeType.VarBinary ||
+            column.Code == CeType.Binary && column.Size > 448)) return null;
         if (RowCount(heap) == 0) return DBNull.Value;
         foreach (var row in catalog)
         {
             if (Short(row, 15) != 2 || Short(row, 59) > 1 || !Same(Name(row, 0), heap.Name!)) continue;
-            IndexPart first;
-            try { first = ReadParts(row, heap.Columns)[0]; }
+            IndexPart[] parts;
+            try { parts = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
+            var first = parts[0];
             if (first.Ordinal != ordinal) continue;
             bool last = maximum != first.Descending;
-            var leaf = IndexLeaves(pages[Int(row, 55)], last: last).Single();
+            var root = pages[Int(row, 55)];
+            var leaf = IndexLeaves(root, last: last).Single();
             int count = Int(leaf, 24) & 4095;
             if (count == 0) return null;
             if (count > 677) throw new InvalidDataException("Invalid index count.");
             int pointer = IndexSlot(leaf, last ? count - 1 : 0, count, false).Pointer;
             var value = heap.DecodeColumn(heap.ExpandOlderRow(IndexedRecord(owner, pointer)), ordinal);
-            // A nullable minimum may have an arbitrary number of leading NULLs.
-            return value is DBNull ? null : value;
+            if (value is not DBNull || maximum) return value;
+            // Seek past the whole NULL run, including duplicate keys spanning leaves.
+            var nonNull = new IndexCursor(Name(row, 1), parts, heap.Columns,
+                new KeyRange(DbRangeOptions.ExcludeNulls, null, null));
+            leaf = IndexLeaves(root, range: nonNull, last: last).Single();
+            var (lower, upper) = PointBounds(leaf, nonNull, branch: false);
+            if (lower == upper)
+            {
+                // A separator can be the first key of the neighboring leaf.
+                int adjacent = Int(leaf, last ? 24 : 20) >>> 12;
+                if (adjacent == 0) return DBNull.Value;
+                if (!pages.TryGetValue(adjacent, out var next) || Int(next, 4) >> 20 != 6 ||
+                    Int(next, 16) != 0 || Int(next, last ? 20 : 24) >>> 12 != (Int(leaf, 4) & Mask))
+                    throw new InvalidDataException("Invalid index neighbor.");
+                leaf = next;
+                (lower, upper) = PointBounds(leaf, nonNull, branch: false);
+                if (lower == upper) return null;
+            }
+            pointer = IndexSlot(leaf, last ? upper - 1 : lower, Int(leaf, 24) & 4095, false).Pointer;
+            return heap.DecodeColumn(heap.ExpandOlderRow(IndexedRecord(owner, pointer)), ordinal);
         }
         return null;
     }
@@ -537,7 +561,15 @@ internal sealed partial class Sdf
             {
                 int count = Int(page, 24) & 4095;
                 if (count > 677) throw new InvalidDataException("Invalid index count.");
-                if (count != 0)
+                if (range != null)
+                {
+                    var (lower, upper) = PointBounds(page, range, branch: true);
+                    int slot = last.Value ? upper : lower;
+                    skippedLeft |= slot > 0;
+                    skippedRight |= slot < count;
+                    if (slot != 0) first = BranchChild(page, slot - 1);
+                }
+                else if (count != 0)
                 {
                     if (last.Value)
                     {

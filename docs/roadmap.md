@@ -225,7 +225,10 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare grouped and scalar restarts after multiple accepted inputs, including repeated errors and an initial group without valid inputs.
 - [x] Check filtered grouping, reordered composite keys, mixed index directions and the effect of trailing keys on aggregate recovery.
 - [x] Compare grouping with two competing integer indexes, including reversed creation order, matching and distinct leading columns, equality and inclusive and exclusive ranges.
-- [ ] Extend comparisons to multi-table join plans, correlated projections, competing indexes on other data types and repeated conversion failures during absolute navigation.
+- [x] Compare competing indexes on fixed and variable text, numeric, real, float, datetime and varbinary keys, including numeric values outside the CLR decimal range.
+- [x] Seek past NULL runs for indexed MIN in both directions. Check nullable numeric and floating-point extrema, all-NULL keys and managed allocations after reopening.
+- [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
+- [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.
 - [x] Run the pinned LINQ to DB SQL CE fixtures and database setup with both providers and compare individual outcomes.
 - [x] Check searched CASE, correlated CROSS APPLY and OUTER APPLY, parameter projections and table hints against native SQL CE 4.

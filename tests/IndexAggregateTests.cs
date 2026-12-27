@@ -26,6 +26,44 @@ public static class IndexAggregateTests
 
     const string Summary = "SELECT COUNT(*), COUNT(x.Id), MIN(x.Id), MAX(x.Id), MIN(V), MAX(V) FROM Entries x";
 
+    static void CheckNullableExtremes(SqlCeCommand q)
+    {
+        const string extrema = "SELECT MIN(N),MAX(N),MIN(D),MAX(D),MIN(F),MAX(F)," +
+            "MIN(R),MAX(R),MIN(EmptyValue),MAX(EmptyValue) FROM Entries";
+        object[] expected = { 1000, 1999, -499.25m, 499.75m, -499.25d, 499.75d,
+            -499.25f, 499.75f, DBNull.Value, DBNull.Value };
+        Check(q, extrema, expected);
+#if NET8_0_OR_GREATER
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, extrema, expected);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 128 * 1024) throw new Exception("Nullable extrema scanned the heap: " + allocated);
+#endif
+    }
+
+    static void CheckBinaryExtremes(SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE ByteValues (Id int, V varbinary(8))");
+        foreach (var row in new[] { "1,0x01", "2,0x0100", "3,0x02", "4,0x0200", "5,NULL" })
+            Execute(q, "INSERT INTO ByteValues VALUES (" + row + ")");
+        foreach (var key in new[] { "V", "V DESC", "V DESC,Id" })
+        {
+            Execute(q, "CREATE INDEX IXBytes ON ByteValues (" + key + ")");
+            foreach (var filter in new[] { "", " WHERE Id>0" })
+            {
+                bool padded = key.Contains("DESC") && (filter.Length == 0 || key.Contains("Id"));
+                q.CommandText = "SELECT MIN(V),MAX(V) FROM ByteValues" + filter;
+                using (var r = q.ExecuteReader())
+                {
+                    if (!r.Read() || BitConverter.ToString((byte[])r[0]) != (padded ? "01-00" : "01") ||
+                        BitConverter.ToString((byte[])r[1]) != (padded ? "02-00" : "02") || r.Read())
+                        throw new Exception("Binary extrema for " + key + filter);
+                }
+            }
+            Execute(q, "DROP INDEX ByteValues.IXBytes");
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -36,14 +74,16 @@ public static class IndexAggregateTests
             using (var q = db.CreateCommand())
             {
                 db.Open();
-                Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int)");
+                CheckBinaryExtremes(q);
+                Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
+                    " D numeric(12,2), F float, R real, EmptyValue int)");
                 Execute(q, "CREATE INDEX IXV ON Entries (V DESC, Id)");
                 Execute(q, "CREATE INDEX IXN ON Entries (N)");
                 Check(q, Summary, 0, 0, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
                 using (var tx = db.BeginTransaction())
                 {
                     q.Transaction = tx;
-                    Execute(q, "INSERT INTO Entries VALUES(-99,77,NULL)");
+                    Execute(q, "INSERT INTO Entries (Id,V,N) VALUES(-99,77,NULL)");
                     Check(q, Summary, 1, 1, -99L, -99L, 77, 77);
                     Check(q, Summary + " WHERE Id BETWEEN -100 AND 0", 1, 1, -99L, -99L, 77, 77);
                     Check(q, "SELECT COUNT(N), MIN(N), MAX(N) FROM Entries", 0, DBNull.Value, DBNull.Value);
@@ -54,15 +94,21 @@ public static class IndexAggregateTests
                 using (var tx = db.BeginTransaction())
                 {
                     q.Transaction = tx;
-                    q.CommandText = "INSERT INTO Entries VALUES(@i,@v,@n)";
+                    q.CommandText = "INSERT INTO Entries (Id,V,N,D,F,R) VALUES(@i,@v,@n,@d,@f,@r)";
                     var id = q.Parameters.AddWithValue("@i", 0L);
                     var v = q.Parameters.AddWithValue("@v", 0);
                     var n = q.Parameters.AddWithValue("@n", 0);
+                    var d = q.Parameters.AddWithValue("@d", 0.25m);
+                    var f = q.Parameters.AddWithValue("@f", 0.25d);
+                    var r = q.Parameters.AddWithValue("@r", 0.25f);
                     for (int i = 0; i < 2000; i++)
                     {
                         id.Value = (long)i - 1000;
                         v.Value = 500 - i / 2;
                         n.Value = i < 1000 ? (object)DBNull.Value : i;
+                        d.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25m;
+                        f.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25d;
+                        r.Value = i < 1000 ? (object)DBNull.Value : i - 1499.25f;
                         q.ExecuteNonQuery();
                     }
                     q.Parameters.Clear();
@@ -70,8 +116,13 @@ public static class IndexAggregateTests
                     tx.Commit(CommitMode.Immediate);
                 }
                 q.Transaction = null;
+                Execute(q, "CREATE INDEX IXD ON Entries (D DESC,Id)");
+                Execute(q, "CREATE INDEX IXF ON Entries (F)");
+                Execute(q, "CREATE INDEX IXR ON Entries (R DESC)");
+                Execute(q, "CREATE INDEX IXEmpty ON Entries (EmptyValue DESC,Id)");
                 db.Close();
                 db.Open();
+                CheckNullableExtremes(q);
                 Check(q, Summary, 2000, 2000, -1000L, 999L, -499, 500);
 #if NET8_0_OR_GREATER
                 long before = GC.GetAllocatedBytesForCurrentThread();
