@@ -232,6 +232,20 @@ The same C# source runs in separate x86 processes. The original SQL CE 4 provide
 - Update changes key 7 and delete removes key 8 in separate committed transactions. A final untimed reopen verifies both changes and the remaining row count.
 - Database layout, transaction implementations, runtime, emulation, caching and storage all affect timings. Results describe this workload and do not predict performance on other machines.
 
+### Repeated range reads
+
+Use the same seed to compare provider builds. Each process opens one connection and runs 15 warm-ups and 101 measured queries per range width. The starting key advances by 100 for each query around the midpoint of the table. Each sample includes the C# object array and strings, with verification after timing. Take the median per workload. These warm reads differ from the homepage's single range query after a full scan.
+
+```powershell
+dotnet build benchmarks/Providers -c Release -r win-x86
+$exe = './benchmarks/Providers/bin/Release/net10.0/win-x86/Providers.exe'
+$seed = Join-Path $env:TEMP "$([guid]::NewGuid()).sdf"
+& $exe Managed 1000000 $seed --create-commit-seed
+& $exe Managed 1000000 $seed --ranges-from | Set-Content ranges.csv
+```
+
+For SQLite, create a separate seed with the corresponding provider and a fresh file name. For CE 4, use the .NET Framework executable and the same SDF. All providers run the same range loop.
+
 ### Snapshot cache comparison
 
 To measure the effect of `Max Buffer Size` on the same managed workload, run these commands in PowerShell 7. The final argument is in KiB. Each invocation writes 27 CSV rows without a header.

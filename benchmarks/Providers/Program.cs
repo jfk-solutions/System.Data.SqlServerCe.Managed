@@ -235,6 +235,24 @@ public static partial class Program
         if (args[1] == "--reopen") { VerifyCrash(args[2]); return; }
         Console.Error.WriteLine("{0} {1} {2}-bit", provider, Environment.Version, IntPtr.Size * 8);
         if (args.Length == 3 && args[1] == "--queries") { QueryProbe(args[2]); return; }
+        if (args.Length == 4 && args[3] == "--ranges-from")
+        {
+            rows = int.Parse(args[1], CultureInfo.InvariantCulture);
+            if (rows < 28000 || !File.Exists(args[2])) throw new ArgumentException("Expected a seed with at least 28,000 rows.");
+            allocations = true;
+            Console.WriteLine("Provider,Rows,Run,Workload,Milliseconds,AllocatedBytes");
+            using (var db = Connect(args[2]))
+            {
+                db.Open();
+                foreach (int count in new[] { 1000, 10, 100, 4000 })
+                {
+                    string name = "Range" + count;
+                    for (run = -14; run <= 101; run++)
+                        Read(db, rows / 2 + (run - 1) * 100, count, true, name);
+                }
+            }
+            return;
+        }
 #if !NATIVE
         if (provider == "Managed" && args.Length == 4 && args[3] == "--retained")
         {
@@ -252,7 +270,7 @@ public static partial class Program
         if (args.Length == 4 && args[3] == "--create-commit-seed")
         {
             rows = int.Parse(args[1], CultureInfo.InvariantCulture);
-            if (!Ce || rows < 9 || File.Exists(args[2])) throw new ArgumentException("Expected a new CE file and at least nine rows.");
+            if (rows < 9 || File.Exists(args[2])) throw new ArgumentException("Expected a new database file and at least nine rows.");
             Run(args[2], seedOnly: true);
             return;
         }
