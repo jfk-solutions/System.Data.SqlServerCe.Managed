@@ -295,12 +295,14 @@ internal sealed partial class Statement
 
     readonly record struct NullFilter(int Ordinal, bool IsNotNull);
     sealed record KeySet(int Ordinal, List<object> Values, bool FromQuery = false);
+    sealed record OuterKey(int Ordinal, Func<object> Read);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
-        Expression(db, fields, depth, plan, lookup, out _, out _, out _);
+        Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, bool considerLaterKeys = false)
+        out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, out OuterKey? outerKey,
+        bool considerLaterKeys = false)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
@@ -338,6 +340,7 @@ internal sealed partial class Statement
         }
         Span<byte> priorities = stackalloc byte[8];
         keys = null;
+        outerKey = null;
         bool more;
         do
         {
@@ -358,11 +361,12 @@ internal sealed partial class Statement
                 captured = false;
                 int beforeText = textComparisons;
                 Test term;
+                OuterKey? correlated;
                 int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange,
-                        out branch, candidate != null && considerLaterKeys);
+                        out branch, out correlated, candidate != null && considerLaterKeys);
                     residual |= !nestedRange;
                     if (!nestedRange && nullFilter == null && branch == null) considerLaterKeys = false;
                     Require(")");
@@ -372,8 +376,9 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred, out branch);
+                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred, out branch, out correlated);
                 }
+                outerKey ??= correlated;
                 bool converts = beforeText != textComparisons;
                 convertsText |= converts;
                 if (!captured && nullFilter == null && !converts && branch == null) considerLaterKeys = false;
@@ -406,6 +411,7 @@ internal sealed partial class Statement
             else keys = null;
             if (more) bound = null;
         } while (more);
+        if (alternatives.Count != 1) outerKey = null;
         // A count from an index is exact only if this test is the entire predicate.
         if (alternatives.Count != 1 || alternatives[0].Count != 1) nullFilter = null;
         exactRange = !residual && alternatives.Count == 1 && covered == alternatives[0].Count;
@@ -678,8 +684,12 @@ internal sealed partial class Statement
         return query.Exists();
     }
 
-    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, Action<object>? constant = null)
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, Action<object>? constant = null) =>
+        Operand(fields, column, plan, out _, constant);
+
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, out int reference, Action<object>? constant)
     {
+        reference = -1;
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
         if (HasArithmetic || Same(token, "CASE") || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
@@ -688,6 +698,7 @@ internal sealed partial class Statement
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
             int index = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
+            reference = index;
             return FieldReader(fields, index);
         }
         object value = ComparisonValue(Value(column), column, token);
@@ -794,8 +805,9 @@ internal sealed partial class Statement
     }
 
     Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
-        out int priority, out NullFilter? nullFilter, bool deferred, out KeySet? keys)
+        out int priority, out NullFilter? nullFilter, bool deferred, out KeySet? keys, out OuterKey? outerKey)
     {
+        outerKey = null;
         keys = null;
         nullFilter = null;
         priority = 0;
@@ -953,8 +965,17 @@ internal sealed partial class Statement
             };
             lookup!(ordinal, range);
         }
-        var operand = Operand(fields, column, plan, lookup != null && op is not ("!=" or "<>") && ordinal >= 0
+        var operand = Operand(fields, column, plan, out int rhs, lookup != null && op is not ("!=" or "<>") && ordinal >= 0
             ? Capture : null);
+        if (op == "=" && lookup != null && !deferred && ordinal >= 0 && rhs >= 0 &&
+            column.Code == fields[rhs].Column.Code && column.Scale == fields[rhs].Column.Scale &&
+            column.Precision == fields[rhs].Column.Precision)
+        {
+            if (fields[ordinal].OuterValue is { } left && fields[rhs].OuterValue == null)
+                outerKey = new(rhs, left);
+            else if (fields[rhs].OuterValue is { } right && fields[ordinal].OuterValue == null)
+                outerKey = new(ordinal, right);
+        }
         return row =>
         {
             object value = read(row), right = operand(row);
@@ -970,6 +991,27 @@ internal sealed partial class Statement
                 ">" => cmp > 0, "<=" => cmp <= 0, _ => cmp >= 0
             };
         };
+    }
+
+    // Bind the index once, but read its search value on every enumeration.
+    // Only the fallback scan can be shared across different outer rows.
+    static IEnumerable<Row> ProbeOuterKey(Sdf db, Heap heap, IndexCursor index, Func<object> read,
+        Func<object[], object[]> expand, IEnumerable<Row> fallback)
+    {
+        var value = read();
+        if (value is DBNull) yield break;
+        var cursor = new IndexCursor(index.Name, index.Parts, heap.Columns, new(DbRangeOptions.Match, [value], null))
+            { SingleLookup = index.SingleLookup };
+        if (cursor.SingleLookup)
+        {
+            foreach (var entry in db.ScanIndex(heap, cursor, false))
+                yield return new Row(expand(entry.Values), entry.Index);
+        }
+        else if (db.SelectRange(heap, cursor) is { } matches)
+        {
+            foreach (var values in matches.HeapOrder()) yield return new Row(expand(values), -1);
+        }
+        else foreach (var row in fallback) yield return row;
     }
 
     DataTable SelectCore(Sdf db, CommandBehavior behavior, bool forResultSet, int depth, Subquery? query,
@@ -1060,7 +1102,8 @@ internal sealed partial class Statement
             }
             int beforeText = textComparisons;
             var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange, out var keySet, considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
+                out nullFilter, out exactRange, out var keySet, out var outerKey,
+                considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
             if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
                 db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery) is { } hits)
             {
@@ -1095,7 +1138,14 @@ internal sealed partial class Statement
             }
             deferred |= beforeText != textComparisons;
             predicate = row => test(row) == true;
-            if (expand != null) rows = query!.BindCandidates(rows, expand);
+            if (expand != null)
+            {
+                rows = query!.BindCandidates(rows, expand);
+                if (outerKey != null && outerKey.Ordinal < localCount && lookupHeap is { } inner &&
+                    selected?.SingleLookup != true && keySet == null && !deferred &&
+                    db.Lookup(inner, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true) is { } index)
+                    rows = ProbeOuterKey(db, inner, index, outerKey.Read, expand, rows);
+            }
             rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
         else if (expand != null) rows = query!.BindCandidates(rows, expand);

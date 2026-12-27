@@ -259,6 +259,19 @@ public static class IndexAggregateTests
             "(SELECT y.Id FROM Entries y WHERE y.N BETWEEN 1000 AND 1010 AND y.Id=x.Id)", 3);
         Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -2 AND 2 AND x.Id IN " +
             "(SELECT x.Id FROM Entries y WHERE y.Id=1)", 5);
+        const string correlated = "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -5 AND 5 AND EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE y.Id=x.Id AND y.N IS NOT NULL)";
+        Check(q, correlated, 6);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -5 AND 5 AND NOT EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE x.N=y.N)", 5);
+        Check(q, "SELECT COUNT(*) FROM Entries x WHERE x.Id BETWEEN -5 AND 5 AND EXISTS " +
+            "(SELECT 1 FROM Entries y WHERE (y.N=x.N) OR y.Id=0)", 11);
+#if NET8_0_OR_GREATER
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, correlated, 6);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 384 * 1024) throw new Exception("Correlated lookup copied the table: " + allocated);
+#endif
     }
 
     static void CheckRangeReads(SqlCeCommand q)
