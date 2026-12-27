@@ -259,6 +259,7 @@ internal static class LargeValueTests
             Check(lookup.ExecuteScalar() == null, "Residual condition on long field.");
             CheckFilteredReads(db, data, text);
             CheckOrderedReads(db, data, text);
+            CheckSliceExpressions(db, data, text);
             CheckWideScan(db, data.Length);
         }
         finally { File.Delete(path); }
@@ -358,6 +359,54 @@ internal static class LargeValueTests
             try { using var r = q.ExecuteReader(); throw new Exception(q.CommandText); }
             catch (SqlCeException e) when (e.NativeError == 25922 && e.HResult == -2147217900 &&
                 e.Errors[0].NumericErrorParameters[0] == 1 && e.Errors[0].ErrorParameters[0] == "LEN") { }
+        }
+    }
+
+    static void CheckSliceExpressions(SqlCeConnection db, byte[] data, string text)
+    {
+        using var q = db.CreateCommand();
+        q.CommandText = "SELECT Id, DATALENGTH(Picture), DATALENGTH(Notes), SUBSTRING(Picture,@p,6), " +
+            "SUBSTRING(Notes,2040,2), SUBSTRING(Notes,2041,1), DATALENGTH(SUBSTRING(Notes,1,Flag)), " +
+            "ISNULL(Picture), Picture FROM Parts WHERE Flag > 0 ORDER BY Id";
+        q.Parameters.AddWithValue("@p", 4080 * 1527 - 2);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == data.Length &&
+                r.GetInt32(2) == text.Length * 2 && !r.GetBoolean(7), "Length in bytes and presence.");
+            Check(((byte[])r[3]).AsSpan().SequenceEqual(data.AsSpan(4080 * 1527 - 3, 6)) &&
+                r.GetString(4) == text.Substring(2039, 2) && r.GetString(5) == text.Substring(2040, 1) &&
+                r.GetInt32(6) == 14 && r.GetBytes(8, 0, null, 0, 0) == data.Length, "SQL slices across maps and UTF-16 pairs.");
+            Check(r.Read() && r.GetInt32(0) == 3 && r.IsDBNull(1) && r.GetInt32(2) == 10 &&
+                r.IsDBNull(3) && r.GetString(4) == "" && r.GetInt32(6) == 10 && r.GetBoolean(7) &&
+                r.IsDBNull(8) && !r.Read(), "Null and inline slices.");
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"Projected lengths and slices allocated {allocated} bytes.");
+        Check(allocated < 1500000, "SQL slices loaded the entire payload.");
+        q.Parameters.Clear();
+        q.CommandText = "SELECT SUBSTRING(Notes,1,4001), SUBSTRING(Notes,1,-1), SUBSTRING(Picture,6999999,9000), " +
+            "SUBSTRING(Notes,502040,4001), SUBSTRING(Picture,0,8001) FROM Parts WHERE Id=1";
+        using (var r = q.ExecuteReader())
+            Check(r.Read() && r.GetString(0) == "" && r.GetString(1) == "" &&
+                ((byte[])r[2]).AsSpan().SequenceEqual(data.AsSpan(data.Length - 2)) && r.GetString(3) == "aa" &&
+                ((byte[])r[4]).Length == 8000, "Clip to actual source before enforcing slice width.");
+        foreach (var (length, code) in new[] { ("8001", 25901), ("-1", 25922), ("CAST(2147483648 AS bigint)", 25901) })
+        {
+            q.CommandText = $"SELECT SUBSTRING(Picture,1,{length}), Id FROM Parts ORDER BY Id";
+            using var r = q.ExecuteReader();
+            Check(r.Read(), "Missing row for slice error.");
+            try { _ = r[0]; throw new Exception("Missing binary slice error."); }
+            catch (SqlCeException e) when (e.NativeError == code && e.HResult == -2147467259) { }
+            Check(r.GetInt32(1) == 1 && r.Read() && r.IsDBNull(0) && r.GetInt32(1) == 3,
+                "Sibling or following row unavailable after slice error.");
+        }
+        foreach (var (args, index) in new[] { ("Id,1,2", 1), ("Notes,NULL,1", 2), ("Picture,1,1.5", 3) })
+        {
+            q.CommandText = $"SELECT SUBSTRING({args}) FROM Parts";
+            try { using var r = q.ExecuteReader(); throw new Exception("Missing argument error."); }
+            catch (SqlCeException e) when (e.NativeError == 25922 && e.HResult == -2147217900 &&
+                e.Errors[0].NumericErrorParameters[0] == index && e.Errors[0].ErrorParameters[0] == "SUBSTRING") { }
         }
     }
 

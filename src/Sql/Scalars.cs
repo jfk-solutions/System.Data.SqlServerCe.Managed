@@ -299,6 +299,15 @@ internal sealed partial class Statement
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
         if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
         if (op == "LEN" && operands[0].Column.Long) throw InvalidArgument(expression.Spelling!, 1);
+        if (op == "SUBSTRING")
+        {
+            if (operands[0].Column.Type != typeof(string) && operands[0].Column.Type != typeof(byte[]))
+                throw InvalidArgument(expression.Spelling!, 1);
+            for (int i = 1; i < 3; i++)
+                if (!args[i].Parameter && operands[i].Column.Code is not
+                    (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt))
+                    throw InvalidArgument(expression.Spelling!, i + 1);
+        }
         return BindFunction(op, operands);
     }
 
@@ -317,6 +326,45 @@ internal sealed partial class Statement
         }
         catch (OverflowException) { return null; }
         catch (InvalidCastException) { return null; }
+    }
+
+    static object Slice(object value, object position, object requested)
+    {
+        var field = value as Sdf.LargeValues.Field;
+        bool text = value is string || field is { IsText: true };
+        long start;
+        int length;
+        try
+        {
+            start = (long)Convert.ToInt32(position, CultureInfo.InvariantCulture) - 1;
+            length = Convert.ToInt32(requested, CultureInfo.InvariantCulture);
+        }
+        catch (OverflowException) { return text ? "" : throw ArithmeticError(); }
+        if (length < 0)
+        {
+            if (text) return "";
+            throw new SqlCeException(new SqlCeError(25922, -2147467259,
+                "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
+                ["", "", ""]));
+        }
+
+        // CE bounds the actual result after clipping to the source, so a
+        // request larger than the return type can still read a short tail.
+        int size = field?.Length ?? (value is string s ? s.Length : ((byte[])value).Length);
+        int begin = (int)Math.Clamp(start, 0, size);
+        int end = (int)Math.Clamp(start + length, begin, size);
+        int count = end - begin;
+        if (text)
+        {
+            if (count > 4000) return "";
+            return field == null ? ((string)value)[begin..end] :
+                string.Create(count, (field, begin), static (span, state) => state.field.CopyChars(state.begin, span));
+        }
+        if (count > 8000) throw ArithmeticError();
+        if (field == null) return ((byte[])value)[begin..end];
+        var bytes = new byte[count];
+        field.CopyBytes(begin, bytes);
+        return bytes;
     }
 
     BoundScalar BindFunction(string name, BoundScalar[] operands)
@@ -339,7 +387,7 @@ internal sealed partial class Statement
         }
         Column column = name switch
         {
-            "SUBSTRING" when operands[0].Column.Type == typeof(byte[]) && !operands[0].NullLiteral =>
+            "SUBSTRING" when operands[0].Column.Type == typeof(byte[]) =>
                 new("", CeType.VarBinary, 8000, 0, true),
             "ISNULL" => new("", CeType.Bit, 2, 0, true),
             "LEN" or "DATALENGTH" or "CHARINDEX" => new("", CeType.Int, 4, 0, true),
@@ -369,8 +417,14 @@ internal sealed partial class Statement
                 string s => s.Length * 2, byte[] bytes => bytes.Length, _ => operands[0].Column.Size
             };
             if (first is byte[] data && name == "LEN") return data.Length;
+            if (name == "SUBSTRING")
+            {
+                object offset = operands[1].Read(row), count = operands[2].Read(row);
+                if (offset is DBNull || count is DBNull) return DBNull.Value;
+                return Slice(first, offset, count);
+            }
             string text = first is byte[] binary
-                ? name == "SUBSTRING" ? "" : (string)FromBytes(binary, new("", CeType.NVarChar, 8000, 0, true))
+                ? (string)FromBytes(binary, new("", CeType.NVarChar, 8000, 0, true))
                 : Convert.ToString(first, CultureInfo.InvariantCulture)!;
             switch (name)
             {
@@ -403,18 +457,6 @@ internal sealed partial class Statement
                 if (count < 0) return DBNull.Value;
                 if (text.Length == 0) return "";
                 return string.Concat(Enumerable.Repeat(text, Math.Min(count, 4000 / text.Length)));
-            }
-            if (name == "SUBSTRING")
-            {
-                long start = (long)Convert.ToInt32(second, CultureInfo.InvariantCulture) - 1;
-                int length = Convert.ToInt32(third, CultureInfo.InvariantCulture);
-                if (length < 0) throw new SqlCeException(new SqlCeError(25922, -2147467259,
-                    "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
-                    ["", "", ""]));
-                int size = first is byte[] source ? source.Length : text.Length;
-                int begin = (int)Math.Clamp(start, 0, size);
-                int end = (int)Math.Clamp(start + length, begin, size);
-                return first is byte[] bytes ? bytes[begin..end] : text[begin..end];
             }
             string other = second is byte[] buffer
                 ? (string)FromBytes(buffer, new("", CeType.NVarChar, 8000, 0, true))

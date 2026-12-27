@@ -138,8 +138,7 @@ internal sealed partial class Statement
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred);
-        var snapshot = deferred && heap.IndexOwner != null && heap.LongValues != null &&
-            position < tokens.Count && (Same(tokens[position], "WHERE") || Same(tokens[position], "ORDER"))
+        var snapshot = deferred && heap.IndexOwner != null && heap.LongValues != null
             ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()
         {
@@ -1126,7 +1125,11 @@ internal sealed partial class Statement
         bool standalone = !forResultSet && query == null && !insertSource;
         bool readSubquery = readStatement && query is { IsApply: false };
         bool stream = forwardReader && standalone && depth == 0 && !distinct && !aggregated && collect == null &&
-            derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Compute == null && p.Window == null);
+            derivedAlias == null && command.EffectiveTransaction == null && projection.All(p => p.Window == null);
+        bool slices = false;
+        if (stream && projection.Any(p => p.Compute != null))
+            stream = slices = projection.Any(p => p.Compute?.Op is "DATALENGTH" or "SUBSTRING" or "ISNULL") &&
+                projection.All(p => p.Compute == null || SliceExpression(p.Compute));
         var source = Take("FROM")
             ? From(db, depth, schemaOnly, forResultSet, standalone || readSubquery, aggregated || stream || readSubquery, query)
             : new Source([], [new Row([], 0)], null);
@@ -1395,6 +1398,13 @@ internal sealed partial class Statement
             ? TrackColumns(source.Fields, localCount) : null;
         plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.Collation) : null;
         var windows = new List<WindowPlan>();
+        var scalarFields = source.Fields;
+        bool[]? scalarInputs = null;
+        if (slices && snapshot != null && plan == null)
+        {
+            scalarFields = (Field[])source.Fields.Clone();
+            scalarInputs = TrackColumns(scalarFields, localCount);
+        }
         foreach (var (item, alias, compute, window) in projection)
         {
             if (window != null)
@@ -1409,7 +1419,7 @@ internal sealed partial class Statement
             }
             else if (compute != null)
             {
-                var bound = BindScalar(compute, plan?.Keys ?? source.Fields, plan);
+                var bound = BindScalar(compute, plan?.Keys ?? scalarFields, plan);
                 int slot = -1 - computed.Count;
                 computed.Add(slot, bound.Read);
                 Add(slot, bound.Column, alias);
@@ -1611,7 +1621,7 @@ internal sealed partial class Statement
                 behavior.HasFlag(CommandBehavior.SingleRow), command.EffectiveTransaction);
             return result;
         }
-        if (stream && offset == 0 && !ordered && predicate == null && source.Heap is { IndexOwner: not null } scan)
+        if (stream && !slices && offset == 0 && !ordered && predicate == null && source.Heap is { IndexOwner: not null } scan)
         {
             if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
             result.ExtendedProperties["HeapReader"] = new Sdf.HeapReader(db, scan, indices.ToArray(), limit);
@@ -1711,13 +1721,16 @@ internal sealed partial class Statement
         // Even a wide scan can keep external values as page references.
         // Bound initial capacity since a predicate can reject most candidates.
         List<object[]>? batch = null;
-        if (stream && (snapshot != null || !ordered && rangeCount is <= 4096) && plan == null && computed.Count == 0)
+        if (stream && (slices || snapshot != null || !ordered && rangeCount is <= 4096) && plan == null)
         {
             if (snapshot != null)
             {
+                IEnumerable<int> outputs = indices;
+                if (scalarInputs != null)
+                    outputs = indices.Where(i => i >= 0).Concat(Enumerable.Range(0, localCount).Where(i => scalarInputs[i]));
                 snapshot.Outputs = ordered
-                    ? indices.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray()
-                    : indices.Except(snapshot.Inputs).ToArray();
+                    ? outputs.Concat(sortColumns).Except(snapshot.Inputs).Except(snapshot.SortInputs).ToArray()
+                    : outputs.Except(snapshot.Inputs).ToArray();
                 snapshot.Filter = predicate;
             }
             int capacity = Math.Min(4096, Math.Min(rangeCount ?? 0, limit));
@@ -1733,7 +1746,11 @@ internal sealed partial class Statement
             if (!identity || values.Length != readers.Length || seen != null)
             {
                 values = projectionBuffer ??= new object[readers.Length];
-                for (int i = 0; i < readers.Length; i++) values[i] = readers[i](row.Values);
+                for (int i = 0; i < readers.Length; i++)
+                {
+                    values[i] = slices && batch != null && indices[i] < 0
+                        ? ReadSlice(readers[i], row.Values) : readers[i](row.Values);
+                }
                 // Only DataTable copies the projected fields on insertion.
                 if (seen != null || batch != null) projectionBuffer = null;
             }
@@ -1757,6 +1774,20 @@ internal sealed partial class Statement
             result.Columns[0].ExtendedProperties["Origin"] is ColumnOrigin origin)
             PointSelects.AddOrUpdate(db, new(tokens, db.Revision, pointHeap, point.Name, point.Parts, origin.Ordinal));
         return result;
+    }
+
+    // Only these expressions can consume external field references directly.
+    static bool SliceExpression(Scalar scalar) => scalar.Field != null || scalar.IsConstant ||
+        scalar.Op is "DATALENGTH" or "SUBSTRING" or "ISNULL" && scalar.Arguments.All(SliceExpression);
+
+    static object ReadSlice(Func<object[], object> read, object[] row)
+    {
+        try { return read(row); }
+        catch (SqlCeException e) when (e.NativeError is 25901 or 25922)
+        {
+            // CE allows callers to read siblings and advance past a failed field.
+            return new FailedProjection(e);
+        }
     }
 
     // On a single key, LINQ can find the stable first row in one pass.

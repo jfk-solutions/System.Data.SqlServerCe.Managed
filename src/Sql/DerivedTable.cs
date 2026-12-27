@@ -26,7 +26,8 @@ internal sealed partial class Statement
     sealed class FailedProjection(SqlCeException error) : DeferredField
     {
         internal override object Read(bool materialize = false) =>
-            throw (materialize ? error : error.NativeError == 25901 ? ArithmeticError() : ConversionError());
+            throw (materialize || error.NativeError == 25922 ? error :
+                error.NativeError == 25901 ? ArithmeticError() : ConversionError());
     }
 
     static bool MatchesDerived(Func<object[], bool> predicate, object[] values, out SqlCeException? failure)
