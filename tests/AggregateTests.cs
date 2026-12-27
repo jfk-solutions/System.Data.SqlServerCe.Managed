@@ -75,6 +75,21 @@ public static class AggregateTests
         CheckRecovery(q, "SELECT COUNT(*),SUM(1/(Id-2)) FROM OverflowInputs", new[] { 25901 }, 2, 0);
         CheckRecovery(q, "SELECT COUNT(*),SUM(V/0) FROM OverflowInputs",
             new[] { 25901, 25901, 25901 }, 0, DBNull.Value);
+        q.CommandText = "CREATE TABLE RestartInputs (G int, V int)";
+        q.ExecuteNonQuery();
+        foreach (var value in new[] { 5, 2, 0, 1, 0, 4 })
+        {
+            q.CommandText = "INSERT INTO RestartInputs VALUES (1," + value + ")";
+            q.ExecuteNonQuery();
+        }
+        const string restart = "SELECT COUNT(*),SUM(V),AVG(V),MIN(V),MAX(V),SUM(10/V) FROM RestartInputs";
+        foreach (var suffix in new[] { "", " GROUP BY G" })
+            CheckRecovery(q, restart + suffix, new[] { 25901, 25901 }, 2, 9, 4, 4, 5, 4);
+        CheckRecovery(q, "SELECT COUNT(*),SUM(d.v) FROM (SELECT 1 AS v UNION ALL SELECT '2' AS v " +
+            "UNION ALL SELECT 'bad' AS v UNION ALL SELECT '4' AS v) d", conversion, 2, 5);
+        q.CommandText = "INSERT INTO RestartInputs VALUES (0,0)";
+        q.ExecuteNonQuery();
+        CheckRecovery(q, restart + " GROUP BY G", new[] { 25901, 25901, 25901 }, 2, 9, 4, 4, 5, 4);
     }
 
     static void CheckGroupErrors(SqlCeCommand q)

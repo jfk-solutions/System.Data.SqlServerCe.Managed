@@ -348,39 +348,46 @@ internal sealed partial class Statement
 
             recover |= RecoverGroups;
             var states = new AggregateState[aggregates.Count];
-            var pending = recover ? new AggregateState[aggregates.Count] : states;
+            var first = recover ? new AggregateState[aggregates.Count] : null;
             List<Row>? failures = null;
+            // After a group completes, CE retains the first input of the next
+            // group as lookahead. A failure on that input repeats on each Read.
+            bool lookahead = false;
+            bool started = false;
             Row Project(object[] key, IEnumerable<Row> rows)
             {
                 if (keys.Length != 0) Array.Clear(states);
-                bool started = keys.Length == 0;
+                started = aggregates.Count == 0;
+                void Reject(Row failure)
+                {
+                    if (started) first!.CopyTo(states, 0);
+                    else Array.Clear(states);
+                    (failures ??= []).Add(failure);
+                }
                 foreach (var row in aggregates.Count == 0 ? Array.Empty<Row>() : rows)
                 {
                     if (recover && row.Values is [SqlCeException])
                     {
-                        (failures ??= []).Add(row);
+                        Reject(row);
                         continue;
                     }
-                    // Commit the row only after every expression and running total succeeds.
-                    // Failed rows must not increment COUNT(*) or change an earlier aggregate.
+                    // A resumed read starts from the first accepted input of the group.
+                    // Save that state once, including counts and all running totals.
                     try
                     {
                         for (int i = 0; i < aggregates.Count; i++)
-                        {
-                            if (recover) pending[i] = states[i];
-                            aggregates[i].Add(ref pending[i], row.Values);
-                        }
-                        if (recover) (states, pending) = (pending, states);
+                            aggregates[i].Add(ref states[i], row.Values);
+                        if (!started && recover) states.CopyTo(first!, 0);
                         started = true;
                     }
                     catch (OverflowException)
                     {
-                        if (!recover || !started) throw ArithmeticError();
-                        (failures ??= []).Add(new([ArithmeticError()], -1));
+                        if (!recover || !started && lookahead) throw ArithmeticError();
+                        Reject(new([ArithmeticError()], -1));
                     }
-                    catch (SqlCeException e) when (recover && started && e.NativeError is 26306 or 25901)
+                    catch (SqlCeException e) when (recover && (started || !lookahead) && e.NativeError is 26306 or 25901)
                     {
-                        (failures ??= []).Add(new([e], -1));
+                        Reject(new([e], -1));
                     }
                 }
                 var values = new object[Keys.Length + aggregates.Count];
@@ -428,6 +435,8 @@ internal sealed partial class Statement
                     foreach (var failure in failures) yield return failure;
                     failures.Clear();
                 }
+                if (!started) continue;
+                lookahead = true;
                 yield return result;
             }
         }
