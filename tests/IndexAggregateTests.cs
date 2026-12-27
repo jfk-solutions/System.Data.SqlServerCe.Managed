@@ -28,6 +28,22 @@ public static class IndexAggregateTests
 
     static void CheckTypedBounds(SqlCeCommand q)
     {
+        Execute(q, "CREATE TABLE LiteralBounds (A tinyint, B int, C datetime, D bit)");
+        Execute(q, "INSERT INTO LiteralBounds VALUES(1,10,'1900-01-01',1)");
+        Check(q, "SELECT COUNT(*) FROM LiteralBounds WHERE A<'-1' AND B='1e1' AND C=' ' AND D='2'", 1);
+        Check(q, "SELECT COUNT(*) FROM LiteralBounds WHERE A='-1' OR B>'2147483648'", 0);
+        Check(q, "SELECT COUNT(*) FROM LiteralBounds WHERE C='19000101'", 1);
+        foreach (var literal in new[] { "'10.25'", "N'xx'" })
+        {
+            q.CommandText = "SELECT COUNT(*) FROM LiteralBounds WHERE B=" + literal;
+            try { q.ExecuteScalar(); throw new Exception("Invalid integer comparison accepted."); }
+            catch (SqlCeException e)
+            {
+                if (e.NativeError != 25955 || e.HResult != -2147467259 ||
+                    e.Errors[0].ErrorParameters[0] != "int" || e.Errors[0].ErrorParameters[1] != "nvarchar") throw;
+            }
+        }
+        Execute(q, "DROP TABLE LiteralBounds");
         Execute(q, "CREATE TABLE TextBounds (N numeric(4,2), Id int NOT NULL)");
         int id = 0;
         foreach (var literal in new[] { "-0.01", "0.00", "0.01", "1.11" })

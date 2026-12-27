@@ -704,9 +704,50 @@ internal sealed partial class Statement
             reference = index;
             return FieldReader(fields, index);
         }
-        object value = ComparisonValue(Value(column), column, token);
+        object value;
+        try { value = ComparisonValue(ComparisonOperand(column, token), column, token); }
+        catch (FormatException) when (token.EndsWith('\''))
+        {
+            throw InvalidComparison(column.Code.ToString().ToLowerInvariant(), "nvarchar");
+        }
         constant?.Invoke(value);
         return _ => value;
+    }
+
+    object ComparisonOperand(Column column, string token)
+    {
+        if (!token.EndsWith('\'') || column.Type == typeof(string)) return Value(column);
+        var text = token.AsSpan()[(token.IndexOf('\'') + 1)..^1].Trim();
+        if (text.IsEmpty && column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
+            CeType.Bit or CeType.Float or CeType.Real or CeType.Money or CeType.DateTime)
+        {
+            Next();
+            return column.Code == CeType.DateTime ? new DateTime(1900, 1, 1) : ConvertValue(0, column);
+        }
+        if (column.Bit && !text.ContainsAnyExceptInRange('0', '9'))
+        {
+            Next();
+            return text.ContainsAnyExcept('0');
+        }
+        if (column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int && text.ContainsAny('e', 'E') &&
+            int.TryParse(text, Globalization.NumberStyles.Integer | Globalization.NumberStyles.AllowExponent,
+                Globalization.CultureInfo.InvariantCulture, out int number))
+        {
+            Next();
+            return ConvertValue(number, column);
+        }
+        if (column.Code == CeType.DateTime)
+        {
+            if (text.Count('.') == 1 && !text.ContainsAnyExcept("0123456789."))
+                throw InvalidComparison("datetime", "nvarchar");
+            if (DateTime.TryParseExact(text, "yyyyMMdd", Globalization.CultureInfo.InvariantCulture,
+                Globalization.DateTimeStyles.None, out var date))
+            {
+                Next();
+                return date;
+            }
+        }
+        return Value(column);
     }
 
     // Bind once so index bounds and row comparisons use identical precision.
@@ -799,6 +840,23 @@ internal sealed partial class Statement
     static bool RequiresNumericText(string token, Column column)
     {
         var literal = token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
+        if (column.Code != CeType.Numeric)
+        {
+            var digits = literal.AsSpan().Trim();
+            if (digits.IsEmpty) return false;
+            if (digits[0] is '-' or '+') digits = digits[1..];
+            if (digits.IsEmpty || digits.ContainsAnyExceptInRange('0', '9')) return false;
+            if (!long.TryParse(literal, Globalization.NumberStyles.Integer, Globalization.CultureInfo.InvariantCulture,
+                out long amount)) return true;
+            return column.Code switch
+            {
+                CeType.TinyInt => amount is < byte.MinValue or > byte.MaxValue,
+                CeType.SmallInt => amount is < short.MinValue or > short.MaxValue,
+                CeType.Int => amount is < int.MinValue or > int.MaxValue,
+                CeType.Money => amount is > 922337203685477L or < -922337203685477L,
+                _ => false
+            };
+        }
         try
         {
             var number = SqlTypes.SqlDecimal.Parse(literal);
@@ -943,7 +1001,8 @@ internal sealed partial class Statement
         // When the integral digits of a quoted number exceed the column's
         // capacity, CE instead compares the row as text of the literal's width.
         string token = tokens[position];
-        bool numericText = column.Code == CeType.Numeric && column.Precision > 0 && token.EndsWith('\'') &&
+        bool numericText = token.EndsWith('\'') && (column.Code == CeType.Numeric && column.Precision > 0 ||
+            column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Money) &&
             !HasArithmetic && RequiresNumericText(token, column);
         if (numericText)
         {
@@ -988,6 +1047,7 @@ internal sealed partial class Statement
             int cmp = numericText
                 ? ((string)value).AsSpan().TrimStart('-').SequenceCompareTo(((string)right).AsSpan().TrimStart('-'))
                 : ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"));
+            if (numericText && cmp == 0) cmp = ((string)value).Length.CompareTo(((string)right).Length);
             return op switch
             {
                 "=" => cmp == 0, "!=" or "<>" => cmp != 0, "<" => cmp < 0,
