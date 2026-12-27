@@ -291,6 +291,14 @@ public static class IndexAggregateTests
         Check(q, exists + "(y.Bucket=x.Bucket AND y.Id>500))", 0);
         Check(q, exists + "y.Bucket=x.N)", 0);
         Check(q, exists + "y.Bucket=x.Bucket AND y.Id=x.Id)", 11);
+        const string residual = exists + "y.Bucket=x.Bucket AND y.R IS NOT NULL)";
+        Check(q, residual, 11);
+        Check(q, exists + "y.Bucket=x.Bucket AND y.R=500.75)", 0);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=0.75)", 11);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=499.75)", 0);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=300.75)", 11);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=-299.25)", 11);
+        Check(q, exists + "y.V BETWEEN -400 AND 400 AND y.R=x.R)", 6);
         Check(q, exists + "y.V=x.V GROUP BY y.V HAVING COUNT(*)>2)", 0);
 #if NET8_0_OR_GREATER
         start = GC.GetAllocatedBytesForCurrentThread();
@@ -301,6 +309,10 @@ public static class IndexAggregateTests
         Check(q, exists + "y.Bucket=x.Bucket)", 11);
         allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         if (allocated > 128 * 1024) throw new Exception("EXISTS materialized duplicate keys: " + allocated);
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Check(q, exists + "y.Bucket=x.Bucket AND y.R IS NULL)", 11);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 192 * 1024) throw new Exception("EXISTS sorted the entire range: " + allocated);
 #endif
     }
 

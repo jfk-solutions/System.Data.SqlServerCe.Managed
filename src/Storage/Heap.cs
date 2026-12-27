@@ -501,6 +501,14 @@ internal sealed class Heap
         row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length
             ? Decode(ExpandOlderRow(row.ToArray())) : Decode(row, false);
 
+    internal void DecodePredicate(ReadOnlySpan<byte> row, int[] ordinals, object[] values)
+    {
+        if (row.Length >= 8 && ReadInt32LittleEndian(row[4..]) != Columns.Length)
+            row = ExpandOlderRow(row.ToArray());
+        CheckLayout(row);
+        foreach (int i in ordinals) values[i] = ReadColumn(row, i);
+    }
+
     object[] Decode(ReadOnlySpan<byte> row, bool storage)
     {
         CheckLayout(row);

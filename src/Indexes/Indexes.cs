@@ -394,11 +394,69 @@ internal sealed partial class Sdf
         return (leaf, lower, upper);
     }
 
-    internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read)
+    internal delegate bool RecordTest(ReadOnlySpan<byte> record, bool first);
+
+    internal Func<bool> ExistenceProbe(Heap heap, IndexCursor index, Func<object>? read, RecordTest? check)
     {
         var root = IndexRoot(heap, index);
-        if (read == null) return () => RangeEdge(root, index, false) != null;
-        return () => read() is { } value && value is not DBNull && RangeEdge(root, index.Match(value), false) != null;
+        return () =>
+        {
+            var value = read?.Invoke();
+            if (value is DBNull) return false;
+            var cursor = value == null ? index : index.Match(value);
+            if (RangeEdge(root, cursor, false) is not { } edge) return false;
+            return check == null || AnyMatchingRecord(heap, root, cursor, edge, check);
+        };
+    }
+
+    // EXISTS does not expose row order. Follow the range one leaf at a time
+    // so the first qualifying record can end the search immediately.
+    bool AnyMatchingRecord(Heap heap, byte[] root, IndexCursor cursor, (byte[] Leaf, int Lower, int Upper) edge,
+        RecordTest check)
+    {
+        var (leaf, lower, upper) = edge;
+        int owner = heap.IndexOwner!.Value;
+        int pageId = -1;
+        ReadOnlySpan<byte> page = default;
+        HashSet<int>? visited = null;
+        bool first = true;
+        int lastPage = -1;
+        while (lower < upper)
+        {
+            int count = Int(leaf, 24) & 4095;
+            for (int i = lower; i < upper; i++)
+            {
+                int pointer = IndexSlot(leaf, i, count, false).Pointer;
+                if (pageId != pointer >>> 12)
+                {
+                    pageId = pointer >>> 12;
+                    page = pages.Read(pageId, point: true);
+                }
+                var head = RecordPart(page, owner, pointer & 4095, true);
+                if (check(Int(head, 0) == 0 ? head : IndexedRecord(owner, pointer), first)) return true;
+                first = false;
+            }
+            if (upper < count || cursor.SingleLookup || AdjacentLeaf(leaf, previous: false) is not { } next) break;
+            // Check the far end before walking a long range. This also covers
+            // descending indexes where early heap records sort last.
+            if (lastPage < 0 && RangeEdge(root, cursor, true) is { } last)
+            {
+                lastPage = Int(last.Leaf, 4) & Mask;
+                if (lastPage == (Int(leaf, 4) & Mask)) break;
+                int slots = Int(last.Leaf, 24) & 4095;
+                for (int i = last.Upper - 1; i >= last.Lower; i--)
+                {
+                    int pointer = IndexSlot(last.Leaf, i, slots, false).Pointer;
+                    var head = RecordPart(owner, pointer, true, point: true);
+                    if (check(Int(head, 0) == 0 ? head : IndexedRecord(owner, pointer), false)) return true;
+                }
+            }
+            if ((Int(next, 4) & Mask) == lastPage) break;
+            if (!(visited ??= []).Add(Int(leaf, 4) & Mask)) throw new InvalidDataException("Repeated index leaf.");
+            leaf = next;
+            (lower, upper) = PointBounds(leaf, cursor, branch: false);
+        }
+        return false;
     }
 
     internal (int Count, object Min, object Max)? RangeSummary(Heap heap, int ordinal, KeyRange range,

@@ -298,15 +298,16 @@ internal sealed partial class Statement
     sealed record OuterKey(int Ordinal, Func<object> Read, bool Exact = true);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan = null, Action<int, KeyRange>? lookup = null) =>
-        Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _);
+        Expression(db, fields, depth, plan, lookup, out _, out _, out _, out _, out _);
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
         out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, out OuterKey? outerKey,
-        bool considerLaterKeys = false)
+        out bool simple, bool considerLaterKeys = false)
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
         bool deferred = Array.Exists(fields, f => f.Deferred);
+        simple = !deferred;
         int key = -1;
         int covered = 0;
         bool residual = false;
@@ -366,7 +367,8 @@ internal sealed partial class Statement
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange,
-                        out branch, out correlated, candidate != null && considerLaterKeys);
+                        out branch, out correlated, out bool nestedSimple, candidate != null && considerLaterKeys);
+                    simple &= nestedSimple;
                     residual |= !nestedRange;
                     if (!nestedRange && nullFilter == null && branch == null) considerLaterKeys = false;
                     Require(")");
@@ -377,11 +379,14 @@ internal sealed partial class Statement
                 {
                     if (terms.Count == 0) simpleFirst = true;
                     term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred, out branch, out correlated);
+                    // Reordering rows in EXISTS is safe only when no computed
+                    // expression or conversion can raise a row-dependent error.
+                    simple &= captured || nullFilter != null || correlated != null;
                 }
                 outerKey ??= correlated;
                 bool converts = beforeText != textComparisons;
                 convertsText |= converts;
-                if (!captured && nullFilter == null && !converts && branch == null) considerLaterKeys = false;
+                if (!captured && nullFilter == null && correlated == null && !converts && branch == null) considerLaterKeys = false;
                 if (invert && nullFilter is { } test) nullFilter = new(test.Ordinal, !test.IsNotNull);
                 // Among otherwise equal filters CE tests a stored value
                 // before converting another column to the literal's width.
@@ -1109,11 +1114,22 @@ internal sealed partial class Statement
             ? From(db, depth, schemaOnly, forResultSet, standalone || readSubquery, aggregated || stream || readSubquery, query)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
+        bool[]? required = null;
         Func<object[], object[]>? expand = null;
         var lookupHeap = source.Heap;
         if (readSubquery && lookupHeap?.IndexOwner != null)
         {
             var scope = query!.BindFields(source.Fields);
+            if (query.Existence)
+            {
+                var used = required = new bool[localCount];
+                for (int i = 0; i < localCount; i++)
+                {
+                    int slot = i;
+                    var field = scope.Fields[i];
+                    scope.Fields[i] = field with { OnResolve = () => { used[slot] = true; field.OnResolve?.Invoke(); } };
+                }
+            }
             expand = scope.Expand;
             source = new(scope.Fields, source.Rows, null);
         }
@@ -1164,18 +1180,31 @@ internal sealed partial class Statement
             }
             int beforeText = textComparisons;
             var test = Expression(db, source.Fields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
-                out nullFilter, out exactRange, out var keySet, out var outerKey,
+                out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple,
                 considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
             // Only a complete WHERE ending the EXISTS can skip the heap.
             // Grouping, paging and residual tests must still consume rows.
             if (query is { Existence: true } && expand != null && lookupHeap is { } probeHeap &&
                 !aggregated && !top && !deferred && position < tokens.Count && tokens[position] == ")")
             {
-                if (exactRange && selected != null)
-                    query.IndexExists = db.ExistenceProbe(probeHeap, selected, null);
-                else if (outerKey is { Exact: true } && outerKey.Ordinal < localCount &&
+                Sdf.RecordTest Residual()
+                {
+                    var ordinals = Enumerable.Range(0, localCount).Where(i => required![i]).ToArray();
+                    var local = new object[localCount];
+                    object[] values = local;
+                    return (record, first) =>
+                    {
+                        if (first) values = expand(local);
+                        probeHeap.DecodePredicate(record, ordinals, values);
+                        return test(values) == true;
+                    };
+                }
+                if (outerKey != null && (outerKey.Exact || simple) && selected?.SingleLookup != true &&
+                    outerKey.Ordinal < localCount &&
                     db.Lookup(probeHeap, outerKey.Ordinal, new(DbRangeOptions.Match, [DBNull.Value], null), allowRange: true) is { } probe)
-                    query.IndexExists = db.ExistenceProbe(probeHeap, probe, outerKey.Read);
+                    query.IndexExists = db.ExistenceProbe(probeHeap, probe, outerKey.Read, outerKey.Exact ? null : Residual());
+                else if (selected != null && (exactRange || simple && alternatives == null))
+                    query.IndexExists = db.ExistenceProbe(probeHeap, selected, null, exactRange ? null : Residual());
                 if (query.IndexExists != null) return new DataTable();
             }
             if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
