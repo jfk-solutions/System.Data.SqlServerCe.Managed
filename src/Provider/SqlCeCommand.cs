@@ -944,7 +944,12 @@ internal sealed partial class Statement
                 if (verb == "DELETE")
                 {
                     output?.Add(hit.Values);
-                    db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
+                    if (connection.CheckSecondary && connection.ReserveIndexes(tableName, db.SecondaryLocks(heap, hit.Values)))
+                    {
+                        db = connection.Snapshot(command.EffectiveTransaction, true);
+                        db.Replay(new PointEdit(tableName, writeKey!.Value, hit.Record, null));
+                    }
+                    else db.SaveIndexedDelete(heap, hit.Pointer, hit.Index, hit.Values);
                 }
                 else
                 {

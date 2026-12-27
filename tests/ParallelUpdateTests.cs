@@ -812,6 +812,49 @@ public static class ParallelUpdateTests
                 y.Commit();
             }
             VerifyPageKeys(b);
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM PageKeys WHERE Id=11");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=40101 WHERE Id=4010");
+                CheckIndexTimeout(b, "DELETE FROM PageKeys WHERE Id=4010");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "INSERT INTO PageKeys VALUES(5000,50000)");
+                CheckIndexTimeout(b, "UPDATE PageKeys SET V=111 WHERE Id=11");
+                CheckIndexTimeout(b, "DELETE FROM PageKeys WHERE Id=11");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=111 WHERE Id=11");
+                CheckIndexTimeout(b, "DELETE FROM PageKeys WHERE Id=12");
+                CheckIndexTimeout(b, "INSERT INTO PageKeys VALUES(5001,112)");
+                Exec(b, null, "DELETE FROM PageKeys WHERE Id=4010");
+                Exec(b, null, "INSERT INTO PageKeys VALUES(5001,50010)");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=121 WHERE Id=12");
+                Exec(b, y, "INSERT INTO PageKeys VALUES(5002,50020)");
+                x.Commit();
+                y.Commit();
+            }
+            VerifyPageChanges(b);
+        }
+    }
+
+    static void VerifyPageChanges(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,V FROM PageKeys WHERE Id IN (11,12,4010,5000,5001,5002) ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            foreach (int id in new int[] { 11, 12, 5001, 5002 })
+                Check(r.Read() && r.GetInt32(0) == id && r.GetInt32(1) == 10 * id + (id < 100 ? 1 : 0), "page change " + id);
+            Check(!r.Read(), "unexpected page changes");
         }
     }
 
@@ -829,6 +872,50 @@ public static class ParallelUpdateTests
                 foreach (int missing in new int[] { 100, 101, 20000, 20001, 40000, 40002 })
                     Check(!r.Seek(DbSeekOptions.FirstEqual, missing), "old or rolled back index key");
             }
+        }
+    }
+
+    static void InsertAfterIndexWait(string cs, bool explicitTransaction)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        using (var started = new System.Threading.ManualResetEventSlim())
+        {
+            a.Open();
+            b.Open();
+            int prior = explicitTransaction ? 141 : 140;
+            int id = explicitTransaction ? 5004 : 5003;
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE PageKeys SET V=V+1 WHERE Id=14");
+#if NET
+                Exception? failure = null;
+#else
+                Exception failure = null;
+#endif
+                var worker = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        using (var y = explicitTransaction ? b.BeginTransaction() : null)
+                        {
+                            started.Set();
+                            using (var insert = new SqlCeCommand("INSERT INTO PageKeys VALUES(" + id + "," + prior + ")", b, y))
+                                Check(insert.ExecuteNonQuery() == 1, "insert affected rows");
+                            if (y != null) y.Commit();
+                        }
+                    }
+                    catch (Exception ex) { failure = ex; started.Set(); }
+                });
+                worker.Start();
+                started.Wait();
+                bool completed = worker.Join(75);
+                x.Commit(CommitMode.Immediate);
+                worker.Join();
+                Check(failure == null && !completed, "insert did not wait for released key " + failure);
+            }
+            using (var q = new SqlCeCommand("SELECT Id FROM PageKeys WHERE V=" + prior, b))
+                Check(Convert.ToInt32(q.ExecuteScalar()) == id, "insert after key release");
         }
     }
 
@@ -947,6 +1034,19 @@ public static class ParallelUpdateTests
             VerifyLinks(db);
             VerifyIndexes(db);
             VerifyPageKeys(db);
+            VerifyPageChanges(db);
+            using (var seek = new SqlCeCommand("PageKeys", db))
+            {
+                seek.CommandType = CommandType.TableDirect;
+                seek.IndexName = "IX_PageKeys";
+                using (var r = seek.ExecuteReader())
+                {
+                    Check(!r.Seek(DbSeekOptions.FirstEqual, 40100), "deleted secondary key");
+                    Check(r.Seek(DbSeekOptions.FirstEqual, 140) && r.Read() && r.GetInt32(0) == 5003, "released key autocommit");
+                    Check(r.Seek(DbSeekOptions.FirstEqual, 141) && r.Read() && r.GetInt32(0) == 5004, "released key transaction");
+                    Check(r.Seek(DbSeekOptions.FirstEqual, 142) && r.Read() && r.GetInt32(0) == 14, "updated secondary key");
+                }
+            }
             Check(Read(db, null, 1) == 73, "packed commit lost peer");
             using (var q = new SqlCeCommand("SELECT Id,V FROM OtherRows ORDER BY Id", db))
             using (var rows = q.ExecuteReader())
@@ -987,6 +1087,9 @@ public static class ParallelUpdateTests
             TypedParentKey(cs, true);
             SecondaryIndexes(cs);
             IndexPages(cs);
+            string wait = new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString;
+            InsertAfterIndexWait(wait, false);
+            InsertAfterIndexWait(wait, true);
             UniqueAfterWait(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             Pair(cs,false);
             Pair(cs,true);

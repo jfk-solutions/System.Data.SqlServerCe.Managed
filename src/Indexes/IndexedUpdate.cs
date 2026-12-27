@@ -4,6 +4,15 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
+    internal List<IndexLock> SecondaryLocks(Heap heap, object[] row)
+    {
+        List<IndexLock> locks = [];
+        foreach (var ix in heap.Indexes)
+            if (!ix.Primary)
+                locks.Add(LeafLock(ix.Name, pages[ix.Page], IndexBytes(ix, heap.Columns, row)));
+        return locks;
+    }
+
     internal bool ChangedIndexes(Heap heap, object[] original, byte[] replacement, bool reserve,
         out List<IndexLock>? locks)
     {

@@ -194,6 +194,7 @@ public sealed partial class SqlCeConnection
 {
     readonly List<IRowEdit> edits = [];
     internal bool PointWriter => file?.PointWriter == true;
+    internal bool CheckSecondary => file?.CheckSecondary == true;
 
     internal void ProtectParents(Sdf db, Heap heap, byte[] record, object[]? before = null)
     {

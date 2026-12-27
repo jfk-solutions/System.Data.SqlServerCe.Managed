@@ -334,6 +334,18 @@ public sealed partial class SqlCeConnection : DbConnection
 
     internal int Insert(Sdf db, Heap heap, byte[] row, object[]? values)
     {
+        if (CheckSecondary && ReserveIndexes(heap.Name!, db.SecondaryLocks(heap, heap.Decode(row))))
+        {
+            // Validate uniqueness against the image published during the wait.
+            // Keep the original defaults and identity instead of evaluating twice.
+            string name = heap.Name!;
+            var generated = Array.Find(heap.Columns, c => c.Identity != null);
+            IdentityCounter? next = generated == null ? null : IdentityCounter.Read(heap.Root!, generated.Code);
+            if (transaction != null) RefreshUpdates();
+            db = ForInsert(transaction);
+            heap = transaction != null ? db.InsertTable(name) : db.Table(name, true, pointWrite: true);
+            next?.Write(heap.Root!);
+        }
         CheckSize(db.Length);
         if (transaction != null || db == deferred)
         {

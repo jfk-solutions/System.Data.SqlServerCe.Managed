@@ -174,20 +174,28 @@ public sealed partial class SqlCeConnection
         readonly Dictionary<int, Dictionary<string, Footprint>> writers = [];
         int exclusiveWriter;
 
-        Footprint? OtherWrite(int session, string table, long? key, bool writing = false, bool delete = false)
+        Footprint? OtherWrite(int session, string table, long? key, bool writing = false)
         {
             foreach (var (number, tables) in writers)
                 if (number != session && tables.TryGetValue(table, out var changes) &&
-                    (changes.Overlaps(key) || writing && changes.IndexChanged || delete && changes.Secondary != null))
+                    (changes.Overlaps(key) || writing && changes.IndexChanged))
                     return changes;
             return null;
+        }
+
+        bool HasSecondaryWriter(int session, string table)
+        {
+            foreach (var (number, tables) in writers)
+                if (number != session && tables.TryGetValue(table, out var changes) && changes.Secondary != null)
+                    return true;
+            return false;
         }
 
         bool InsertBlocked(int session, string table)
         {
             foreach (var (number, tables) in writers)
                 if (number != session && tables.TryGetValue(table, out var changes) &&
-                    (changes.IndexChanged || changes.Secondary != null || changes.Escalated)) return true;
+                    (changes.IndexChanged || changes.Escalated)) return true;
             return false;
         }
 
@@ -203,6 +211,8 @@ public sealed partial class SqlCeConnection
                     peer.Conflicts(indexes)))
                     Wait(session, deadline, table, "u lock (x blocks)");
                 var changes = writers[session.Number][table];
+                // An insert or delete already owns the index for later writers.
+                if (changes.IndexChanged) return;
                 foreach (var next in indexes) changes.Reserve(next);
             }
         }
@@ -329,12 +339,11 @@ public sealed partial class SqlCeConnection
                     bool share = exclusiveWriter == 0 && !upgrading && (singleInsert
                         ? current.CanMergeInsert(table, out links)
                         : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Assignment, delete, out links));
-                    // A plain insert can follow in-place edits. A competing
-                    // change to the index itself must wait for publication.
-                    if (writers.Count > (session.Writing ? 1 : 0) &&
+                    bool peers = writers.Count > (session.Writing ? 1 : 0);
+                    if (peers &&
                         (!share || (singleInsert
                             ? InsertBlocked(session.Number, table)
-                            : OtherWrite(session.Number, table, key, writing: true, delete: delete) != null)))
+                            : OtherWrite(session.Number, table, key, writing: true) != null)))
                     {
                         if (singleInsert && owner.waitingIdentity == null) ReserveBeforeWait(owner, table);
                         Wait(session, deadline, table, "u lock (x blocks)");
@@ -370,13 +379,16 @@ public sealed partial class SqlCeConnection
                         exclusiveWriter = session.Number;
                     }
                     session.ParentLinks = share ? links : null;
+                    // Earlier updates may own only part of a secondary index.
+                    // Check their ranges once the stored row values are known.
+                    session.CheckSecondary = peers && share && found && (delete || insert) &&
+                        HasSecondaryWriter(session.Number, table);
                     session.PointWriter = share;
                     session.Writing = true;
                     if (found)
                     {
                         var writes = For(written, table);
-                        // Changing an index entry blocks subsequent writers on
-                        // its page. Conservatively reserve the entire index.
+                        // INSERT and DELETE still block subsequent point writers.
                         writes.IndexChanged |= delete || insert;
                         if (upgrading) writes.Escalate();
                         else if (key is long value && owner.transaction != null) Retain(session, table, value, writes);
