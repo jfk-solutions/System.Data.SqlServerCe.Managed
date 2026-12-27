@@ -44,11 +44,16 @@ internal sealed partial class Statement
         }
     }
 
-    internal sealed class UnionField(object value, Column input, Column target)
+    internal abstract class DeferredField
     {
-        internal object Read(bool materialize = false)
+        internal abstract object Read(bool materialize = false);
+    }
+
+    sealed class UnionField(object value, Column input, Column target) : DeferredField
+    {
+        internal override object Read(bool materialize = false)
         {
-            if (value is UnionField previous) value = previous.Read(materialize);
+            if (value is DeferredField previous) value = previous.Read(materialize);
             try { return CastValue(value, input, target, 0); }
             catch (Exception e) when (e is ArithmeticException or SqlTypes.SqlTypeException)
             {
@@ -63,15 +68,15 @@ internal sealed partial class Statement
     }
 
     DataTable Select(Sdf db, CommandBehavior behavior, bool forResultSet, int depth = 0, Subquery? query = null,
-        bool insertSource = false, string? derivedAlias = null)
+        bool insertSource = false, string? derivedAlias = null, bool bufferDerived = false)
     {
         if (depth > 64 || position >= tokens.Count) throw Syntax();
         if (tokens[position] != "(" && !HasSetOperator())
-            return SelectCore(db, behavior, forResultSet, depth, query, insertSource, derivedAlias);
+            return SelectCore(db, behavior, forResultSet, depth, query, insertSource, derivedAlias, bufferDerived: bufferDerived);
 
         // Each pair of parentheses has its own duplicate elimination boundary.
         // ORDER BY and paging are parsed once, after the complete expression.
-        bool reader = (forwardReader || forResultSet) && depth == 0 && query == null && !insertSource && derivedAlias == null;
+        bool reader = query == null && !insertSource && (bufferDerived || (forwardReader || forResultSet) && depth == 0);
         int count = 0;
         bool constantBranch = false, tableBranch = false;
         Branch Part(int level)
@@ -162,11 +167,11 @@ internal sealed partial class Statement
             // A nested distinct branch can fail while the outer UNION ALL
             // collects rows, before any of the deferred fields are accessed.
             if (combined.Plan is { FieldAccess: true })
-                result.ExtendedProperties[forResultSet ? "UnionRows" : "RangeRows"] = rows.ToList();
+                result.ExtendedProperties[RowBufferKey(derivedAlias, forResultSet)] = rows.ToList();
             else
                 foreach (var row in rows) result.Rows.Add(row);
         }
-        catch (SqlCeException e) when (reader && e.NativeError is 26306 or 25901)
+        catch (SqlCeException e) when (reader && derivedAlias == null && e.NativeError is 26306 or 25901)
         {
             result.Rows.Clear();
             result.ExtendedProperties["ReadError"] = e;

@@ -8,7 +8,8 @@ internal sealed record ColumnOrigin(string Table, Column Column, int Ordinal);
 
 internal sealed partial class Statement
 {
-    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false, Func<object>? OuterValue = null, ColumnOrigin? Origin = null);
+    sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false,
+        Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null);
@@ -144,20 +145,50 @@ internal sealed partial class Statement
         return new(Fields(alias, heap.Columns, db, table), Scan(), heap);
     }
 
-    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on, int? pad, bool reverse, int? fullWidth)
+    static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on,
+        int? pad, bool reverse, int? fullWidth, bool deferred, bool[]? spool, bool range)
     {
         // Preserve the projection order even when the right side drives the join.
         if (reverse) (left, right) = (right, left);
         var inner = right.ToArray();
+        if (spool != null && inner.Length > 1)
+        {
+            // A repeated non-equality join materializes the referenced columns
+            // of the UNION input before probing it with the other table.
+            var ready = new List<Row>();
+            foreach (var row in left)
+            {
+                var buffered = SpoolDerived(row, spool);
+                if (buffered.Values is [SqlCeException]) yield return buffered;
+                else ready.Add(buffered);
+            }
+            if (range)
+            {
+                left = inner;
+                inner = ready.ToArray();
+                reverse = true;
+            }
+            else left = ready;
+        }
         var seen = fullWidth.HasValue ? new bool[inner.Length] : null;
         foreach (var a in left)
         {
+            if (deferred && a.Values is [SqlCeException]) { yield return a; continue; }
             bool matched = false;
             for (int i = 0; i < inner.Length; i++)
             {
                 var b = inner[i];
+                if (deferred && b.Values is [SqlCeException]) { yield return b; continue; }
                 object[] values = reverse ? [.. b.Values, .. a.Values] : [.. a.Values, .. b.Values];
-                if (!on(values)) continue;
+                if (deferred)
+                {
+                    if (!MatchesDerived(on, values, out var failure))
+                    {
+                        if (failure != null) { yield return new([failure], -1); matched = true; break; }
+                        continue;
+                    }
+                }
+                else if (!on(values)) continue;
                 if (seen != null) seen[i] = true;
                 matched = true;
                 yield return new(values, -1);
@@ -257,6 +288,7 @@ internal sealed partial class Statement
     {
         if (depth > 64) throw Syntax();
         var alternatives = new List<List<Test>>();
+        bool deferred = Array.Exists(fields, f => f.Deferred);
         int key = -1;
         KeyRange? bound = null;
         void Capture(int ordinal, KeyRange value)
@@ -273,6 +305,7 @@ internal sealed partial class Statement
         do
         {
             var terms = new List<Test>();
+            var priorities = deferred ? new List<int>() : null;
             bool simpleFirst = false;
             do
             {
@@ -285,6 +318,7 @@ internal sealed partial class Statement
                 Action<int, KeyRange>? candidate = lookup != null && !invert && alternatives.Count == 0 &&
                     (terms.Count == 0 || adjacent) ? Capture : null;
                 Test term;
+                int priority = 0;
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate);
@@ -295,12 +329,17 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate);
+                    term = Condition(db, fields, depth, plan, candidate, out priority);
                 }
                 terms.Add(invert ? row => !term(row) : term);
+                priorities?.Add(priority);
             } while (Take("AND"));
+            // CE tests selective conditions before open ranges and inequalities
+            // on a UNION source. Ties are evaluated from the right.
+            if (priorities != null && terms.Count > 1) terms = OrderDerivedTerms(terms, priorities);
             alternatives.Add(terms);
         } while (Take("OR"));
+        if (deferred) alternatives.Reverse();
         if (alternatives.Count == 1)
         {
             if (bound != null) lookup!(key, bound);
@@ -374,9 +413,21 @@ internal sealed partial class Statement
                 ? fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : fields;
             Field[] fields = [.. Side(source.Fields, reverse || full), .. Side(right.Fields, left || full)];
             Func<object[], bool> on = _ => true;
+            bool[]? spool = null;
+            bool range = false;
             if (!comma)
             {
                 Require("ON");
+                if (scope == null && !left && !reverse && !full && right.Heap != null &&
+                    source.Derived != null && source.Fields.Any(f => f.Deferred))
+                {
+                    int op = position + (position + 1 < tokens.Count && tokens[position + 1] == "." ? 3 : 1);
+                    if (op < tokens.Count && tokens[op] != "=" && IsComparison(tokens[op]))
+                    {
+                        range = tokens[op] is not ("!=" or "<>");
+                        spool = TrackDerivedColumns(fields, source.Fields.Length);
+                    }
+                }
                 if (scope == null) on = Predicate(db, fields, depth);
                 else
                 {
@@ -386,7 +437,8 @@ internal sealed partial class Statement
                 }
             }
             int? pad = left || full ? right.Fields.Length : reverse ? source.Fields.Length : null;
-            source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse, full ? source.Fields.Length : null), null);
+            source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse, full ? source.Fields.Length : null,
+                fields.Any(f => f.Deferred), spool, range), null);
         }
         return source;
     }
@@ -536,7 +588,7 @@ internal sealed partial class Statement
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
             int index = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
-            return row => row[index];
+            return FieldReader(fields, index);
         }
         object value = Value(column);
         constant?.Invoke(value);
@@ -592,8 +644,9 @@ internal sealed partial class Statement
         return next == mask.Length;
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup)
+    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup, out int priority)
     {
+        priority = 0;
         if (Take("EXISTS")) return Exists(db, fields, depth + 1);
         // DbCommandBuilder uses a separate integer parameter to test the
         // original null state of each nullable concurrency column.
@@ -632,7 +685,7 @@ internal sealed partial class Statement
             int i = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
             ordinal = i;
             column = fields[i].Column;
-            read = row => row[i];
+            read = FieldReader(fields, i);
         }
         bool binaryKey = ordinal >= 0 && fields[ordinal].BinaryKey;
         if (Take("IS"))
@@ -703,6 +756,7 @@ internal sealed partial class Statement
         if (negate) throw Syntax();
         string op = Next();
         if (!IsComparison(op)) throw TokenError(position - 1);
+        priority = op switch { "=" => 0, "!=" or "<>" => 2, _ => 1 };
         if (position == tokens.Count || IsComparison(tokens[position])) throw TokenError(position);
         void Capture(object value)
         {
@@ -733,7 +787,7 @@ internal sealed partial class Statement
     }
 
     DataTable SelectCore(Sdf db, CommandBehavior behavior, bool forResultSet, int depth, Subquery? query,
-        bool insertSource, string? derivedAlias, Action<IEnumerable<object[]>>? collect = null)
+        bool insertSource, string? derivedAlias, Action<IEnumerable<object[]>>? collect = null, bool bufferDerived = false)
     {
         if (depth > 64) throw Syntax();
         scalarDatabase = db;
@@ -765,6 +819,7 @@ internal sealed partial class Statement
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
         if (query != null) source = query.Bind(source);
+        bool deferred = source.Heap == null && source.Fields.Any(f => f.Deferred);
         var rows = source.Rows;
         IndexCursor? point = null;
         int? rangeCount = null;
@@ -787,7 +842,7 @@ internal sealed partial class Statement
                 }
             }
             predicate = Predicate(db, source.Fields, depth, !forResultSet && query == null && !insertSource ? Lookup : null);
-            rows = rows.Where(row => predicate(row.Values));
+            rows = deferred ? FilterDerived(rows, predicate) : rows.Where(row => predicate(row.Values));
         }
         var result = new DataTable();
         if (command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName))
@@ -884,7 +939,10 @@ internal sealed partial class Statement
                 int before = indices.Count;
                 for (int i = 0; i < localCount; i++)
                     if (item.Source == null || Same(item.Source, source.Fields[i].Source))
+                    {
+                        source.Fields[i].OnResolve?.Invoke();
                         Add(i, source.Fields[i].Column, null);
+                    }
                 if (before == indices.Count) throw InvalidColumn(item);
             }
         }
@@ -899,16 +957,21 @@ internal sealed partial class Statement
             if (db.RowCount(locked) >= threshold)
                 result.ExtendedProperties["ScanLock"] = (lockedTable, plan == null ? threshold : 1);
         }
+        bool externalReader = (forwardReader || forResultSet) && depth == 0 && !insertSource && query == null && collect == null;
+        bool recoverAggregate = deferred && externalReader && forwardReader &&
+            plan is { CanResume: true } && !distinct && windows.Count == 0;
+        if (deferred && !recoverAggregate && (plan != null || windows.Count != 0 || query != null || collect != null))
+            rows = rows.Select(RequireRow);
         if (plan != null)
         {
             var wholeTable = predicate == null && command.CommandType == CommandType.Text &&
                 query == null && !insertSource && !forResultSet ? source.Heap : null;
-            rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db));
+            rows = plan.Evaluate(rows, db, wholeTable, command.ExecutionConnection.WorkSpace(db), recoverAggregate);
             if (Take("HAVING"))
             {
                 plan.Clause = GroupClause.Having;
                 var having = Expression(db, plan.Keys, depth, plan);
-                rows = rows.Where(row => having(row.Values) == true);
+                rows = rows.Where(row => recoverAggregate && row.Values is [SqlCeException] || having(row.Values) == true);
             }
             plan.Clause = GroupClause.Order;
             source = new(plan.Keys, rows, null);
@@ -928,6 +991,7 @@ internal sealed partial class Statement
         bool ordered = collect == null && Take("ORDER");
         if (ordered)
         {
+            if (deferred) rows = rows.Select(RequireRow);
             Require("BY");
             int orderPosition = 0;
             var orderFields = new List<int>();
@@ -964,7 +1028,7 @@ internal sealed partial class Statement
                     var item = ReadReference();
                     int alias = item.Source == null ? result.Columns.IndexOf(item.Name) : -1;
                     ordinal = alias < 0 ? plan?.Key(item) ?? Resolve(source.Fields, item) : indices[alias];
-                    read = Reader(ordinal);
+                    read = deferred && ordinal >= 0 ? FieldReader(source.Fields, ordinal) : Reader(ordinal);
                 }
                 bool desc = Take("DESC");
                 if (!desc) Take("ASC");
@@ -1022,6 +1086,9 @@ internal sealed partial class Statement
             return result;
         }
         var readers = indices.Select(Reader).ToArray();
+        if (deferred && (collect != null || query != null))
+            for (int i = 0; i < indices.Count; i++)
+                if (indices[i] >= 0) readers[i] = FieldReader(source.Fields, indices[i]);
         var distinctWork = distinct && !(indices.Count == 1 && indices[0] >= 0 &&
             source.Heap?.Name is { } distinctTable && db.LeadingKey(distinctTable, source.Heap.Columns, indices[0]))
             ? new WorkTable(command.ExecutionConnection.WorkSpace(db)) : null;
@@ -1095,6 +1162,13 @@ internal sealed partial class Statement
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
         var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
+        if (deferred)
+        {
+            bool buffer = (bufferDerived || externalReader) && !ordered && !distinct && (plan == null || recoverAggregate) && windows.Count == 0;
+            ProjectDerived(result, rows, readers, buffer, derivedAlias, forResultSet, externalReader, seen,
+                distinctWork, offset, limit);
+            return result;
+        }
         // Keep bounded forward ranges in their native row arrays. Evaluate
         // predicates here, before parameters or the connection can change.
         List<object[]>? batch = null;

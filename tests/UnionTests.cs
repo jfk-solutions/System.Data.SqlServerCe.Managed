@@ -78,6 +78,43 @@ public static class UnionTests
         }
     }
 
+    static void TraceDerived(SqlCeCommand q, TextWriter lines)
+    {
+        q.CommandText = "CREATE TABLE K (k int PRIMARY KEY)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO K VALUES (1)";
+        q.ExecuteNonQuery();
+        foreach (string text in new[] { "2", "bad" })
+        {
+            string source = "(SELECT 1 AS id,1 AS v UNION ALL SELECT 2 AS id,'" + text +
+                "' AS v UNION ALL SELECT 3 AS id,'3' AS v) d";
+            foreach (string sql in new[]
+            {
+                "SELECT d.id,d.v FROM #", "SELECT d.id,0 FROM #", "SELECT d.id,d.v+1 FROM #",
+                "SELECT TOP(1) d.id,d.v FROM #", "SELECT d.id,d.v FROM # WHERE d.id=2",
+                "SELECT d.id,d.v FROM # WHERE d.id=1 ORDER BY d.id", "SELECT d.id,d.v FROM # WHERE d.id>8",
+                "SELECT d.id,0 FROM # ORDER BY d.id", "SELECT d.id,d.v FROM # ORDER BY d.id",
+                "SELECT d.id,d.v FROM # ORDER BY d.v", "SELECT DISTINCT d.id,d.v FROM #",
+                "SELECT DISTINCT d.id,0 FROM #", "SELECT d.id,d.v FROM # WHERE d.v IS NOT NULL",
+                "SELECT d.id,d.v FROM # WHERE d.id=1 AND d.v>0", "SELECT d.id,d.v FROM # WHERE d.v>0 AND d.id=1",
+                "SELECT d.id,d.v FROM # WHERE d.id<>2 AND d.v>0", "SELECT d.id,d.v FROM # WHERE d.v>0 AND d.id<>2",
+                "SELECT d.id,d.v FROM # WHERE d.id<2 AND d.v>0", "SELECT d.id,d.v FROM # WHERE d.v>0 AND d.id<2",
+                "SELECT d.id,d.v FROM # WHERE d.id=2 OR d.v>0", "SELECT d.id,d.v FROM # WHERE d.v>0 OR d.id=2",
+                "SELECT d.id,d.v FROM # INNER JOIN K ON d.id=K.k", "SELECT d.id,d.v FROM # LEFT JOIN K ON d.id=K.k",
+                "SELECT K.k,d.v FROM K LEFT JOIN # ON d.id=K.k", "SELECT d.id,d.v FROM # JOIN K ON d.v=K.k",
+                "SELECT z.id,z.v FROM (SELECT d.id,d.v FROM #) z", "SELECT COUNT(*),0 FROM #",
+                "SELECT COUNT(*),SUM(d.v) FROM #", "SELECT MIN(d.v),MAX(d.v) FROM #",
+                "SELECT d.v,COUNT(*) FROM # GROUP BY d.v ORDER BY d.v"
+            })
+            {
+                q.CommandText = sql.Replace("#", source);
+                TraceChain(q, lines, null);
+                TraceChain(q, lines, ResultSetOptions.None);
+                TraceChain(q, lines, ResultSetOptions.Scrollable);
+            }
+        }
+    }
+
     public static void CompareTypes(string reference, bool export)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -132,6 +169,7 @@ public static class UnionTests
                     catch (SqlCeException ex) { lines.WriteLine("{0} {1}", ex.NativeError, ex.HResult); }
                 }
                 TraceChains(q, lines);
+                TraceDerived(q, lines);
                 if (export) File.WriteAllText(reference, lines.ToString());
                 else
                 {
@@ -215,6 +253,47 @@ public static class UnionTests
             var args = e.Errors[0].NumericErrorParameters;
             Check(e.NativeError == code && e.HResult == -2147217900 &&
                 args[0] == (first < 0 ? (int)options : first) && args[1] == other, sql + " " + e);
+        }
+    }
+
+    static void CheckDerivedConversions(SqlCeCommand q)
+    {
+        const string source = "(SELECT 1 AS id,1 AS v UNION ALL SELECT 2 AS id,'bad' AS v " +
+            "UNION ALL SELECT 3 AS id,'3' AS v) d";
+        Rows(q, "SELECT d.id FROM " + source + " ORDER BY d.id", 1, 2, 3);
+        Rows(q, "SELECT d.v FROM " + source + " WHERE d.id IN (1,3) ORDER BY d.id", 1, 3);
+        Rows(q, "SELECT d.v FROM " + source + " JOIN Entries e ON d.id=e.Id WHERE e.Id=1", 1);
+        Rows(q, "SELECT COUNT(*) FROM " + source, 3);
+        q.CommandText = "CREATE TABLE Projected (Id int)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Projected(Id) SELECT d.id FROM " + source;
+        Check(q.ExecuteNonQuery() == 3, "Unused conversion in insert source");
+        q.CommandText = "INSERT INTO Projected(Id) SELECT d.v FROM " + source + " WHERE d.id=1";
+        Check(q.ExecuteNonQuery() == 1, "Filtered insert source");
+        foreach (var filter in new[] { "", " WHERE d.v>0" })
+        {
+            q.CommandText = "INSERT INTO Projected(Id) SELECT d.v FROM " + source + filter;
+            ConversionFailure(() => q.ExecuteNonQuery(), 26306, false);
+            Rows(q, "SELECT COUNT(*) FROM Projected", 4);
+        }
+        q.CommandText = "SELECT d.id,d.v FROM " + source + " WHERE d.v>0";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1, "First derived row");
+            ConversionFailure(() => r.Read(), 26306, false);
+            Check(r.Read() && r.GetInt32(1) == 3 && !r.Read(), "Resume derived filter");
+        }
+        q.CommandText = "SELECT d.id,d.v FROM " + source + " JOIN Entries e ON d.v>=e.Id WHERE e.Id=1";
+        using (var r = q.ExecuteReader())
+        {
+            ConversionFailure(() => r.Read(), 26306, false);
+            Check(r.Read() && r.GetInt32(0) == 1 && r.Read() && r.GetInt32(1) == 3 && !r.Read(), "Resume derived join");
+        }
+        q.CommandText = "SELECT COUNT(*),SUM(d.v) FROM " + source;
+        using (var r = q.ExecuteReader())
+        {
+            ConversionFailure(() => r.Read(), 26306, false);
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 4 && !r.Read(), "Resume scalar aggregate");
         }
     }
 
@@ -332,6 +411,7 @@ public static class UnionTests
                 q.CommandText = "INSERT INTO Entries VALUES(2, 1)";
                 q.ExecuteNonQuery();
                 CheckUnionCursors(q, extensions);
+                CheckDerivedConversions(q);
                 Rows(q, "SELECT a.Id,b.Id FROM Entries a RIGHT OUTER JOIN Entries b ON a.Qty=b.Id ORDER BY b.Id",
                     2, 1, DBNull.Value, 2);
                 Rows(q, "SELECT a.Id,b.Id,c.Id FROM Entries a JOIN Entries b " +

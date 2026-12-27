@@ -179,7 +179,12 @@ public class SqlCeDataReader : DbDataReader
             streamed = null;
             if (rangeRows != null)
             {
-                if (rangeIndex < rangeRows.Count) streamed = rangeRows[rangeIndex++];
+                if (rangeIndex < rangeRows.Count)
+                {
+                    var row = rangeRows[rangeIndex++];
+                    if (row is [SqlCeException failure]) throw failure;
+                    streamed = row;
+                }
             }
             else if (scan != null) streamed = scan.Read();
             else
@@ -418,7 +423,7 @@ public class SqlCeDataReader : DbDataReader
     object StreamValue(int ordinal)
     {
         var value = streamed![ordinal];
-        if (value is Statement.UnionField field) streamed[ordinal] = value = field.Read();
+        if (value is Statement.DeferredField field) streamed[ordinal] = value = field.Read();
         return value;
     }
     private protected object RawValue(int ordinal)

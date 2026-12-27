@@ -277,7 +277,7 @@ internal sealed partial class Statement
         if (expression.Field is { } reference)
         {
             int index = plan?.Key(reference) ?? Resolve(fields, reference);
-            return new(fields[index].Column, row => row[index], Ordinal: index);
+            return new(fields[index].Column, FieldReader(fields, index), Ordinal: index);
         }
         if (root && plan?.Match(expression) is { } key) return key;
         if (expression.Conditions != null) return BindCase(expression, fields, plan);

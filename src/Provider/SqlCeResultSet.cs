@@ -224,6 +224,8 @@ public partial class SqlCeResultSet : SqlCeDataReader
         Queue<object[]>? pending = null;
         if (rows != null)
         {
+            insensitive |= scroll;
+            if (rows.Count != 0 && rows[0] is [SqlCeException failure]) throw failure;
             data.ExtendedProperties.Remove("UnionRows");
             if (insensitive && rows.Count != 0)
             {
@@ -255,8 +257,9 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     static void AppendUnionRow(DataTable data, object[] row)
     {
+        if (row is [SqlCeException failure]) throw failure;
         for (int i = 0; i < row.Length; i++)
-            if (row[i] is Statement.UnionField field) row[i] = field.Read(materialize: true);
+            if (row[i] is Statement.DeferredField field) row[i] = field.Read(materialize: true);
         data.Rows.Add(row);
     }
 

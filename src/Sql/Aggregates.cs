@@ -329,7 +329,31 @@ internal sealed partial class Statement
             return values;
         }
 
-        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit)
+        internal bool CanResume => keys.Length == 0 && aggregates.All(a => a.Argument == null || a.Argument.Ordinal >= 0);
+
+        // A failed conversion rejects the entire input row for every aggregate,
+        // including COUNT(*). Preserve the error before the final aggregate row.
+        IEnumerable<Row> ValidInputs(IEnumerable<Row> rows, List<Row> failures)
+        {
+            var ordinals = aggregates.Where(a => a.Argument != null).Select(a => a.Argument!.Ordinal).Distinct().ToArray();
+            foreach (var row in rows)
+            {
+                if (row.Values is [SqlCeException]) { failures.Add(row); continue; }
+                try
+                {
+                    foreach (int i in ordinals) row.Values[i] = Materialize(row.Values[i]);
+                }
+                catch (SqlCeException e) when (e.NativeError is 26306 or 25901)
+                {
+                    failures.Add(new([e], -1));
+                    continue;
+                }
+                yield return row;
+            }
+        }
+
+        internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
+            bool recover = false)
         {
             Row Project(object[] key, IEnumerable<Row> rows)
             {
@@ -344,7 +368,14 @@ internal sealed partial class Statement
                 // A scalar aggregate produces one row even for an empty input.
                 if (wholeTable != null && Summary(db, wholeTable) is { } summary)
                     yield return new(summary, -1);
-                else yield return Project([], aggregates.Count == 1 ? source : source.ToArray());
+                else
+                {
+                    List<Row>? failures = recover ? [] : null;
+                    if (failures != null) source = ValidInputs(source, failures);
+                    var result = Project([], aggregates.Count == 1 ? source : source.ToArray());
+                    if (failures != null) foreach (var failure in failures) yield return failure;
+                    yield return result;
+                }
                 yield break;
             }
             bool indexed = keys.Length == 1 && keys[0].Ordinal >= 0 && wholeTable?.Name is { } name &&
