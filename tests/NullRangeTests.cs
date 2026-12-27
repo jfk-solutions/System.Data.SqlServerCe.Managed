@@ -4,6 +4,51 @@ using System.Data.SqlServerCe;
 
 public static class NullRangeTests
 {
+    static void CheckBigIntRanges(SqlCeConnection db)
+    {
+        using (var q = db.CreateCommand())
+        {
+            q.CommandText = "CREATE TABLE WideSteps (Id int NOT NULL, K bigint NULL)";
+            q.ExecuteNonQuery();
+            q.CommandText = "CREATE INDEX IX_WideSteps ON WideSteps(K DESC)";
+            q.ExecuteNonQuery();
+            long[] keys = { long.MaxValue, 0, long.MinValue, 0, long.MaxValue - 1, long.MinValue + 1 };
+            q.CommandText = "INSERT INTO WideSteps VALUES (@id, @k)";
+            var id = q.Parameters.Add("@id", SqlDbType.Int);
+            var key = q.Parameters.Add("@k", SqlDbType.BigInt);
+            for (int i = 0; i <= keys.Length; i++)
+            {
+                id.Value = i;
+                key.Value = i == keys.Length ? (object)DBNull.Value : keys[i];
+                q.ExecuteNonQuery();
+            }
+            q.Parameters.Clear();
+            db.Close();
+            db.Open();
+            foreach (string filter in new[] { "K >= @low", "K <= @high", "K > @low AND K < @high",
+                "K <= @high AND K >= @low", "K BETWEEN @low AND @high" })
+            {
+                q.CommandText = "SELECT Id, K FROM WideSteps WHERE " + filter;
+                if (filter.Contains("@low")) q.Parameters.Add("@low", SqlDbType.BigInt).Value = long.MinValue;
+                if (filter.Contains("@high")) q.Parameters.Add("@high", SqlDbType.BigInt).Value = long.MaxValue;
+                int seen = 0;
+                using (var r = q.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        int i = r.GetInt32(0);
+                        if (i >= keys.Length || (seen & (1 << i)) != 0 || r.GetInt64(1) != keys[i])
+                            throw new Exception("Unexpected BIGINT range row for " + filter);
+                        seen |= 1 << i;
+                    }
+                }
+                if (seen != (filter.StartsWith("K > ") ? 58 : 63))
+                    throw new Exception("Missing BIGINT range rows for " + filter + ": " + seen);
+                q.Parameters.Clear();
+            }
+        }
+    }
+
     static void CheckBounds(SqlCeConnection db, string filter, int expected)
     {
         using (var q = new SqlCeCommand("SELECT Id FROM Steps WHERE " + filter, db))
@@ -93,6 +138,7 @@ public static class NullRangeTests
             using (var q = db.CreateCommand())
             {
                 db.Open();
+                CheckBigIntRanges(db);
                 q.CommandText = "CREATE TABLE Steps (Id int, K int, V int)";
                 q.ExecuteNonQuery();
                 foreach (string row in new[] { "1,NULL,NULL", "2,NULL,2", "3,1,NULL", "4,1,1", "5,2,NULL", "6,2,2", "7,3,3" })
