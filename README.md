@@ -552,6 +552,14 @@ SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordina
 
 Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
+### Inspecting a query
+
+```sql
+EXPLAIN QUERY PLAN SELECT Points FROM Scores WHERE Id = 42
+```
+
+Read the `detail` column to see whether a lookup uses a scan or an index. The managed provider binds the query with the current parameters without projecting the result rows. The output describes the selected operations and does not measure runtime or memory.
+
 ### Creating a table from a query
 
 The managed provider can create a regular CE 4 table and fill it in one statement. The example copies the ten highest scores and every row tied at the cutoff.

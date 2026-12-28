@@ -79,6 +79,10 @@ CE4,DeleteTop,SqlCeException
 CE4,OutputInsert,SqlCeException
 CE4,OutputUpdate,SqlCeException
 CE4,OutputDelete,SqlCeException
+CE4,CreateIfMissing,SqlCeException
+CE4,ExplainQueryPlan,SqlCeException
+CE4,DropIfPresent,SqlCeException
+CE4,RenameTable,SqlCeException
 CE4,InsertSelect,Passed
 CE4,MultiValues,SqlCeException
 CE4,PreparedBatch,Passed
@@ -180,6 +184,10 @@ Microsoft.Data.Sqlite,DeleteTop,SqliteException
 Microsoft.Data.Sqlite,OutputInsert,SqliteException
 Microsoft.Data.Sqlite,OutputUpdate,SqliteException
 Microsoft.Data.Sqlite,OutputDelete,SqliteException
+Microsoft.Data.Sqlite,CreateIfMissing,Passed
+Microsoft.Data.Sqlite,ExplainQueryPlan,Passed
+Microsoft.Data.Sqlite,DropIfPresent,Passed
+Microsoft.Data.Sqlite,RenameTable,Passed
 Microsoft.Data.Sqlite,InsertSelect,Passed
 Microsoft.Data.Sqlite,MultiValues,Passed
 Microsoft.Data.Sqlite,PreparedBatch,Passed
@@ -282,6 +290,10 @@ System.Data.SQLite,DeleteTop,SQLiteException
 System.Data.SQLite,OutputInsert,SQLiteException
 System.Data.SQLite,OutputUpdate,SQLiteException
 System.Data.SQLite,OutputDelete,SQLiteException
+System.Data.SQLite,CreateIfMissing,Passed
+System.Data.SQLite,ExplainQueryPlan,Passed
+System.Data.SQLite,DropIfPresent,Passed
+System.Data.SQLite,RenameTable,Passed
 System.Data.SQLite,InsertSelect,Passed
 System.Data.SQLite,MultiValues,Passed
 System.Data.SQLite,PreparedBatch,Passed
@@ -384,6 +396,10 @@ Managed,DeleteTop,Passed
 Managed,OutputInsert,Passed
 Managed,OutputUpdate,Passed
 Managed,OutputDelete,Passed
+Managed,CreateIfMissing,Passed
+Managed,ExplainQueryPlan,Passed
+Managed,DropIfPresent,Passed
+Managed,RenameTable,Passed
 Managed,InsertSelect,Passed
 Managed,MultiValues,Passed
 Managed,PreparedBatch,Passed

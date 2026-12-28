@@ -420,6 +420,8 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 - STRING_SPLIT takes one nonzero UTF-16 separator character. A literal third argument of 1 enables a one-based bigint ordinal. NULL and empty input yield no tokens. Repeated separators yield empty tokens. Use ORDER BY ordinal for deterministic output. DATEFROMPARTS and EOMONTH return midnight within the CE datetime range from 1753 through 9999.
 - VALUES accepts multiple tuples in one atomic statement. ON CONFLICT targets the columns of a unique index and supports DO NOTHING or DO UPDATE SET with excluded values. INSERT VALUES, UPDATE and DELETE can return a list of columns or * with RETURNING.
 - ALTER TABLE RENAME COLUMN preserves the column ordinal, key membership and default. Disable tracking before renaming a tracked column.
+- CREATE TABLE IF NOT EXISTS leaves an existing table unchanged even if the requested columns differ. DROP TABLE IF EXISTS skips a missing table. ALTER TABLE RENAME TO preserves indexes, identity counters, defaults and incoming and outgoing foreign keys. Disable tracking first. The engine rejects renames when a stored definition references the old identifier. This conservative check can also match a column or alias with the same name.
+- EXPLAIN QUERY PLAN returns a flat list of operations with id, parent, notused and detail columns. The binder can inspect catalog and index pages. Aggregate range candidates can change at execution time. The command accepts a single read-only SELECT over base tables and excludes subqueries, views, set operators, table hints and locking reads. See [plan tests](../tests/ExplainTests.cs).
 
 ### Stored SQL definitions
 

@@ -329,9 +329,10 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Extend stored triggers to AFTER UPDATE, AFTER DELETE and multi-statement bodies. Verify transaction rollback and native visibility of definitions.
 - [x] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.
 - [x] Test STRING_SPLIT, DATEFROMPARTS and EOMONTH at type and calendar boundaries.
-- [ ] Implement session-local temporary tables and EXPLAIN QUERY PLAN.
+- [x] Bind a read-only SELECT for EXPLAIN QUERY PLAN and verify point, range, scan and join plans.
+- [ ] Implement session-local temporary tables.
 - [ ] Evaluate CHECK constraints, computed columns, filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
-- [ ] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
+- [x] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
 
 ## 4. Release gates
 - [x] Compare public parameter names, flags, params arrays, type modifiers, introduced interfaces and method dispatch with the live CE 4 assembly. Verify command cloning and decimal parameter dispatch.
