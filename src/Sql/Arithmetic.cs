@@ -23,14 +23,16 @@ internal sealed partial class Statement
         return storage || target.WideNumeric ? converted : (object)converted.Value;
     }
 
-    static object AssignmentValue(object value, Column column, bool parameter = false)
+    static object AssignmentValue(object value, Column column, bool parameter = false, Column? source = null)
     {
-        // Text parameters bind through CLR decimal. Literal text goes
-        // through CE numeric conversion and retains the full 38 digits.
-        if (column.Code == CeType.Numeric && value is string text)
+        // Direct parameters bind through CLR types. Literal text and projected
+        // text instead follow CE's SQL assignment and error rules.
+        if (value is string text)
         {
-            if (!parameter) return TextNumeric(text, column, storage: false);
-            if (column.WideNumeric) value = SqlDecimal.Parse(text).Value;
+            if (!parameter && column.Code is CeType.Numeric or CeType.Money or CeType.DateTime or
+                CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit or CeType.Float or CeType.Real)
+                return TextAssignment(text, column, source);
+            if (column.WideNumeric && parameter) value = SqlDecimal.Parse(text).Value;
         }
         if (value is byte[] bytes)
         {

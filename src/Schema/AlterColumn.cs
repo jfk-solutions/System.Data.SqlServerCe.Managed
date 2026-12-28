@@ -11,8 +11,6 @@ internal sealed partial class Statement
     // ALTER COLUMN uses a different conversion contract from scalar CAST.
     static object AlterValue(object value, Column source, Column target)
     {
-        if (value is string text && target.Code == CeType.Money)
-            return TextMoney(text, text.Length * 2 == source.Size);
         if (source.Code == CeType.Numeric && target.Code == CeType.Money)
         {
             // ALTER rounds numeric midpoints to even. Preserve all 38 digits

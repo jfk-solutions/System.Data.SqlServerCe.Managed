@@ -7,8 +7,9 @@ internal sealed partial class Statement
     static bool MoneySymbol(char c) => c is '$' or '\u00a3' or '\u00a4' or '\u00a5' or
         '\u09f2' or '\u09f3' or '\u0e3f' or >= '\u20a0' and <= '\u20a4' or >= '\u20a6' and <= '\u20cf';
 
-    static decimal TextMoney(ReadOnlySpan<char> text, bool fullBuffer = true)
+    static decimal TextMoney(ReadOnlySpan<char> text, Column? source)
     {
+        bool fullBuffer = source == null || text.Length * 2 == source.Size;
         if (text.IsWhiteSpace() && fullBuffer) return 0m;
         text = text.Trim(' ');
         bool signed = false, negative = false, currency = false;
@@ -56,7 +57,7 @@ internal sealed partial class Statement
                 int digit = c - '0';
                 units = checked(units * 10 + (negative ? -digit : digit));
             }
-            // ALTER validates the declared buffer after reading the digits,
+            // CE validates the declared buffer after reading the digits,
             // before adding the implied trailing zeroes.
             if (!fullBuffer) throw ConversionError(25906);
             for (int i = Math.Max(places, 0); i < 4; i++) units = checked(units * 10);

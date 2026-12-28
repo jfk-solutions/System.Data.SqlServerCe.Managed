@@ -132,6 +132,27 @@ internal sealed partial class Statement
         return new(tryConvert ? target with { Nullable = true } : target, Evaluate);
     }
 
+    static object TextAssignment(string text, Column target, Column? source)
+    {
+        try
+        {
+            return target.Code switch
+            {
+                CeType.Numeric => TextNumeric(text, target, storage: false),
+                CeType.Money => TextMoney(text, source),
+                CeType.DateTime => ParseDateValue(text, 0).Value,
+                CeType.Float or CeType.Real => TextFloating(text, target.Code),
+                _ => TextInteger(text, target.Code, altering: true)
+            };
+        }
+        catch (FormatException) { throw InvalidColumnValue(); }
+        catch (OverflowException) { throw ArithmeticError(-2147217900); }
+        catch (SqlCeException e) when (e.NativeError == 25953)
+        {
+            throw new SqlCeException(new SqlCeError(25953, -2147217900, e.Message, ["", "", ""]));
+        }
+    }
+
     static object CastValue(object value, Column source, Column target, int style, bool altering = false)
     {
         var culture = CultureInfo.InvariantCulture;
@@ -192,7 +213,7 @@ internal sealed partial class Statement
             var date = new SqlDateTime(stamp);
             value = date.DayTicks + stamp.TimeOfDay.TotalDays;
         }
-        if (target.Code == CeType.Money && value is string amount) return TextMoney(amount);
+        if (target.Code == CeType.Money && value is string amount) return TextMoney(amount, source);
         if (value is string text)
         {
             if (target.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit)

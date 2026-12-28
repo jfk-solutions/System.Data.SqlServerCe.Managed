@@ -9,7 +9,7 @@ public static class TextConversionMatrix
     // The same source runs under CE 4 on .NET Framework and on all managed platforms.
     public static void Verify(string reference, bool integers)
     {
-        var expected = File.ReadAllLines(reference);
+        var expected = WithWrites(reference);
         var actual = integers ? Integers() : Money();
         if (expected.Length != actual.Length) throw new Exception("Incomplete conversion reference");
         for (int i = 0; i < actual.Length; i++)
@@ -20,7 +20,10 @@ public static class TextConversionMatrix
 
     public static string[] Money()
     {
-        return RunCases(new[] {
+        return RunCases(MoneyInputs, new[] { "money" }, "nchar(50)");
+    }
+
+    static readonly string[] MoneyInputs = {
             "", " ", "  0 ", ".", "+", "-", "-.", "+.", "0.", ".1", "-.1", "1.5", "1,5", "1.000,25",
             "12,34.56", "1,,2", ",123", ",.25", "1,", "1,.23", "1.2,3", "1 000", "1 2.3", "1.23 4",
             "$", "$1", "1$", "$ 1", "1 $", "1-$", "$-1", "-$1", "$+1", "+$1", "- $ 1", "$ - 1",
@@ -47,7 +50,25 @@ public static class TextConversionMatrix
             "1,234,567,890", "1,234,567,890,123", "1.2345,", "1.23456,", "1.234567890,1", "1e2", "1.2.3", "123abc", "0x12", "NaN", "1.1234", "1.12345", "-1.12345", "-0.00005",
             "0.99999", "1.12349a", "1.123456789", "1.123456789012345678901234567890123456789",
             "922337203685477.5807", "-922337203685477.5808", "922337203685477.5808", "-922337203685477.5809",
-            "999999999999999999999999999999999999", "000000000000000000000000000000000001" }, new[] { "money" }, "nchar(50)");
+            "999999999999999999999999999999999999", "000000000000000000000000000000000001"
+    };
+
+    public static void VerifyVariableMoney(string reference)
+    {
+        // Every input is shorter than 50 characters. Only the literal CAST
+        // and INSERT fill the declared source buffer in these cases.
+        var expected = WithWrites(reference);
+        var actual = RunCases(MoneyInputs, new[] { "money" }, "nvarchar(50)", true);
+        if (actual.Length != expected.Length) throw new Exception("Incomplete variable money comparison");
+        for (int i = 0; i < actual.Length; i++)
+        {
+            string entry = expected[i];
+            if (!entry.StartsWith("CAST ", StringComparison.Ordinal) && !entry.StartsWith("INSERT '", StringComparison.Ordinal)
+                && !entry.EndsWith("|25901/-2147467259", StringComparison.Ordinal))
+                entry = entry.Substring(0, entry.IndexOf('|')) + "|25906/-2147467259";
+            if (actual[i] != entry) throw new Exception("Variable money expected " + entry + ", got " + actual[i]);
+        }
+        Console.WriteLine("Verified {0} variable-width money cases.", actual.Length);
     }
 
     static readonly string[] NumericInputs = {
@@ -84,7 +105,7 @@ public static class TextConversionMatrix
 
     public static void VerifyFloating(string reference, bool managed)
     {
-        var expected = File.ReadAllLines(reference);
+        var expected = WithWrites(reference);
         var thread = System.Threading.Thread.CurrentThread;
         var culture = thread.CurrentCulture;
         if (!managed)
@@ -131,7 +152,7 @@ public static class TextConversionMatrix
             }
         }
         if (failures != 0) throw new Exception("Floating-point mismatches: " + failures);
-        if (primary != 81 && alternate != 81) throw new Exception("Inconsistent extreme exponent results");
+        if (primary != 162 && alternate != 162) throw new Exception("Inconsistent extreme exponent results");
         Console.WriteLine("Verified {0} floating-point cases in {1}, {2} extreme exponent results.",
             expected.Length, culture, alternate == 0 ? "standard" : "alternate");
     }
@@ -160,8 +181,45 @@ public static class TextConversionMatrix
         return RunCases(inputs.ToArray(), new[] { "real", "float" }, "nvarchar(50)");
     }
 
-    static readonly string[] NumericModes = { "CAST", "CONVERT", "ALTER", "INSERT", "UPDATE", "INSERT SELECT" };
-    static readonly string[] ConversionModes = { "CAST", "CONVERT", "ALTER" };
+    static readonly string[] Modes = { "CAST", "CONVERT", "ALTER", "INSERT", "UPDATE", "INSERT SELECT" };
+    static string[] WithWrites(string reference)
+    {
+        // For each input, the CE write results agree with ALTER, including
+        // the HRESULT (which can differ from CAST for the same native error).
+        var results = new List<string>();
+        foreach (var line in File.ReadAllLines(reference))
+        {
+            results.Add(line);
+            int start = line.IndexOf("ALTER '", StringComparison.Ordinal);
+            if (start < 0) continue;
+            for (int i = 3; i < Modes.Length; i++)
+                results.Add(line.Substring(0, start) + Modes[i] + line.Substring(start + "ALTER".Length));
+        }
+        return results.ToArray();
+    }
+
+    public static void VerifyDates(string reference)
+    {
+        const string prefix = "CAST('";
+        var inputs = new List<string>();
+        var expected = new List<string>();
+        foreach (var line in File.ReadAllLines(reference))
+        {
+            if (!line.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            int end = line.IndexOf("' AS datetime)|", StringComparison.Ordinal);
+            if (end < 0) continue;
+            string text = line.Substring(prefix.Length, end - prefix.Length);
+            inputs.Add(text);
+            string result = line.Substring(line.IndexOf('|'));
+            foreach (var mode in Modes) expected.Add("datetime " + mode + " '" + text + "'" + result);
+        }
+        var actual = RunCases(inputs.ToArray(), new[] { "datetime" }, "nvarchar(50)");
+        if (inputs.Count != 110 || expected.Count != actual.Length) throw new Exception("Incomplete datetime cases");
+        for (int i = 0; i < actual.Length; i++)
+            if (actual[i] != expected[i])
+                throw new Exception("Expected " + expected[i] + ", got " + actual[i]);
+        Console.WriteLine("Verified {0} datetime text conversions.", actual.Length);
+    }
 
     public static void VerifyNumerics(string reference, bool managed)
     {
@@ -169,7 +227,7 @@ public static class TextConversionMatrix
         // Store one reference per declaration and input, checking every mode.
         var expected = File.ReadAllLines(reference);
         var actual = Numerics();
-        if (expected.Length * NumericModes.Length != actual.Length)
+        if (expected.Length * Modes.Length != actual.Length)
             throw new Exception("Incomplete numeric reference");
         int index = 0, guards = 0;
         foreach (var row in expected)
@@ -181,7 +239,7 @@ public static class TextConversionMatrix
                 if (managed) suffix = suffix.Replace("|ReadOverflow", "|25901/-2147467259");
                 guards++;
             }
-            foreach (var mode in NumericModes)
+            foreach (var mode in Modes)
             {
                 string entry = row.Substring(0, split) + " " + mode + suffix;
                 if (entry != actual[index]) throw new Exception("Expected " + entry + ", got " + actual[index]);
@@ -190,7 +248,7 @@ public static class TextConversionMatrix
         }
         if (guards != 2) throw new Exception("Unexpected numeric overflow guard count.");
         Console.WriteLine("Verified {0} numeric conversions including {1} guarded overflows.",
-            actual.Length, guards * NumericModes.Length);
+            actual.Length, guards * Modes.Length);
     }
 
     public static string[] Numerics()
@@ -235,7 +293,7 @@ public static class TextConversionMatrix
         }
     }
 
-    static string[] RunCases(string[] inputs, string[] targets, string source)
+    static string[] RunCases(string[] inputs, string[] targets, string source, bool updateFromColumn = false)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         var results = new List<string>();
@@ -248,19 +306,24 @@ public static class TextConversionMatrix
             {
                 db.Open();
                 bool numeric = targets[0].StartsWith("numeric(", StringComparison.Ordinal);
-                var modes = numeric ? NumericModes : ConversionModes;
+                // Each write rolls back, so the destination stays empty.
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    q.CommandText = "CREATE TABLE Converted" + i + " (V " + targets[i] + ")";
+                    q.ExecuteNonQuery();
+                }
                 foreach (var text in inputs)
                 {
                     string literal = "N'" + text + "'";
                     string label = text;
                     foreach (char c in text)
                         if (c > 127 || c < 32) label = label.Replace(c.ToString(), "U+" + ((int)c).ToString("X4") + " ");
-                    q.CommandText = "CREATE TABLE Samples (V " + source + ")";
+                    q.CommandText = "CREATE TABLE Samples (V " + source + (updateFromColumn ? ", Amount money)" : ")");
                     q.ExecuteNonQuery();
-                    q.CommandText = "INSERT INTO Samples VALUES (" + literal + ")";
+                    q.CommandText = "INSERT INTO Samples (V) VALUES (" + literal + ")";
                     q.ExecuteNonQuery();
                     foreach (string target in targets)
-                    foreach (string mode in modes)
+                    foreach (string mode in Modes)
                     using (var tx = db.BeginTransaction())
                     using (var cmd = new SqlCeCommand("", db, tx))
                     {
@@ -273,20 +336,25 @@ public static class TextConversionMatrix
                                 cmd.ExecuteNonQuery();
                                 cmd.CommandText = "SELECT V FROM Samples";
                             }
+                            else if (mode == "UPDATE" && updateFromColumn)
+                            {
+                                cmd.CommandText = "UPDATE Samples SET Amount = V";
+                                cmd.ExecuteNonQuery();
+                                cmd.CommandText = "SELECT Amount FROM Samples";
+                            }
                             else if (mode == "INSERT" || mode == "UPDATE" || mode == "INSERT SELECT")
                             {
-                                cmd.CommandText = "CREATE TABLE Converted (V " + target + ")";
-                                cmd.ExecuteNonQuery();
+                                string destination = "Converted" + Array.IndexOf(targets, target);
                                 if (mode == "UPDATE")
                                 {
-                                    cmd.CommandText = "INSERT INTO Converted VALUES (NULL)";
+                                    cmd.CommandText = "INSERT INTO " + destination + " VALUES (NULL)";
                                     cmd.ExecuteNonQuery();
                                 }
-                                cmd.CommandText = mode == "UPDATE" ? "UPDATE Converted SET V = " + literal
-                                    : mode == "INSERT" ? "INSERT INTO Converted VALUES (" + literal + ")"
-                                    : "INSERT INTO Converted SELECT V FROM Samples";
+                                cmd.CommandText = mode == "UPDATE" ? "UPDATE " + destination + " SET V = " + literal
+                                    : mode == "INSERT" ? "INSERT INTO " + destination + " VALUES (" + literal + ")"
+                                    : "INSERT INTO " + destination + " SELECT V FROM Samples";
                                 cmd.ExecuteNonQuery();
-                                cmd.CommandText = "SELECT V FROM Converted";
+                                cmd.CommandText = "SELECT V FROM " + destination;
                             }
                             else cmd.CommandText = mode == "CAST" ? "SELECT CAST(" + literal + " AS " + target + ")"
                                 : "SELECT CONVERT(" + target + ",V) FROM Samples";
@@ -296,6 +364,7 @@ public static class TextConversionMatrix
                                 object value = cmd.ExecuteScalar() ?? DBNull.Value;
                                 if (value is DBNull) throw new Exception("Unexpected NULL for " + label);
                                 result = target == "money" ? ((decimal)value).ToString("0.0000", CultureInfo.InvariantCulture)
+                                    : target == "datetime" ? ((DateTime)value).ToString("O", CultureInfo.InvariantCulture)
                                     : target == "float" ? BitConverter.ToString(BitConverter.GetBytes((double)value))
                                     : target == "real" ? BitConverter.ToString(BitConverter.GetBytes((float)value))
                                     : value.GetType().Name + " " + Convert.ToString(value, CultureInfo.InvariantCulture);

@@ -135,7 +135,7 @@ internal sealed partial class Statement
                 var next = (object[])original.Clone();
                 foreach (var (i, expr) in rule.Values)
                     next[i] = expr == null ? DefaultValue(heap.Columns[i])
-                        : AssignmentValue(expr.Read(input), heap.Columns[i], expr.Parameter);
+                        : AssignmentValue(expr.Read(input), heap.Columns[i], expr.Parameter, expr.Column);
                 updates.Add(index, next);
             }
         }
@@ -161,7 +161,7 @@ internal sealed partial class Statement
             if (seen[j] || Choose(MergeSide.SourceOnly, rows[j]) is not { } insert) continue;
             var values = new Dictionary<int, object?>();
             foreach (var (i, expr) in insert.Values)
-                values[i] = expr == null ? null : AssignmentValue(expr.Read(rows[j]), heap.Columns[i], expr.Parameter);
+                values[i] = expr == null ? null : AssignmentValue(expr.Read(rows[j]), heap.Columns[i], expr.Parameter, expr.Column);
             inserts.Add(values);
         }
 

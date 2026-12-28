@@ -154,7 +154,7 @@ internal sealed partial class Statement
                     object[] input = [.. old, .. values];
                     values = (object[])old.Clone();
                     foreach (var (i, expression) in assignments)
-                        values[i] = AssignmentValue(expression.Read(input), heap.Columns[i]);
+                        values[i] = AssignmentValue(expression.Read(input), heap.Columns[i], source: expression.Column);
                     db.Stamp(heap, values, false);
                     heap.Rows[match] = heap.Encode(values, heap.Rows[match], old);
                     output?.Add(heap.Decode(heap.Rows[match]));

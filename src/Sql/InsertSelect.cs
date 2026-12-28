@@ -48,7 +48,8 @@ internal sealed partial class Statement
                     var column = heap.Columns[target];
                     values[target] = column.Code is CeType.Binary or CeType.VarBinary && input[i] is not (DBNull or byte[])
                         ? CastBytes(input[i], (Column)source.Columns[i].ExtendedProperties["Column"]!, column, false)
-                        : AssignmentValue(input[i], column);
+                        : AssignmentValue(input[i], column, source: column.Code == CeType.Money
+                            ? (Column)source.Columns[i].ExtendedProperties["Column"]! : null);
                 }
                 for (int i = 0; i < values.Length; i++)
                     values[i] ??= DefaultValue(heap.Columns[i]);
