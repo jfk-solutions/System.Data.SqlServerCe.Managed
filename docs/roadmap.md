@@ -96,6 +96,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Test exact sliding decimal sums and averages, peer groups, NULL, overflow and native reads of persisted window results.
 - [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
 - [x] Compare [1,416 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
+- [x] Compare [3,075 text-to-integer conversions](compatibility.md#text-to-integers) across five targets, including signs, whitespace, exponents, bit values, Unicode digits and overflow.
 - [x] Compare [612 text-to-money conversions](compatibility.md#text-to-money) using CAST, CONVERT and ALTER COLUMN with currency symbols, grouping, signs, rounding and range checks.
 - [ ] Extend ALTER COLUMN coverage to other text formats and collations. Compare additional wide numeric windows and mixed expressions.
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.

@@ -161,11 +161,19 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
+### Text to integers
+
+The target type determines which text SQL CE accepts. For example, `CAST('1e2' AS int)` returns 100 and `CAST('25e-1' AS smallint)` rounds to 2. A decimal point causes a conversion error even for `'1.0'`. The bigint conversion rejects exponents but accepts a sign alone as zero. For bit, `'2'` is true while `'-1'` raises error 26306. For tinyint, `'-1'` raises the sign mismatch error 25953.
+
+The [text conversion test](../tests/TextConversionMatrix.cs) covers 205 strings, five targets (bit, tinyint, smallint, int and bigint) and three operations (CAST on a literal, CONVERT on an nvarchar(50) column and ALTER COLUMN). Across [3,075 Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.integers), both providers returned 1,026 matching values and CLR types. They rejected 2,049 inputs with matching error codes and HRESULTs.
+
+Use ASCII digits for portable imports. For example, both providers convert the fullwidth digit one (U+FF11) to 65249 when targeting bigint. The tests cover selected Unicode inputs and exponent boundaries. They do not establish parity for every locale, high-precision exponent or direct parameter conversion.
+
 ### Text to money
 
 Use a typed money parameter for monetary amounts. SQL CE interprets `'1,5'` as 15, even on a system where the decimal separator is a comma. A period separates the fractional part. A leading symbol such as `€`, `£` or `¥` is accepted without converting currencies. A trailing symbol, a trailing sign or parentheses around a negative amount produce error 25906. Text with more than four decimal places follows the signed rounding rule described [above](#alter-column-conversions).
 
-The [money test](../tests/MoneyConversionMatrix.cs) compares 204 strings through CAST on a Unicode literal, CONVERT on an nchar(50) column and ALTER COLUMN on that same column. Across [612 SQL CE 4.0.8876.1 results](../tests/SqlCe4.money), both providers returned 345 matching decimal values and rejected 258 invalid formats and nine overflows with matching error codes and HRESULTs. The reference uses U+ labels for non-ASCII and control characters. The separate ALTER tests cover variable-width input and the guarded positive overflow at the rounding boundary. Direct parameter coercion and other database locales are outside this comparison.
+The [money test](../tests/TextConversionMatrix.cs) compares 204 strings through CAST on a Unicode literal, CONVERT on an nchar(50) column and ALTER COLUMN on that same column. Across [612 SQL CE 4.0.8876.1 results](../tests/SqlCe4.money), both providers returned 345 matching decimal values and rejected 258 invalid formats and nine overflows with matching error codes and HRESULTs. The reference uses U+ labels for non-ASCII and control characters. The separate ALTER tests cover variable-width input and the guarded positive overflow at the rounding boundary. Direct parameter coercion and other database locales are outside this comparison.
 
 ### Other DDL and query forms
 
