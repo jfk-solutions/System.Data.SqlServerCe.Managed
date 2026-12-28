@@ -55,6 +55,7 @@ internal static class StatisticsLayout
                     System.Data.SqlDbType.TinyInt => (1, 1),
                     System.Data.SqlDbType.SmallInt => (2, 2),
                     System.Data.SqlDbType.BigInt => (3, 8),
+                    System.Data.SqlDbType.UniqueIdentifier => (9, 16),
                     System.Data.SqlDbType.Bit => (4, 2),
                     System.Data.SqlDbType.Real => (5, 4),
                     System.Data.SqlDbType.Float => (6, 8),

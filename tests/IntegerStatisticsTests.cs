@@ -29,7 +29,10 @@ public static class IntegerStatisticsTests
         "DateTime:20000101,20000101,20000101 01:00:00.003,20000101 01:00:00.007,20000102,20000103,20000104",
         "Real:NULL,-3.5,-1,0,0,1,2,3,4,5,6",
         "Float:NULL,-10000000000.125,-3.5,0,0,1,2,3,4,5,6",
-        "sparse-626", "sparse-627", "sparse-632", "sparse-751", "sparse-798", "sparse-876", "sparse-1024"
+        "sparse-626", "sparse-627", "sparse-632", "sparse-751", "sparse-798", "sparse-876", "sparse-1024",
+        "UniqueIdentifier:NULL,NULL",
+        "UniqueIdentifier:NULL,98765432-1122-3344-5566-778899aabbcc,00112233-4455-6677-8899-aabbccddeeff,00112233-4455-6677-8899-aabbccddeeff",
+        "UniqueIdentifier:00000000-0000-0000-0000-000000000000,01000000-0000-0000-0000-000000000000,00000000-0000-0000-0001-000000000000,00000000-0000-0000-0000-000000000001,ffffffff-ffff-ffff-ffff-ffffffffffff"
     };
 
     internal static int HistogramCount { get { return Cases.Length * 2; } }
@@ -48,6 +51,7 @@ public static class IntegerStatisticsTests
             case SqlDbType.TinyInt: return byte.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.SmallInt: return short.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.BigInt: return long.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.UniqueIdentifier: return new Guid(text);
             case SqlDbType.Bit: return text != "0";
             case SqlDbType.Money: return decimal.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.Real: return float.Parse(text, CultureInfo.InvariantCulture);
@@ -94,11 +98,11 @@ public static class IntegerStatisticsTests
     }
 
     static readonly SqlDbType[] OtherTypes = { SqlDbType.TinyInt, SqlDbType.SmallInt, SqlDbType.BigInt,
-        SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float };
+        SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier };
     static readonly int[] InitialRows = { 0, 5, 100, 200 };
     internal static int ThresholdCount { get { return (InitialRows.Length + OtherTypes.Length) * 2; } }
 
-    static readonly SqlDbType[] WriteTypes = { SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float };
+    static readonly SqlDbType[] WriteTypes = { SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier };
     internal static int RefreshCount { get { return ThresholdCount + WriteTypes.Length * 2; } }
 
     internal static SqlDbType RefreshType(int i)
@@ -117,6 +121,8 @@ public static class IntegerStatisticsTests
     {
         if (type == SqlDbType.Int) return j * 3;
         if (type == SqlDbType.DateTime) return new DateTime(1899, 12, 1).AddDays(j % 80);
+        if (type == SqlDbType.UniqueIdentifier)
+            return new Guid(j % 80, 0x1234, 0x5678, 1, 2, 3, 4, 5, 6, 7, (byte)(j % 80));
         if (type == SqlDbType.Bit) return j % 2 == 0;
         return Value(type, ((j % 80) * 3).ToString(CultureInfo.InvariantCulture));
     }

@@ -104,7 +104,7 @@ internal sealed partial class Sdf
         {
             var column = heap.Columns[cursor.Parts[0].Ordinal];
             int width = column.Bit ? 1 : column.Size + 1;
-            if (width is not (1 or 2 or 3 or 5 or 9)) throw new InvalidDataException("Invalid fixed column width.");
+            if (width is not (1 or 2 or 3 or 5 or 9 or 17)) throw new InvalidDataException("Invalid fixed column width.");
             int stride = width + 1;
             byte[] decoded = new byte[677 * stride];
             byte[]? previous = null;
