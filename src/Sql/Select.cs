@@ -1389,7 +1389,7 @@ internal sealed partial class Statement
                     if (depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
                         command.EffectiveTransaction == null && cursor.Parts.Length == 1 &&
                         heap.Columns[ordinal].Code == CeType.Int && db.MayNeedStatistics(heap, cursor))
-                        statisticsCandidate = (heap, cursor);
+                        statisticsCandidates = [(heap, cursor)];
                 }
                 else (alternatives ??= []).Add((cursor, range));
             }
@@ -1624,6 +1624,12 @@ internal sealed partial class Statement
             Require("BY");
             do keys.Add(ReadGroupKey(source.Fields)); while (Take(","));
         }
+        // Unfiltered plans can use every index covering the bound inputs.
+        // COUNT(*) has no input column, so several indexes may qualify.
+        var coverage = depth == 0 && standalone && !schemaOnly && explanation == null &&
+            command.EffectiveTransaction == null && command.CommandType == CommandType.Text &&
+            predicate == null && keys.Count == 0 && source.Heap is { } baseHeap && db.MayNeedStatistics(baseHeap)
+            ? TrackColumns(source.Fields, localCount) : null;
         var aggregateInputs = keys.Count > 0 && aggregated && source.Heap != null
             ? TrackColumns(source.Fields, localCount) : null;
         plan = keys.Count > 0 || aggregated ? new GroupPlan(source.Fields, keys.ToArray(), db.Collation) : null;
@@ -1867,6 +1873,9 @@ internal sealed partial class Statement
             explanation.Add("PROJECT " + result.Columns.Count);
         }
         if (schemaOnly) return result;
+        if (coverage != null && windows.Count == 0 && lookupHeap != null)
+            foreach (var cursor in db.CoveringStatistics(lookupHeap, coverage))
+                (statisticsCandidates ??= []).Add((lookupHeap, cursor));
         // A table-direct command always projects the complete base row.
         if (!forResultSet && source.Heap is { } indexed &&
             result.ExtendedProperties["Index"] is IndexCursor indexCursor)

@@ -797,7 +797,7 @@ internal sealed partial class Statement
         ApplyTarget(connection, db);
     }
 
-    (Heap Heap, IndexCursor Cursor)? statisticsCandidate;
+    List<(Heap Heap, IndexCursor Cursor)>? statisticsCandidates;
 
     internal (DataTable? Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
@@ -944,12 +944,12 @@ internal sealed partial class Statement
                             command.EffectiveTransaction == null && RepeatRange(source, connection) is { } repeated)
                             return (repeated, -1);
                         if (Take("WITH")) ReadCommonTables(source, schemaOnly);
-                        statisticsCandidate = null;
+                        statisticsCandidates = null;
                         var query = Select(source, behavior, forResultSet);
                         Take(";");
                         if (position != tokens.Count) throw Syntax();
-                        if (statisticsCandidate is { } candidate)
-                            connection.RefreshStatistics(source, candidate.Heap, candidate.Cursor);
+                        if (statisticsCandidates != null)
+                            connection.RefreshStatistics(source, statisticsCandidates);
                         return (query, -1);
                     }
                     catch (RefreshQueryException)

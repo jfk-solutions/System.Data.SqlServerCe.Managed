@@ -22,7 +22,7 @@ internal static class StatisticsLayout
         var name = type.GetMethod("Name", BindingFlags.Static | BindingFlags.NonPublic)!;
         var result = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         HashSet<int> visited = [];
-        int thresholds = 0;
+        int thresholds = 0, plans = 0;
         foreach (var row in catalog)
         {
             if (row[15] == 1 && (string?)name.Invoke(null, [row, 1]) == "Counters")
@@ -51,6 +51,17 @@ internal static class StatisticsLayout
                     throw new Exception($"Refresh mismatch for {key} in {path}, got {changes} changes and {rows} rows.");
                 continue;
             }
+            if (key.StartsWith("Metric", StringComparison.Ordinal))
+            {
+                int i = int.Parse(key.AsSpan(6, key.IndexOf('.') - 6));
+                int flag = key.Split('.')[1] switch { "IXId" => 1, "IXM" => 2, _ => throw new Exception(key) };
+                int delta = (IntegerStatisticsTests.PlanMasks[i] & flag) != 0 ? 700 : 0;
+                if (ReadInt32LittleEndian(payload.AsSpan(24)) != delta ||
+                    ReadInt32LittleEndian(payload.AsSpan(8)) != 10 + delta)
+                    throw new Exception($"Unexpected histogram for {key} in {path}, expected {10 + delta} rows.");
+                plans++;
+                continue;
+            }
             if (key.StartsWith("Counters.", StringComparison.Ordinal))
             {
                 int baseline = ReadInt32LittleEndian(payload.AsSpan(24));
@@ -62,6 +73,8 @@ internal static class StatisticsLayout
             payload.AsSpan(0, 8).Clear();
             result.Add(key, payload);
         }
+        if (result.Count == 74 && plans != 2 * IntegerStatisticsTests.PlanMasks.Length)
+            throw new Exception("Missing projection histograms.");
         if (result.Count == 74 && thresholds != IntegerStatisticsTests.Refreshed.Length)
             throw new Exception("Missing refresh threshold cases.");
         if (visited.Count != ReadInt32LittleEndian(root.AsSpan(208)))
@@ -140,7 +153,7 @@ internal static class StatisticsLayout
             using var tx = db.BeginTransaction();
             Probe(db, tx);
             tx.Rollback();
-            using var scan = new SqlCeCommand("SELECT K FROM Probe", db);
+            using var scan = new SqlCeCommand("SELECT K FROM Probe WHERE K+0=18", db);
             scan.ExecuteScalar();
         }
         Unchanged();

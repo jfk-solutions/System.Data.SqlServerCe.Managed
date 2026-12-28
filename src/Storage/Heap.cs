@@ -94,6 +94,7 @@ internal sealed class Heap
 {
     internal Sdf.LargeValues? LongValues { get; init; }
     internal string? Name { get; init; }
+    internal int? StatisticsOwner { get; init; }
     internal int? IndexOwner { get; private set; }
     internal TableIndex[] Indexes { get; set; } = [];
     internal readonly Column[] Columns;

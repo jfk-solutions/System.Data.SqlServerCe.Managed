@@ -60,11 +60,11 @@ public static class IntegerStatisticsTests
     internal static int ExpectedChanges(int i) { return Refreshed[i] ? Inserted[i] : 0; }
     internal static int ExpectedRows(int i) { return Initial[i] + ExpectedChanges(i); }
 
-    internal static void Populate(SqlCeConnection db, string table, int start, int count)
+    internal static void Populate(SqlCeConnection db, string table, int start, int count, string values = "(@v)")
     {
         if (count == 0) return;
         using (var tx = db.BeginTransaction())
-        using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES (@v)", db, tx))
+        using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES " + values, db, tx))
         {
             var p = c.Parameters.Add("@v", SqlDbType.Int);
             for (int j = start; j < start + count; j++)
@@ -74,6 +74,32 @@ public static class IntegerStatisticsTests
             }
             tx.Commit();
         }
+    }
+
+    // Bit 0 is IXId, bit 1 is IXM. Each query starts with two stale histograms.
+    internal static readonly int[] PlanMasks = { 3, 3, 1, 2, 1, 2, 0, 0, 0, 1, 2, 3 };
+    static readonly string[] Plans = {
+        "COUNT(*)", "1", "MAX(Id)", "MIN(M)", "Id", "M", "*", "Id, M",
+        "MAX(Id), MIN(M)", "Id + 1", "COUNT(M)", "COUNT(1)"
+    };
+
+    static void QueryPlans(SqlCeConnection db)
+    {
+        for (int i = 0; i < Plans.Length; i++)
+        {
+            string table = "Metric" + i;
+            Execute(db, "CREATE TABLE " + table + " (Id int NOT NULL, K int, M int)");
+            Populate(db, table, 0, 10, "(@v,0,@v)");
+            Execute(db, "CREATE INDEX IXId ON " + table + "(Id)");
+            Execute(db, "CREATE INDEX IXM ON " + table + "(M)");
+            Populate(db, table, 10, 700, "(@v,0,@v)");
+        }
+        db.Close();
+        db.Open();
+        for (int i = 0; i < Plans.Length; i++)
+            using (var c = new SqlCeCommand("SELECT " + Plans[i] + " FROM Metric" + i, db))
+            using (var reader = c.ExecuteReader())
+                if (!reader.Read()) throw new Exception("Missing result for " + Plans[i]);
     }
 
     static void QueryThresholds(SqlCeConnection db)
@@ -123,6 +149,7 @@ public static class IntegerStatisticsTests
             db.Close();
             db.Open();
             QueryThresholds(db);
+            QueryPlans(db);
             Execute(db, "CREATE TABLE Counters (Id int NOT NULL, A int, B int, V int)");
             Execute(db, "CREATE UNIQUE INDEX IXId ON Counters(Id)");
             for (int i = 1; i <= 10; i++)
@@ -209,6 +236,8 @@ public static class IntegerStatisticsTests
             {
                 for (int i = 0; i < Initial.Length; i++)
                     using (var c = new SqlCeCommand("DROP TABLE Refresh" + i, db, tx)) c.ExecuteNonQuery();
+                for (int i = 0; i < Plans.Length; i++)
+                    using (var c = new SqlCeCommand("DROP TABLE Metric" + i, db, tx)) c.ExecuteNonQuery();
                 using (var c = new SqlCeCommand("DROP TABLE Counters", db, tx)) c.ExecuteNonQuery();
                 for (int i = Cases.Length - 1; i >= 0; i--)
                 {

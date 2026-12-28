@@ -446,6 +446,7 @@ internal sealed partial class Sdf
         var heap = new Heap(columns, indexOnly ? [] : Records(owner, pointers), write ? root : null, indexOnly ? owner : null)
         {
             Name = name,
+            StatisticsOwner = owner,
             LongValues = columns.Any(c => c.Long) ? new LargeValues(this, root) : null
         };
         heap.ExpandOlderRows();

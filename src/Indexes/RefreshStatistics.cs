@@ -8,43 +8,74 @@ internal sealed partial class Sdf
     // publication gets a fresh cache, even when it reuses the same pages.
     HashSet<(int Owner, string Index)>? currentStatistics;
 
-    internal bool MayNeedStatistics(Heap heap, IndexCursor cursor)
+    internal bool MayNeedStatistics(Heap heap, IndexCursor? cursor = null)
     {
-        if (heap.IndexOwner is not int owner) return false;
+        if (heap.StatisticsOwner is not int owner) return false;
         var root = pages.Read(owner);
         return root.Length == Size && (uint)Int(root, 380) > 500u + (uint)Int(root, 388) / 5 &&
-            currentStatistics?.Contains((owner, cursor.Name)) != true;
+            (cursor == null || currentStatistics?.Contains((owner, cursor.Name)) != true);
     }
 
-    internal Sdf? RefreshStatistics(Heap heap, IndexCursor cursor, SqlCeConnectionStringBuilder settings)
+    internal IEnumerable<IndexCursor> CoveringStatistics(Heap heap, bool[] used)
+    {
+        int ordinal = Array.IndexOf(used, true);
+        if (ordinal >= 0 && Array.IndexOf(used, true, ordinal + 1) >= 0) yield break;
+        foreach (var row in catalog)
+        {
+            if (Short(row, 15) != 2 || !Same(Name(row, 0), heap.Name!)) continue;
+            IndexPart[] parts;
+            try { parts = ReadParts(row, heap.Columns); }
+            catch (NotSupportedException) { continue; }
+            if (parts is not [var part] || ordinal >= 0 && ordinal != part.Ordinal ||
+                heap.Columns[part.Ordinal].Code != CeType.Int) continue;
+            string name = Name(row, 1);
+            if (currentStatistics?.Contains((heap.StatisticsOwner!.Value, name)) != true)
+                yield return new IndexCursor(name, parts, heap.Columns, null);
+        }
+    }
+
+    internal Sdf? RefreshStatistics(List<(Heap Heap, IndexCursor Cursor)> candidates, SqlCeConnectionStringBuilder settings)
+    {
+        Sdf? copy = null;
+        foreach (var (heap, cursor) in candidates)
+            RefreshIndex(heap, cursor, settings, ref copy);
+        if (copy != null) copy.SaveCatalog(Int(copy.pages[0], 24));
+        return copy;
+    }
+
+    void RefreshIndex(Heap heap, IndexCursor cursor, SqlCeConnectionStringBuilder settings, ref Sdf? copy)
     {
         if (heap.Name == null || heap.Name.StartsWith("__", StringComparison.Ordinal) ||
-            heap.IndexOwner is not int owner) return null;
+            heap.StatisticsOwner is not int owner) return;
         int descriptor = catalog.FindIndex(r => Short(r, 15) == 2 && Same(Name(r, 0), heap.Name) &&
             Same(Name(r, 1), cursor.Name));
-        if (descriptor < 0) return null;
+        if (descriptor < 0) return;
         var row = catalog[descriptor];
         int offset = 93 + (Short(row, 81) & 32767);
         int end = 93 + (Short(row, 83) & 32767);
-        if (end != row.Length || end - offset < 16) return null;
+        if (end != row.Length || end - offset < 16) return;
         var field = row.AsSpan(offset);
         ReadOnlySpan<byte> payload = Int(field, 0) > 248
             ? new LargeValues(this, pages[1027]).Read(field) : field[8..];
         if (payload.Length < 68 || Int(payload, 44) != 0 || ReadUInt16LittleEndian(payload[22..]) != 1)
-            return null;
+            return;
         var root = pages.Read(owner);
         int changes = Int(root, 380), count = Int(root, 388);
         if (count <= 0 || unchecked((uint)(changes - Int(payload, 24))) <= 500u + (uint)count / 5)
         {
             (currentStatistics ??= []).Add((owner, cursor.Name));
-            return null;
+            return;
         }
 
+        if (heap.IndexOwner == null) heap = Table(heap.Name, false, indexOnly: true);
         var scan = new IndexCursor(cursor.Name, cursor.Parts, heap.Columns, null);
         var keys = new IndexReader(this, heap, scan, false, null).IntegerKeys();
         if (keys.Count != count) throw new InvalidDataException("Inconsistent integer index row count.");
-        var copy = CopyForWrite(settings);
-        copy.ValidateCatalog();
+        if (copy == null)
+        {
+            copy = CopyForWrite(settings);
+            copy.ValidateCatalog();
+        }
         copy.ReleaseStatistics(row);
         var fresh = new byte[offset + 76];
         row.AsSpan(0, offset).CopyTo(fresh);
@@ -53,8 +84,6 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(fresh.AsSpan(offset + 64), 1);
         copy.catalog[descriptor] = fresh;
         copy.WriteIntegerStatistics(descriptor, keys, cursor.Parts[0].Descending);
-        copy.SaveCatalog(Int(copy.pages[0], 24));
-        return copy;
     }
 }
 
@@ -79,14 +108,14 @@ public sealed partial class SqlCeConnection
         }
     }
 
-    internal void RefreshStatistics(Sdf source, Heap heap, IndexCursor cursor)
+    internal void RefreshStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates)
     {
         if (ReadOnly || transaction != null || source != database || file is not { Writing: false } session ||
             session.Shared.Users != 1) return;
         Sdf? copy;
         try
         {
-            copy = source.RefreshStatistics(heap, cursor, settings);
+            copy = source.RefreshStatistics(candidates, settings);
             if (copy == null) return;
             CheckSize(copy.Length);
         }
