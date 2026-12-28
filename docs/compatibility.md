@@ -169,26 +169,28 @@ The [numeric test](../tests/TextConversionMatrix.cs) compares 129 strings across
 
 In the 12 remaining cases, rounding `'9.995'` or `'-9.995'` to numeric(3,2) exceeds the declared precision. Microsoft accepts the conversion and throws `OverflowException` on read. Managed rejects the conversion with error 25901 before storing an unreadable value. Two of these cases also appear in the ALTER COLUMN comparison. Direct parameter binding and implicit predicate conversions are outside this test.
 
+For mixed arithmetic, the schema can describe a larger numeric type than the row value. In `CAST(1 AS bigint) / CAST(1.23 AS numeric(12,2))`, the schema reports numeric(38,16), while `GetSqlDecimal` returns 0.813008 with precision 9 and scale 6. The [372-expression comparison](../tests/NumericComparison.cs) checks numeric value precision and scale separately from schema metadata.
+
 ### Text to floating point
 
-The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT and ALTER COLUMN. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
+The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
 
-The two [Microsoft SQL CE 4.0.8876.1 runs](../tests/SqlCe4.floating) produced different results on 147 of 2,016 cases. Both used the x86 provider. The tests compare the managed provider in both cultures on each platform.
+The two [Microsoft SQL CE 4.0.8876.1 runs](../tests/SqlCe4.floating) produced different results on 294 of 4,032 cases. Both used the x86 provider. The tests compare the managed provider in both cultures on each platform.
 
 | Reference environment | Identical IEEE 754 bits | Matching native error and HRESULT | Differences |
 | --- | ---: | ---: | ---: |
-| Windows build 26100, x64, en-US | 1,416 | 600 | 0 |
-| Windows build 26200, ARM64, de-DE | 1,401 | 534 | 81 |
+| Windows build 26100, x64, en-US | 2,832 | 1,200 | 0 |
+| Windows build 26200, ARM64, de-DE | 2,802 | 1,068 | 162 |
 
-The parser tries US English number syntax first, then the current culture. The 66 cases marked `de-DE` include euro signs and separators accepted by the German fallback. Direct parameter binding and other regional settings need separate comparisons.
+The parser tries US English number syntax first, then the current culture. The 132 cases marked `de-DE` include euro signs and separators accepted by the German fallback. Direct parameter binding and other regional settings need separate comparisons.
 
-The 81 cases marked `alternate` involve extreme exponents. The second Microsoft run returned a tiny nonzero number for 45 conversions of zero, reported overflow for another 18 and rounded 18 results near `1e-307` or `2e-307` one representable double away from the first run. The reason for the difference between hosts is unconfirmed. Managed preserves signed zero and uses CLR rounding on both. The native test checks the entire set of 81 against one observed behavior per run.
+The 162 cases marked `alternate` involve extreme exponents. The second Microsoft run returned a tiny nonzero number for 90 conversions of zero, reported overflow for another 36 and rounded 36 results near `1e-307` or `2e-307` one representable double away from the first run. The reason for the difference between hosts is unconfirmed. Managed preserves signed zero and uses CLR rounding on both. The native test checks the entire set of 162 against one observed behavior per run.
 
 ### Text to integers
 
 The target type determines which text SQL CE accepts. For example, `CAST('1e2' AS int)` returns 100 and `CAST('25e-1' AS smallint)` rounds to 2. A decimal point causes a conversion error even for `'1.0'`. The bigint conversion rejects exponents but accepts a sign alone as zero. For bit, `'2'` is true while `'-1'` raises error 26306. For tinyint, `'-1'` raises the sign mismatch error 25953.
 
-The [text conversion test](../tests/TextConversionMatrix.cs) covers 205 strings, five targets (bit, tinyint, smallint, int and bigint) and three operations (CAST on a literal, CONVERT on an nvarchar(50) column and ALTER COLUMN). Across [3,075 Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.integers), both providers returned 1,026 matching values and CLR types. They rejected 2,049 inputs with matching error codes and HRESULTs.
+The [text conversion test](../tests/TextConversionMatrix.cs) covers 205 strings, five targets (bit, tinyint, smallint, int and bigint) and six operations (CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT). Across 6,150 comparisons against the [Microsoft SQL CE 4.0.8876.1 reference](../tests/SqlCe4.integers), both providers returned 2,052 matching values and CLR types. They rejected 4,098 inputs with matching error codes and HRESULTs. The write tests reuse the ALTER result for each input because Microsoft returned the same HRESULT on those four paths. CAST and CONVERT can return a different HRESULT for the same native error.
 
 Use ASCII digits for portable imports. For example, both providers convert the fullwidth digit one (U+FF11) to 65249 when targeting bigint. The tests cover selected Unicode inputs and exponent boundaries. They do not establish parity for every locale, high-precision exponent or direct parameter conversion.
 
@@ -196,7 +198,9 @@ Use ASCII digits for portable imports. For example, both providers convert the f
 
 Use a typed money parameter for monetary amounts. SQL CE interprets `'1,5'` as 15, even on a system where the decimal separator is a comma. A period separates the fractional part. A leading symbol such as `€`, `£` or `¥` is accepted without converting currencies. A trailing symbol, a trailing sign or parentheses around a negative amount produce error 25906. Text with more than four decimal places follows the signed rounding rule described [above](#alter-column-conversions).
 
-The [money test](../tests/TextConversionMatrix.cs) compares 204 strings through CAST on a Unicode literal, CONVERT on an nchar(50) column and ALTER COLUMN on that same column. Across [612 SQL CE 4.0.8876.1 results](../tests/SqlCe4.money), both providers returned 345 matching decimal values and rejected 258 invalid formats and nine overflows with matching error codes and HRESULTs. The reference uses U+ labels for non-ASCII and control characters. The separate ALTER tests cover variable-width input and the guarded positive overflow at the rounding boundary. Direct parameter coercion and other database locales are outside this comparison.
+The [money test](../tests/TextConversionMatrix.cs) compares 204 strings through CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. With nchar(50) as the source column, both providers returned 690 matching amounts and rejected 534 inputs with matching native errors and HRESULTs. The [reference](../tests/SqlCe4.money) uses U+ labels for non-ASCII and control characters.
+
+The second pass uses nvarchar(50) and updates from a column. Each sample is shorter than the declared width. For example, `INSERT INTO Prices SELECT V FROM Samples` can fail with error 25906 where inserting the same text as a literal succeeds. Both providers returned 230 matching amounts and 994 matching errors. The two passes share the CAST and INSERT literal cases. Direct parameter coercion and other database locales are outside this comparison.
 
 ### Other DDL and query forms
 
@@ -354,6 +358,8 @@ Shared tests compare scientific notation in projections, arithmetic, date expres
 ### Datetime conversions
 
 Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Numeric literals use the 1900 epoch. Both engines convert -0.25 to 1899-12-31 17:59:59.997. Tests also compare integer and decimal range checks. Direct parameters use the inferred argument type, so passing a Double as a date raises InvalidCastException.
+
+The [text write test](../tests/TextConversionMatrix.cs) also checks 110 date strings across six operations, including ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. All 384 returned dates and 276 errors matched. Its CAST cases overlap the following comparison.
 
 The [datetime test](../tests/DateConversionMatrix.cs) runs 1,356 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 746 values and rejected the same 610 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
 
