@@ -347,7 +347,7 @@ internal sealed partial class Statement
         return names;
     }
 
-    object ParameterValue(string token) => ReadParameter(token).Bind();
+    object ParameterValue(string token) => QueryParameter(ReadParameter(token));
 
     SqlCeParameter ReadParameter(string token) => ReadParameter(command, token, schemaOnly, ref parameterIndex);
 

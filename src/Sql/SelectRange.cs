@@ -42,7 +42,7 @@ internal sealed partial class Statement
         object? Bound(string token)
         {
             if (token == "?" || token[0] == '@' && !token.StartsWith("@@", StringComparison.Ordinal))
-                return ConvertValue(ReadParameter(command, token, false, ref parameter).Bind(), column);
+                return ConvertValue(QueryParameter(ReadParameter(command, token, false, ref parameter)), column);
             return token.AsSpan().ContainsAnyExceptInRange('0', '9') ? null : ConvertValue(token, column);
         }
         if (!connection.ProtectRead(plan.Heap.Name!)) throw new RefreshQueryException();

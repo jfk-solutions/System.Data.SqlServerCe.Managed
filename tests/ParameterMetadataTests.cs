@@ -55,6 +55,7 @@ public static class ParameterMetadataTests
             using (var db = new SqlCeConnection(cs))
             {
                 db.Open();
+                QueryBinding(db);
                 Project(db, 1.005m, 8, 2, 1.01m);
                 Project(db, -1.005m, 8, 2, -1.01m);
                 Project(db, 42, 8, 2, 42.00m);
@@ -72,6 +73,74 @@ public static class ParameterMetadataTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void QueryBinding(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT @p", db))
+        {
+            var p = q.Parameters.Add("@p", SqlDbType.Money);
+            p.Value = 1.99999m;
+            if (!Equals(q.ExecuteScalar(), 1.9999m)) throw new Exception("Currency binding.");
+        }
+        foreach (int size in new[] { 0, 5 })
+        {
+            using (var q = new SqlCeCommand("SELECT @p", db))
+            {
+                var p = q.Parameters.Add("@p", SqlDbType.NChar);
+                p.Size = size;
+                p.Value = "xy";
+                if (!Equals(q.ExecuteScalar(), "xy".PadRight(size == 0 ? 4000 : size)))
+                    throw new Exception("NChar padding.");
+            }
+            using (var q = new SqlCeCommand("SELECT @p", db))
+            {
+                var p = q.Parameters.Add("@p", SqlDbType.Binary);
+                p.Size = size;
+                p.Value = new byte[] { 1, 2 };
+                var bytes = q.ExecuteScalar() as byte[];
+                if (bytes == null || bytes.Length != (size == 0 ? 8000 : size) || bytes[0] != 1 || bytes[1] != 2 ||
+                    bytes[2] != 0 || ((byte[])p.Value).Length != 2) throw new Exception("Binary padding.");
+            }
+        }
+        using (var q = new SqlCeCommand("CREATE TABLE T (Id int NOT NULL PRIMARY KEY, V int)", db))
+        {
+            q.ExecuteNonQuery();
+            q.CommandText = "INSERT INTO T VALUES(1,1)";
+            q.ExecuteNonQuery();
+        }
+        var previous = System.Threading.Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            foreach (string sql in new[] { "SELECT @p", "SELECT V FROM T WHERE Id=@p",
+                "SELECT V FROM T WHERE V=@p", "SELECT V FROM T WHERE Id>=@p AND Id<2" })
+            using (var q = new SqlCeCommand(sql, db))
+            {
+                var p = q.Parameters.Add("@p", SqlDbType.Decimal);
+                p.Precision = 6;
+                p.Scale = 2;
+                p.Value = "1,001";
+                q.Prepare();
+                if (!Equals(q.ExecuteScalar(), sql == "SELECT @p" ? (object)1m : 1))
+                    throw new Exception("Decimal binding in " + sql);
+                p.Value = "1.001";
+                if (!Equals(q.ExecuteScalar(), sql == "SELECT @p" ? (object)1001m : null))
+                    throw new Exception("Repeated decimal binding in " + sql);
+                using (var bit = new SqlCeCommand(sql, db))
+                {
+                    p = bit.Parameters.Add("@p", SqlDbType.Bit);
+                    p.Value = "1";
+                    try
+                    {
+                        bit.ExecuteScalar();
+                        throw new Exception("Accepted invalid bit in " + sql);
+                    }
+                    catch (FormatException) { }
+                }
+            }
+        }
+        finally { System.Threading.Thread.CurrentThread.CurrentCulture = previous; }
     }
 
     static void Project(SqlCeConnection db, object input, int precision, int scale, object expected)

@@ -61,9 +61,9 @@ internal sealed partial class Statement
             int ordinal = parameterIndex;
             for (int i = position; i < index; i++)
                 if (tokens[i] == "?") ordinal++;
-            return ordinal < command.Parameters.Count ? command.Parameters[ordinal].Bind() : null;
+            return ordinal < command.Parameters.Count ? QueryParameter(command.Parameters[ordinal]) : null;
         }
-        if (token[0] == '@' && command.Parameters.Contains(token)) return command.Parameters[token].Bind();
+        if (token[0] == '@' && command.Parameters.Contains(token)) return QueryParameter(command.Parameters[token]);
         if (token.EndsWith('\'') && token.Length >= 2)
             return token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
         return null;

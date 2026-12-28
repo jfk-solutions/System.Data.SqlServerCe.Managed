@@ -121,7 +121,9 @@ internal sealed partial class Statement
             CeType.Float or CeType.Money or CeType.DateTime or CeType.BigInt or CeType.RowVersion => 8,
             CeType.UniqueIdentifier => 16,
             CeType.Numeric => 19,
-            CeType.NVarChar or CeType.NChar => 2 * (parameter.Size > 0 ? parameter.Size : (value as string)?.Length ?? 0),
+            CeType.NChar => 2 * (parameter.Size is > 0 and < 4000 ? parameter.Size : 4000),
+            CeType.Binary => parameter.Size is > 0 and < 8000 ? parameter.Size : 8000,
+            CeType.NVarChar => 2 * (parameter.Size > 0 ? parameter.Size : (value as string)?.Length ?? 0),
             _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
         };
         byte precision = parameter.Precision, scale = parameter.Scale;
@@ -129,6 +131,32 @@ internal sealed partial class Statement
         // the parameter itself still reports explicit precision and scale.
         if (code == CeType.Numeric && value is DBNull) (precision, scale) = (38, 0);
         return new Column("", code, size, 0, true, precision, scale);
+    }
+
+    static object QueryParameter(SqlCeParameter parameter)
+    {
+        if (!parameter.HasDeclaredType) return parameter.Bind();
+        object input = parameter.Bind(preserveDecimal: true);
+        return BindDeclared(parameter, input, DeclaredColumn(parameter, input));
+    }
+
+    static object BindDeclared(SqlCeParameter parameter, object input, Column declared)
+    {
+        if (input is DBNull) return input;
+        if (declared.Code == CeType.Numeric && declared.Scale > declared.Precision)
+            throw new ArgumentException($"Precision value '{declared.Precision}' is either less than 0 or greater than the maximum allowed precision of 38.");
+        object value = AssignmentValue(input, declared, parameter: true);
+        if (value is string text)
+        {
+            if (parameter.Size > 0 && text.Length > parameter.Size) text = text[..parameter.Size];
+            return declared.Code == CeType.NChar ? text.PadRight(declared.Size / 2) : text;
+        }
+        if (declared.Code == CeType.Binary && value is byte[] bytes && bytes.Length < declared.Size)
+        {
+            Array.Resize(ref bytes, declared.Size);
+            return bytes;
+        }
+        return value;
     }
 
     Scalar ScalarAtom(int depth, bool unsigned)
@@ -141,7 +169,7 @@ internal sealed partial class Statement
             if (standalone && !parameter.HasDeclaredType) throw new SqlCeException(new SqlCeError(25951, -2147217900,
                 "A parameter is not allowed in this location. Ensure that the '@' sign is in a valid location or that parameters are valid at all in this SQL statement.",
                 ["", "", ""]));
-            object value = parameter.Bind(preserveDecimal: readingAssignment && depth == 1 && !HasArithmetic);
+            object value = parameter.Bind(preserveDecimal: parameter.HasDeclaredType || readingAssignment && depth == 1 && !HasArithmetic);
             value = value switch
             {
                 char c => c.ToString(), sbyte n => (short)n, ushort n => (int)n,
@@ -150,17 +178,7 @@ internal sealed partial class Statement
             if (parameter.HasDeclaredType)
             {
                 var declared = DeclaredColumn(parameter, value);
-                var (code, precision, scale) = (declared.Code, declared.Precision, declared.Scale);
-                if (code == CeType.Numeric && value is not DBNull)
-                {
-                    if (scale > precision)
-                        throw new ArgumentException($"Precision value '{precision}' is either less than 0 or greater than the maximum allowed precision of 38.");
-                    // Coerce before arithmetic so the expression sees the same
-                    // rounded value as a direct projection of this parameter.
-                    try { value = NumericValue(AsNumeric(value), declared); }
-                    catch (Exception e) when (e is OverflowException or SqlTypes.SqlTypeException) { throw ConversionError(); }
-                }
-                else value = ConvertValue(value, declared);
+                value = BindDeclared(parameter, value, declared);
                 return new("value", [], Constant: new(declared, value), Parameter: true, Target: declared);
             }
             if (value is SqlTypes.SqlDecimal wide)
