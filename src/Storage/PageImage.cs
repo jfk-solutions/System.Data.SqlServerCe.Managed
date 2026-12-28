@@ -10,8 +10,8 @@ internal sealed class PageImage
     internal const int Extent = 16 * Size;
     static readonly byte[] Zero = new byte[Extent];
     internal ExtentCache? Cache { get; private set; }
-    // During open, unread slots refer to the input. After open each slot is
-    // null for a zero extent, a byte array or a shared immutable cache record.
+    // Unread slots refer to the input. A read-only session can leave entire
+    // extents outside the active maps unread until a writer attaches.
     object?[] blocks;
     // A read can lend a span or memory beyond the next cache eviction.
     // Only private blocks that have never been lent may be recycled.
@@ -156,8 +156,8 @@ internal sealed class PageImage
     }
 
     // During the initial connection open, the map walk loads active extents
-    // directly into the cache. FinishRead captures all gaps for exact conflict
-    // checks before any reader can see the snapshot or the handle can change.
+    // directly into the cache. Writers also capture gaps for exact conflict
+    // checks before the initial handle can change.
     internal static PageImage BeginRead(FileStream stream, SqlCeConnectionStringBuilder options)
     {
         var image = new PageImage(stream.Length)
@@ -181,6 +181,19 @@ internal sealed class PageImage
             image.Cache!.Dispose();
             throw;
         }
+    }
+
+    // The map walk has already visited every active page. Complete a private
+    // block directory while readers keep using the validated extents. A failed
+    // read or cache spill must leave the published directory intact for retry.
+    internal void CompleteForWriter()
+    {
+        if (!Array.Exists(blocks, static block => block is FileStream)) return;
+        var copy = new PageImage(Length) { Cache = Cache, loaded = loaded };
+        Array.Copy(blocks, copy.blocks, blocks.Length);
+        copy.FinishRead();
+        loaded = copy.loaded;
+        Volatile.Write(ref blocks, copy.blocks);
     }
 
     internal void FinishRead()

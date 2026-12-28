@@ -166,9 +166,12 @@ public sealed partial class SqlCeConnection
                         // has been flushed, checked and matched against our input.
                         PersistLocked(shared, recovered, target, mode, settings.FileAccessRetryTimeout);
                     }
-                    if (shared.Users == 0) shared.Version.Base.FinishRead();
+                    if (shared.Users == 0 && !ReadOnly) shared.Version.Base.FinishRead();
                     if (!ReadOnly && !shared.Stream!.CanWrite)
                     {
+                        if (shared.Stream.Length != shared.Version.Base.Length)
+                            throw new DBConcurrencyException("Database size changed while opening a writer.");
+                        shared.Version.Base.CompleteForWriter();
                         shared.Stream.Dispose();
                         try
                         {

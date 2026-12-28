@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.SqlServerCe;
 using System.Reflection;
 
@@ -65,8 +66,93 @@ internal static class ExtentCacheTests
         catch (InvalidOperationException) { }
     }
 
+    public static void ReadOnlyExtents()
+    {
+        const int extent = 65536, length = 16 * 1024 * 1024;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (string password in new[] { "", ";Password=CacheTest123" })
+        {
+            var directory = Directory.CreateTempSubdirectory("ce-readonly-");
+            string path = Path.Combine(directory.FullName, "data.sdf");
+            try
+            {
+                string cs = $"Data Source={path};Max Buffer Size=256;Temp File Directory={directory.FullName};Autoshrink Threshold=0" + password;
+                using var engine = new SqlCeEngine(cs);
+                engine.CreateDatabase();
+                using var writer = new SqlCeConnection(cs);
+                writer.Open();
+                using var change = writer.CreateCommand();
+                change.CommandText = "CREATE TABLE T (Id int PRIMARY KEY)";
+                change.ExecuteNonQuery();
+                change.CommandText = "INSERT INTO T VALUES(1)";
+                change.ExecuteNonQuery();
+                writer.Close();
+                long activeEnd = new FileInfo(path).Length;
+                using (var data = File.OpenWrite(path))
+                {
+                    data.SetLength(length);
+                    for (int i = length / 2; i < length; i += extent)
+                    {
+                        data.Position = i + 19;
+                        data.WriteByte(42);
+                    }
+                }
+                using var reader = new SqlCeConnection(cs + ";Mode=Read Only");
+                reader.Open();
+                using var query = new SqlCeCommand("SELECT Id FROM T", reader);
+                using var snapshot = query.ExecuteReader();
+                var session = reader.GetType().GetField("file", instance)!.GetValue(reader)!;
+                var shared = session.GetType().GetField("Shared", instance)!.GetValue(session)!;
+                var stream = (FileStream)shared.GetType().GetField("Stream", instance)!.GetValue(shared)!;
+                Check(stream.Position <= activeEnd + extent, "Read-only open consumed the unallocated tail.");
+                Check(!directory.EnumerateFiles("*.tmp").Any(), "Unused extents spilled to temporary storage.");
+
+                // A failed writer attach must leave the reader and its original handle usable.
+                using (var other = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                    other.SetLength(length - extent);
+                try { writer.Open(); throw new Exception("External truncation went unnoticed."); }
+                catch (DBConcurrencyException) { }
+                using (var other = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    other.SetLength(length);
+                    other.Position = length - extent + 19;
+                    other.WriteByte(43);
+                }
+                // Changing an already validated extent must still fail the full
+                // image comparison, even if the file length stays the same.
+                byte saved;
+                using (var other = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                {
+                    saved = (byte)other.ReadByte();
+                    other.Position = 0;
+                    other.WriteByte((byte)(saved ^ 1));
+                }
+                try { writer.Open(); throw new Exception("Active extent change went unnoticed."); }
+                catch (DBConcurrencyException) { }
+                using (var other = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                    other.WriteByte(saved);
+                writer.Open();
+                change.CommandText = "UPDATE T SET Id=2";
+                Check(change.ExecuteNonQuery() == 1, "Failed write after read-only open.");
+                Check(snapshot.Read() && snapshot.GetInt32(0) == 1, "Writer changed the old reader.");
+                snapshot.Close();
+                Check(Equals(query.ExecuteScalar(), 2), "New reader missed the committed value.");
+                writer.Close();
+                reader.Close();
+                using var file = File.OpenRead(path);
+                for (int i = length / 2; i < length; i += extent)
+                {
+                    file.Position = i + 19;
+                    Check(file.ReadByte() == (i == length - extent ? 43 : 42), "A writer lost inactive bytes.");
+                }
+            }
+            finally { directory.Delete(true); }
+        }
+    }
+
     internal static void Run()
     {
+        ReadOnlyExtents();
         DirtyExtents();
         foreach (int value in new[] { 255, 262141 })
         {
