@@ -540,6 +540,9 @@ try
     PagingTests.Run(engine.LocalConnectionString);
     ScalarTests.Run(engine.LocalConnectionString);
     ExtendedScalarTests.Run();
+    ValuesSourceTests.Run();
+    TopTiesTests.Run();
+    MergeTests.Run();
     ExtendedAggregateTests.Run();
     TryConversionTests.Run(engine.LocalConnectionString);
     ArithmeticTests.Run(engine.LocalConnectionString);

@@ -6,6 +6,59 @@ internal sealed partial class Statement
 {
     enum CountClause { Top, Offset, Fetch, Limit }
 
+    // Keep the actual sort keys with the row. Re-evaluating an ORDER BY
+    // expression at the boundary can change its value (e.g. NEWID()).
+    sealed class TieOrder : IComparer<object>
+    {
+        readonly List<(Func<Row, object> Read, IComparer<object> Comparer)> terms = [];
+
+        internal void Add(Func<Row, object> read, IComparer<object> comparer) => terms.Add((read, comparer));
+
+        public int Compare(object? left, object? right)
+        {
+            if (terms.Count == 1) return terms[0].Comparer.Compare(left, right);
+            var a = (object[])left!;
+            var b = (object[])right!;
+            for (int i = 0; i < terms.Count; i++)
+            {
+                int order = terms[i].Comparer.Compare(a[i], b[i]);
+                if (order != 0) return order;
+            }
+            return 0;
+        }
+
+        (Row Row, object Key) Keyed(Row row)
+        {
+            if (terms.Count == 1) return (row, terms[0].Read(row));
+            var key = new object[terms.Count];
+            for (int i = 0; i < key.Length; i++) key[i] = terms[i].Read(row);
+            return (row, key);
+        }
+
+        internal IEnumerable<Row> Take(IEnumerable<Row> source, int count,
+            Func<object[], object>[]? projection, WorkTable? work, TextSort collation)
+        {
+            if (count == 0) yield break;
+            var seen = projection == null ? null : new HashSet<object[]>(new ValueComparer(collation));
+            object? boundary = null;
+            foreach (var (row, key) in source.Select(Keyed).OrderBy(item => item.Key, this))
+            {
+                if (boundary != null && Compare(boundary, key) != 0) yield break;
+                var result = row;
+                if (projection != null)
+                {
+                    var values = new object[projection.Length];
+                    for (int i = 0; i < values.Length; i++) values[i] = projection[i](row.Values);
+                    work?.Track(values);
+                    if (!seen!.Add(values)) continue;
+                    result = row with { Values = values };
+                }
+                if (boundary == null && --count == 0) boundary = key;
+                yield return result;
+            }
+        }
+    }
+
     static SqlCeException PageError(int code, string message) =>
         new(new SqlCeError(code, -2147467259, message, ["", "", ""]));
 

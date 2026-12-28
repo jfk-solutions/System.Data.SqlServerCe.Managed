@@ -96,6 +96,28 @@ public static partial class Program
             Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM (SELECT Id FROM Scores EXCEPT SELECT Id FROM Entries) u")) == 3);
         });
         Feature("Top", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT TOP (1) Points FROM Scores ORDER BY Points DESC")) == 20); });
+        Feature("TopWithTies", delegate {
+            using (var command = Query(db, "SELECT TOP (1) WITH TIES Points FROM Scores WHERE Team=1 ORDER BY Points", null))
+            using (var rows = command.ExecuteReader())
+            {
+                Check(rows.Read() && Convert.ToInt32(rows[0]) == 10);
+                Check(rows.Read() && Convert.ToInt32(rows[0]) == 10);
+                Check(!rows.Read());
+            }
+        });
+        Feature("CrossJoinValues", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT SUM(s.Points*v.Factor) FROM Scores s CROSS JOIN (VALUES (1),(2)) AS v(Factor)")) == 141);
+        });
+        Feature("SelectInto", delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "SELECT Id, Points AS Amount INTO ScoreCopy FROM Scores WHERE Team=1", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Amount) FROM ScoreCopy", tx)) == 40);
+                tx.Rollback();
+            }
+        });
+        ChangeProbe(db, "Merge", "MERGE INTO Scores AS t USING (SELECT 1 AS Id, 25 AS Points) AS s ON t.Id=s.Id " +
+            "WHEN MATCHED THEN UPDATE SET Points=s.Points WHEN NOT MATCHED THEN INSERT (Id,Team,Points) VALUES(s.Id,1,s.Points)", 1, 25);
         Feature("Limit", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT Points FROM Scores ORDER BY Points DESC LIMIT 1")) == 20); });
         Feature("OffsetFetch", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT Id FROM Scores ORDER BY Id OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY")) == 2); });
         Feature("Coalesce", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT COALESCE(NULL, NULL, 7)")) == 7); });

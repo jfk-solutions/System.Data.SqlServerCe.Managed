@@ -78,6 +78,10 @@ $windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
 try {
     $windowDb.Open()
     $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = 'SELECT Points FROM ScoreCopy WHERE Id=2'
+    if ($windowQuery.ExecuteScalar() -ne 20) { throw 'Incorrect SELECT INTO result' }
+    $windowQuery.CommandText = 'UPDATE ScoreCopy SET Points=30 WHERE Id=2'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of SELECT INTO result failed' }
     $windowQuery.CommandText = 'SELECT COUNT(*) FROM SqlCeManagedDefinitions'
     if ($windowQuery.ExecuteScalar() -ne 2) { throw 'Native definition table read failed' }
     $windowQuery.CommandText = 'INSERT INTO Changes VALUES(10,4)'

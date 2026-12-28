@@ -668,6 +668,7 @@ internal sealed partial class Statement
 
         switch (verb)
         {
+            case "MERGE": return (null, Merge(connection));
             case "SAVEPOINT":
             case "ROLLBACK":
             case "RELEASE":
@@ -761,6 +762,8 @@ internal sealed partial class Statement
             case "WITH":
             case "(":
             case "SELECT":
+                if (verb != "(" && FindInto() is { } destination)
+                    return SelectInto(connection, destination, forResultSet);
                 readStatement = true;
                 position = 0;
                 while (true)

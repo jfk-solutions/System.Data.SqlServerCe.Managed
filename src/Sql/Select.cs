@@ -62,6 +62,7 @@ internal sealed partial class Statement
 
     string? Alias()
     {
+        if (position == intoPosition) return null;
         if (Take("AS")) return Identifier();
         if (position == tokens.Count) return null;
         string token = tokens[position];
@@ -124,6 +125,8 @@ internal sealed partial class Statement
 
     Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
+        if (position + 1 < tokens.Count && tokens[position] == "(" && Same(tokens[position + 1], "VALUES"))
+            return ValuesSource(depth, schemaOnly);
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
         string table = Identifier();
         if (commonTables != null && commonTables.TryGetValue(table, out var common))
@@ -1154,12 +1157,20 @@ internal sealed partial class Statement
         bool distinct = !Take("ALL") && Take("DISTINCT");
         bool top = Take("TOP");
         int limit = top ? RowCount(CountClause.Top) : int.MaxValue;
+        bool withTies = top && Take("WITH");
+        if (withTies) Require("TIES");
         var projection = new List<Projection>();
         int beforeProjection = aggregateCount;
         bool previousProjection = readingProjection;
         readingProjection = true;
         try { do projection.Add(ReadProjection()); while (Take(",")); }
         finally { readingProjection = previousProjection; }
+        if (position == intoPosition)
+        {
+            if (!insertSource || depth != 0 || query != null) throw Syntax();
+            position += 2;
+            intoPosition = -1;
+        }
         bool aggregated = aggregateCount != beforeProjection;
         // CE discards ordinary select-list expressions in EXISTS. Aggregate
         // projections still establish a group, including on an empty input.
@@ -1543,7 +1554,7 @@ internal sealed partial class Statement
             plan is { CanResume: true, GroupSize: 0 } && !distinct && windows.Count == 0;
         bool groupedReader = externalReader && plan is { CanResume: true, GroupSize: > 0 } &&
             !distinct && windows.Count == 0;
-        bool groupOrder = groupedReader;
+        bool groupOrder = groupedReader && !withTies;
         if (deferred && !recoverAggregate && (plan != null || windows.Count != 0 || query != null || collect != null))
             rows = rows.Select(RequireRow);
         if (plan != null)
@@ -1580,6 +1591,8 @@ internal sealed partial class Statement
             if (forResultSet) result.ExtendedProperties["CursorShape"] = CursorShape.Aggregate;
         }
         bool ordered = collect == null && Take("ORDER");
+        if (withTies && (!ordered || rowRequest != null)) throw Syntax();
+        TieOrder? ties = withTies ? new() : null;
         int[] sortColumns = [];
         if (ordered)
         {
@@ -1655,7 +1668,8 @@ internal sealed partial class Statement
                     }
                     return value;
                 }
-                sorted = sorted == null ? rows.OrderBy(FirstKey, comparer)
+                if (ties != null) ties.Add(orderPosition == 1 ? FirstKey : r => read(r.Values), comparer);
+                else sorted = sorted == null ? rows.OrderBy(FirstKey, comparer)
                     : sorted.ThenBy(r => read(r.Values), comparer);
                 if (orderPosition == 1 && ordinal >= 0 && snapshot != null && !deferred && plan == null &&
                     !top && !sliceFilter && source.Fields[ordinal].Column.Code is CeType.Int or CeType.BigInt &&
@@ -1680,7 +1694,7 @@ internal sealed partial class Statement
                 stored = indices.Concat(orderFields).Where(i => i >= 0 && i != orderFields[0]).Distinct().ToArray();
                 sortingSlices = sliceFilter || sortSlices?.Contains(true) == true;
             }
-            if (!groupOrder)
+            if (!groupOrder && sorted != null)
                 rows = stream && !deferred && plan == null && source.Heap != null && top && limit == 1 &&
                     orderPosition == 1 && orderFields[0] >= 0 ? FirstOrdered(sorted) : numericOrder ?? sorted;
         }
@@ -1740,12 +1754,24 @@ internal sealed partial class Statement
             return result;
         }
         var readers = indices.Select(Reader).ToArray();
-        if (deferred && (collect != null || query != null))
+        if (deferred && (collect != null || query != null || withTies && distinct))
             for (int i = 0; i < indices.Count; i++)
                 if (indices[i] >= 0) readers[i] = FieldReader(source.Fields, indices[i]);
         var distinctWork = distinct && !(indices.Count == 1 && indices[0] >= 0 &&
             source.Heap?.Name is { } distinctTable && db.LeadingKey(distinctTable, source.Heap.Columns, indices[0]))
             ? new WorkTable(command.ExecutionConnection.WorkSpace(db)) : null;
+        if (ties != null)
+        {
+            rows = ties.Take(rows, limit, distinct ? readers : null, distinctWork, db.Collation);
+            limit = int.MaxValue;
+            if (distinct)
+            {
+                // Ties are counted after duplicate removal. The iterator has
+                // already projected each distinct row in select-list order.
+                readers = Enumerable.Range(0, readers.Length).Select(i => (Func<object[], object>)(row => row[i])).ToArray();
+                distinctWork = null;
+            }
+        }
         if (collect != null)
         {
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
@@ -1770,7 +1796,7 @@ internal sealed partial class Statement
             }
             var projected = rows.Select(row => readers.Select(read => read(row.Values)).ToArray());
             if (distinctWork != null) projected = projected.Select(distinctWork.Track);
-            if (distinct) projected = projected.Distinct(new ValueComparer(db.Collation));
+            if (distinct && !withTies) projected = projected.Distinct(new ValueComparer(db.Collation));
             projected = projected.Skip(offset).Take(limit);
             query.Choices = query.IsApply ? projected : projected.Select(values => values[0]);
             return result;
@@ -1820,7 +1846,7 @@ internal sealed partial class Statement
             }
         }
         if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
-        var seen = distinct ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
+        var seen = distinct && !withTies ? new HashSet<object[]>(new ValueComparer(db.Collation)) : null;
         if (limit == 0) return result;
         if (deferred || recoverAggregate || groupedReader)
         {

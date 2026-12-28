@@ -80,6 +80,42 @@ static class WindowTests
             Check("SELECT JSON_EXTRACT('{\"a\":[1,{\"x\":\"hello\"}]}','$.a[1].x'),JSON_EXTRACT('{}','$.absent')," +
                 "JSON_EXTRACT('[null]','$[0]'),JSON_EXTRACT('{\"v\":7}','$.v')", "hello",DBNull.Value,DBNull.Value,"7");
             Execute("CREATE TABLE Changes (Id int PRIMARY KEY, V int)");
+            q.CommandText = "SELECT Id, Team, V AS Points INTO ScoreCopy FROM Scores WHERE Id<=3";
+            if (q.ExecuteNonQuery() != 3) throw new Exception("SELECT INTO count.");
+            Check("SELECT Id, Team, Points FROM ScoreCopy ORDER BY Id", 1,"A",10,2,"a",20,3,"A",10);
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                Execute("SELECT * INTO EmptyCopy FROM Scores WHERE Id<0");
+                Check("SELECT COUNT(*) FROM EmptyCopy", 0);
+                Execute("WITH Items AS (SELECT Id,V FROM Scores) SELECT Id,V+1 AS Qty INTO CteCopy FROM Items");
+                Check("SELECT Qty FROM CteCopy WHERE Id=2", 21);
+                q.Parameters.AddWithValue("@n", 12.34m);
+                Execute("SELECT CAST(@n AS numeric(12,2)) AS Amount INTO Amounts");
+                q.Parameters.Clear();
+                Check("SELECT Amount FROM Amounts", 12.34m);
+                Execute("SELECT Id INTO DistinctIds FROM Scores WHERE Id=1 UNION ALL SELECT Id FROM Scores WHERE Id=2");
+                Check("SELECT COUNT(*) FROM DistinctIds", 2);
+                try { Execute("SELECT Id,Id INTO BadCopy FROM Scores"); throw new Exception("Duplicate destination names."); }
+                catch (ArgumentException) { }
+                try { Execute("SELECT Id INTO ScoreCopy FROM Scores"); throw new Exception("Overwrote an existing table."); }
+                catch (InvalidOperationException) { }
+                Check("SELECT COUNT(*) FROM ScoreCopy", 3);
+                Execute("CREATE TABLE BadCopy(K int)");
+                try
+                {
+                    Execute("SELECT REPLICATE('界',Id*1250) AS A, REPLICATE('文',Id*1250) AS B " +
+                        "INTO WideCopy FROM Scores WHERE Id<=2 ORDER BY Id");
+                    throw new Exception("Oversized copy row accepted.");
+                }
+                catch (SqlCeException e) when (e.NativeError == 25027) { }
+                Execute("CREATE TABLE WideCopy(K int)");
+                Check("SELECT COUNT(*) FROM CteCopy", 5);
+                tx.Rollback();
+                q.Transaction = null;
+            }
+            Execute("CREATE TABLE EmptyCopy(K int)");
+            Execute("DROP TABLE EmptyCopy");
             Check("INSERT INTO Changes VALUES(1,2),(2,3) RETURNING Id,V", 1,2,2,3);
             Check("INSERT INTO Changes VALUES(1,7),(3,4) ON CONFLICT(Id) DO UPDATE SET V=excluded.V RETURNING V", 7,4);
             Check("INSERT INTO Changes VALUES(1,9) ON CONFLICT(Id) DO NOTHING RETURNING V");
