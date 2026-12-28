@@ -18,6 +18,74 @@ public static class CommandPreparationTests
         throw new Exception("Expected " + typeof(T).Name);
     }
 
+    static void CheckRanges(SqlCeConnection db)
+    {
+        const string prefix = "SELECT Id, Label FROM Ranges WHERE Id ";
+        using (var q = db.CreateCommand())
+        {
+            q.CommandText = "CREATE TABLE Ranges (Id int PRIMARY KEY, Label nvarchar(10))";
+            q.ExecuteNonQuery();
+            q.CommandText = "INSERT INTO Ranges VALUES (1, 'one')";
+            q.ExecuteNonQuery();
+            q.CommandText = "INSERT INTO Ranges VALUES (2, 'two')";
+            q.ExecuteNonQuery();
+            q.CommandText = prefix + ">= 1 AND Id < 2";
+            Check(Equals(q.ExecuteScalar(), 1), "Initial range.");
+            q.CommandText = prefix + ">= 2 AND Id < 3";
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.GetName(1) == "Label" && r.GetFieldType(0) == typeof(int) &&
+                    Equals(r.GetSchemaTable().Rows[1]["BaseColumnName"], "Label"), "Range metadata.");
+                Check(r.Read() && r.GetInt32(0) == 2 && r.GetString(1) == "two" && !r.Read(), "Changed literals.");
+            }
+            q.CommandText = prefix + ">= @lo AND Id < @hi";
+            var low = q.Parameters.Add("@lo", SqlDbType.Int);
+            var high = q.Parameters.Add("@hi", SqlDbType.Int);
+            low.Value = 1;
+            high.Value = 2;
+            q.Prepare();
+            Check(Equals(q.ExecuteScalar(), 1), "Named bounds.");
+            high.Value = DBNull.Value;
+            Check(q.ExecuteScalar() == null, "NULL upper bound.");
+            high.Value = 3;
+            low.Value = 2;
+            Check(Equals(q.ExecuteScalar(), 2), "Changed named bounds.");
+            q.CommandText = prefix + ">= ? AND Id < ?";
+            Check(Equals(q.ExecuteScalar(), 2), "Positional bounds.");
+            low.Value = 1;
+            high.Value = 2;
+            Check(Equals(q.ExecuteScalar(), 1), "Position reset.");
+            q.Parameters.Clear();
+            q.CommandText = prefix + "> 1 AND Id <= 2";
+            Check(Equals(q.ExecuteScalar(), 2), "Changed inclusivity.");
+            q.CommandText = prefix + ">= 1 AND Id < 2";
+            Check(Equals(q.ExecuteScalar(), 1), "Initial binding before DDL.");
+            using (var ddl = db.CreateCommand())
+            {
+                ddl.CommandText = "DROP TABLE Ranges";
+                ddl.ExecuteNonQuery();
+                ddl.CommandText = "CREATE TABLE Ranges (Label nvarchar(10), Id bigint PRIMARY KEY)";
+                ddl.ExecuteNonQuery();
+                ddl.CommandText = "INSERT INTO Ranges VALUES ('new', 1)";
+                ddl.ExecuteNonQuery();
+            }
+            using (var fresh = new SqlCeCommand(q.CommandText, db))
+            using (var r = fresh.ExecuteReader())
+                Check(r.GetFieldType(0) == typeof(long) && r.Read() && r.GetInt64(0) == 1 &&
+                    r.GetString(1) == "new" && !r.Read(), "Stale range after table replacement.");
+#if NET8_0_OR_GREATER
+            // CE 4 can retain the dropped index on the original command.
+            using (var r = q.ExecuteReader())
+                Check(r.GetFieldType(0) == typeof(long) && r.Read() && r.GetInt64(0) == 1 &&
+                    r.GetString(1) == "new" && !r.Read(), "Original command kept a stale binding.");
+            q.CommandText = prefix + ">= 1 AND Id < Id";
+            Check(q.ExecuteScalar() == null, "A column reference reused a constant bound.");
+            q.CommandText = prefix + ">= 1 AND Id < 2; SELECT Id FROM Ranges";
+            Reject<NotSupportedException>(() => q.ExecuteReader());
+#endif
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -33,6 +101,7 @@ public static class CommandPreparationTests
                 q.Connection = db;
                 Reject<InvalidOperationException>(q.Prepare);
                 db.Open();
+                CheckRanges(db);
                 Check(!q.DesignTimeVisible, "Unexpected design-time visibility.");
                 q.DesignTimeVisible = false;
                 Reject<NotSupportedException>(() => q.DesignTimeVisible = true);

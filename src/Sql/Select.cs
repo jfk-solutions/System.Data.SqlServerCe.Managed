@@ -1684,7 +1684,11 @@ internal sealed partial class Statement
         {
             long low = filterRange.Start == null ? long.MinValue : Convert.ToInt64(filterRange.Start[0]);
             long high = filterRange.End == null ? long.MaxValue : Convert.ToInt64(filterRange.End[0]);
-            snapshot!.Forward = new(filterOrdinal, low, high, filterRange.Options, indices.ToArray());
+            int[] outputs = indices.ToArray();
+            if (behavior == CommandBehavior.Default && !top && limit == int.MaxValue &&
+                position == tokens.Count && source.Heap is { } rangeHeap)
+                RememberRange(db, rangeHeap, filterOrdinal, outputs, result, filterRange.Options);
+            snapshot!.Forward = new(filterOrdinal, low, high, filterRange.Options, outputs);
             if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
             var matches = forwardRange.HeapOrder(projection: snapshot);
             result.ExtendedProperties["ForwardRange"] = (limit == int.MaxValue ? matches : matches.Take(limit)).GetEnumerator();

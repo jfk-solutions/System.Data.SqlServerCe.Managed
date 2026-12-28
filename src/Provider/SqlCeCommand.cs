@@ -755,6 +755,10 @@ internal sealed partial class Statement
                     try
                     {
                         var source = connection.Snapshot(command.EffectiveTransaction, false);
+                        if (forwardReader && behavior == CommandBehavior.Default && tokens.Count >= 12 &&
+                            command.CommandType == CommandType.Text && command.Range == null &&
+                            command.EffectiveTransaction == null && RepeatRange(source, connection) is { } repeated)
+                            return (repeated, -1);
                         if (Take("WITH")) ReadCommonTables(source, schemaOnly);
                         var query = Select(source, behavior, forResultSet);
                         Take(";");
