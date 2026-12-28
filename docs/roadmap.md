@@ -95,8 +95,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare 372 mixed numeric arithmetic and conversion expressions with CE 4, including result metadata and error numbers.
 - [x] Test exact sliding decimal sums and averages, peer groups, NULL, overflow and native reads of persisted window results.
 - [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
-- [x] Compare [979 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, native errors and rollback.
-- [ ] Extend ALTER COLUMN coverage to other text formats, collations and decimal precision boundaries. Compare additional wide numeric windows and mixed expressions.
+- [x] Compare [1,416 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
+- [ ] Extend ALTER COLUMN coverage to other text formats, collations and currency symbols. Compare additional wide numeric windows and mixed expressions.
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.
 - [x] Add inline primary and unique keys with new columns. Compare identity backfill, overflow, nullable declarations, defaults, rollback, compact and subsequent inserts in both providers.
 - [x] Compare table-level defaults, constraint removal and rollback with CE 4 in both directions after compaction.
