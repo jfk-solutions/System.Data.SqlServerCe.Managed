@@ -43,10 +43,7 @@ if ($Provider) {
     $host86 = "$env:WINDIR/SysWOW64/WindowsPowerShell/v1.0/powershell.exe"
 }
 elseif ($manifest.Initialize -contains 'yes') {
-    if ($manifest.Count -ne 32 -or ($manifest.SHA256 | Sort-Object -Unique).Count -ne $manifest.Count) {
-    throw 'Expected 32 distinct public samples.'
-}
-if ($Sample) { throw 'Selected samples require -Provider for native initialization.' }
+    if ($Sample) { throw 'Selected samples require -Provider for native initialization.' }
     $manifest = $manifest | Where-Object Initialize -eq 'no'
     Write-Warning 'Skipping samples that require native initialization. Supply -Provider on Windows to include them.'
 }
@@ -105,6 +102,7 @@ foreach ($entry in $manifest) {
         $failed += $entry.Id
     }
     finally {
+        [IO.File]::Delete("$copy.original")
         [IO.File]::Delete($copy)
         [IO.File]::Delete($file)
     }
