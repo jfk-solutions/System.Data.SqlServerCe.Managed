@@ -112,7 +112,7 @@ internal sealed partial class Statement
             if (standalone && !parameter.HasDeclaredType) throw new SqlCeException(new SqlCeError(25951, -2147217900,
                 "A parameter is not allowed in this location. Ensure that the '@' sign is in a valid location or that parameters are valid at all in this SQL statement.",
                 ["", "", ""]));
-            object value = parameter.Bind();
+            object value = parameter.Bind(preserveDecimal: readingAssignment && depth == 1 && !HasArithmetic);
             value = value switch
             {
                 char c => c.ToString(), sbyte n => (short)n, ushort n => (int)n,

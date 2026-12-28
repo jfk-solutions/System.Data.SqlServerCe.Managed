@@ -187,9 +187,9 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         }
     }
 
-    internal object Bind()
+    internal object Bind(bool preserveDecimal = false)
     {
-        object value = data is SqlDecimal { IsNull: false, Precision: > 28 } number
+        object value = data is SqlDecimal { IsNull: false } number && (preserveDecimal || number.Precision > 28)
             ? number : RecordValues.Unwrap(data) ?? throw new ArgumentNullException(ParameterName);
         if (explicitType && type == SqlDbType.NVarChar && size == 0 && value is string { Length: > 4000 } text)
             throw new InvalidOperationException($"{name} : String truncation: max=4000, len={text.Length}");

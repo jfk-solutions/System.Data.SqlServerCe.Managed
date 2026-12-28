@@ -966,7 +966,7 @@ internal sealed partial class Statement
                     }
                     else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                              tokens[position][0] is '@' or '?')
-                        changes.Add(i, AssignmentValue(ParameterValue(Next()), heap.Columns[i], parameter: true));
+                        changes.Add(i, AssignmentValue(ReadParameter(Next()).Bind(preserveDecimal: true), heap.Columns[i], parameter: true));
                     else
                     {
                         var expression = BindScalar(ReadScalar(1), []);
@@ -1179,7 +1179,7 @@ internal sealed partial class Statement
             int token = plan.Values + 2, parameter = 0;
             foreach (int i in plan.Targets)
             {
-                var value = ReadParameter(command, tokens[token], false, ref parameter).Bind();
+                var value = ReadParameter(command, tokens[token], false, ref parameter).Bind(preserveDecimal: true);
                 values[i] = AssignmentValue(value, plan.Columns[i], parameter: true);
                 token += 2;
             }

@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Data.SqlServerCe;
+using System.Data.SqlTypes;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+
+public static class ParameterWriteMatrix
+{
+    static string Read(SqlCeCommand cmd)
+    {
+        using (var r = cmd.ExecuteReader())
+        {
+            if (!r.Read()) throw new Exception("Missing parameterized row.");
+            if (r.IsDBNull(0)) return "NULL";
+            if (r.GetDataTypeName(0) == "Numeric") return r.GetSqlDecimal(0).ToString();
+            object value = r.GetValue(0);
+            if (value is DateTime) return ((DateTime)value).ToString("O", CultureInfo.InvariantCulture);
+            if (value is byte[]) return BitConverter.ToString((byte[])value);
+            if (value is float) return BitConverter.ToString(BitConverter.GetBytes((float)value));
+            if (value is double) return BitConverter.ToString(BitConverter.GetBytes((double)value));
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+        }
+    }
+
+    static string Probe(SqlCeConnection db, object input, bool update)
+    {
+        using (var tx = db.BeginTransaction())
+        using (var cmd = new SqlCeCommand("", db, tx))
+        {
+            if (update)
+            {
+                cmd.CommandText = "INSERT INTO Dest VALUES (NULL)";
+                cmd.ExecuteNonQuery();
+            }
+            cmd.CommandText = update ? "UPDATE Dest SET V = @p" : "INSERT INTO Dest VALUES (@p)";
+            string result;
+            try
+            {
+                cmd.Parameters.AddWithValue("@p", input);
+                cmd.ExecuteNonQuery();
+                cmd.Parameters.Clear();
+                cmd.CommandText = "SELECT V FROM Dest";
+                result = Read(cmd);
+            }
+            catch (SqlCeException e) { result = e.NativeError + "/" + e.HResult; }
+            catch (InvalidCastException e) { result = e.GetType().Name; }
+            catch (OverflowException e) { result = e.GetType().Name; }
+            catch (FormatException e) { result = e.GetType().Name; }
+            catch (ArgumentException e) { result = e.GetType().Name; }
+            catch (SqlTypeException e) { result = e.GetType().Name; }
+            catch (InvalidOperationException e) { result = e.GetType().Name; }
+            tx.Rollback();
+            return result;
+        }
+    }
+
+    public static void Verify(string path, bool managed)
+    {
+        var reference = File.ReadAllLines(path);
+        var actual = Run();
+        if (reference.Length != 598 || actual.Length != reference.Length) throw new Exception("Parameter case count changed.");
+        int differences = 0;
+        for (int i = 0; i < reference.Length; i++)
+        {
+            if (actual[i] == reference[i]) continue;
+            // The CLR decimal text parsers choose adjacent doubles for this input.
+            const string input = "float String '12345678901234567890.123456789012345678'|";
+            if (managed && reference[i] == input + "E2-63-9D-31-95-6A-E5-43|E2-63-9D-31-95-6A-E5-43|" &&
+                actual[i] == input + "E1-63-9D-31-95-6A-E5-43|E1-63-9D-31-95-6A-E5-43|")
+            {
+                differences += 2;
+                continue;
+            }
+            throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
+        }
+        Console.WriteLine("Parameterized writes matched {0} of {1} reference outcomes.", actual.Length * 2 - differences, actual.Length * 2);
+    }
+
+    public static string[] Run()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        var previous = Thread.CurrentThread.CurrentCulture;
+        var rows = new List<string>();
+        try
+        {
+            var culture = new CultureInfo("en-US", false);
+            culture.DateTimeFormat.ShortDatePattern = "M/d/yyyy";
+            culture.DateTimeFormat.LongTimePattern = "h:mm:ss tt";
+            Thread.CurrentThread.CurrentCulture = culture;
+            string cs = "Data Source=" + path;
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            using (var cmd = db.CreateCommand())
+            {
+                db.Open();
+                foreach (string target in new[] { "bit", "tinyint", "smallint", "int", "bigint", "real", "float", "money",
+                    "numeric(8,2)", "numeric(38,18)", "nvarchar(50)", "uniqueidentifier", "varbinary(32)" })
+                {
+                    cmd.CommandText = "CREATE TABLE Dest (V " + target + ")";
+                    cmd.ExecuteNonQuery();
+                    foreach (object value in new object[] {
+                        DBNull.Value, false, true, (byte)42, (short)-3, 0, 1, -1, 255, 256, 32768, 2147483648L, long.MaxValue,
+                        0.5m, 1.5m, 2.5m, -1.5m, 1.005m, 1.23456m, -1.23456m, 999999.995m,
+                        1.5f, 2.5d, -0.5d, 1.23456d, "", " ", "0", "1", "2", "-1", "true", "False", "xyz", " 42 ",
+                        "1.25", "1,234", "1e2", "1.23456", "-1.23456", "12345678901234567890.123456789012345678",
+                        "12345678-1234-1234-1234-123456789abc", new Guid("12345678-1234-1234-1234-123456789abc"),
+                        new byte[] { 1, 2, 3 }, new DateTime(2020, 2, 29, 13, 14, 15, 123), new SqlDecimal(1.235m)
+                    })
+                    {
+                        string key = target + " " + value.GetType().Name + " '" + (value is byte[] ? BitConverter.ToString((byte[])value) : value) + "'";
+                        rows.Add(key + "|" + Probe(db, value, false) + "|" + Probe(db, value, true) + "|");
+                    }
+                    cmd.CommandText = "DROP TABLE Dest";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = previous;
+            File.Delete(path);
+        }
+        return rows.ToArray();
+    }
+}

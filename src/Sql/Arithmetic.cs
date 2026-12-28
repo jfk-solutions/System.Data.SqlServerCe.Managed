@@ -25,15 +25,29 @@ internal sealed partial class Statement
 
     static object AssignmentValue(object value, Column column, bool parameter = false, Column? source = null)
     {
-        // Direct parameters bind through CLR types. Literal text and projected
-        // text instead follow CE's SQL assignment and error rules.
-        if (value is string text)
+        if (parameter && value is not DBNull)
         {
-            if (!parameter && column.Code is CeType.Numeric or CeType.Money or CeType.DateTime or
-                CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit or CeType.Float or CeType.Real)
-                return TextAssignment(text, column, source);
-            if (column.WideNumeric && parameter) value = SqlDecimal.Parse(text).Value;
+            // A bound parameter is converted to the destination CLR type before
+            // SQL assignment. In particular integral parameters round to even.
+            if (column.Code == CeType.Numeric)
+            {
+                var number = value is SqlDecimal sql ? sql : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.CurrentCulture));
+                try { return NumericValue(number, column); }
+                catch (Exception e) when (e is SqlTypeException or OverflowException) { throw ConversionError(); }
+            }
+            if (column.Code == CeType.Money)
+            {
+                decimal amount = value is SqlDecimal sql ? sql.Value : Convert.ToDecimal(value, CultureInfo.CurrentCulture);
+                return decimal.Round(amount, 4, MidpointRounding.ToZero);
+            }
+            if (column.Type == typeof(string) && value is SqlDecimal numeric) return numeric.ToString();
+            if (column.Type == typeof(Guid) && value is string guid) return Guid.Parse(guid);
+            if (!column.Type.IsInstanceOfType(value))
+                return Convert.ChangeType(value, column.Type, CultureInfo.CurrentCulture);
         }
+        if (value is string text && column.Code is CeType.Numeric or CeType.Money or CeType.DateTime or
+            CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit or CeType.Float or CeType.Real)
+            return TextAssignment(text, column, source);
         if (value is byte[] bytes)
         {
             if (column.Type != typeof(byte[])) return BinaryValue(bytes, column);

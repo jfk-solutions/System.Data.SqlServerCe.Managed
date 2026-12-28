@@ -480,6 +480,7 @@ finally
     }
 }
 
+ParameterWriteMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.parameter-writes"), true);
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.money"), false);
 TextConversionMatrix.VerifyVariableMoney(Path.Combine(AppContext.BaseDirectory, "SqlCe4.money"));
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.integers"), true);

@@ -8,6 +8,7 @@
     <None Update="SqlCe4.floating" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.numeric-text" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.dates" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="SqlCe4.parameter-writes" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.alter" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.metadata" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.contract" CopyToOutputDirectory="PreserveNewest" />
