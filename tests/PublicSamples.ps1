@@ -87,6 +87,10 @@ foreach ($entry in $manifest) {
         if ($RoundTrip) {
             $changed = dotnet $client --sample-write $file $copy
             if ($LASTEXITCODE -or !$changed -or $changed -eq $actual) { throw 'Managed write failed.' }
+            $counts = $changed.Split(' ')
+            if ([int]$counts[0] -ne ([int]$entry.Tables + 1) -or [long]$counts[1] -le [long]$entry.Rows) {
+                throw "Missing helper table or row after managed commit ($changed)"
+            }
             $restored = & $host86 @native -NativeCopy $copy -Changed $changed
             if ($LASTEXITCODE -or $restored -cne $expected) { throw "Native restore failed ($restored)" }
             $final = dotnet $client --sample $copy
@@ -102,7 +106,6 @@ foreach ($entry in $manifest) {
         $failed += $entry.Id
     }
     finally {
-        [IO.File]::Delete("$copy.original")
         [IO.File]::Delete($copy)
         [IO.File]::Delete($file)
     }

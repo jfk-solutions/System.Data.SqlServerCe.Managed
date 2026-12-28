@@ -35,22 +35,22 @@ public static class PublicSample
         var cs = new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(destination) }.ConnectionString;
         using (var engine = new SqlCeEngine(cs))
             if (IsLegacy(destination)) engine.Upgrade();
-        Change(cs, false, destination + ".original");
+        Change(cs, false);
         return Scan(destination);
     }
 #else
     public static string Restore(string path, string expected)
     {
-        if (Scan(path) != expected) throw new InvalidDataException("CE 4 read different values after managed commit.");
-        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true, path + ".original");
-        File.Delete(path + ".original");
+        var scan = Scan(path);
+        if (scan != expected) throw new InvalidDataException("CE 4 read different values after managed commit. " + scan + " expected " + expected);
+        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true);
         return Scan(path);
     }
 #endif
 
     // Both clients use the same commands. Keep the original value alongside
     // the changed data so the second provider can restore the source rows.
-    static void Change(string cs, bool restore, string originalPath)
+    static void Change(string cs, bool restore)
     {
         using (var db = new SqlCeConnection(cs))
         {
@@ -102,12 +102,10 @@ public static class PublicSample
                 }
                 else if (!tables.Contains("AutoStepDependency") && tables.Count != (restore ? 1 : 0)) throw new Exception("Unrecognized sample.");
 
-                // Keep DDL coverage on the original fixtures. For the other schemas
-                // exercise ordinary DML without also rebuilding catalog indexes.
-                bool checkTable = table == "Person" || table == "Artist" || table == "Favorites" ||
-                    table == "Products" && id != "Id" || tables.Contains("Owner") || tables.Contains("AutoStepDependency") ||
-                    tables.Count == 0 || tables.Contains("RoundTripCheck");
-                if (checkTable && !restore)
+                // Repacking the catalog can reuse a lower logical page number.
+                // Both providers must enumerate the new table and all original tables.
+                if (tables.Contains("RoundTripCheck") != restore) throw new Exception("Unexpected helper table state.");
+                if (!restore)
                 {
                     q.CommandText = "CREATE TABLE RoundTripCheck (Id int PRIMARY KEY, Original nvarchar(255))";
                     q.ExecuteNonQuery();
@@ -124,42 +122,30 @@ public static class PublicSample
                     if (restore)
                     {
                         if (previous.TrimEnd(' ') != marker) throw new Exception("Missing managed update.");
-                        if (checkTable)
-                        {
-                            q.CommandText = "SELECT Original FROM RoundTripCheck WHERE Id=@key";
-                            var old = q.ExecuteScalar();
-                            if (!(old is string)) throw new Exception("Missing original value.");
-                            previous = (string)old;
-                        }
-                        else previous = File.ReadAllText(originalPath);
+                        q.CommandText = "SELECT Original FROM RoundTripCheck WHERE Id=@key";
+                        var old = q.ExecuteScalar();
+                        if (!(old is string)) throw new Exception("Missing original value.");
+                        previous = (string)old;
                     }
                     else
                     {
                         if (previous.TrimEnd(' ') == marker) throw new Exception("Update would leave the original row unchanged.");
-                        if (checkTable)
-                        {
-                            q.CommandText = "INSERT INTO RoundTripCheck VALUES (@key,@value)";
-                            q.Parameters.AddWithValue("@value", previous);
-                            q.ExecuteNonQuery();
-                            q.Parameters.RemoveAt("@value");
-                        }
-                        else
-                        {
-                            using (var file = new StreamWriter(File.Open(originalPath, FileMode.CreateNew, FileAccess.Write)))
-                                file.Write(previous);
-                        }
+                        q.CommandText = "INSERT INTO RoundTripCheck VALUES (@key,@value)";
+                        q.Parameters.AddWithValue("@value", previous);
+                        q.ExecuteNonQuery();
+                        q.Parameters.RemoveAt("@value");
                     }
                     q.CommandText = "UPDATE [" + table + "] SET [" + column + "]=@value WHERE " + id + "=@key";
                     q.Parameters.AddWithValue("@value", restore ? previous : marker);
                     if (q.ExecuteNonQuery() != 1) throw new Exception("Expected a single text update.");
                     q.Parameters.Clear();
                 }
-                else if (checkTable && !restore)
+                else if (!restore)
                 {
                     q.CommandText = "INSERT INTO RoundTripCheck VALUES (1,'CE interop')";
                     q.ExecuteNonQuery();
                 }
-                if (checkTable && restore)
+                if (restore)
                 {
                     q.CommandText = "DROP TABLE RoundTripCheck";
                     q.ExecuteNonQuery();
