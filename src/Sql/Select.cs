@@ -70,13 +70,13 @@ internal sealed partial class Statement
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
     }
 
-    string? ReadHints(string table)
+    string? ReadHints(string table, string alias)
     {
         string? index = null;
         if (position == tokens.Count || !Same(tokens[position], "WITH"))
         {
             var point = command.EffectiveTransaction?.IsolationLevel == IsolationLevel.RepeatableRead
-                ? PointPredicate(position) : null;
+                ? PointPredicate(position, alias) : null;
             if (!command.ExecutionConnection.ProtectRead(table, point: point)) throw new RefreshQueryException();
             return null;
         }
@@ -113,7 +113,7 @@ internal sealed partial class Statement
             return null;
         }
         var target = index == null && !hints.Contains("TABLOCK") && !hints.Contains("PAGLOCK") &&
-            command.EffectiveTransaction != null ? PointPredicate(position) : null;
+            command.EffectiveTransaction != null ? PointPredicate(position, alias) : null;
         if (!command.ExecutionConnection.ProtectRead(table, hints.Contains("HOLDLOCK"), hints.Contains("UPDLOCK"),
             hints.Contains("XLOCK"), target))
             throw new RefreshQueryException();
@@ -138,7 +138,7 @@ internal sealed partial class Statement
         }
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
         string alias = Alias() ?? table;
-        string? hint = ReadHints(table);
+        string? hint = ReadHints(table, alias);
         if (hint != null)
         {
             var target = db.Table(table, false, indexOnly: !forResultSet);

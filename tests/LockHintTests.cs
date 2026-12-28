@@ -189,6 +189,31 @@ public static class LockHintTests
                     }
                     Attempt(peer, "UPDATE", 1, false);
                 }
+                using (var write = peer.CreateCommand())
+                {
+                    q.Parameters.AddWithValue("@id", 1);
+                    write.CommandText = "UPDATE T SET V=? WHERE Id=?";
+                    write.Parameters.AddWithValue("@v", 9);
+                    write.Parameters.AddWithValue("@key", 2);
+                    foreach (string condition in new[] { "Id=?", "Id=@id", "((Id=?))", "T.Id=?", "Id=? ORDER BY Id" })
+                    using (var tx = db.BeginTransaction())
+                    {
+                        q.Transaction = tx;
+                        q.CommandText = "SELECT V FROM T WITH (UPDLOCK) WHERE " + condition;
+                        Check(Equals(q.ExecuteScalar(), 1), condition);
+                        foreach (int id in new[] { 2, 1 })
+                        using (var other = peer.BeginTransaction())
+                        {
+                            write.Transaction = other;
+                            write.Parameters[1].Value = id;
+                            try { Check(write.ExecuteNonQuery() == 1 && id == 2, "Unprotected key " + condition); }
+                            catch (SqlCeException e) { Check(id == 1 && e.NativeError == 25090, condition + " " + e.NativeError); }
+                            other.Rollback();
+                        }
+                        tx.Rollback();
+                    }
+                    q.Parameters.Clear();
+                }
 #if NET8_0_OR_GREATER
                 CheckExtensions(db, peer, cs);
 #else

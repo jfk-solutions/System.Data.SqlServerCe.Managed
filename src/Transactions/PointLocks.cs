@@ -18,18 +18,31 @@ internal sealed partial class Statement
 {
     // Only a complete, simple equality is eligible. Narrowing a lock based
     // on one predicate in an OR expression could expose an unprotected row.
-    PointLock? PointPredicate(int where)
+    PointLock? PointPredicate(int where, string? alias = null)
     {
         int end = tokens.Count;
         if (end > 0 && tokens[end - 1] == ";") end--;
         if (where < 0 || where + 4 > end || !Same(tokens[where], "WHERE")) return null;
-        if (where + 4 != end) return EncodedPredicate(where, end);
-        if (tokens[where + 2] != "=") return null;
-        if (DecodeIdentifier(tokens[where + 1]) is not { } column) return null;
-        string token = tokens[where + 3];
+        int start = where + 1;
+        if (alias != null && where + 4 != end)
+        {
+            int close = 0;
+            while (start < end && tokens[start] == "(") { close++; start++; }
+            if (start + 4 < end && tokens[start + 1] == "." &&
+                DecodeIdentifier(tokens[start]) is { } qualifier && Same(qualifier, alias)) start += 2;
+            int after = start + 3;
+            while (close > 0 && after < end && tokens[after] == ")") { close--; after++; }
+            if (close != 0 || after > end) return null;
+            if (after != end && !(after + 2 < end && Same(tokens[after], "ORDER") && Same(tokens[after + 1], "BY")))
+                return EncodedPredicate(where, end);
+        }
+        else if (where + 4 != end) return EncodedPredicate(where, end);
+        if (tokens[start + 1] != "=") return null;
+        if (DecodeIdentifier(tokens[start]) is not { } column) return null;
+        string token = tokens[start + 2];
         if (long.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long key))
             return new(column, key);
-        return PointValue(token) switch
+        return PointValue(start + 2) switch
         {
             int value => new(column, value),
             long value => new(column, value),
@@ -39,8 +52,17 @@ internal sealed partial class Statement
         };
     }
 
-    object? PointValue(string token)
+    object? PointValue(int index)
     {
+        string token = tokens[index];
+        if (token == "?")
+        {
+            // Look ahead without consuming parameters needed by the SQL binder.
+            int ordinal = parameterIndex;
+            for (int i = position; i < index; i++)
+                if (tokens[i] == "?") ordinal++;
+            return ordinal < command.Parameters.Count ? command.Parameters[ordinal].Bind() : null;
+        }
         if (token[0] == '@' && command.Parameters.Contains(token)) return command.Parameters[token].Bind();
         if (token.EndsWith('\'') && token.Length >= 2)
             return token[(token.IndexOf('\'') + 1)..^1].Replace("''", "'");
@@ -58,7 +80,7 @@ internal sealed partial class Statement
                 DecodeIdentifier(tokens[offset + 1]) is not { } name) return null;
             string token = tokens[offset + 3];
             object? value = long.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number)
-                ? number : PointValue(token);
+                ? number : PointValue(offset + 3);
             if (value is not (int or long or string or Guid)) return null;
             terms[i] = (name, value);
         }
