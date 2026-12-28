@@ -17,6 +17,10 @@ Add-Type -Path "$PSScriptRoot/ScaledPredicateTests.cs" -ReferencedAssemblies @(
 [ScaledPredicateTests]::Run()
 [ScaledPredicateTests]::Verify("$Database.scaled-managed")
 [ScaledPredicateTests]::Create("$Database.scaled-native")
+Add-Type -Path "$PSScriptRoot/IntegerStatisticsTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[IntegerStatisticsTests]::Verify("$Database.hist-managed.sdf")
+[IntegerStatisticsTests]::Create("$Database.hist-native.sdf")
 Add-Type -Path "$PSScriptRoot/HeapDirectoryTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [HeapDirectoryTests]::Check("$Database.reused.sdf")

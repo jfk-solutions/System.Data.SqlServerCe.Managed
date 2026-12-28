@@ -266,6 +266,8 @@ internal sealed partial class Sdf
         ForgetTable(name);
         heap.Rows.Clear();
         heap.LongValues?.Save(heap);
+        foreach (var row in catalog)
+            if (Short(row, 15) == 2 && Same(Name(row, 0), name)) ReleaseStatistics(row);
         foreach (var ix in heap.Indexes) ReleaseIndex(ix);
         foreach (var leaf in leaves) ReleasePage(Int(leaf, 4) & Mask);
         if (bitmap != null)

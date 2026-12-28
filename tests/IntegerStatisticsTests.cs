@@ -1,0 +1,105 @@
+using System;
+using System.Data;
+using System.Data.SqlServerCe;
+using System.Globalization;
+using System.IO;
+
+public static class IntegerStatisticsTests
+{
+    static readonly string[] Cases = {
+        "1", "1,2", "1,2,3,4,5", "1,2,3,4,5,6",
+        "-2147483648,-2,-1,0,1,2147483647", "1,3,7", "1,2,4,5", "1,2,3,5,6,7",
+        "1,1,1", "1,1,2,3", "1,2,2,3", "1,2,3,3", "1,1,2,2,3,3",
+        "1,1,3,3,3,7", "1,2,3,4,5,6,6,7,7", "1,2,3,4,4,5,5",
+        "NULL", "NULL,NULL", "NULL,1", "NULL,NULL,1,1,3", "NULL,-5,-5,-2,7",
+        "NULL,1,2,3,4,5", "1,3,5,7,9,11,13", "1,3,5,7,9,11,13,15",
+        "sparse-168", "sparse-169", "sparse-170", "sparse-175", "sparse-180", "sparse-185", "sparse-190", "sparse-200"
+    };
+
+    static string Table(int i) { return "Histogram" + i.ToString(CultureInfo.InvariantCulture); }
+
+    static string[] Values(int i)
+    {
+        if (!Cases[i].StartsWith("sparse-")) return Cases[i].Split(',');
+        var values = new string[int.Parse(Cases[i].Substring(7), CultureInfo.InvariantCulture)];
+        for (int j = 0; j < values.Length; j++) values[j] = (j * 3 - 10).ToString(CultureInfo.InvariantCulture);
+        return values;
+    }
+
+    static void Execute(SqlCeConnection db, string sql)
+    {
+        using (var command = new SqlCeCommand(sql, db)) command.ExecuteNonQuery();
+    }
+
+    public static void Create(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            for (int i = 0; i < Cases.Length; i++)
+            {
+                string table = Table(i);
+                Execute(db, "CREATE TABLE " + table + " (K int)");
+                using (var tx = db.BeginTransaction())
+                using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES (@v)", db, tx))
+                {
+                    var p = c.Parameters.Add("@v", SqlDbType.Int);
+                    var values = Values(i);
+                    for (int j = values.Length - 1; j >= 0; j--)
+                    {
+                        p.Value = values[j] == "NULL" ? (object)DBNull.Value : int.Parse(values[j], CultureInfo.InvariantCulture);
+                        c.ExecuteNonQuery();
+                    }
+                    tx.Commit();
+                }
+                Execute(db, "CREATE INDEX IXAsc ON " + table + "(K)");
+                Execute(db, "CREATE INDEX IXDesc ON " + table + "(K DESC)");
+            }
+        }
+    }
+
+    public static void Verify(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs))
+            if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Histogram database verification failed.");
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            for (int i = 0; i < Cases.Length; i++)
+            foreach (bool descending in new[] { false, true })
+            using (var c = new SqlCeCommand("SELECT K FROM " + Table(i) + " ORDER BY K" + (descending ? " DESC" : ""), db))
+            using (var r = c.ExecuteReader())
+            {
+                var values = Values(i);
+                for (int j = 0; j < values.Length; j++)
+                {
+                    string value = values[descending ? values.Length - j - 1 : j];
+                    if (!r.Read() || (value == "NULL" ? !r.IsDBNull(0) : r.GetInt32(0).ToString(CultureInfo.InvariantCulture) != value))
+                        throw new Exception("Histogram row mismatch in " + Table(i));
+                }
+                if (r.Read()) throw new Exception("Unexpected row in " + Table(i));
+            }
+        }
+    }
+
+    public static void Drop(string path, bool rollback)
+    {
+        using (var db = new SqlCeConnection("Data Source=" + path))
+        {
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            {
+                for (int i = Cases.Length - 1; i >= 0; i--)
+                {
+                    using (var c = new SqlCeCommand("DROP INDEX " + Table(i) + ".IXAsc", db, tx)) c.ExecuteNonQuery();
+                    using (var c = new SqlCeCommand("DROP TABLE " + Table(i), db, tx)) c.ExecuteNonQuery();
+                }
+                if (rollback) tx.Rollback();
+                else tx.Commit();
+            }
+        }
+    }
+}

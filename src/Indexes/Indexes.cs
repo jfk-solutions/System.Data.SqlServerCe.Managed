@@ -59,6 +59,7 @@ internal sealed partial class Sdf
         if (start >= end) throw new InvalidDataException("Invalid index statistics.");
         heap.Root!.AsSpan(start + 4, end - start - 4).CopyTo(heap.Root.AsSpan(start));
         WriteInt32LittleEndian(heap.Root.AsSpan(end - 4), 0);
+        ReleaseStatistics(row);
         ReleaseIndex(index);
         catalog.Remove(row);
         int ordinal = 0;
@@ -854,9 +855,8 @@ internal sealed partial class Sdf
             }
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
-            if (newDescriptor >= 0 && index.Parts is [{ Descending: false } key] &&
-                heap.Columns[key.Ordinal] is { Code: CeType.Int, Nullable: false })
-                WriteIntegerStatistics(newDescriptor, entries);
+            if (newDescriptor >= 0 && index.Parts is [var key] && heap.Columns[key.Ordinal].Code == CeType.Int)
+                WriteIntegerStatistics(newDescriptor, entries, key.Descending);
             if (!index.Unique)
             {
                 int distinct = 0;

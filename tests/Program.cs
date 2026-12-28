@@ -250,6 +250,9 @@ if (args is ["--after-native", var nativePath])
     DeepIndexTests.Change(nativePath + ".deep-native.sdf");
     CatalogPrefixTests.Verify(nativePath + ".prefix.sdf");
     ScaledPredicateTests.Verify(nativePath + ".scaled-native");
+    StatisticsLayout.Compare(nativePath + ".hist-managed.sdf", nativePath + ".hist-native.sdf");
+    StatisticsLayout.CheckDrop(nativePath + ".hist-native.sdf");
+    StatisticsLayout.CheckDrop(nativePath + ".hist-managed.sdf");
     AlterColumnTests.Verify(nativePath + ".alter-ms.sdf");
     AlterColumnTests.Verify(nativePath + ".alter-native.sdf");
     AlterColumnTests.Change(nativePath + ".alter-managed.sdf");
@@ -497,6 +500,17 @@ TextConversionMatrix.VerifyDates(Path.Combine(AppContext.BaseDirectory, "SqlCe4.
 DateConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.dates"));
 AlterConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.alter"), true);
 if (args.Length != 0) ScaledPredicateTests.Create(args[0] + ".scaled-managed");
+if (args.Length != 0) IntegerStatisticsTests.Create(args[0] + ".hist-managed.sdf");
+else
+{
+    string statsPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+    try
+    {
+        IntegerStatisticsTests.Create(statsPath);
+        StatisticsLayout.CheckDrop(statsPath);
+    }
+    finally { File.Delete(statsPath); }
+}
 string alterPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".alter.sdf";
 try
 {

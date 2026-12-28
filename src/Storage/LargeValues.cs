@@ -145,7 +145,23 @@ internal sealed partial class Sdf
             foreach (int obsolete in owned.Except(live).ToArray())
                 db.ReleasePage(obsolete);
             owned.IntersectWith(live);
+            SaveDirectory();
+        }
 
+        // Catalog records share a directory with other variable fields.
+        // Release only pages referenced by the removed descriptor.
+        internal void Release(ReadOnlySpan<byte> descriptor)
+        {
+            var references = new HashSet<int>();
+            Read(descriptor, references);
+            foreach (int id in references) db.ReleasePage(id);
+            owned.ExceptWith(references);
+            SaveDirectory();
+        }
+
+        internal void SaveDirectory()
+        {
+            var live = owned;
             Array.Clear(root, 208, 96);
             WriteInt32LittleEndian(root.AsSpan(208), live.Count);
             if (live.Count <= 32)
