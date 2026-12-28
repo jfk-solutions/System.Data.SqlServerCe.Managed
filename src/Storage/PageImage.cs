@@ -198,10 +198,51 @@ internal sealed class PageImage
 
     internal void FinishRead()
     {
-        byte[]? spare = null;
-        for (int i = 0; i < blocks.Length; i++)
-            if (blocks[i] is FileStream input)
-                Capture(i, input, ref spare, false);
+        // Consecutive gaps can span most of a sparsely populated database.
+        // Capture their bytes for conflict detection without an I/O per extent.
+        const int batchSize = 16;
+        byte[]? spare = null, batch = null;
+        try
+        {
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                if (blocks[i] is not FileStream input) continue;
+                int end = i + 1;
+                while (end < blocks.Length && end - i < batchSize && blocks[end] == input) end++;
+                if (end - i < 4)
+                {
+                    Capture(i, input, ref spare, false);
+                    continue;
+                }
+
+                batch ??= ArrayPool<byte>.Shared.Rent(Math.Min(blocks.Length - i, batchSize) * Extent);
+                long offset = (long)i * Extent;
+                int count = (int)Math.Min(Length - offset, (end - i) * Extent);
+                if (input.Position != offset) input.Position = offset;
+                input.ReadExactly(batch.AsSpan(0, count));
+                batch.AsSpan(count, (end - i) * Extent - count).Clear();
+                for (int slot = i; slot < end; slot++)
+                {
+                    var bytes = batch.AsSpan((slot - i) * Extent, Extent);
+                    if (!bytes.ContainsAnyExcept((byte)0)) blocks[slot] = null;
+                    else if (!SpillOnLoad()) blocks[slot] = bytes.ToArray();
+                    else
+                    {
+                        int first = slot;
+                        while (slot + 1 < end && batch.AsSpan((slot + 1 - i) * Extent, Extent).ContainsAnyExcept((byte)0))
+                            slot++;
+                        int run = slot - first + 1;
+                        loaded += run - 1;
+                        Cache!.StoreRun(batch.AsSpan((first - i) * Extent, run * Extent), blocks.AsSpan(first, run));
+                    }
+                }
+                i = end - 1;
+            }
+        }
+        finally
+        {
+            if (batch != null) ArrayPool<byte>.Shared.Return(batch, clearArray: true);
+        }
     }
 
     byte[] Load(int index, FileStream input)
@@ -222,11 +263,10 @@ internal sealed class PageImage
             blocks[index] = null;
             return Zero;
         }
-        if (++loaded > Cache!.Capacity)
+        if (SpillOnLoad())
         {
-            if (loaded == Cache.Capacity + 1) Seal(force: true);
             data.AsSpan(count).Clear();
-            blocks[index] = Cache.Add(data, active);
+            blocks[index] = Cache!.Add(data, active);
             if (active) spare = null;
         }
         else
@@ -235,6 +275,13 @@ internal sealed class PageImage
             spare = null;
         }
         return data;
+    }
+
+    bool SpillOnLoad()
+    {
+        if (++loaded <= Cache!.Capacity) return false;
+        if (loaded == Cache.Capacity + 1) Seal(force: true);
+        return true;
     }
 
     byte[]? Spill(int index)

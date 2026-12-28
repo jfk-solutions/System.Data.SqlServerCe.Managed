@@ -189,6 +189,37 @@ static class StorageFailureTests
         finally { AppContext.SetSwitch(option, original); }
     }
 
+    static void RetryBatchedCapture(string cs, string path)
+    {
+        using (var data = File.OpenWrite(path))
+        {
+            data.SetLength(40 * Extent);
+            for (int i = 1; i < 40; i++)
+            {
+                data.Position = i * Extent + 100;
+                data.WriteByte((byte)i);
+            }
+        }
+        using var reader = new SqlCeConnection(cs + ";Mode=Read Only;Temp File Directory=" + Path.GetTempPath());
+        reader.Open();
+        using var storage = new LimitedFile(path + ".tmp") { Limit = 6 * Extent };
+        Install(reader, storage);
+        using var writer = new SqlCeConnection(cs);
+        try { writer.Open(); throw new Exception("Batch exceeded the temporary storage quota."); }
+        catch (IOException e) when (e.HResult == DiskFull) { }
+        if (storage.Position != 4 * Extent + 53)
+            throw new Exception($"Expected a partial batch after four extents, got {storage.Position} bytes.");
+        using var count = new SqlCeCommand("SELECT COUNT(*) FROM Samples", reader);
+        if (!Equals(count.ExecuteScalar(), 0)) throw new Exception("Failed capture changed the reader.");
+        storage.Limit = long.MaxValue;
+        writer.Open();
+        using var insert = new SqlCeCommand("INSERT INTO Samples VALUES (1, NULL)", writer);
+        insert.ExecuteNonQuery();
+        if (!Equals(count.ExecuteScalar(), 1)) throw new Exception("Capture retry did not publish.");
+        writer.Close();
+        reader.Close();
+    }
+
     internal static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -205,6 +236,9 @@ static class StorageFailureTests
             }
             ReuseSlot(cs, path + ".tmp");
             string copy = path + ".retry.sdf";
+            File.Copy(path, copy);
+            try { RetryBatchedCapture(cs.Replace(path, copy), copy); }
+            finally { File.Delete(copy); }
             File.Copy(path, copy);
             try { RetryFinalClose(cs.Replace(path, copy), copy); }
             finally { File.Delete(copy); }

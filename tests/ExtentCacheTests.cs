@@ -11,6 +11,55 @@ internal static class ExtentCacheTests
 
     delegate Span<byte> WritePage(int physical);
 
+    sealed class CountedInput(string path) : FileStream(path, FileMode.Open, FileAccess.ReadWrite,
+        FileShare.None, 1, FileOptions.DeleteOnClose)
+    {
+        internal int Calls;
+        internal int Limit = int.MaxValue;
+        public override int Read(Span<byte> buffer)
+        {
+            Calls++;
+            return base.Read(buffer[..Math.Min(Limit, buffer.Length)]);
+        }
+    }
+
+    public static void BatchedExtents()
+    {
+        const int extent = 65536;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(SqlCeConnection).Assembly.GetType("System.Data.SqlServerCe.PageImage")!;
+        var open = type.GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic)!;
+        using var file = new CountedInput(Path.GetTempFileName());
+        var options = new SqlCeConnectionStringBuilder { MaxBufferSize = 256 };
+        foreach (int blocks in new[] { 36, 35 })
+        {
+            file.SetLength(0);
+            file.SetLength((blocks - 1) * extent + 4096);
+            for (int i = 0; i < blocks; i++)
+            {
+                if (i % 3 == 0) continue;
+                file.Position = i * extent + 32;
+                file.WriteByte((byte)(i + 1));
+                file.Position = i * extent + (i == blocks - 1 ? 4095 : extent - 1);
+                file.WriteByte(197);
+            }
+            file.Calls = 0;
+            file.Limit = blocks == 36 ? int.MaxValue : 37001;
+            var image = open.Invoke(null, [file, options])!;
+            using var cache = (IDisposable)type.GetProperty("Cache", instance)!.GetValue(image)!;
+            if (blocks == 36) Check(file.Calls == 3, $"Expected 3 batched reads, got {file.Calls}.");
+            var read = type.GetMethod("Block", instance)!.CreateDelegate<Func<int, byte[]>>(image);
+            for (int i = blocks - 1; i >= 0; i--)
+            {
+                var data = read(16 * i);
+                if (i % 3 == 0) Check(!data.AsSpan().ContainsAnyExcept((byte)0), "Nonzero gap.");
+                else Check(data[32] == i + 1 && data[i == blocks - 1 ? 4095 : extent - 1] == 197,
+                    "Incorrect inactive extent.");
+                if (i == blocks - 1) Check(!data.AsSpan(4096).ContainsAnyExcept((byte)0), "Stale pooled tail.");
+            }
+        }
+    }
+
     static void DirtyExtents()
     {
         const int extent = 65536, count = 64;
@@ -153,6 +202,7 @@ internal static class ExtentCacheTests
     internal static void Run()
     {
         ReadOnlyExtents();
+        BatchedExtents();
         DirtyExtents();
         foreach (int value in new[] { 255, 262141 })
         {

@@ -143,7 +143,38 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
         return file;
     }
 
-    internal Record Add(byte[] encoded, bool retain = false)
+    internal Record Add(byte[] encoded, bool retain = false) =>
+        StoreExtent(encoded, retain ? encoded : null);
+
+    // Only the initial capture appends runs. Keep one checksum and one
+    // independently reclaimable cache slot per extent even on a single write.
+    internal void StoreRun(ReadOnlySpan<byte> bytes, Span<object?> destination)
+    {
+        const int extent = PageImage.Extent;
+        if (bytes.Length != destination.Length * extent) throw new ArgumentException("Incomplete extent run.");
+        lock (recent)
+        {
+            int i = 0;
+            while (i < destination.Length && !fileOnly)
+            {
+                destination[i] = StoreExtent(bytes.Slice(i * extent, extent), null);
+                i++;
+            }
+            if (i == destination.Length) return;
+            var file = storage ??= Create(directory);
+            file.Position = length - (long)chunks.Count * Chunk;
+            file.Write(bytes[(i * extent)..]);
+            for (; i < destination.Length; i++)
+            {
+                var record = new Record(length, SHA256.HashData(bytes.Slice(i * extent, extent)));
+                slots.Enqueue((length, new(record)));
+                destination[i] = record;
+                length += extent;
+            }
+        }
+    }
+
+    Record StoreExtent(ReadOnlySpan<byte> encoded, byte[]? residentCopy)
     {
         lock (recent)
         {
@@ -170,7 +201,7 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
             {
                 var view = chunks[(int)(offset / Chunk)];
                 view.Position = offset % Chunk;
-                view.Write(encoded.AsSpan());
+                view.Write(encoded);
                 record = new Record(offset, []);
             }
             else
@@ -183,7 +214,7 @@ internal sealed class ExtentCache(int capacity, string? directory) : IDisposable
             if (offset == length) length += PageImage.Extent;
             else slots.Dequeue();
             slots.Enqueue((offset, new(record)));
-            if (retain) Remember(record, encoded);
+            if (residentCopy != null) Remember(record, residentCopy);
             return record;
         }
     }
