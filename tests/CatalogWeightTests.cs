@@ -18,10 +18,11 @@ static class CatalogWeightTests
                 using var q = new SqlCeCommand(sql, db);
                 q.ExecuteNonQuery();
             }
-            Execute("CREATE TABLE Items (Value1 int, Amount2 int)");
+            Execute("CREATE TABLE Items (Value1 int, Amount2 int, CONSTRAINT PK_Items18 PRIMARY KEY (Value1))");
             byte[] pristine = File.ReadAllBytes(path);
-            foreach (var (version, weight, valid) in new[] {
-                (0x60502, 0x19, false), (0x60101, 0x18, false), (0x60101, 0x19, true) })
+            foreach (var (version, weight, eight, valid) in new[] {
+                (0x60502, 0x19, 0x20, false), (0x60101, 0x18, 0x20, false),
+                (0x60101, 0x19, 0x21, false), (0x60101, 0x19, 0x20, true) })
             {
                 byte[] image = pristine.ToArray();
                 var header = image.AsSpan(0, 4096);
@@ -36,6 +37,15 @@ static class CatalogWeightTests
                     int one = page.IndexOf((ReadOnlySpan<byte>)[0x0d, 0x1a, 1, 1, 1, 1, 0]);
                     int two = page.IndexOf((ReadOnlySpan<byte>)[0x0d, 0x1c, 1, 1, 1, 1, 0]);
                     if (one < 0 || two < 0) continue;
+                    // A named primary key creates an index and a constraint with the same suffix.
+                    ReadOnlySpan<byte> suffix = [0x0d, 0x1a, 0x0d, 0x28, 1, 1, 1, 1, 0];
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int start = page.IndexOf(suffix);
+                        if (start < 0) throw new Exception("Missing catalog index or constraint name.");
+                        page[start + 1] = 0x19;
+                        page[start + 3] = (byte)eight;
+                    }
                     page[one + 1] = (byte)weight;
                     page[two + 1] = 0x1a;
                     WriteUInt32LittleEndian(page, ChecksumTests.Reference(page[4..]));

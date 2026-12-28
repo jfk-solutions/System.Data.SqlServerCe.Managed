@@ -1057,27 +1057,31 @@ internal sealed partial class Sdf
         foreach (var leaf in IndexLeaves(index))
         foreach (var entry in IndexEntries(leaf))
             if (!byPointer.Remove(entry.Pointer, out var key) ||
-                !key.AsSpan().SequenceEqual(entry.Key) && !(legacyDigits && LegacyColumnKey(entry.Pointer, entry.Key)))
+                !key.AsSpan().SequenceEqual(entry.Key) && !(legacyDigits && LegacyCatalogKey(entry.Pointer, entry.Key)))
                 throw new NotSupportedException("Existing catalog keys require a different layout or collation.");
         if (byPointer.Count != 0) throw new InvalidDataException("Missing catalog index entries.");
     }
 
-    // Older English CE 4 catalogs use 0D19 and 0D1A for the digits 1 and 2.
+    // Older English CE 4 catalogs use 0D19, 0D1A and 0D20 for 1, 2 and 8.
     // Accept only a complete match, including owner, kind and both terminators.
     // SaveCatalog regenerates the index with current weights on the next DDL.
-    bool LegacyColumnKey(int pointer, byte[] stored)
+    bool LegacyCatalogKey(int pointer, byte[] stored)
     {
         var row = catalog[catalogPointers.IndexOf(pointer)];
-        if (Short(row, 15) != 4) return false;
-        string column = Name(row, 1).TrimEnd(' ');
-        if (column.Any(c => c is < ' ' or > '~')) return false;
-        var name = CatalogSortKey(column);
-        for (int i = 0; i < column.Length; i++)
+        if (Short(row, 15) is not (2 or 4 or 8)) return false;
+        string label = Name(row, 1).TrimEnd(' ');
+        if (label.Any(c => c is < ' ' or > '~')) return false;
+        var name = CatalogSortKey(label);
+        for (int i = 0; i < label.Length; i++)
         {
-            if (column[i] == '1') name[3 + i * 2] = 0x19;
-            if (column[i] == '2') name[3 + i * 2] = 0x1a;
+            switch (label[i])
+            {
+                case '1': name[3 + i * 2] = 0x19; break;
+                case '2': name[3 + i * 2] = 0x1a; break;
+                case '8': name[3 + i * 2] = 0x20; break;
+            }
         }
-        byte[] key = [0x45, 0, 4, .. CatalogSortKey(Name(row, 0)), .. name];
+        byte[] key = [0x45, 0, row[15], .. CatalogSortKey(Name(row, 0)), .. name];
         return StoredKey(key).AsSpan().SequenceEqual(stored);
     }
 
