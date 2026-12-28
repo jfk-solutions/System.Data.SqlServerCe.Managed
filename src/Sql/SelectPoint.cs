@@ -28,9 +28,9 @@ internal sealed partial class Statement
         int parameter = 0;
         int ordinal = plan.Parts[0].Ordinal;
         var key = heap.Columns[ordinal];
-        object input = ComparisonParameter(ReadParameter(command, tokens[7], false, ref parameter), key);
-        if (!CanSeekComparison(key, input)) return false;
-        object value = ComparisonValue(input, key, tokens[7]);
+        object value = ParameterBound(ReadParameter(command, tokens[7], false, ref parameter), key, tokens[7],
+            key.Code == CeType.Numeric, out bool seek);
+        if (!seek) return false;
         if (value is DBNull) return true;
         var cursor = new IndexCursor(plan.Name, plan.Parts, heap.Columns, new(DbRangeOptions.Match, [value], null))
             { SingleLookup = true };

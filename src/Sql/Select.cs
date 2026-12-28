@@ -10,7 +10,7 @@ internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false,
         Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false,
-        Action? OnNullTest = null, Action? OnSlice = null);
+        Action? OnNullTest = null, Action? OnSlice = null, bool NumericKey = false);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null,
@@ -19,6 +19,7 @@ internal sealed partial class Statement
     static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
         columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
             db != null && db.LeadingKey(table ?? source, columns, i),
+            NumericKey: c.Code == CeType.Numeric && db != null && db.LeadingKey(table ?? source, columns, i),
             Origin: table == null ? null : new ColumnOrigin(table, c, i))).ToArray();
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
@@ -787,10 +788,10 @@ internal sealed partial class Statement
         return query.Exists();
     }
 
-    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, Action<object>? constant = null) =>
-        Operand(fields, column, plan, out _, constant);
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, Action<object>? constant = null, bool numericKey = false) =>
+        Operand(fields, column, plan, out _, constant, numericKey);
 
-    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, out int reference, Action<object>? constant)
+    Func<object[], object> Operand(Field[] fields, Column column, GroupPlan? plan, out int reference, Action<object>? constant, bool numericKey)
     {
         reference = -1;
         if (position == tokens.Count) throw Syntax();
@@ -805,12 +806,13 @@ internal sealed partial class Statement
             return FieldReader(fields, index);
         }
         object value;
-        try { value = ComparisonValue(ComparisonOperand(column, token), column, token); }
+        bool seek;
+        try { value = ComparisonOperand(column, token, numericKey, out seek); }
         catch (FormatException) when (token.EndsWith('\''))
         {
             throw InvalidComparison(column.Code.ToString().ToLowerInvariant(), "nvarchar");
         }
-        if (constant != null && CanSeekComparison(column, value)) constant(value);
+        if (seek) constant?.Invoke(value);
         return _ => value;
     }
 
@@ -839,10 +841,64 @@ internal sealed partial class Statement
         catch (OverflowException) { return value; }
     }
 
-    object ComparisonOperand(Column column, string token)
+    object ComparisonOperand(Column column, string token, bool numericKey, out bool seek)
     {
         if (token == "?" || token[0] == '@' && !token.StartsWith("@@", StringComparison.Ordinal))
-            return ComparisonParameter(ReadParameter(Next()), column);
+            return ParameterBound(ReadParameter(Next()), column, token, numericKey, out seek);
+        seek = true;
+        return ComparisonValue(ComparisonLiteral(column, token), column, token);
+    }
+
+    static object ParameterBound(SqlCeParameter parameter, Column column, string token, bool numericKey, out bool seek)
+    {
+        if (!parameter.HasDeclaredType || column.Code is not (CeType.Numeric or CeType.Money) ||
+            parameter.SqlDbType is not (SqlDbType.Decimal or SqlDbType.Money or SqlDbType.TinyInt or SqlDbType.SmallInt or
+                SqlDbType.Int or SqlDbType.BigInt or SqlDbType.Float or SqlDbType.Real))
+        {
+            object input = ComparisonParameter(parameter, column);
+            seek = CanSeekComparison(column, input);
+            return ComparisonValue(input, column, token);
+        }
+
+        object value = QueryParameter(parameter);
+        seek = false;
+        if (value is DBNull or float or double) return value;
+        var number = AsNumeric(value);
+        if (column.Code == CeType.Money)
+        {
+            if (number.Scale > 4 || number.Precision - number.Scale > 15 ||
+                number.Value < SqlTypes.SqlMoney.MinValue.Value || number.Value > SqlTypes.SqlMoney.MaxValue.Value)
+                return value;
+            seek = true;
+            return number.Value;
+        }
+
+        // CE encodes an explicit numeric index bound using the input's
+        // unscaled digits. A decimal may gain trailing zeros to meet the key
+        // scale. Currency always supplies four digits and integers supply zero.
+        if (numericKey && (parameter.SqlDbType != SqlDbType.Decimal || number.Scale > column.Scale))
+        {
+            if (parameter.SqlDbType == SqlDbType.Money)
+                number = SqlTypes.SqlDecimal.ConvertToPrecScale(number, 19, 4);
+            number = new SqlTypes.SqlDecimal(38, column.Scale, number.IsPositive, number.Data);
+        }
+        else if (number.Scale > column.Scale) return value;
+
+        try
+        {
+            object key = NumericValue(number, column);
+            seek = true;
+            return key;
+        }
+        catch (Exception ex) when (ex is OverflowException or SqlTypes.SqlTypeException)
+        {
+            // A bound beyond the column domain still has a valid ordering.
+            return number;
+        }
+    }
+
+    object ComparisonLiteral(Column column, string token)
+    {
         if (!token.EndsWith('\'') || column.Type == typeof(string)) return Value(column);
         var text = token.AsSpan()[(token.IndexOf('\'') + 1)..^1].Trim();
         if (text.IsEmpty && column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
@@ -1043,6 +1099,7 @@ internal sealed partial class Statement
             read = FieldReader(fields, i);
         }
         bool binaryKey = ordinal >= 0 && fields[ordinal].BinaryKey;
+        bool numericKey = ordinal >= 0 && fields[ordinal].NumericKey;
         if (Take("IS"))
         {
             bool invert = Take("NOT");
@@ -1055,9 +1112,9 @@ internal sealed partial class Statement
         {
             if (!deferred) priority = 1;
             object? start = null, end = null;
-            var lower = Operand(fields, column, plan, value => start = value);
+            var lower = Operand(fields, column, plan, value => start = value, numericKey && !negate);
             Require("AND");
-            var upper = Operand(fields, column, plan, value => end = value);
+            var upper = Operand(fields, column, plan, value => end = value, numericKey && !negate);
             if (!negate && ordinal >= 0 && start is not null and not DBNull && end is not null and not DBNull)
                 lookup?.Invoke(ordinal, new(DbRangeOptions.Default, [start], [end]));
             return row =>
@@ -1092,7 +1149,7 @@ internal sealed partial class Statement
                 var choices = new List<Func<object[], object>>();
                 var constants = ordinal >= 0 ? new List<object>() : null;
                 do choices.Add(nullLiteral ? BindScalar(ReadScalar(1), fields, plan).Read :
-                    Operand(fields, column, plan, constants == null ? null : constants.Add));
+                    Operand(fields, column, plan, constants == null ? null : constants.Add, numericKey && !negate));
                 while (Take(","));
                 Require(")");
                 if (constants != null && constants.Count == choices.Count)
@@ -1165,7 +1222,7 @@ internal sealed partial class Statement
         }
         if (!deferred && ordinal >= 0 && (token[0] == '-' || HasArithmetic)) priority += ComparisonKinds;
         var operand = Operand(fields, column, plan, out int rhs, lookup != null && op is not ("!=" or "<>") && ordinal >= 0
-            ? Capture : null);
+            ? Capture : null, numericKey && op is not ("!=" or "<>"));
         if (op == "=" && lookup != null && !deferred && ordinal >= 0 && rhs >= 0 &&
             column.Code == fields[rhs].Column.Code && column.Scale == fields[rhs].Column.Scale &&
             column.Precision == fields[rhs].Column.Precision)

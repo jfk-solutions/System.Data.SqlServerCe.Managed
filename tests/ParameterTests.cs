@@ -57,6 +57,7 @@ static class ParameterTests
         CheckCollection();
         ParameterMetadataTests.Run();
         IntegralPredicateTests.Run();
+        ScaledPredicateTests.Run();
         var p = new SqlCeParameter();
         Check(p.SqlDbType == SqlDbType.NVarChar && p.Size == 0 && p.Value == null, "Default parameter.");
         p.Value = 123.450m;

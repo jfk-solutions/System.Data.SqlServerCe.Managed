@@ -210,7 +210,7 @@ internal sealed partial class Statement
                 {
                     position = operand;
                     var column = spec.Bound.Column;
-                    bound = ComparisonValue(ComparisonOperand(column, tokens[operand]), column, tokens[operand]);
+                    bound = ComparisonOperand(column, tokens[operand], false, out _);
                 }
                 finally { (position, parameterIndex) = saved; }
             }
