@@ -169,6 +169,14 @@ The [AddWithValue test](../tests/ParameterWriteMatrix.cs) writes 46 values to 13
 
 Direct parameters follow different rules from SQL expressions. For an int destination, decimal parameters `1.5m` and `2.5m` both produce 2. A money destination truncates `-1.23456m` to -1.2345. Numeric text parameters pass through CLR decimal precision. Use a typed `SqlDecimal` to preserve more than 29 significant digits in managed numeric columns. This comparison does not cover every explicit parameter declaration or regional format.
 
+### Explicit parameter types
+
+[All 5,808 typed writes](../tests/SqlCe4.typed-writes) matched Microsoft SQL CE 4.0.8876.1 in the local comparison. The [test](../tests/ParameterWriteMatrix.cs) covers 22 inputs, 11 explicit parameter types, 12 destination declarations and both INSERT and UPDATE. It compares stored values, CLR exceptions and SQL CE error codes including HRESULT. It uses en-US, decimal(5,2) and three-unit string and binary parameters. This leaves other sizes, cultures, dates and GUID declarations outside this matrix.
+
+The declared type affects the value before the destination column does. For example, binding 42 as `SqlDbType.Bit` writes 1 to an int column. Binding 12345 as `SqlDbType.NVarChar` with `Size = 3` writes 123. A money parameter of 2.5 rounds to 2 in an int column and 3 in a bigint column.
+
+SQL CE rejects nvarchar parameters for varbinary columns and varbinary parameters for real or float columns, even for NULL. The native error is 25947 for both commands. INSERT returns HRESULT -2147217891 and UPDATE returns -2147467259.
+
 ### Text to numeric
 
 Text conversions to numeric count up to 38 digits before rounding to the destination scale. Leading integer zeroes do not count toward that limit. Fractional zeroes do. The parser accepts a leading sign, a decimal point and surrounding spaces. A grouping comma or exponent produces error 26306. Empty text produces error 25906. Use `GetSqlDecimal` to read the declared precision and scale, including values outside the CLR decimal range.
