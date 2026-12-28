@@ -694,6 +694,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
 <tr class="note"><td colspan="5">Across 3,075 text-to-integer conversions, SQL CE Managed and Microsoft SQL CE 4 returned the same 1,026 values and CLR types and rejected the same 2,049 inputs. Both accept <code>1e2</code> for int and reject it for bigint. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#text-to-integers">Integer formats and limits ↗</a></td></tr>
+<tr class="note"><td colspan="5">Of 2,016 real and float conversions, 1,401 produced identical bits and 552 returned matching errors. The 63 differences involve zero with large exponents or rounding near <code>1e-307</code>. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#text-to-floating-point">Precision and locale limits ↗</a></td></tr>
 <tr class="note"><td colspan="5">In 612 text-to-money conversions, SQL CE Managed and Microsoft SQL CE 4 returned the same 345 values and rejected the same 267 inputs. Both interpret <code>1,5</code> as 15. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#text-to-money">Currency symbols and rounding ↗</a></td></tr>
 <tr><th scope="row">CONVERT · date style 120</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>

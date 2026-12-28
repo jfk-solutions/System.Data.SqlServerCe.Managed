@@ -161,6 +161,17 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
+### Text to floating point
+
+The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT and ALTER COLUMN. Of [2,016 cases with SQL CE 4.0.8876.1](../tests/SqlCe4.floating), 1,401 returned identical IEEE 754 bits and 552 produced matching native errors and HRESULTs. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
+
+There are 63 differing float results across 21 inputs. The third field in the reference records the managed bits for each difference.
+
+- For 15 spellings of zero with large positive exponents, including `0e256`, CE returned a tiny nonzero number. Managed preserves signed zero.
+- For six inputs near `1e-307` and `2e-307`, the CLR parser and CE differ by one representable double. Managed uses CLR rounding.
+
+The provider tries US English number syntax first, then the current culture. The reference was measured on Windows with German regional settings. The managed test runs with de-DE on every platform. The native test skips the 66 cases marked `de-DE` on other locales. Other regional settings and direct parameter binding need separate comparisons.
+
 ### Text to integers
 
 The target type determines which text SQL CE accepts. For example, `CAST('1e2' AS int)` returns 100 and `CAST('25e-1' AS smallint)` rounds to 2. A decimal point causes a conversion error even for `'1.0'`. The bigint conversion rejects exponents but accepts a sign alone as zero. For bit, `'2'` is true while `'-1'` raises error 26306. For tinyint, `'-1'` raises the sign mismatch error 25953.
