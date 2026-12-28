@@ -1143,11 +1143,26 @@ internal sealed partial class Sdf
         Span<byte> pair = stackalloc byte[18];
         var prior = pair[..input.Width];
         var key = pair.Slice(9, input.Width);
-        int first = 0;
+        bool collect = newDescriptor >= 0 && input.Width == 5;
+        Span<IntegerStep> boundaries = stackalloc IntegerStep[collect ? MaxIntegerSteps : 0];
+        int next = collect ? 0 : -1;
+        int target = part.Descending ? MaxIntegerSteps - 1 : 0;
         for (int i = 0; i < heap.RowCount; i++)
         {
             input.Next(key);
-            if (i == 0 && input.Width == 5) first = IntegerKeyValue(key);
+            if (i == next)
+            {
+                int value = IntegerKeyValue(key);
+                int rank = part.Descending ? heap.RowCount - 1 - i : i;
+                int interior = target == 0 ? 0 : rank - BoundaryRank(target - 1, heap.RowCount) - 1;
+                boundaries[target] = new(part.Descending ? ~value : value, 1, interior, interior);
+                target += part.Descending ? -1 : 1;
+                if ((uint)target < MaxIntegerSteps)
+                {
+                    next = BoundaryRank(target, heap.RowCount);
+                    if (part.Descending) next = heap.RowCount - 1 - next;
+                }
+            }
             if (i > 0 && prior.SequenceCompareTo(key) >= 0) return false;
             int prefix = i == 0 ? 0 : SharedPrefix(prior, key);
             int required = key.Length + 6 - prefix + PrefixSize(prefix);
@@ -1163,9 +1178,16 @@ internal sealed partial class Sdf
         ends.Add(heap.RowCount);
         // The pass above proved strict ordering. Equal row count and
         // inclusive span therefore prove density without another scan.
-        if (newDescriptor >= 0 && input.Width == 5 && !part.Descending &&
-            (long)IntegerKeyValue(prior) - first + 1 == heap.RowCount)
-            WriteIntegerStatistics(newDescriptor, first, heap.RowCount);
+        if (collect)
+        {
+            if ((long)boundaries[^1].Key - boundaries[0].Key + 1 == heap.RowCount)
+                WriteIntegerStatistics(newDescriptor, boundaries[0].Key, heap.RowCount, part.Descending);
+            else
+            {
+                int used = CompactOrderedRanges(boundaries);
+                StoreIntegerStatistics(newDescriptor, heap.RowCount, 0, heap.RowCount, boundaries[..used]);
+            }
+        }
         input.Rewind();
         WriteLeaves(pages[index.Page], ends, default, input);
         return true;

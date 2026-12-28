@@ -40,11 +40,46 @@ internal static class StatisticsLayout
         return result;
     }
 
+    // For large sparse populations the two implementations choose different
+    // boundaries. Check the actual rows represented by every bucket instead.
+    static void CheckRanges(string name, byte[] payload)
+    {
+        var input = IntegerStatisticsTests.Values(TableNumber(name));
+        var keys = input.Where(v => v != "NULL").Select(int.Parse).ToArray();
+        int count = ReadUInt16LittleEndian(payload.AsSpan(20));
+        if (count is < 2 or > 200 || payload.Length != 68 + count * 24 ||
+            ReadInt32LittleEndian(payload.AsSpan(8)) != input.Length ||
+            ReadInt32LittleEndian(payload.AsSpan(40)) != input.Length - keys.Length)
+            throw new Exception($"Invalid histogram header for {name}.");
+        if (keys.Length > 0 && keys.Distinct().Count() == keys.Length && count > 32)
+            throw new Exception($"Dense runs not compacted for {name}.");
+        int pos = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var step = payload.AsSpan(68 + 24 * i);
+            int key = ReadInt32LittleEndian(step[20..]);
+            int start = pos;
+            while (pos < keys.Length && keys[pos] < key) pos++;
+            int rows = pos - start;
+            int distinct = keys[start..pos].Distinct().Count();
+            int boundary = pos;
+            while (pos < keys.Length && keys[pos] == key) pos++;
+            float average = ReadSingleLittleEndian(step[4..]);
+            if (!float.IsFinite(average) || boundary == pos || (i == 0 && rows != 0) || ReadSingleLittleEndian(step) != rows ||
+                ReadSingleLittleEndian(step[8..]) != pos - boundary ||
+                Math.Abs(average - (rows == 0 ? 0f : (float)rows / distinct)) > 0.00001f)
+                throw new Exception($"Wrong histogram frequencies in {name} at key {key}.");
+        }
+        if (pos != keys.Length) throw new Exception($"Missing rows in {name}.");
+    }
+
     public static void CheckDrop(string path)
     {
         IntegerStatisticsTests.Verify(path);
         var before = Read(path);
-        if (before.Count != 64) throw new Exception("Missing histograms.");
+        if (before.Count != 74) throw new Exception("Missing histograms.");
+        foreach (var pair in before)
+            if (IsSampled(pair.Key)) CheckRanges(pair.Key, pair.Value);
         IntegerStatisticsTests.Drop(path, true);
         IntegerStatisticsTests.Verify(path);
         var after = Read(path);
@@ -57,14 +92,25 @@ internal static class StatisticsLayout
             throw new Exception("Catalog cleanup failed.");
     }
 
+    static int TableNumber(string key) =>
+        int.Parse(key.AsSpan("Histogram".Length, key.IndexOf('.') - "Histogram".Length));
+
+    static bool IsSampled(string key) => IntegerStatisticsTests.IsSampled(TableNumber(key));
+
     public static void Compare(string managed, string native)
     {
         var actual = Read(managed);
         var expected = Read(native);
-        if (expected.Count != 64 || actual.Count != expected.Count) throw new Exception("Wrong histogram count.");
+        if (expected.Count != 74 || actual.Count != expected.Count) throw new Exception("Wrong histogram count.");
         foreach (var pair in expected)
         {
             var bytes = actual[pair.Key];
+            if (IsSampled(pair.Key))
+            {
+                CheckRanges(pair.Key, bytes);
+                CheckRanges(pair.Key, pair.Value);
+                continue;
+            }
             if (!bytes.AsSpan().SequenceEqual(pair.Value))
                 throw new Exception($"Histogram differs for {pair.Key} at byte {bytes.AsSpan().CommonPrefixLength(pair.Value)}.");
         }
