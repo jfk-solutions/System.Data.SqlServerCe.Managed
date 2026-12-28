@@ -9,6 +9,9 @@ Add-Type -Path (Resolve-Path $Provider).Path
 Add-Type -Path "$PSScriptRoot/ParameterMetadataTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParameterMetadataTests]::Run()
+Add-Type -Path "$PSScriptRoot/HeapDirectoryTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[HeapDirectoryTests]::Check("$Database.reused.sdf")
 Add-Type -Path "$PSScriptRoot/ApiMetadata.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 Add-Type -Path "$PSScriptRoot/RowVersionTests.cs" -ReferencedAssemblies @(

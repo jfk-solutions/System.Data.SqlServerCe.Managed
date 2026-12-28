@@ -218,7 +218,7 @@ internal sealed partial class Sdf
         return () =>
         {
             allocate();
-            if (bitmap == null) SetAddress(root, 3 + leafCount, id);
+            if (bitmap == null) InsertHeapAddress(root, leafCount, id);
             else
             {
                 WriteUInt16LittleEndian(bitmap.AsSpan(16), checked((ushort)(Short(bitmap, 16) + 1)));

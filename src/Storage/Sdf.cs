@@ -637,6 +637,20 @@ internal sealed partial class Sdf
         return maps;
     }
 
+    // A freed logical page can precede existing leaves. Native scans expect
+    // sorted addresses even when the new row is packed at the end of the heap.
+    static void InsertHeapAddress(byte[] root, int count, int id)
+    {
+        int slot = 3 + count;
+        while (slot > 3)
+        {
+            int previous = Address(root, slot - 1);
+            if (previous < id) break;
+            SetAddress(root, slot--, previous);
+        }
+        SetAddress(root, slot, id);
+    }
+
     void SaveDirectory(byte[] root, List<int> leaves, Dictionary<int, byte[]>? maps)
     {
         WriteInt32LittleEndian(root.AsSpan(16), leaves.Count);
@@ -666,7 +680,7 @@ internal sealed partial class Sdf
             scratch = null;
             int id = Int(page, 4) & Mask;
             leaves.Add(id);
-            if (bitmap == null && index < 32) SetAddress(root, 3 + index, id);
+            if (bitmap == null && index < 32) InsertHeapAddress(root, index, id);
             return page;
         }
 
