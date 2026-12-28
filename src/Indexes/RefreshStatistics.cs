@@ -27,7 +27,7 @@ internal sealed partial class Sdf
             try { parts = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
             if (parts is not [var part] || ordinal >= 0 && ordinal != part.Ordinal ||
-                heap.Columns[part.Ordinal].Code != CeType.Int) continue;
+                !IntegerStatisticsType(heap.Columns[part.Ordinal].Code)) continue;
             string name = Name(row, 1);
             if (currentStatistics?.Contains((heap.StatisticsOwner!.Value, name)) != true)
                 yield return new IndexCursor(name, parts, heap.Columns, null);
@@ -57,7 +57,8 @@ internal sealed partial class Sdf
         var field = row.AsSpan(offset);
         ReadOnlySpan<byte> payload = Int(field, 0) > 248
             ? new LargeValues(this, pages[1027]).Read(field) : field[8..];
-        if (payload.Length < 68 || Int(payload, 44) != 0 || ReadUInt16LittleEndian(payload[22..]) != 1)
+        int kind = StatisticsKind(heap.Columns[cursor.Parts[0].Ordinal].Code);
+        if (payload.Length < 68 || Int(payload, 44) != kind || ReadUInt16LittleEndian(payload[22..]) != 1)
             return;
         var root = pages.Read(owner);
         int changes = Int(root, 380), count = Int(root, 388);
@@ -81,6 +82,7 @@ internal sealed partial class Sdf
         row.AsSpan(0, offset).CopyTo(fresh);
         WriteInt16LittleEndian(fresh.AsSpan(offset + 30), 1);
         WriteInt32LittleEndian(fresh.AsSpan(offset + 32), changes);
+        WriteInt32LittleEndian(fresh.AsSpan(offset + 52), kind);
         WriteInt32LittleEndian(fresh.AsSpan(offset + 64), 1);
         copy.catalog[descriptor] = fresh;
         copy.WriteIntegerStatistics(descriptor, keys, cursor.Parts[0].Descending);

@@ -1169,7 +1169,7 @@ internal sealed partial class Statement
             bool first = true;
             void BindChange(int ordinal, KeyRange range)
             {
-                bool integer = refresh && heap.Columns[ordinal].Code == CeType.Int;
+                bool integer = refresh && Sdf.IntegerStatisticsType(heap.Columns[ordinal].Code);
                 // Later terms can refresh other indexes without changing the
                 // point plan or the lock acquired for the first predicate.
                 bool point = first && heap.IndexOwner != null && range.Options == DbRangeOptions.Match;

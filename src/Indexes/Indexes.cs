@@ -21,7 +21,7 @@ internal sealed partial class Sdf
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
-        if (heap.Indexes[0].Parts is [var key] && heap.Columns[key.Ordinal].Code == CeType.Int && heap.RowCount != 0)
+        if (heap.Indexes[0].Parts is [var key] && IntegerStatisticsType(heap.Columns[key.Ordinal].Code) && heap.RowCount != 0)
         {
             var row = catalog[descriptor];
             int offset = 93 + (Short(row, 81) & 32767);
@@ -105,15 +105,7 @@ internal sealed partial class Sdf
             WriteSingleLittleEndian(stats.AsSpan(72 + i * 8), 1f);
             if (i == 0)
             {
-                int kind = c.Code switch
-                {
-                    CeType.Int => 0, CeType.TinyInt => 1, CeType.SmallInt => 2,
-                    CeType.BigInt => 3, CeType.Bit => 4, CeType.Real => 5, CeType.Float => 6,
-                    CeType.NVarChar => 7, CeType.NChar => 8, CeType.UniqueIdentifier => 9,
-                    CeType.Money => 10, CeType.DateTime => 11, CeType.Numeric => 12,
-                    CeType.VarBinary => 15, CeType.Binary => 16,
-                    _ => throw new NotSupportedException($"Unsupported key type {c.Code}.")
-                };
+                int kind = StatisticsKind(c.Code);
                 WriteInt32LittleEndian(stats.AsSpan(52), kind);
                 if (c.Code is CeType.NVarChar or CeType.NChar or CeType.VarBinary or CeType.Binary)
                     WriteInt32LittleEndian(stats.AsSpan(56), c.Size);
@@ -861,7 +853,7 @@ internal sealed partial class Sdf
             }
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
-            if (newDescriptor >= 0 && index.Parts is [var key] && heap.Columns[key.Ordinal].Code == CeType.Int)
+            if (newDescriptor >= 0 && index.Parts is [var key] && IntegerStatisticsType(heap.Columns[key.Ordinal].Code))
                 WriteIntegerStatistics(newDescriptor, new IndexKeys(entries.Count, i => entries[i].Key), key.Descending);
             if (!index.Unique)
             {
@@ -1149,7 +1141,7 @@ internal sealed partial class Sdf
         Span<byte> pair = stackalloc byte[18];
         var prior = pair[..input.Width];
         var key = pair.Slice(9, input.Width);
-        bool collect = newDescriptor >= 0 && input.Width == 5;
+        bool collect = newDescriptor >= 0;
         Span<IntegerStep> boundaries = stackalloc IntegerStep[collect ? MaxIntegerSteps : 0];
         int next = collect ? 0 : -1;
         int target = part.Descending ? MaxIntegerSteps - 1 : 0;
@@ -1158,10 +1150,10 @@ internal sealed partial class Sdf
             input.Next(key);
             if (i == next)
             {
-                int value = IntegerKeyValue(key);
+                long value = IntegerKeyValue(key, part.Descending);
                 int rank = part.Descending ? heap.RowCount - 1 - i : i;
                 int interior = target == 0 ? 0 : rank - BoundaryRank(target - 1, heap.RowCount) - 1;
-                boundaries[target] = new(part.Descending ? ~value : value, 1, interior, interior);
+                boundaries[target] = new(value, 1, interior, interior);
                 target += part.Descending ? -1 : 1;
                 if ((uint)target < MaxIntegerSteps)
                 {
@@ -1186,7 +1178,7 @@ internal sealed partial class Sdf
         // inclusive span therefore prove density without another scan.
         if (collect)
         {
-            if ((long)boundaries[^1].Key - boundaries[0].Key + 1 == heap.RowCount)
+            if (DenseInterval(boundaries[0].Key, boundaries[^1].Key, heap.RowCount - 1))
                 WriteIntegerStatistics(newDescriptor, boundaries[0].Key, heap.RowCount, part.Descending);
             else
             {

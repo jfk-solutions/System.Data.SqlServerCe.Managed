@@ -47,6 +47,16 @@ internal static class StatisticsLayout
                 thresholds++;
                 int changes = ReadInt32LittleEndian(payload.AsSpan(24));
                 int rows = ReadInt32LittleEndian(payload.AsSpan(8));
+                var (kind, width) = IntegerStatisticsTests.RefreshType(i) switch
+                {
+                    System.Data.SqlDbType.TinyInt => (1, 1),
+                    System.Data.SqlDbType.SmallInt => (2, 2),
+                    System.Data.SqlDbType.BigInt => (3, 8),
+                    _ => (0, 4)
+                };
+                if (ReadInt32LittleEndian(payload.AsSpan(44)) != kind ||
+                    rows > 0 && ReadSingleLittleEndian(payload.AsSpan(28)) != width)
+                    throw new Exception($"Incorrect histogram type for {key}.");
                 if (changes != IntegerStatisticsTests.ExpectedChanges(i) || rows != IntegerStatisticsTests.ExpectedRows(i))
                     throw new Exception($"Refresh mismatch for {key} in {path}, got {changes} changes and {rows} rows.");
                 continue;
@@ -73,9 +83,9 @@ internal static class StatisticsLayout
             payload.AsSpan(0, 8).Clear();
             result.Add(key, payload);
         }
-        if (result.Count == 74 && plans != 2 * IntegerStatisticsTests.Plans.Length)
+        if (result.Count == IntegerStatisticsTests.HistogramCount && plans != 2 * IntegerStatisticsTests.Plans.Length)
             throw new Exception("Missing projection histograms.");
-        if (result.Count == 74 && thresholds != IntegerStatisticsTests.Refreshed.Length)
+        if (result.Count == IntegerStatisticsTests.HistogramCount && thresholds != IntegerStatisticsTests.Refreshed.Length)
             throw new Exception("Missing refresh threshold cases.");
         if (visited.Count != ReadInt32LittleEndian(root.AsSpan(208)))
             throw new Exception("Unexpected catalog page ownership.");
@@ -87,19 +97,23 @@ internal static class StatisticsLayout
     static void CheckRanges(string name, byte[] payload)
     {
         var input = IntegerStatisticsTests.Values(TableNumber(name));
-        var keys = input.Where(v => v != "NULL").Select(int.Parse).ToArray();
+        var keys = input.Where(v => v != "NULL").Select(long.Parse).ToArray();
+        bool wide = keys.Any(k => k < int.MinValue || k > int.MaxValue);
+        int width = wide ? 32 : 24;
         int count = ReadUInt16LittleEndian(payload.AsSpan(20));
-        if (count is < 2 or > 200 || payload.Length != 68 + count * 24 ||
+        if (count is < 2 or > 200 || payload.Length != 68 + count * width ||
+            ReadInt32LittleEndian(payload.AsSpan(44)) != (wide ? 3 : 0) ||
             ReadInt32LittleEndian(payload.AsSpan(8)) != input.Length ||
             ReadInt32LittleEndian(payload.AsSpan(40)) != input.Length - keys.Length)
             throw new Exception($"Invalid histogram header for {name}.");
-        if (keys.Length > 0 && keys.Distinct().Count() == keys.Length && count > 32)
+        if (wide && count != 200) throw new Exception($"Missing high-magnitude boundaries for {name}.");
+        if (!wide && keys.Length > 0 && keys.Distinct().Count() == keys.Length && count > 32)
             throw new Exception($"Dense runs not compacted for {name}.");
         int pos = 0;
         for (int i = 0; i < count; i++)
         {
-            var step = payload.AsSpan(68 + 24 * i);
-            int key = ReadInt32LittleEndian(step[20..]);
+            var step = payload.AsSpan(68 + width * i);
+            long key = wide ? ReadInt64LittleEndian(step[24..]) : ReadInt32LittleEndian(step[20..]);
             int start = pos;
             while (pos < keys.Length && keys[pos] < key) pos++;
             int rows = pos - start;
@@ -197,7 +211,7 @@ internal static class StatisticsLayout
     {
         IntegerStatisticsTests.Verify(path);
         var before = Read(path);
-        if (before.Count != 74) throw new Exception("Missing histograms.");
+        if (before.Count != IntegerStatisticsTests.HistogramCount) throw new Exception("Missing histograms.");
         foreach (var pair in before)
             if (IsSampled(pair.Key)) CheckRanges(pair.Key, pair.Value);
         IntegerStatisticsTests.Drop(path, true);
@@ -221,7 +235,7 @@ internal static class StatisticsLayout
     {
         var actual = Read(managed);
         var expected = Read(native);
-        if (expected.Count != 74 || actual.Count != expected.Count) throw new Exception("Wrong histogram count.");
+        if (expected.Count != IntegerStatisticsTests.HistogramCount || actual.Count != expected.Count) throw new Exception("Wrong histogram count.");
         foreach (var pair in expected)
         {
             var bytes = actual[pair.Key];

@@ -5,15 +5,45 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Sdf
 {
-    static int IntegerKeyValue(ReadOnlySpan<byte> key) => ReadInt32BigEndian(key[1..]) ^ int.MinValue;
+    static int StatisticsKind(CeType code) => code switch
+    {
+        CeType.Int => 0, CeType.TinyInt => 1, CeType.SmallInt => 2,
+        CeType.BigInt => 3, CeType.Bit => 4, CeType.Real => 5, CeType.Float => 6,
+        CeType.NVarChar => 7, CeType.NChar => 8, CeType.UniqueIdentifier => 9,
+        CeType.Money => 10, CeType.DateTime => 11, CeType.Numeric => 12,
+        CeType.VarBinary => 15, CeType.Binary => 16,
+        _ => throw new NotSupportedException($"Unsupported key type {code}.")
+    };
 
-    readonly record struct IntegerStep(int Key, int Frequency, int Interior = 0, int RangeRows = 0);
+    internal static bool IntegerStatisticsType(CeType code) =>
+        code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt;
+
+    static long IntegerKeyValue(ReadOnlySpan<byte> key, bool descending)
+    {
+        long value = key.Length switch
+        {
+            2 => key[1],
+            3 => ReadInt16BigEndian(key[1..]) ^ short.MinValue,
+            5 => ReadInt32BigEndian(key[1..]) ^ int.MinValue,
+            9 => ReadInt64BigEndian(key[1..]) ^ long.MinValue,
+            _ => throw new InvalidDataException("Invalid integer key width.")
+        };
+        if (!descending) return value;
+        return key.Length == 2 ? value ^ byte.MaxValue : ~value;
+    }
+
+    readonly record struct IntegerStep(long Key, int Frequency, int Interior = 0, int RangeRows = 0);
     const int MaxIntegerSteps = 200;
 
     // Retain both endpoints and space intermediate boundaries by row rank.
     // A group of duplicates always ends in the same bucket.
     static int BoundaryRank(int step, int count) =>
         (int)((long)step * (count - 1) / (MaxIntegerSteps - 1));
+
+    // CE stops folding consecutive keys when a unit increment can no
+    // longer be represented exactly in the histogram's range calculation.
+    static bool DenseInterval(long first, long last, int distance) =>
+        first >= -(1L << 53) && last <= 1L << 53 && last - first == distance;
 
     // A unique index has no missing keys between two boundaries if the
     // distance between them equals the difference in their row ranks.
@@ -26,7 +56,7 @@ internal sealed partial class Sdf
         {
             var next = steps[i];
             var prior = steps[used - 1];
-            bool dense = (long)next.Key - prior.Key == next.Interior + 1;
+            bool dense = DenseInterval(prior.Key, next.Key, next.Interior + 1);
             if (previousDense && dense)
             {
                 int interior = prior.Interior + 1 + next.Interior;
@@ -42,10 +72,10 @@ internal sealed partial class Sdf
     {
         if (entries.Count == 0) return;
         // Histograms always run from low to high, including for DESC indexes.
-        int Key(int i)
+        long Key(int i)
         {
             var key = entries.At(descending ? entries.Count - 1 - i : i);
-            return descending ? ~IntegerKeyValue(key) : IntegerKeyValue(key);
+            return IntegerKeyValue(key, descending);
         }
         int nulls = 0;
         while (nulls < entries.Count && entries.At(descending ? entries.Count - 1 - nulls : nulls).Length == 1) nulls++;
@@ -61,7 +91,8 @@ internal sealed partial class Sdf
             used = distinct = 0;
             for (int j = nulls; j < entries.Count;)
             {
-                int begin = j, key = Key(j++);
+                int begin = j;
+                long key = Key(j++);
                 while (j < entries.Count && Key(j) == key) j++;
                 distinct++;
                 if (j - nulls <= BoundaryRank(target, count))
@@ -79,14 +110,15 @@ internal sealed partial class Sdf
 
         for (int i = nulls; i < entries.Count;)
         {
-            int value = Key(i), start = i++;
+            long value = Key(i);
+            int start = i++;
             while (i < entries.Count && Key(i) == value) i++;
             int frequency = i - start;
             distinct++;
             // CE folds consecutive pairs with the same frequency into a
             // range. Its first key remains an explicit boundary.
             if (used >= 2 && steps[used - 1].Interior == 0 && steps[used - 1].Frequency == frequency &&
-                (long)steps[used - 2].Key + 2 == value && (long)steps[used - 1].Key + 1 == value)
+                DenseInterval(steps[used - 2].Key, value, 2) && steps[used - 1].Key == value - 1)
             {
                 var previous = steps[used - 2];
                 if (previous.Interior > 0 && previous.Frequency == frequency)
@@ -107,12 +139,12 @@ internal sealed partial class Sdf
             }
         }
         if (descending && distinct == entries.Count && distinct >= 1024 &&
-            (long)Key(entries.Count - 1) - Key(0) + 1 == distinct)
+            DenseInterval(Key(0), Key(entries.Count - 1), distinct - 1))
             WriteIntegerStatistics(descriptor, Key(0), distinct, true);
         else StoreIntegerStatistics(descriptor, entries.Count, nulls, distinct, steps[..used]);
     }
 
-    void WriteIntegerStatistics(int descriptor, int first, int count, bool descending)
+    void WriteIntegerStatistics(int descriptor, long first, int count, bool descending)
     {
         Span<IntegerStep> steps = stackalloc IntegerStep[3];
         int used = 0;
@@ -128,10 +160,18 @@ internal sealed partial class Sdf
 
     void StoreIntegerStatistics(int descriptor, int count, int nulls, int distinct, ReadOnlySpan<IntegerStep> steps)
     {
-        const int header = 76, stepSize = 24;
+        const int header = 76;
         var row = catalog[descriptor];
         int offset = 93 + (Short(row, 81) & 32767);
         if (row.Length != offset + header) return;
+        int width = Int(row, offset + 52) switch
+        {
+            0 => 4, 1 => 1, 2 => 2, 3 => 8,
+            _ => throw new InvalidDataException("Invalid integer histogram kind.")
+        };
+        // CE aligns the boundary value to its storage width. Values shorter
+        // than four bytes leave zero padding at the end of each step.
+        int stepSize = width == 8 ? 32 : 24;
         int length = header + steps.Length * stepSize;
         Array.Resize(ref row, offset + length);
         var stats = row.AsSpan(offset);
@@ -143,11 +183,11 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(stats[20..], count);
         WriteInt32LittleEndian(stats[24..], count);
         WriteInt16LittleEndian(stats[28..], (short)steps.Length);
-        WriteSingleLittleEndian(stats[36..], sizeof(int));
+        WriteSingleLittleEndian(stats[36..], width);
         WriteInt32LittleEndian(stats[44..], count);
         WriteInt32LittleEndian(stats[48..], nulls);
         WriteInt32LittleEndian(stats[60..], steps.Length * stepSize);
-        WriteSingleLittleEndian(stats[68..], sizeof(int));
+        WriteSingleLittleEndian(stats[68..], width);
         WriteSingleLittleEndian(stats[72..], 1f / (distinct + (nulls == 0 ? 0 : 1)));
         int rangeRows = 0;
         for (int i = 0; i < steps.Length; i++)
@@ -158,7 +198,13 @@ internal sealed partial class Sdf
             WriteSingleLittleEndian(step, rows);
             WriteSingleLittleEndian(step[4..], interior == 0 ? 0f : (float)rows / interior);
             WriteSingleLittleEndian(step[8..], frequency);
-            WriteInt32LittleEndian(step[20..], key);
+            switch (width)
+            {
+                case 1: step[20] = checked((byte)key); break;
+                case 2: WriteInt16LittleEndian(step[20..], checked((short)key)); break;
+                case 4: WriteInt32LittleEndian(step[20..], checked((int)key)); break;
+                case 8: WriteInt64LittleEndian(step[24..], key); break;
+            }
         }
         if (rangeRows != 0)
             WriteSingleLittleEndian(stats[40..], (float)rangeRows / (distinct - steps.Length) / count);

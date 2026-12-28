@@ -12,7 +12,9 @@ internal static class PointWriteTests
         using (var warm = new SqlCeConnection(cs))
         {
             warm.Open();
-            using var read = new SqlCeCommand("SELECT Id FROM Entries WHERE Id=1001", warm);
+            using var read = new SqlCeCommand("SELECT COUNT(*) FROM Entries", warm);
+            if (!Equals(read.ExecuteScalar(), 2000)) throw new Exception("Missing rows before point updates.");
+            read.CommandText = "SELECT Id FROM Entries WHERE Id=1001";
             if (!Equals(read.ExecuteScalar(), 1001)) throw new Exception("Missing point key.");
         }
         var original = File.ReadAllBytes(path);

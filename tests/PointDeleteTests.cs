@@ -35,7 +35,14 @@ internal static class PointDeleteTests
             db.Close();
             var refreshed = File.ReadAllBytes(path);
             if (original.SequenceEqual(refreshed)) throw new Exception("Missing delete statistics.");
-            original = refreshed;
+            // The rollback check below reads the bigint secondary index.
+            // Establish its statistics before recording the page baseline.
+            db.Open();
+            q.CommandText = "SELECT Id FROM Entries WHERE Code=9000001001";
+            if (!Equals(q.ExecuteScalar(), 1001)) throw new Exception("Missing secondary key.");
+            db.Close();
+            original = File.ReadAllBytes(path);
+            if (refreshed.SequenceEqual(original)) throw new Exception("Missing bigint statistics.");
             db.Open();
             Delete("DELETE Entries WHERE Id=5 AND Code=0", 0);
             (long Bytes, double Milliseconds) Measure(string key)

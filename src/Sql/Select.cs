@@ -1382,7 +1382,7 @@ internal sealed partial class Statement
             {
                 if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap) return;
                 bool refresh = depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
-                    heap.Columns[ordinal].Code == CeType.Int;
+                    Sdf.IntegerStatisticsType(heap.Columns[ordinal].Code);
                 if (selected?.SingleLookup == true && (!refresh || !db.MayNeedStatistics(heap))) return;
                 if (db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
                 if (refresh && cursor.Parts.Length == 1 && db.MayNeedStatistics(heap, cursor))

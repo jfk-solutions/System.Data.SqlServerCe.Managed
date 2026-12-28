@@ -14,10 +14,37 @@ public static class IntegerStatisticsTests
         "NULL", "NULL,NULL", "NULL,1", "NULL,NULL,1,1,3", "NULL,-5,-5,-2,7",
         "NULL,1,2,3,4,5", "1,3,5,7,9,11,13", "1,3,5,7,9,11,13,15",
         "sparse-168", "sparse-169", "sparse-170", "sparse-175", "sparse-180", "sparse-185", "sparse-190", "sparse-200",
-        "ordered-asc", "ordered-desc", "ordered-asc-gaps", "ordered-desc-gaps", "clusters"
+        "ordered-asc", "ordered-desc", "ordered-asc-gaps", "ordered-desc-gaps", "clusters",
+        "TinyInt:NULL,0,1,1,2,127,254,255", "TinyInt:0,3,7,9,11,13,16,128,255",
+        "SmallInt:NULL,-32768,-1,0,0,1,32767", "SmallInt:-32768,-299,-238,-128,-3,0,2,4,32767",
+        "BigInt:NULL,-9223372036854775808,-1,0,0,1,9223372036854775807",
+        "BigInt:-9223372036854775808,-4294967296,-2147483649,0,3,7,2147483648,4294967296,9223372036854775807",
+        "BigInt:ordered-asc", "BigInt:ordered-desc",
+        "BigInt:4503599627370497,4503599627370498,4503599627370499,4503599627370500,4503599627370501,4503599627370502",
+        "BigInt:9007199254740993,9007199254740994,9007199254740995,9007199254740996,9007199254740997,9007199254740998"
     };
 
-    internal static bool IsSampled(int i) { return Cases[i].EndsWith("-gaps") || Cases[i] == "clusters"; }
+    internal static int HistogramCount { get { return Cases.Length * 2; } }
+
+    static SqlDbType KeyType(int i)
+    {
+        int split = Cases[i].IndexOf(':');
+        return split < 0 ? SqlDbType.Int : (SqlDbType)Enum.Parse(typeof(SqlDbType), Cases[i].Substring(0, split));
+    }
+
+    static object Value(SqlDbType type, string text)
+    {
+        if (text == "NULL") return DBNull.Value;
+        switch (type)
+        {
+            case SqlDbType.TinyInt: return byte.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.SmallInt: return short.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.BigInt: return long.Parse(text, CultureInfo.InvariantCulture);
+            default: return int.Parse(text, CultureInfo.InvariantCulture);
+        }
+    }
+
+    internal static bool IsSampled(int i) { return Cases[i].EndsWith("-gaps") || Cases[i] == "clusters" || Cases[i].StartsWith("BigInt:ordered-"); }
 
     static string Table(int i) { return "Histogram" + i.ToString(CultureInfo.InvariantCulture); }
 
@@ -31,18 +58,18 @@ public static class IntegerStatisticsTests
                     groups.Add((j * 5).ToString(CultureInfo.InvariantCulture));
             return groups.ToArray();
         }
-        if (Cases[i].StartsWith("ordered-"))
+        if (Cases[i].Contains("ordered-"))
         {
             bool gaps = Cases[i].EndsWith("-gaps");
             var keys = new string[gaps ? 1025 : 1024];
             for (int j = 0; j < keys.Length; j++)
             {
-                int value = gaps ? j - 512 + 17 * (j / 117) : int.MinValue + j;
+                long value = gaps ? j - 512 + 17 * (j / 117) : KeyType(i) == SqlDbType.BigInt ? long.MinValue + j : int.MinValue + j;
                 keys[j] = value.ToString(CultureInfo.InvariantCulture);
             }
             return keys;
         }
-        if (!Cases[i].StartsWith("sparse-")) return Cases[i].Split(',');
+        if (!Cases[i].StartsWith("sparse-")) return Cases[i].Substring(Cases[i].IndexOf(':') + 1).Split(',');
         var values = new string[int.Parse(Cases[i].Substring(7), CultureInfo.InvariantCulture)];
         for (int j = 0; j < values.Length; j++) values[j] = (j * 3 - 10).ToString(CultureInfo.InvariantCulture);
         return values;
@@ -53,23 +80,29 @@ public static class IntegerStatisticsTests
         using (var command = new SqlCeCommand(sql, db)) command.ExecuteNonQuery();
     }
 
-    static readonly int[] Initial = { 0, 0, 5, 5, 100, 100, 200, 200 };
-    static readonly int[] Inserted = { 625, 626, 626, 627, 650, 651, 675, 676 };
-    internal static readonly bool[] Refreshed = { false, true, false, true, false, true, false, true };
+    static readonly int[] Initial = { 0, 0, 5, 5, 100, 100, 200, 200, 0, 0, 0, 0, 0, 0 };
+    static readonly int[] Inserted = { 625, 626, 626, 627, 650, 651, 675, 676, 625, 626, 625, 626, 625, 626 };
+    internal static readonly bool[] Refreshed = { false, true, false, true, false, true, false, true, false, true, false, true, false, true };
+
+    internal static SqlDbType RefreshType(int i)
+    {
+        if (i < 8) return SqlDbType.Int;
+        return i < 10 ? SqlDbType.TinyInt : i < 12 ? SqlDbType.SmallInt : SqlDbType.BigInt;
+    }
 
     internal static int ExpectedChanges(int i) { return Refreshed[i] ? Inserted[i] : 0; }
     internal static int ExpectedRows(int i) { return Initial[i] + ExpectedChanges(i); }
 
-    internal static void Populate(SqlCeConnection db, string table, int start, int count, string values = "(@v)")
+    internal static void Populate(SqlCeConnection db, string table, int start, int count, string values = "(@v)", SqlDbType type = SqlDbType.Int)
     {
         if (count == 0) return;
         using (var tx = db.BeginTransaction())
         using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES " + values, db, tx))
         {
-            var p = c.Parameters.Add("@v", SqlDbType.Int);
+            var p = c.Parameters.Add("@v", type);
             for (int j = start; j < start + count; j++)
             {
-                p.Value = j * 3;
+                p.Value = type == SqlDbType.Int ? (object)(j * 3) : Value(type, ((j % 80) * 3).ToString(CultureInfo.InvariantCulture));
                 c.ExecuteNonQuery();
             }
             tx.Commit();
@@ -204,7 +237,7 @@ public static class IntegerStatisticsTests
     {
         for (int i = 0; i < Initial.Length; i++)
             using (var c = new SqlCeCommand("SELECT K FROM Refresh" + i + " WHERE K=18", db))
-                if (!object.Equals(c.ExecuteScalar(), 18)) throw new Exception("Missing indexed key.");
+                if (!object.Equals(c.ExecuteScalar(), Value(RefreshType(i), "18"))) throw new Exception("Missing indexed key.");
     }
 
     public static void Create(string path)
@@ -217,17 +250,18 @@ public static class IntegerStatisticsTests
             for (int i = 0; i < Cases.Length; i++)
             {
                 string table = Table(i);
-                bool ordered = Cases[i].StartsWith("ordered-");
-                Execute(db, "CREATE TABLE " + table + (ordered ? " (K int NOT NULL)" : " (K int)"));
+                bool ordered = Cases[i].Contains("ordered-");
+                var type = KeyType(i);
+                Execute(db, "CREATE TABLE " + table + " (K " + type + (ordered ? " NOT NULL)" : ")"));
                 using (var tx = db.BeginTransaction())
                 using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES (@v)", db, tx))
                 {
-                    var p = c.Parameters.Add("@v", SqlDbType.Int);
+                    var p = c.Parameters.Add("@v", type);
                     var values = Values(i);
-                    if (Cases[i].StartsWith("ordered-asc")) Array.Reverse(values);
+                    if (Cases[i].Contains("ordered-asc")) Array.Reverse(values);
                     for (int j = values.Length - 1; j >= 0; j--)
                     {
-                        p.Value = values[j] == "NULL" ? (object)DBNull.Value : int.Parse(values[j], CultureInfo.InvariantCulture);
+                        p.Value = Value(type, values[j]);
                         c.ExecuteNonQuery();
                     }
                     tx.Commit();
@@ -239,10 +273,10 @@ public static class IntegerStatisticsTests
             for (int i = 0; i < Initial.Length; i++)
             {
                 string table = "Refresh" + i;
-                Execute(db, "CREATE TABLE " + table + " (K int NOT NULL)");
+                Execute(db, "CREATE TABLE " + table + " (K " + RefreshType(i) + " NOT NULL)");
                 Populate(db, table, 0, Initial[i]);
                 Execute(db, "CREATE INDEX IX ON " + table + (i >= 4 ? "(K DESC)" : "(K)"));
-                Populate(db, table, Initial[i], Inserted[i]);
+                Populate(db, table, Initial[i], Inserted[i], type: RefreshType(i));
             }
             db.Close();
             db.Open();
@@ -293,7 +327,7 @@ public static class IntegerStatisticsTests
                 for (int j = 0; j < values.Length; j++)
                 {
                     string value = values[descending ? values.Length - j - 1 : j];
-                    if (!r.Read() || (value == "NULL" ? !r.IsDBNull(0) : r.GetInt32(0).ToString(CultureInfo.InvariantCulture) != value))
+                    if (!r.Read() || (value == "NULL" ? !r.IsDBNull(0) : !object.Equals(r.GetValue(0), Value(KeyType(i), value))))
                         throw new Exception("Histogram row mismatch in " + Table(i));
                 }
                 if (r.Read()) throw new Exception("Unexpected row in " + Table(i));
@@ -304,19 +338,21 @@ public static class IntegerStatisticsTests
                 using (var c = new SqlCeCommand("SELECT COUNT(*) FROM " + Table(i) +
                     " WHERE K >= @low AND K <= @high", db))
                 {
-                    var low = c.Parameters.Add("@low", SqlDbType.Int);
-                    var high = c.Parameters.Add("@high", SqlDbType.Int);
+                    var type = KeyType(i);
+                    var low = c.Parameters.Add("@low", type);
+                    var high = c.Parameters.Add("@high", type);
                     var values = Values(i);
                     foreach (int bound in new[] { -513, -396, 0, 542, 885, 1999, 2001 })
                     {
-                        low.Value = bound;
-                        high.Value = bound + 18;
+                        long start = type == SqlDbType.BigInt ? long.MinValue + 513 + bound : bound;
+                        low.Value = Value(type, start.ToString(CultureInfo.InvariantCulture));
+                        high.Value = Value(type, (start + 18).ToString(CultureInfo.InvariantCulture));
                         int expected = 0;
                         foreach (var value in values)
                         {
                             if (value == "NULL") continue;
-                            int key = int.Parse(value, CultureInfo.InvariantCulture);
-                            if (key >= bound && key <= bound + 18) expected++;
+                            long key = long.Parse(value, CultureInfo.InvariantCulture);
+                            if (key >= start && key <= start + 18) expected++;
                         }
                         if (!object.Equals(c.ExecuteScalar(), expected))
                             throw new Exception("Range mismatch in " + Table(i) + " at " + bound);
