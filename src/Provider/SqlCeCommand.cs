@@ -786,13 +786,16 @@ internal sealed partial class Statement
                 }
             case "INSERT": Take("INTO"); break;
             case "UPDATE": break;
-            case "DELETE": Take("FROM"); break;
+            case "DELETE": break;
             default:
                 if (tokens.Count == 1 && (char.IsLetter(tokens[0][0]) || tokens[0][0] == '_'))
                     throw new SqlCeException(new SqlCeError(25618, -2147217900,
                         $"Invalid stored procedure name. [ Stored Proc Name = {tokens[0]} ]", [tokens[0], "", ""]));
                 throw Syntax();
         }
+        int changeLimit = verb != "INSERT" && position + 1 < tokens.Count && tokens[position + 1] == "(" && Take("TOP")
+            ? RowCount(CountClause.Top) : int.MaxValue;
+        if (verb == "DELETE") Take("FROM");
         string tableName = Identifier();
         var change = verb == "INSERT" ? null : FindChangeSource(tableName);
         if (change != null) tableName = change.Table;
@@ -957,6 +960,7 @@ internal sealed partial class Statement
         if (position != tokens.Count) throw Syntax();
 
         if (schemaOnly) return (output?.Result, -1);
+        if (changeLimit == 0) return (output?.Result, 0);
         int affected = 0;
         if (verb == "INSERT")
         {
@@ -1012,7 +1016,7 @@ internal sealed partial class Statement
             if (heap.IndexOwner != null) heap = db.Table(tableName, true);
             var selected = joined.Source == null ? null : ChangeMatches(joined.Source, matches, verb == "UPDATE");
             var removed = new HashSet<int>();
-            for (int i = heap.Rows.Count - 1; i >= 0; i--)
+            for (int i = heap.Rows.Count - 1; i >= 0 && affected < changeLimit; i--)
             {
                 object[]? input = null;
                 if (selected != null && !selected.TryGetValue(i, out input)) continue;

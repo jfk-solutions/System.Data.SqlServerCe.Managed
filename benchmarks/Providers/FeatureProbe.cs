@@ -25,6 +25,28 @@ public static partial class Program
         Console.WriteLine("{0},{1},{2}", provider, name, outcome);
     }
 
+    static void ChangeProbe(DbConnection db, string name, string sql, int id, int? expected, params int[] output)
+    {
+        Feature(name, delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                using (var command = Query(db, sql, tx))
+                {
+                    if (output.Length == 0) Check(command.ExecuteNonQuery() == 1);
+                    else using (var rows = command.ExecuteReader())
+                    {
+                        Check(rows.Read() && rows.FieldCount == output.Length);
+                        for (int i = 0; i < output.Length; i++) Check(Convert.ToInt32(rows[i]) == output[i]);
+                        Check(!rows.Read());
+                    }
+                }
+                object result = Scalar(db, "SELECT Points FROM Scores WHERE Id=" + id, tx);
+                Check(expected.HasValue ? Convert.ToInt32(result) == expected.Value : result == null);
+                tx.Rollback();
+            }
+        });
+    }
+
     static void ProbeQueries(DbConnection db)
     {
         Execute(db, "CREATE TABLE Scores (Id int NOT NULL PRIMARY KEY, Team int NOT NULL, Points int NOT NULL)");
@@ -103,6 +125,14 @@ public static partial class Program
         Feature("Json", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT json_extract('{\"v\":7}','$.v')")) == 7); });
         Feature("Bitwise", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT 5 & 3")) == 1); });
 
+        ChangeProbe(db, "UpdateFrom", "UPDATE t SET Points=s.Points FROM Scores t JOIN Scores s ON s.Id=t.Id+2 WHERE t.Id=1", 1, 20);
+        ChangeProbe(db, "DeleteFrom", "DELETE t FROM Scores t JOIN Scores s ON s.Id=t.Id+2 WHERE t.Id=1", 1, null);
+        ChangeProbe(db, "UpdateSubquery", "UPDATE Scores SET Points=(SELECT MAX(s.Points) FROM Scores s WHERE s.Team=Scores.Team) WHERE Id=1", 1, 20);
+        ChangeProbe(db, "UpdateTop", "UPDATE TOP (1) Scores SET Points=25 WHERE Id=1", 1, 25);
+        ChangeProbe(db, "DeleteTop", "DELETE TOP (1) FROM Scores WHERE Id=1", 1, null);
+        ChangeProbe(db, "OutputInsert", "INSERT INTO Scores OUTPUT INSERTED.Points VALUES(5,1,25)", 5, 25, 25);
+        ChangeProbe(db, "OutputUpdate", "UPDATE Scores SET Points=25 OUTPUT DELETED.Points, INSERTED.Points WHERE Id=1", 1, 25, 10, 25);
+        ChangeProbe(db, "OutputDelete", "DELETE FROM Scores OUTPUT DELETED.Points WHERE Id=1", 1, null, 10);
         Execute(db, "CREATE TABLE BatchRows (Id int NOT NULL PRIMARY KEY, V int NOT NULL)");
         Feature("InsertSelect", delegate {
             Execute(db, "INSERT INTO BatchRows (Id,V) SELECT Id,Points FROM Scores");

@@ -137,6 +137,21 @@ static class WindowTests
                 q.Transaction = null;
             }
             Check("SELECT V FROM Changes ORDER BY Id", 7,5);
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.Parameters.AddWithValue("@limit", 1);
+                q.Parameters.AddWithValue("@value", 42);
+                q.CommandText = "UPDATE TOP (?) Changes SET V=? WHERE V>0";
+                if (q.ExecuteNonQuery() != 1) throw new Exception("UPDATE TOP count");
+                q.Parameters.Clear();
+                Check("SELECT COUNT(*) FROM Changes WHERE V=42", 1);
+                Check("DELETE TOP (0) FROM Changes OUTPUT DELETED.V WHERE Id=2");
+                Check("DELETE TOP (1) FROM Changes OUTPUT DELETED.V WHERE V=42", 42);
+                Check("SELECT COUNT(*) FROM Changes", 1);
+                tx.Rollback();
+                q.Transaction = null;
+            }
             Execute("CREATE TABLE Renamed (K int PRIMARY KEY, OldValue int DEFAULT 13)");
             Execute("CREATE INDEX IX_Value ON Renamed(OldValue)");
             Execute("ALTER TABLE Renamed RENAME COLUMN OldValue TO NewAmount");
