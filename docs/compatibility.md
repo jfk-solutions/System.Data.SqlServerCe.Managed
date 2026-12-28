@@ -161,6 +161,12 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
+### Text to money
+
+Use a typed money parameter for monetary amounts. SQL CE interprets `'1,5'` as 15, even on a system where the decimal separator is a comma. A period separates the fractional part. A leading symbol such as `€`, `£` or `¥` is accepted without converting currencies. A trailing symbol, a trailing sign or parentheses around a negative amount produce error 25906. Text with more than four decimal places follows the signed rounding rule described [above](#alter-column-conversions).
+
+The [money test](../tests/MoneyConversionMatrix.cs) compares 204 strings through CAST on a Unicode literal, CONVERT on an nchar(50) column and ALTER COLUMN on that same column. Across [612 SQL CE 4.0.8876.1 results](../tests/SqlCe4.money), both providers returned 345 matching decimal values and rejected 258 invalid formats and nine overflows with matching error codes and HRESULTs. The reference uses U+ labels for non-ASCII and control characters. The separate ALTER tests cover variable-width input and the guarded positive overflow at the rounding boundary. Direct parameter coercion and other database locales are outside this comparison.
+
 ### Other DDL and query forms
 
 The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.

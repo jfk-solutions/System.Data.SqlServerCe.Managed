@@ -693,6 +693,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr class="note"><td colspan="5">In 612 text-to-money conversions, SQL CE Managed and Microsoft SQL CE 4 returned the same 345 values and rejected the same 267 inputs. Both interpret <code>1,5</code> as 15. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#text-to-money">Currency symbols and rounding ↗</a></td></tr>
 <tr><th scope="row">CONVERT · date style 120</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
