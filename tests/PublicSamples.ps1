@@ -68,7 +68,8 @@ foreach ($entry in $manifest) {
             [IO.File]::Copy($cached, $file)
         }
         else {
-            Invoke-WebRequest $entry.Url -OutFile $file -MaximumRetryCount 3 -RetryIntervalSec 3
+            # Allow the public host to recover from transient connection limits.
+            Invoke-WebRequest $entry.Url -OutFile $file -MaximumRetryCount 5 -RetryIntervalSec 10
         }
         if ((Get-Item -LiteralPath $file).Length -ne $entry.Bytes -or (Get-FileHash -LiteralPath $file).Hash -cne $entry.SHA256) {
             throw 'Unexpected file size or SHA-256.'
