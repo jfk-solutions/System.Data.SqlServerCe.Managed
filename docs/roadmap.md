@@ -268,7 +268,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Seek a correlated leading equality and a trailing range together for EXISTS and NOT EXISTS. Check inclusive and exclusive bounds, reversed ranges, NULLs and repeated keys spanning multiple leaves with CE 4.
 - [x] Reuse one decoded index leaf and the current data page for repeated EXISTS probes. Check multi-page sweeps, duplicate keys, NULLs and additional filters against CE 4.
 - [x] Accumulate counts and integer extrema directly from full scans and exact index ranges for a single integer GROUP BY key. Compare HAVING, NULL groups and competing filter indexes with CE 4.
-- [ ] Match implicit GROUP BY order near the point where CE 4 switches between two similarly selective indexes. Include TOP and both predicate orders.
+- [x] Compare competing GROUP BY indexes on uniform data for readers, forward and scrollable result sets. Check ties, TOP and both predicate orders.
+- [ ] Match the CE 4 GROUP BY plan switch for uneven distributions and nullable keys. In the 2,000-row Entries fixture compare Id < 579 and Id < 580 with Bucket <= 2, then vary the data and index sizes.
 - [x] Compare exact varbinary MIN and MAX bytes for trailing-zero ties in ascending, descending, filtered and covering scans.
 - [ ] Extend comparisons to multi-table join plans, correlated projections and repeated conversion failures during absolute navigation.
 - [ ] Extend UNION and derived table coverage to remaining type pairs, collations, cursor plans, ordering expressions and nested metadata.

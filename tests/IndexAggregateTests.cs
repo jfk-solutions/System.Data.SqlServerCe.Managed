@@ -26,6 +26,46 @@ public static class IndexAggregateTests
 
     const string Summary = "SELECT COUNT(*), COUNT(x.Id), MIN(x.Id), MAX(x.Id), MIN(V), MAX(V) FROM Entries x";
 
+    static void CheckGroupRanges(SqlCeConnection db, SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE GroupGrid(A int NOT NULL,B int NOT NULL)");
+        using (var tx = db.BeginTransaction())
+        {
+            q.Transaction = tx;
+            for (int a = 0; a < 10; a++)
+                for (int b = 0; b < 10; b++)
+                    Execute(q, "INSERT INTO GroupGrid VALUES(" + a + "," + b + ")");
+            tx.Commit();
+        }
+        q.Transaction = null;
+        Execute(q, "CREATE INDEX IXGridA ON GroupGrid(A,B)");
+        Execute(q, "CREATE INDEX IXGridB ON GroupGrid(B,A)");
+        foreach (int b in new[] { 4, 5, 6 })
+        foreach (bool reverse in new[] { false, true })
+        foreach (bool top in new[] { false, true })
+        foreach (int mode in new[] { 0, 1, 2 })
+        {
+            string filter = reverse ? "B>=" + b + " AND A>=5" : "A>=5 AND B>=" + b;
+            q.CommandText = "SELECT " + (top ? "TOP (2) " : "") +
+                "A,B,COUNT(*) FROM GroupGrid WHERE " + filter + " GROUP BY A,B";
+            using (var r = mode == 0 ? q.ExecuteReader() :
+                q.ExecuteResultSet(mode == 1 ? ResultSetOptions.None : ResultSetOptions.Scrollable))
+            {
+                int count = top ? 2 : 5 * (10 - b);
+                for (int i = 0; i < count; i++)
+                {
+                    // The first grouping index wins ties.
+                    int x = 5 + (b > 5 ? i % 5 : i / (10 - b));
+                    int y = b + (b > 5 ? i / 5 : i % (10 - b));
+                    if (!r.Read() || r.GetInt32(0) != x || r.GetInt32(1) != y || r.GetInt32(2) != 1)
+                        throw new Exception(q.CommandText + " mode " + mode + " row " + i);
+                }
+                if (r.Read()) throw new Exception("Extra group for " + q.CommandText);
+            }
+        }
+        Execute(q, "DROP TABLE GroupGrid");
+    }
+
     static void CheckTypedBounds(SqlCeCommand q)
     {
         Execute(q, "CREATE TABLE LiteralBounds (A tinyint, B int, C datetime, D bit)");
@@ -255,10 +295,17 @@ public static class IndexAggregateTests
         Check(q, "SELECT Id, COUNT(*) FROM Entries WHERE Id BETWEEN -2 AND 2 GROUP BY Id HAVING MIN(N)=1001", 1L, 1);
         Check(q, "SELECT COUNT(*) FROM Entries GROUP BY Bucket HAVING COUNT(*)>999", 1000);
         Check(q, "SELECT Bucket, MAX(N) FROM Entries WHERE Id BETWEEN -300 AND 300 AND N>1200 GROUP BY Bucket", 1, 1300);
-        foreach (var filter in new[] { "Bucket<=2 AND Id<800", "Id<800 AND Bucket<=2" })
-            Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE " + filter + " GROUP BY Bucket", 2);
-        foreach (var filter in new[] { "Bucket<=2 AND Id<300", "Id<300 AND Bucket<=2" })
-            Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE " + filter + " GROUP BY Bucket", 1);
+        foreach (int bound in new[] { 300, 580, 800 })
+        foreach (bool reverse in new[] { false, true })
+        {
+            string filter = reverse ? "Id<" + bound + " AND Bucket<=2" : "Bucket<=2 AND Id<" + bound;
+            string sql = "SELECT TOP (1) Bucket FROM Entries WHERE " + filter + " GROUP BY Bucket";
+            int first = bound == 300 ? 1 : 2;
+            Check(q, sql, first);
+            foreach (var options in new[] { ResultSetOptions.None, ResultSetOptions.Scrollable })
+            using (var r = q.ExecuteResultSet(options))
+                if (!r.Read() || r.GetInt32(0) != first || r.Read()) throw new Exception(sql + " " + options);
+        }
         Check(q, "SELECT TOP (1) Bucket FROM Entries WHERE Bucket<=2 AND Id<550 GROUP BY Bucket ORDER BY Bucket", 1);
 #if NET8_0_OR_GREATER
         long start = GC.GetAllocatedBytesForCurrentThread();
@@ -550,6 +597,7 @@ public static class IndexAggregateTests
                 CheckIndexChoice(q);
                 CheckMembership(q);
                 CheckBinaryExtremes(q);
+                CheckGroupRanges(db, q);
                 Execute(q, "CREATE TABLE Entries (Id bigint NOT NULL PRIMARY KEY, V int NOT NULL, N int," +
                     " D numeric(12,2), F float, R real, EmptyValue int, Bucket int)");
                 Execute(q, "CREATE INDEX IXV ON Entries (V DESC, Id)");

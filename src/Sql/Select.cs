@@ -1200,6 +1200,9 @@ internal sealed partial class Statement
             IndexCursor? selected = null;
             KeyRange? selectedRange = null;
             List<(IndexCursor Cursor, KeyRange Range)>? alternatives = null;
+            bool groupedCursor = forResultSet && !schemaOnly && lookupHeap?.Name != null &&
+                tokens.Contains("GROUP", StringComparer.OrdinalIgnoreCase);
+            List<(int Ordinal, KeyRange Range)>? cursorFilters = null;
             void Lookup(int ordinal, KeyRange range)
             {
                 // Preserve the original bound for exact summaries. Competing
@@ -1209,7 +1212,12 @@ internal sealed partial class Statement
                     filterOrdinal = ordinal;
                     filterRange = range;
                 }
-                if (forResultSet || selected?.SingleLookup == true) return;
+                if (groupedCursor) (cursorFilters ??= []).Add((ordinal, range));
+                if (!forResultSet) BindIndex(ordinal, range);
+            }
+            void BindIndex(int ordinal, KeyRange range)
+            {
+                if (selected?.SingleLookup == true) return;
                 if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap ||
                     db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
                 if (selected == null || cursor.SingleLookup)
@@ -1243,7 +1251,15 @@ internal sealed partial class Statement
             }
             var test = Expression(db, filterFields, depth, null, (query == null || expand != null) && !insertSource ? Lookup : null,
                 out nullFilter, out exactRange, out var keySet, out var outerKey, out bool simple, out var companion,
-                considerLaterKeys: !forResultSet && lookupHeap?.IndexOwner != null);
+                considerLaterKeys: groupedCursor || !forResultSet && lookupHeap?.IndexOwner != null);
+            bool grouping = position < tokens.Count && Same(tokens[position], "GROUP");
+            if (grouping && cursorFilters is { Count: > 1 } && lookupHeap?.Name is { } cursorTable)
+            {
+                // Result sets retain the original rows for navigation. Use a
+                // separate index-only view solely to choose the group order.
+                lookupHeap = db.Table(cursorTable, false, indexOnly: true);
+                foreach (var filter in cursorFilters) BindIndex(filter.Ordinal, filter.Range);
+            }
             if (snapshot != null)
             {
                 // A pair of constant integer bounds needs only one field read.
@@ -1303,13 +1319,14 @@ internal sealed partial class Statement
                     query.IndexExists = db.ExistenceProbe(probeHeap, selected, null, exactRange ? null : Residual());
                 if (query.IndexExists != null) return new DataTable();
             }
-            if (keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
+            if (!forResultSet && keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
                 db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery, snapshot) is { } hits)
             {
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
             }
-            else if (selected is { } cursor && lookupHeap is { } heap)
+            else if (selected is { } cursor && lookupHeap is { } heap &&
+                (!forResultSet || alternatives != null && !cursor.SingleLookup))
             {
                 if (cursor.SingleLookup)
                 {
@@ -1317,8 +1334,7 @@ internal sealed partial class Statement
                     if (snapshot != null) rangeCount = 1;
                     rows = db.ScanIndex(heap, cursor, false, snapshot).Select(entry => new Row(entry.Values, entry.Index));
                 }
-                else if (alternatives != null && standalone && !schemaOnly &&
-                    position < tokens.Count && Same(tokens[position], "GROUP"))
+                else if (alternatives != null && (standalone || forResultSet) && !schemaOnly && grouping)
                 {
                     // GROUP BY must bind its ordering before consuming rows.
                     // Even a wide bound can decide which index order CE uses.
@@ -1341,7 +1357,7 @@ internal sealed partial class Statement
                             filterRange = null;
                         }
                     }
-                    if (best.RangeCount <= Math.Max(1024, db.RowCount(heap) / 4))
+                    if (!forResultSet && best.RangeCount <= Math.Max(1024, db.RowCount(heap) / 4))
                         rows = best.HeapOrder().Select(values => new Row(values, -1));
                 }
                 else if (aggregated)

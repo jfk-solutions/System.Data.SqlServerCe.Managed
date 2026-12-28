@@ -94,7 +94,9 @@ When the index range covers the entire WHERE clause, an ungrouped COUNT(*) can c
 
 For GROUP BY on one int or bigint column, the provider can update counts and integer MIN or MAX values while reading records. It retains one set of totals per group. An exact index range also tracks visited record pointers to detect duplicates. HAVING and ORDER BY operate on the completed groups. Computed keys, additional row filters and order-sensitive aggregates use the general grouping path.
 
-With competing indexes the provider uses matching row counts to choose the group input order. CE 4 can choose a different order when the two ranges have similar sizes. Specify ORDER BY to make the groups deterministic, especially with TOP.
+With competing indexes the provider compares matching row counts to choose the group input order for readers and result sets. On a 10 × 10 grid with indexes on (A,B) and (B,A), both providers chose the narrower range and favored the first grouping index on ties. The [shared tests](../tests/IndexAggregateTests.cs) check both predicate orders, with and without TOP, using a reader and two result set modes.
+
+CE 4 can choose a different order when the two ranges have similar sizes. In the 2,000-row Entries fixture, `SELECT TOP (1) Bucket FROM Entries WHERE Bucket<=2 AND Id<550 GROUP BY Bucket` returned 1 on CE 4 and 2 on the managed provider. CE 4 switched to 2 at an upper bound of 580. This boundary varies with the fixture size. Specify ORDER BY to make the groups deterministic, especially with TOP.
 
 For a conjunction of simple comparisons, the reader can use a later key. For example, `WHERE Status = 1 AND Id = @id` can seek a unique Id even when many rows share the same Status. When several ranges qualify, the reader compares their candidate counts and checks the full predicate on the selected rows. A range that covers only part of the predicate cannot supply a final aggregate count.
 
