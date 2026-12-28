@@ -1,9 +1,44 @@
+using System.Data.SqlTypes;
 using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
+    static object TextNumeric(ReadOnlySpan<char> text, Column target, bool storage)
+    {
+        text = text.Trim(' ');
+        if (text.IsEmpty) throw ConversionError(25906);
+        bool negative = text[0] == '-';
+        if (text[0] is '-' or '+') text = text[1..];
+
+        // Count every fractional digit but ignore leading integer zeroes.
+        // Validate the source precision before rounding to the target scale.
+        UInt128 magnitude = 0;
+        int precision = 0, scale = 0;
+        bool point = false, anyDigit = false;
+        foreach (char c in text)
+        {
+            if (c == '.' && !point)
+            {
+                point = true;
+                continue;
+            }
+            if (!char.IsAsciiDigit(c)) throw ConversionError();
+            anyDigit = true;
+            if (point) scale++;
+            else if (precision == 0 && c == '0') continue;
+            if (++precision > 38) throw ArithmeticError();
+            magnitude = magnitude * 10 + (uint)(c - '0');
+        }
+        if (!anyDigit) throw ArithmeticError();
+
+        var number = new SqlDecimal((byte)Math.Max(1, precision), (byte)scale, !negative,
+            (int)magnitude, (int)(magnitude >> 32), (int)(magnitude >> 64), (int)(magnitude >> 96));
+        try { return NumericValue(number, target, storage); }
+        catch (Exception e) when (e is ArithmeticException or SqlTypeException) { throw ArithmeticError(); }
+    }
+
     static object TextFloating(string input, CeType type)
     {
         var text = input.AsSpan().Trim();

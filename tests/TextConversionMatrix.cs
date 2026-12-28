@@ -160,6 +160,81 @@ public static class TextConversionMatrix
         return RunCases(inputs.ToArray(), new[] { "real", "float" }, "nvarchar(50)");
     }
 
+    static readonly string[] NumericModes = { "CAST", "CONVERT", "ALTER", "INSERT", "UPDATE", "INSERT SELECT" };
+    static readonly string[] ConversionModes = { "CAST", "CONVERT", "ALTER" };
+
+    public static void VerifyNumerics(string reference, bool managed)
+    {
+        // All six statements produced identical values or errors in CE.
+        // Store one reference per declaration and input, checking every mode.
+        var expected = File.ReadAllLines(reference);
+        var actual = Numerics();
+        if (expected.Length * NumericModes.Length != actual.Length)
+            throw new Exception("Incomplete numeric reference");
+        int index = 0, guards = 0;
+        foreach (var row in expected)
+        {
+            int split = row.IndexOf(' ');
+            string suffix = row.Substring(split);
+            if (suffix.EndsWith("|ReadOverflow", StringComparison.Ordinal))
+            {
+                if (managed) suffix = suffix.Replace("|ReadOverflow", "|25901/-2147467259");
+                guards++;
+            }
+            foreach (var mode in NumericModes)
+            {
+                string entry = row.Substring(0, split) + " " + mode + suffix;
+                if (entry != actual[index]) throw new Exception("Expected " + entry + ", got " + actual[index]);
+                index++;
+            }
+        }
+        if (guards != 2) throw new Exception("Unexpected numeric overflow guard count.");
+        Console.WriteLine("Verified {0} numeric conversions including {1} guarded overflows.",
+            actual.Length, guards * NumericModes.Length);
+    }
+
+    public static string[] Numerics()
+    {
+        return RunCases(new[] {
+            "", " ", "   ", "+", "-", "-0", "+0", "00", "1", "2", "-1", "+1", "+ 1", "- 1", "1-", "1+",
+            " 123 ", "1 2", "1,234", ".5", "1.0", "1e2", "0x12", "$1", "abc", "True", "false",
+            "1 ", " 1", "000 ", " 01", "- 0", "0-", "0.0", "1.00", "1.", ".0", ".", "-.", "+.", "1.2.3",
+            "1.5", "-0.5", "2.5", "3,4", "1,,2", ",1", "1,", "1 234", "1,23,4", "1e-1", "1E0", "1.2e2",
+            "1d2", "1,234.56", "1.234,56", "(1)", "($1)", "$-1", "-$1", "$ 1", "1$", "1 $", "1- ", "- 1-", "1 +",
+            "++1", "+-1", "--1", "\t1", "1\t", "\n1", "1\n", "\u00a01", "\uff11", "\u0661", "\u22121",
+            "0.0049", "0.005", "-0.005", "0.015", "-0.015", "1.2345", "-1.2345", "9.995", "-9.995", "99.99",
+            "0.99999999999999999999999999999999999999", "12345678901234567890123456789012345678",
+            "123456789012345678901234567890123456789", "000000000000000000000000000000000000000001",
+            "0.123456789012345678901234567890123456789", "0.000000000000000000000000000000000000005",
+            "1.2349999999999999999999999999999999999", "1.23499999999999999999999999999999999999999",
+            "12.123456789012345678901234567890123456", "12345678901234567890.123456789012345678",
+            "00000000000000000000000000000000000000000000000000",
+            "00000000000000000000012345678901234567890123456789", "000012345678901234567890123456789012345678",
+            "1.00000000000000000000000000000000000000", "1.000000000000000000000000000000000000000",
+            "0.000000000000000000000000000000000000000", ".00000000000000000000000000000000000001",
+            "0.00000000000000000000000000000000000001", "-.00000000000000000000000000000000000001",
+            "1.23456789012345678901234567890123456789", "1.234567890123456789012345678901234567890",
+            "000000000000000000000000000000000000000000.12",
+            "999999999999999999999999999999999999999x", "999999999999999999999999999999999999999.",
+            "\t", "\n", "\u00a0", " + ", " - ", " . ", "  +.25 ", "+.1", " .25 ", "-.25  ", "1 .5", "1. 5", ". 5",
+            "0.0000000005", "0.0000000015", "-0.0000000015", "123456789.123456789", "1.00000000000000000000000000000"
+        }, new[] { "numeric(3,2)", "numeric(18,9)", "numeric(28,0)", "numeric(38,0)", "numeric(38,18)", "numeric(38,38)" }, "nvarchar(50)");
+    }
+
+    static string ReadNumber(SqlCeCommand command)
+    {
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) throw new Exception("Missing numeric result.");
+            try
+            {
+                var number = reader.GetSqlDecimal(0);
+                return number.Precision + ":" + number.Scale + ":" + number;
+            }
+            catch (OverflowException) { return "ReadOverflow"; }
+        }
+    }
+
     static string[] RunCases(string[] inputs, string[] targets, string source)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -172,6 +247,8 @@ public static class TextConversionMatrix
             using (var q = db.CreateCommand())
             {
                 db.Open();
+                bool numeric = targets[0].StartsWith("numeric(", StringComparison.Ordinal);
+                var modes = numeric ? NumericModes : ConversionModes;
                 foreach (var text in inputs)
                 {
                     string literal = "N'" + text + "'";
@@ -183,7 +260,7 @@ public static class TextConversionMatrix
                     q.CommandText = "INSERT INTO Samples VALUES (" + literal + ")";
                     q.ExecuteNonQuery();
                     foreach (string target in targets)
-                    foreach (string mode in new[] { "CAST", "CONVERT", "ALTER" })
+                    foreach (string mode in modes)
                     using (var tx = db.BeginTransaction())
                     using (var cmd = new SqlCeCommand("", db, tx))
                     {
@@ -196,14 +273,33 @@ public static class TextConversionMatrix
                                 cmd.ExecuteNonQuery();
                                 cmd.CommandText = "SELECT V FROM Samples";
                             }
+                            else if (mode == "INSERT" || mode == "UPDATE" || mode == "INSERT SELECT")
+                            {
+                                cmd.CommandText = "CREATE TABLE Converted (V " + target + ")";
+                                cmd.ExecuteNonQuery();
+                                if (mode == "UPDATE")
+                                {
+                                    cmd.CommandText = "INSERT INTO Converted VALUES (NULL)";
+                                    cmd.ExecuteNonQuery();
+                                }
+                                cmd.CommandText = mode == "UPDATE" ? "UPDATE Converted SET V = " + literal
+                                    : mode == "INSERT" ? "INSERT INTO Converted VALUES (" + literal + ")"
+                                    : "INSERT INTO Converted SELECT V FROM Samples";
+                                cmd.ExecuteNonQuery();
+                                cmd.CommandText = "SELECT V FROM Converted";
+                            }
                             else cmd.CommandText = mode == "CAST" ? "SELECT CAST(" + literal + " AS " + target + ")"
                                 : "SELECT CONVERT(" + target + ",V) FROM Samples";
-                            object value = cmd.ExecuteScalar() ?? DBNull.Value;
-                            if (value is DBNull) throw new Exception("Unexpected NULL for " + label);
-                            result = target == "money" ? ((decimal)value).ToString("0.0000", CultureInfo.InvariantCulture)
-                                : target == "float" ? BitConverter.ToString(BitConverter.GetBytes((double)value))
-                                : target == "real" ? BitConverter.ToString(BitConverter.GetBytes((float)value))
-                                : value.GetType().Name + " " + Convert.ToString(value, CultureInfo.InvariantCulture);
+                            if (numeric) result = ReadNumber(cmd);
+                            else
+                            {
+                                object value = cmd.ExecuteScalar() ?? DBNull.Value;
+                                if (value is DBNull) throw new Exception("Unexpected NULL for " + label);
+                                result = target == "money" ? ((decimal)value).ToString("0.0000", CultureInfo.InvariantCulture)
+                                    : target == "float" ? BitConverter.ToString(BitConverter.GetBytes((double)value))
+                                    : target == "real" ? BitConverter.ToString(BitConverter.GetBytes((float)value))
+                                    : value.GetType().Name + " " + Convert.ToString(value, CultureInfo.InvariantCulture);
+                            }
                         }
                         catch (SqlCeException e) { result = e.NativeError + "/" + e.HResult; }
                         results.Add((target == "money" ? "" : target + " ") + mode + " '" + label + "'|" + result);

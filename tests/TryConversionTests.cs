@@ -47,6 +47,10 @@ public static class TryConversionTests
         Expect("TRY_CAST(NULL AS bigint)", DBNull.Value);
         Expect("TRY_CONVERT(int, '2', NULL)", DBNull.Value);
         Expect("TRY_CAST('1000' AS numeric(3,0))", DBNull.Value);
+        Expect("TRY_CAST('9.995' AS numeric(3,2))", DBNull.Value);
+        Expect("TRY_CAST('1.2349999999999999999999999999999999999' AS numeric(3,2))", 1.23m);
+        Expect("TRY_CONVERT(numeric(18,9), '')", DBNull.Value);
+        Expect("TRY_CONVERT(numeric(38,0), '1,234')", DBNull.Value);
         q.Parameters.AddWithValue("@p", "invalid");
         Expect("TRY_CAST(@p AS int)", DBNull.Value);
         q.Parameters[0].Value = "13";

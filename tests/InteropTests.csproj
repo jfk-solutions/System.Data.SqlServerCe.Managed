@@ -6,6 +6,7 @@
     <None Update="SqlCe4.money" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.integers" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.floating" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="SqlCe4.numeric-text" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.dates" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.alter" CopyToOutputDirectory="PreserveNewest" />
     <None Update="SqlCe4.metadata" CopyToOutputDirectory="PreserveNewest" />

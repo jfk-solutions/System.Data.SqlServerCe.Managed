@@ -198,6 +198,7 @@ internal sealed partial class Statement
             if (target.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit)
                 return TextInteger(text, target.Code, altering);
             if (target.Code is CeType.Float or CeType.Real) return TextFloating(text, target.Code);
+            if (target.Code == CeType.Numeric) return TextNumeric(text, target, altering);
             if (string.IsNullOrWhiteSpace(text)) value = 0;
         }
         if (target.Code == CeType.Bit) return Convert.ToBoolean(value, culture);
@@ -210,8 +211,6 @@ internal sealed partial class Statement
         {
             if (value is double or float)
                 return NumericValue(new SqlDecimal(AsDouble(value)), target, altering);
-            if ((altering || target.WideNumeric) && value is string literal)
-                return SqlDecimal.ConvertToPrecScale(SqlDecimal.Parse(literal), target.Precision, target.Scale);
             decimal n = Convert.ToDecimal(value, culture);
             if (source.Code == CeType.Money && target.Scale < 4)
                 n = Math.Round(n, target.Scale, MidpointRounding.ToZero);

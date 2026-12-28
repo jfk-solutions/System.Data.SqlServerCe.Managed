@@ -376,7 +376,9 @@ public class SqlCeDataReader : DbDataReader
     {
         SqlDecimal number => number,
         DBNull => SqlDecimal.Null,
-        decimal number => new SqlDecimal(number),
+        decimal number => Metadata(ordinal) is { Code: CeType.Numeric, Precision: > 0 } column
+            ? SqlDecimal.ConvertToPrecScale(new SqlDecimal(number), column.Precision, column.Scale)
+            : new SqlDecimal(number),
         _ => throw new InvalidCastException()
     };
     public virtual SqlDateTime GetSqlDateTime(int ordinal) => IsDBNull(ordinal) ? SqlDateTime.Null : new SqlDateTime(GetDateTime(ordinal));

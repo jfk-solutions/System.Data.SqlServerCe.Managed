@@ -483,6 +483,7 @@ finally
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.money"), false);
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.integers"), true);
 TextConversionMatrix.VerifyFloating(Path.Combine(AppContext.BaseDirectory, "SqlCe4.floating"), true);
+TextConversionMatrix.VerifyNumerics(Path.Combine(AppContext.BaseDirectory, "SqlCe4.numeric-text"), true);
 DateConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.dates"));
 AlterConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.alter"), true);
 string alterPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".alter.sdf";

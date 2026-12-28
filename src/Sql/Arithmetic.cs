@@ -27,8 +27,11 @@ internal sealed partial class Statement
     {
         // Text parameters bind through CLR decimal. Literal text goes
         // through CE numeric conversion and retains the full 38 digits.
-        if (column.WideNumeric && parameter && value is string text)
-            value = SqlDecimal.Parse(text).Value;
+        if (column.Code == CeType.Numeric && value is string text)
+        {
+            if (!parameter) return TextNumeric(text, column, storage: false);
+            if (column.WideNumeric) value = SqlDecimal.Parse(text).Value;
+        }
         if (value is byte[] bytes)
         {
             if (column.Type != typeof(byte[])) return BinaryValue(bytes, column);
@@ -53,7 +56,7 @@ internal sealed partial class Statement
             if (value is SqlDecimal number && column.Code != CeType.Numeric)
                 return CastValue(number, new("", CeType.Numeric, 19, 0, false, number.Precision, number.Scale), column, 0);
             if (column.WideNumeric && value is not (DBNull or byte[]))
-                return NumericValue(value is string literal ? SqlDecimal.Parse(literal) : AsNumeric(value), column);
+                return NumericValue(AsNumeric(value), column);
             return ConvertValue(value, column);
         }
         catch (Exception e) when (e is OverflowException or SqlTypeException) { throw ArithmeticError(-2147217900); }
