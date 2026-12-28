@@ -66,7 +66,9 @@ The Windows exchange test creates four databases per provider and checks them wi
 
 ### Fixed-width index statistics
 
-The [file exchange test](../tests/IntegerStatisticsTests.cs) builds ascending and descending indexes over 63 sets of tinyint, smallint, int, bigint, bit, money, datetime, real and float keys with duplicates, gaps, NULLs and boundary values. Each provider verifies and reads the other file. The [layout check](../tests/StatisticsLayout.cs) matches 116 histogram payloads byte for byte except for their creation timestamps. For ten more histograms over sparse keys, repeated keys or consecutive values near the bigint minimum, the two providers choose different boundaries. The test checks each boundary frequency, interior row count and average frequency against the source keys in both files. Each provider runs 35 parameterized range queries on the other file. The test also checks catalog page ownership after rolling back and committing DROP INDEX and DROP TABLE on both files with the managed provider.
+The [file exchange test](../tests/IntegerStatisticsTests.cs) builds ascending and descending indexes over 66 sets of tinyint, smallint, int, bigint, bit, money, datetime, real, float and uniqueidentifier keys with duplicates, gaps, NULLs and boundary values. Each provider verifies and reads the other file. The [layout check](../tests/StatisticsLayout.cs) matches 122 histogram payloads byte for byte except for their creation timestamps. For ten more histograms over sparse keys, repeated keys or consecutive values near the bigint minimum, the two providers choose different boundaries. The test checks each boundary frequency, interior row count and average frequency against the source keys in both files. Each provider runs 35 parameterized range queries on the other file. The test also checks catalog page ownership after rolling back and committing DROP INDEX and DROP TABLE on both files with the managed provider.
+
+The GUID cases include NULL-only data, duplicate keys and values whose SQL sort order differs from their printable order. The refresh tests compare the persisted boundaries of a descending index over 80 distinct GUIDs.
 
 The writer stores up to 200 steps. For uniformly spaced int keys it verifies the spacing across the full sample before compacting ranges. The number of end points retained follows observed CE 4 behavior and can differ for other table sizes. When compact ranges do not fit, it selects boundaries by row position and keeps equal keys together. Large presorted unique indexes collect boundaries while planning page splits and merge adjacent ranges when every integer between the endpoints is present. Microsoft CE can choose different boundaries even for consecutive keys beyond 200 distinct values. Query plans can therefore differ.
 
@@ -81,7 +83,7 @@ A top-level SELECT can update the SDF catalog when it filters on a supported sin
 | 100 | 650 | 651 |
 | 200 | 675 | 676 |
 
-The eight int cases use separate tables and a point lookup after reopening. Sixteen additional cases repeat the 625 and 626 insert checks on descending indexes for the other eight types with repeated keys. Both providers stored the same change counters and row counts. The tests include descending keys and replacement of statistics stored outside the catalog row.
+The eight int cases use separate tables and a point lookup after reopening. Eighteen additional cases repeat the 625 and 626 insert checks on descending indexes for the other nine types with repeated keys. Both providers stored the same change counters and row counts. The tests include descending keys and replacement of statistics stored outside the catalog row.
 
 Twenty SELECT cases compare the stored row count and change counter for **both** indexes on a table with 10 original rows and 700 inserts. The sixteen autocommit cases include these examples.
 
@@ -100,7 +102,7 @@ Four cases run COUNT(*) or a point lookup in an explicit transaction. A commit p
 
 Eighteen integer UPDATE and DELETE cases check both histograms and reopen each provider's output with the other provider to verify every surviving row. With a matching integer index, both providers sample **before** the change. Deleting two rows from a table with 710 rows leaves a histogram describing 710 rows. A lookup with no matching row can also refresh the index. The test covers unique and nonunique keys, ranges, commit, rollback, an unindexed filter and an unfiltered update.
 
-Ten more UPDATE and DELETE cases check bit, money, datetime, real and float. The tests compare the refreshed histogram payloads excluding timestamps and verify the frequency of every surviving key after reopening with the other provider.
+Twelve more UPDATE and DELETE cases check bit, money, datetime, real, float and uniqueidentifier. The tests compare the refreshed histogram payloads excluding timestamps and verify the frequency of every surviving key after reopening with the other provider.
 
 The managed provider stages the refreshed histogram with the statement. A failed duplicate key update or a rollback discards the new histogram. A cold write can read all index leaves and change catalog pages, requiring a full file replacement even when later changes qualify for page commits. The managed tests check a missed primary key delete with and without rollback on both plain and encrypted files.
 

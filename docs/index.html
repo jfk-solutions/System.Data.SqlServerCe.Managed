@@ -1453,13 +1453,13 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Fixed-width index statistics</th>
-<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#integer-index-statistics">116 matching histograms</a> excluding timestamps · 10 more with verified frequencies and different boundaries</td>
-<td data-provider="Microsoft SQL CE 4">63 key sets in both directions across nine types</td>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#integer-index-statistics">122 matching histograms</a> excluding timestamps · 10 more with verified frequencies and different boundaries</td>
+<td data-provider="Microsoft SQL CE 4">66 key sets in both directions across ten types</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Automatic index statistics refresh</th>
-<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#automatic-statistics-refresh">24 threshold, 20 SELECT and 28 write cases matched</a> · Fixed-width indexes on one writable connection, including commit and rollback</td>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#automatic-statistics-refresh">26 threshold, 20 SELECT and 30 write cases matched</a> · Fixed-width indexes including uniqueidentifier on one writable connection, including commit and rollback</td>
 <td data-provider="Microsoft SQL CE 4">UPDATE and DELETE can refresh before changing rows, even on a missed lookup</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
