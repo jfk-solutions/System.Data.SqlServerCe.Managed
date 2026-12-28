@@ -12,6 +12,10 @@ internal sealed partial class Statement
         bool negative = text[0] == '-';
         if (text[0] is '-' or '+') text = text[1..];
 
+        // CE checks the input width before validating individual characters.
+        // Leave room for the decimal point and ignore leading integer zeroes.
+        if (text.Length > 39 && text.TrimStart('0').Length > 39) throw ArithmeticError();
+
         // Count every fractional digit but ignore leading integer zeroes.
         // Validate the source precision before rounding to the target scale.
         UInt128 magnitude = 0;

@@ -31,8 +31,16 @@ internal sealed partial class Statement
         // A declared parameter is first bound to its own type. The engine
         // then converts that SQL value to the destination column.
         var source = DeclaredColumn(parameter, value, target);
-        if (source.Type == typeof(string) && target.Type == typeof(byte[]) ||
-            source.Type == typeof(byte[]) && target.Code is CeType.Real or CeType.Float)
+        bool allowed = source.Code switch
+        {
+            CeType.DateTime => target.Code == CeType.DateTime || target.Type == typeof(string),
+            CeType.UniqueIdentifier => target.Code == CeType.UniqueIdentifier ||
+                target.Type == typeof(string) || target.Type == typeof(byte[]),
+            _ when source.Type == typeof(string) => target.Type != typeof(byte[]),
+            _ when source.Type == typeof(byte[]) => target.Code is not (CeType.Real or CeType.Float),
+            _ => target.Code != CeType.UniqueIdentifier
+        };
+        if (!allowed)
         {
             string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
             throw new SqlCeException(new SqlCeError(25947, update ? -2147467259 : -2147217891,
@@ -46,6 +54,15 @@ internal sealed partial class Statement
         if (value is string text && parameter.Size > 0 && text.Length > parameter.Size)
             value = text[..parameter.Size];
         if (ReferenceEquals(source, target)) return value;
+        if (target.Code == CeType.UniqueIdentifier && value is string guid)
+        {
+            // SQL text conversion consumes the fixed-width GUID prefix.
+            bool braces = guid.StartsWith('{');
+            int width = braces ? 38 : 36;
+            if (guid.Length >= width && Guid.TryParseExact(guid.AsSpan(0, width), braces ? "B" : "D", out var id))
+                return id;
+            throw InvalidColumnValue();
+        }
         if (source.Type == typeof(string) || source.Type == typeof(byte[]) || source.Code == target.Code)
         {
             try { return AssignmentValue(value, target, source: source); }
@@ -80,6 +97,15 @@ internal sealed partial class Statement
         {
             // A bound parameter is converted to the destination CLR type before
             // SQL assignment. In particular integral parameters round to even.
+            if (column.Code == CeType.DateTime)
+            {
+                var date = Convert.ToDateTime(value, CultureInfo.CurrentCulture);
+                // SqlDateTime special-cases DateTime.MaxValue by clamping it.
+                // CE reports the same overflow as any tick rounding into year 10000.
+                if (date == DateTime.MaxValue) throw InvalidDate(25933);
+                try { return new SqlDateTime(date).Value; }
+                catch (Exception e) when (e is SqlTypeException or OverflowException) { throw InvalidDate(25933); }
+            }
             if (column.Code == CeType.Numeric)
             {
                 var number = value is SqlDecimal sql ? sql : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.CurrentCulture));

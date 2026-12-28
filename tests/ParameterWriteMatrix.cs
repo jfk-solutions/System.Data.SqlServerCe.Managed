@@ -26,7 +26,7 @@ public static class ParameterWriteMatrix
         }
     }
 
-    static string Probe(SqlCeConnection db, object input, bool update, SqlDbType? type = null)
+    static string Probe(SqlCeConnection db, object input, bool update, SqlDbType? type = null, int size = 3)
     {
         using (var tx = db.BeginTransaction())
         using (var cmd = new SqlCeCommand("", db, tx))
@@ -48,7 +48,7 @@ public static class ParameterWriteMatrix
                         parameter.Precision = 5;
                         parameter.Scale = 2;
                     }
-                    if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary) parameter.Size = 3;
+                    if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary) parameter.Size = size;
                     parameter.Value = input;
                 }
                 else cmd.Parameters.AddWithValue("@p", input);
@@ -69,11 +69,12 @@ public static class ParameterWriteMatrix
         }
     }
 
-    public static void VerifyTyped(string path)
+    public static void VerifyTyped(string path, bool datesAndGuids)
     {
         var reference = File.ReadAllLines(path);
-        var actual = Run(true);
-        if (reference.Length != 2904 || actual.Length != reference.Length) throw new Exception("Typed parameter case count changed.");
+        var actual = Run(!datesAndGuids, datesAndGuids);
+        if (reference.Length != (datesAndGuids ? 3700 : 2904) || actual.Length != reference.Length)
+            throw new Exception("Typed parameter case count changed.");
         for (int i = 0; i < reference.Length; i++)
             if (actual[i] != reference[i]) throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
         Console.WriteLine("Typed parameter writes matched {0} reference outcomes.", actual.Length * 2);
@@ -105,7 +106,7 @@ public static class ParameterWriteMatrix
         Console.WriteLine("Parameterized writes matched {0} of {1} reference outcomes.", actual.Length * 2 - differences, actual.Length * 2);
     }
 
-    static string[] Run(bool typed = false)
+    static string[] Run(bool typed = false, bool temporal = false)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         var previous = Thread.CurrentThread.CurrentCulture;
@@ -122,7 +123,9 @@ public static class ParameterWriteMatrix
             using (var cmd = db.CreateCommand())
             {
                 db.Open();
-                foreach (string target in typed
+                foreach (string target in temporal
+                    ? new[] { "datetime", "uniqueidentifier", "nvarchar(50)", "varbinary(32)", "int", "bigint", "float", "bit", "money", "numeric(12,4)" }
+                    : typed
                     ? new[] { "int", "bit", "money", "numeric(12,4)", "nvarchar(50)", "varbinary(32)",
                         "smallint", "bigint", "tinyint", "real", "float", "numeric(38,18)" }
                     : new[] { "bit", "tinyint", "smallint", "int", "bigint", "real", "float", "money",
@@ -130,7 +133,28 @@ public static class ParameterWriteMatrix
                 {
                     cmd.CommandText = "CREATE TABLE Dest (V " + target + ")";
                     cmd.ExecuteNonQuery();
-                    if (typed)
+                    if (temporal)
+                    {
+                        var id = new Guid("12345678-9abc-4ef0-1234-56789abcdef0");
+                        foreach (var type in new SqlDbType?[] { null, SqlDbType.UniqueIdentifier, SqlDbType.DateTime,
+                            SqlDbType.NVarChar, SqlDbType.VarBinary, SqlDbType.Int, SqlDbType.BigInt, SqlDbType.Bit, SqlDbType.Money, SqlDbType.Float })
+                        foreach (object value in new object[] { DBNull.Value, id, Guid.Empty, id.ToString(), id.ToString("B"),
+                            id.ToString("N"), id.ToString("P"), " " + id + " ", id + "abc", id.ToString("B") + "abc", new string('x', 39), new string('x', 40), new string('x', 41), new string('0', 41),
+                            new string(' ', 41) + "1", new string('0', 40) + "9",
+                            "{" + id, "{" + id + "x", "invalid", "", id.ToByteArray(), new byte[] { 1, 2, 3 },
+                            new DateTime(1753, 1, 1), new DateTime(1899, 12, 31, 14, 15, 16, 999),
+                            new DateTime(2020, 2, 29, 13, 14, 15, 125), new DateTime(2020, 2, 29, 23, 59, 59, 999),
+                            DateTime.MinValue, DateTime.MaxValue, new DateTime(1600, 1, 1), new DateTime(9999, 12, 31, 23, 59, 59, 997),
+                            new DateTime(9999, 12, 31, 23, 59, 59, 999), "2024-02-29", "2023-02-29", "12/31/2020 14:15:16", 0, 42, -1 })
+                        {
+                            string label = value is DateTime ? ((DateTime)value).ToString("O", CultureInfo.InvariantCulture)
+                                : value is byte[] ? BitConverter.ToString((byte[])value) : value.ToString() ?? "";
+                            string key = target + " " + (type.HasValue ? type.ToString() : "Inferred") + " " +
+                                value.GetType().Name + " '" + label + "'";
+                            rows.Add(key + "|" + Probe(db, value, false, type, 50) + "|" + Probe(db, value, true, type, 50) + "|");
+                        }
+                    }
+                    else if (typed)
                     {
                         foreach (var type in new[] { SqlDbType.Int, SqlDbType.Bit, SqlDbType.Decimal, SqlDbType.Money,
                             SqlDbType.Float, SqlDbType.NVarChar, SqlDbType.VarBinary, SqlDbType.TinyInt,
