@@ -966,7 +966,7 @@ internal sealed partial class Statement
                     }
                     else if (position + 1 < tokens.Count && tokens[position + 1] is "," or ")" &&
                              tokens[position][0] is '@' or '?')
-                        changes.Add(i, AssignmentValue(ReadParameter(Next()).Bind(preserveDecimal: true), heap.Columns[i], parameter: true));
+                        changes.Add(i, ParameterAssignment(ReadParameter(Next()), heap.Columns[i]));
                     else
                     {
                         var expression = BindScalar(ReadScalar(1), []);
@@ -1023,6 +1023,11 @@ internal sealed partial class Statement
                 Require("=");
                 var column = heap.Columns[i];
                 if (Take("DEFAULT")) assignments.Add(i, _ => DefaultValue(column));
+                else if (position < tokens.Count && tokens[position][0] is '@' or '?' && !HasArithmetic)
+                {
+                    var value = ParameterAssignment(ReadParameter(Next()), column, update: true);
+                    assignments.Add(i, _ => value);
+                }
                 else
                 {
                     Scalar assignment;
@@ -1179,8 +1184,7 @@ internal sealed partial class Statement
             int token = plan.Values + 2, parameter = 0;
             foreach (int i in plan.Targets)
             {
-                var value = ReadParameter(command, tokens[token], false, ref parameter).Bind(preserveDecimal: true);
-                values[i] = AssignmentValue(value, plan.Columns[i], parameter: true);
+                values[i] = ParameterAssignment(ReadParameter(command, tokens[token], false, ref parameter), plan.Columns[i]);
                 token += 2;
             }
             for (int i = 0; i < values.Length; i++)

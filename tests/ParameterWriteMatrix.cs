@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Data.SqlServerCe;
 using System.Data.SqlTypes;
 using System.Globalization;
@@ -17,6 +18,7 @@ public static class ParameterWriteMatrix
             if (r.GetDataTypeName(0) == "Numeric") return r.GetSqlDecimal(0).ToString();
             object value = r.GetValue(0);
             if (value is DateTime) return ((DateTime)value).ToString("O", CultureInfo.InvariantCulture);
+            if (value is string) return ((string)value).Replace("\u0003", "\\u0003");
             if (value is byte[]) return BitConverter.ToString((byte[])value);
             if (value is float) return BitConverter.ToString(BitConverter.GetBytes((float)value));
             if (value is double) return BitConverter.ToString(BitConverter.GetBytes((double)value));
@@ -24,7 +26,7 @@ public static class ParameterWriteMatrix
         }
     }
 
-    static string Probe(SqlCeConnection db, object input, bool update)
+    static string Probe(SqlCeConnection db, object input, bool update, SqlDbType? type = null)
     {
         using (var tx = db.BeginTransaction())
         using (var cmd = new SqlCeCommand("", db, tx))
@@ -38,7 +40,18 @@ public static class ParameterWriteMatrix
             string result;
             try
             {
-                cmd.Parameters.AddWithValue("@p", input);
+                if (type.HasValue)
+                {
+                    var parameter = cmd.Parameters.Add("@p", type.Value);
+                    if (type == SqlDbType.Decimal)
+                    {
+                        parameter.Precision = 5;
+                        parameter.Scale = 2;
+                    }
+                    if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary) parameter.Size = 3;
+                    parameter.Value = input;
+                }
+                else cmd.Parameters.AddWithValue("@p", input);
                 cmd.ExecuteNonQuery();
                 cmd.Parameters.Clear();
                 cmd.CommandText = "SELECT V FROM Dest";
@@ -54,6 +67,16 @@ public static class ParameterWriteMatrix
             tx.Rollback();
             return result;
         }
+    }
+
+    public static void VerifyTyped(string path)
+    {
+        var reference = File.ReadAllLines(path);
+        var actual = Run(true);
+        if (reference.Length != 2904 || actual.Length != reference.Length) throw new Exception("Typed parameter case count changed.");
+        for (int i = 0; i < reference.Length; i++)
+            if (actual[i] != reference[i]) throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
+        Console.WriteLine("Typed parameter writes matched {0} reference outcomes.", actual.Length * 2);
     }
 
     public static void Verify(string path)
@@ -82,7 +105,7 @@ public static class ParameterWriteMatrix
         Console.WriteLine("Parameterized writes matched {0} of {1} reference outcomes.", actual.Length * 2 - differences, actual.Length * 2);
     }
 
-    public static string[] Run()
+    static string[] Run(bool typed = false)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         var previous = Thread.CurrentThread.CurrentCulture;
@@ -99,12 +122,29 @@ public static class ParameterWriteMatrix
             using (var cmd = db.CreateCommand())
             {
                 db.Open();
-                foreach (string target in new[] { "bit", "tinyint", "smallint", "int", "bigint", "real", "float", "money",
+                foreach (string target in typed
+                    ? new[] { "int", "bit", "money", "numeric(12,4)", "nvarchar(50)", "varbinary(32)",
+                        "smallint", "bigint", "tinyint", "real", "float", "numeric(38,18)" }
+                    : new[] { "bit", "tinyint", "smallint", "int", "bigint", "real", "float", "money",
                     "numeric(8,2)", "numeric(38,18)", "nvarchar(50)", "uniqueidentifier", "varbinary(32)" })
                 {
                     cmd.CommandText = "CREATE TABLE Dest (V " + target + ")";
                     cmd.ExecuteNonQuery();
-                    foreach (object value in new object[] {
+                    if (typed)
+                    {
+                        foreach (var type in new[] { SqlDbType.Int, SqlDbType.Bit, SqlDbType.Decimal, SqlDbType.Money,
+                            SqlDbType.Float, SqlDbType.NVarChar, SqlDbType.VarBinary, SqlDbType.TinyInt,
+                            SqlDbType.SmallInt, SqlDbType.BigInt, SqlDbType.Real })
+                        foreach (object value in new object[] { DBNull.Value, false, 42, 12345, 1.5m, 1.23567m,
+                            -1, 256, 32768, 12345678, 2147483648L, -0.75m, -0.5m, -1.5m, 2.5m, 0.125m, 999.995m,
+                            "1", "12345", "1.23567", "False", new byte[] { 1, 2, 3, 4 } })
+                        {
+                            string key = target + " " + type + " " + value.GetType().Name + " '" +
+                                (value is byte[] ? BitConverter.ToString((byte[])value) : value) + "'";
+                            rows.Add(key + "|" + Probe(db, value, false, type) + "|" + Probe(db, value, true, type) + "|");
+                        }
+                    }
+                    else foreach (object value in new object[] {
                         DBNull.Value, false, true, (byte)42, (short)-3, 0, 1, -1, 255, 256, 32768, 2147483648L, long.MaxValue,
                         0.5m, 1.5m, 2.5m, -1.5m, 1.005m, 1.23456m, -1.23456m, 999999.995m,
                         1.5f, 2.5d, -0.5d, 1.23456d, "", " ", "0", "1", "2", "-1", "true", "False", "xyz", " 42 ",

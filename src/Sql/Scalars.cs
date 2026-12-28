@@ -102,6 +102,35 @@ internal sealed partial class Statement
         return expression;
     }
 
+    static Column DeclaredColumn(SqlCeParameter parameter, object value, Column? destination = null)
+    {
+        var code = parameter.SqlDbType switch
+        {
+            SqlDbType.Decimal => CeType.Numeric,
+            SqlDbType.Timestamp => CeType.RowVersion,
+            _ => Enum.Parse<CeType>(parameter.SqlDbType.ToString())
+        };
+        // Repeated inserts need no extra column object for matching types.
+        // Decimal precision and scale still belong to the parameter.
+        if (destination?.Code == code && code != CeType.Numeric) return destination;
+        int size = code switch
+        {
+            CeType.TinyInt => 1,
+            CeType.Bit or CeType.SmallInt => 2,
+            CeType.Int or CeType.Real => 4,
+            CeType.Float or CeType.Money or CeType.DateTime or CeType.BigInt or CeType.RowVersion => 8,
+            CeType.UniqueIdentifier => 16,
+            CeType.Numeric => 19,
+            CeType.NVarChar or CeType.NChar => 2 * (parameter.Size > 0 ? parameter.Size : (value as string)?.Length ?? 0),
+            _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
+        };
+        byte precision = parameter.Precision, scale = parameter.Scale;
+        // CE describes a decimal NULL as numeric(38,0), even when
+        // the parameter itself still reports explicit precision and scale.
+        if (code == CeType.Numeric && value is DBNull) (precision, scale) = (38, 0);
+        return new Column("", code, size, 0, true, precision, scale);
+    }
+
     Scalar ScalarAtom(int depth, bool unsigned)
     {
         if (depth > 64 || position == tokens.Count) throw Syntax();
@@ -120,28 +149,8 @@ internal sealed partial class Statement
             };
             if (parameter.HasDeclaredType)
             {
-                var code = parameter.SqlDbType switch
-                {
-                    SqlDbType.Decimal => CeType.Numeric,
-                    SqlDbType.Timestamp => CeType.RowVersion,
-                    _ => Enum.Parse<CeType>(parameter.SqlDbType.ToString())
-                };
-                int size = code switch
-                {
-                    CeType.TinyInt => 1,
-                    CeType.Bit or CeType.SmallInt => 2,
-                    CeType.Int or CeType.Real => 4,
-                    CeType.Float or CeType.Money or CeType.DateTime or CeType.BigInt or CeType.RowVersion => 8,
-                    CeType.UniqueIdentifier => 16,
-                    CeType.Numeric => 19,
-                    CeType.NVarChar or CeType.NChar => 2 * (parameter.Size > 0 ? parameter.Size : (value as string)?.Length ?? 0),
-                    _ => parameter.Size > 0 ? parameter.Size : (value as byte[])?.Length ?? 0
-                };
-                byte precision = parameter.Precision, scale = parameter.Scale;
-                // CE describes a decimal NULL as numeric(38,0), even when
-                // the parameter itself still reports explicit precision and scale.
-                if (code == CeType.Numeric && value is DBNull) (precision, scale) = (38, 0);
-                var declared = new Column("", code, size, 0, true, precision, scale);
+                var declared = DeclaredColumn(parameter, value);
+                var (code, precision, scale) = (declared.Code, declared.Precision, declared.Scale);
                 if (code == CeType.Numeric && value is not DBNull)
                 {
                     if (scale > precision)

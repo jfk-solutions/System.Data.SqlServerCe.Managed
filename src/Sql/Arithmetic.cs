@@ -23,6 +23,57 @@ internal sealed partial class Statement
         return storage || target.WideNumeric ? converted : (object)converted.Value;
     }
 
+    static object ParameterAssignment(SqlCeParameter parameter, Column target, bool update = false)
+    {
+        object value = parameter.Bind(preserveDecimal: true);
+        if (!parameter.HasDeclaredType) return AssignmentValue(value, target, parameter: true);
+
+        // A declared parameter is first bound to its own type. The engine
+        // then converts that SQL value to the destination column.
+        var source = DeclaredColumn(parameter, value, target);
+        if (source.Type == typeof(string) && target.Type == typeof(byte[]) ||
+            source.Type == typeof(byte[]) && target.Code is CeType.Real or CeType.Float)
+        {
+            string from = source.Code.ToString().ToLowerInvariant(), to = target.Code.ToString().ToLowerInvariant();
+            throw new SqlCeException(new SqlCeError(25947, update ? -2147467259 : -2147217891,
+                $"The conversion is not supported. [ Type to convert from (if known) = {from}, Type to convert to (if known) = {to} ]",
+                [from, to, ""]));
+        }
+        if (value is DBNull) return value;
+        if (source.Code == CeType.Numeric && source.Scale > source.Precision)
+            throw new ArgumentException($"Precision value '{source.Precision}' is either less than 0 or greater than the maximum allowed precision of 38.");
+        value = AssignmentValue(value, source, parameter: true);
+        if (value is string text && parameter.Size > 0 && text.Length > parameter.Size)
+            value = text[..parameter.Size];
+        if (ReferenceEquals(source, target)) return value;
+        if (source.Type == typeof(string) || source.Type == typeof(byte[]) || source.Code == target.Code)
+        {
+            try { return AssignmentValue(value, target, source: source); }
+            catch (SqlCeException e) when (value is byte[] && e.NativeError == 26306) { throw InvalidColumnValue(); }
+        }
+        // CE rounds money ties to even for the smaller integer types, but
+        // away from zero for bigint. Floating inputs truncate before sign checks.
+        if (value is decimal amount && source.Code == CeType.Money &&
+            target.Code is CeType.Int or CeType.SmallInt or CeType.TinyInt &&
+            (target.Code != CeType.TinyInt || amount >= 0))
+            value = decimal.Round(amount, MidpointRounding.ToEven);
+        if (value is float single && target.Code == CeType.Money) value = (double)single;
+        if (value is float real && target.Code == CeType.BigInt) value = (decimal)real;
+        if (value is float or double && target.Code == CeType.TinyInt) value = Math.Truncate(AsDouble(value));
+        try { return CastValue(value, source, target, 0); }
+        catch (SqlCeException e) when (e.NativeError == 25953)
+        {
+            throw new SqlCeException(new SqlCeError(25953, -2147217900, e.Message, ["", "", ""]));
+        }
+        catch (Exception e) when (e is OverflowException or SqlTypeException)
+        {
+            if (target.Code == CeType.Numeric && source.Code is CeType.Float or CeType.Real)
+                throw new OverflowException(e.Message, e);
+            if (target.Code == CeType.Numeric && source.Code == CeType.BigInt) throw ArithmeticError();
+            throw ArithmeticError(-2147217900);
+        }
+    }
+
     static object AssignmentValue(object value, Column column, bool parameter = false, Column? source = null)
     {
         if (parameter && value is not DBNull)

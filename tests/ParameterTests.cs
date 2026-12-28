@@ -103,6 +103,36 @@ static class ParameterTests
             using var db = new SqlCeConnection("Data Source=" + path);
             db.Open();
             command.Connection = db;
+            using (var txInsert = db.BeginTransaction())
+            using (var insert = new SqlCeCommand("CREATE TABLE TypedBatch (V int, Label nvarchar(10))", db, txInsert))
+            {
+                insert.ExecuteNonQuery();
+                insert.CommandText = "INSERT INTO TypedBatch VALUES (@v, @label)";
+                var number = insert.Parameters.Add("@v", SqlDbType.Bit);
+                var label = insert.Parameters.Add("@label", SqlDbType.NVarChar, 3);
+                number.Value = 42;
+                label.Value = 12345;
+                insert.ExecuteNonQuery();
+                number.Value = 0;
+                label.Value = 45678;
+                insert.ExecuteNonQuery();
+                number.SqlDbType = SqlDbType.Decimal;
+                number.Precision = 5;
+                number.Scale = 2;
+                number.Value = 3.75m;
+                label.Size = 2;
+                label.Value = 789;
+                insert.ExecuteNonQuery();
+                insert.Parameters.Clear();
+                insert.CommandText = "SELECT V, Label FROM TypedBatch ORDER BY V";
+                using (var rows = insert.ExecuteReader())
+                {
+                    foreach (var (n, textValue) in new[] { (0, "456"), (1, "123"), (3, "78") })
+                        Check(rows.Read() && rows.GetInt32(0) == n && rows.GetString(1) == textValue, "Repeated typed insert.");
+                    Check(!rows.Read(), "Unexpected typed insert.");
+                }
+                txInsert.Rollback();
+            }
             command.CommandText = "UPDATE Items SET Name = ? WHERE Id = ?";
             try { command.ExecuteNonQuery(); throw new Exception("Missing parameters accepted."); }
             catch (SqlCeException e) when (e.NativeError == 25950 && e.Errors[0].NumericErrorParameters[0] == 1) { }
