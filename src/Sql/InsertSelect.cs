@@ -54,7 +54,7 @@ internal sealed partial class Statement
                     values[i] ??= DefaultValue(heap.Columns[i]);
 
                 // On failure keep only the latest identity counter, never any staged rows.
-                var reservation = connection.GenerateIdentity(db, heap, values);
+                var reservation = InsertIdentity(connection, db, heap, values, targets);
                 last?.Accept();
                 last?.Dispose();
                 last = reservation;
@@ -73,7 +73,7 @@ internal sealed partial class Statement
                 }
             }
             db.FlushInserts();
-            if (triggerFrame == null) connection.Apply(db);
+            if (triggerFrame == null) ApplyTarget(connection, db);
             last?.Accept();
             return source.Rows.Count;
         }

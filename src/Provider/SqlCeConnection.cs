@@ -204,6 +204,7 @@ public sealed partial class SqlCeConnection : DbConnection
             deferred = null;
             deferredOwner = null;
             database = null;
+            temporary = null;
             sessionIdentity = null;
             sessionTarget = null;
             DatabaseIdentifier = null;
@@ -385,6 +386,12 @@ public sealed partial class SqlCeConnection : DbConnection
 
     internal void Finish(SqlCeTransaction tx, bool commit, CommitMode mode)
     {
+        if (commit && temporaryChange != null) CommitWithTemporaryTables(tx, mode, temporaryChange);
+        else FinishDatabase(tx, commit, mode);
+    }
+
+    void FinishDatabase(SqlCeTransaction tx, bool commit, CommitMode mode)
+    {
         if (transaction != tx) throw new InvalidOperationException();
         if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
         if (PointWriter && reserved.Count != 0)
@@ -413,6 +420,7 @@ public sealed partial class SqlCeConnection : DbConnection
     void ResetTransaction()
     {
         savepoints.Clear();
+        temporaryChange = null;
         edits.Clear();
         reserved.Clear();
         reseeded.Clear();

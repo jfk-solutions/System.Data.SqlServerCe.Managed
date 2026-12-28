@@ -22,6 +22,7 @@ internal sealed partial class Statement
                 else if (projection && Same(token, "INTO") && i + 1 < tokens.Count)
                 {
                     intoPosition = i;
+                    temporaryTarget = tokens[i + 1][0] == '#';
                     return DecodeIdentifier(tokens[i + 1]) ?? throw Syntax();
                 }
             }
@@ -32,9 +33,8 @@ internal sealed partial class Statement
     (DataTable? Result, int Affected) SelectInto(SqlCeConnection connection, string name, bool forResultSet)
     {
         if (forResultSet || rowRequest != null) throw Syntax();
-        using SqlCeConnection.WriteScope? write = schemaOnly ? null :
-            connection.BeginWrite(command.EffectiveTransaction, name, ddl: true);
-        var db = connection.Snapshot(command.EffectiveTransaction, !schemaOnly);
+        using var write = schemaOnly ? null : SchemaWrite(connection, name);
+        var db = schemaOnly ? connection.Snapshot(command.EffectiveTransaction, false) : TargetSnapshot(connection);
         position = 0;
         if (Take("WITH")) ReadCommonTables(db, schemaOnly);
         using var source = Select(db, schemaOnly ? CommandBehavior.SchemaOnly : CommandBehavior.Default,
@@ -58,7 +58,7 @@ internal sealed partial class Statement
             db.FlushInserts();
         }
         // Publish the catalog and all records together, including in autocommit.
-        connection.Apply(db);
+        ApplyTarget(connection, db);
         return (null, source.Rows.Count);
     }
 

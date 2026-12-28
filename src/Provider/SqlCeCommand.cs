@@ -244,7 +244,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
 internal sealed partial class Statement
 {
     [GeneratedRegex(
-        @"\A(?:N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|@?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%&|^~+-])",
+        @"\A(?:N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])+\]|""(?:""""|[^""])+""|@@IDENTITY|[@#]?[\p{L}_][\w]*|0x[0-9a-f]*|[-+]?(?!0x)(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d*)?|<>|!=|<=|>=|[.(),*=;<>?/%&|^~+-])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
     private static partial Regex TokenPattern();
     readonly IReadOnlyList<string> tokens;
@@ -338,7 +338,7 @@ internal sealed partial class Statement
     {
         if (name[0] == '[') return name[1..^1].Replace("]]", "]");
         if (name[0] == '"') return name[1..^1].Replace("\"\"", "\"");
-        return char.IsLetter(name[0]) || name[0] == '_' ? name : null;
+        return char.IsLetter(name[0]) || name[0] is '_' or '#' ? name : null;
     }
     List<string> Names()
     {
@@ -462,6 +462,7 @@ internal sealed partial class Statement
             columns = [column];
         }
         string parent = Identifier();
+        if (temporaryTarget != (tokens[position - 1][0] == '#')) throw Syntax();
         Require("(");
         var targets = Names();
         Require(")");
@@ -490,20 +491,21 @@ internal sealed partial class Statement
         Require("TABLE");
         bool ifMissing = !alter && position + 1 < tokens.Count && Same(tokens[position + 1], "NOT") && Take("IF");
         if (ifMissing) { Require("NOT"); Require("EXISTS"); }
-        string table = Identifier();
+        string table = TargetIdentifier();
         if (alter && Take("RENAME"))
         {
             string? oldName = Take("COLUMN") ? Identifier() : null;
             Require("TO");
             string replacement = Identifier();
+            if (oldName == null && temporaryTarget != (tokens[position - 1][0] == '#')) throw Syntax();
             Take(";");
             if (position != tokens.Count) throw Syntax();
             if (schemaOnly) return;
-            using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
-            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            using var write = SchemaWrite(connection, table);
+            var snapshot = TargetSnapshot(connection);
             if (oldName == null) snapshot.RenameTable(table, replacement);
             else snapshot.RenameColumn(table, oldName, replacement);
-            connection.Apply(snapshot);
+            ApplyTarget(connection, snapshot);
             return;
         }
         if (alter && Take("ALTER"))
@@ -532,14 +534,15 @@ internal sealed partial class Statement
             Take(";");
             if (position != tokens.Count) throw Syntax();
             if (schemaOnly) return;
-            using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
-            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            using var write = SchemaWrite(connection, table);
+            var snapshot = TargetSnapshot(connection);
+            if (identity != null && temporaryTarget) throw Syntax();
             if (identity != null)
                 connection.Reseed(snapshot, table, target, identity);
             else
             {
                 snapshot.AlterColumn(table, target, type, nullable, expression);
-                connection.Apply(snapshot);
+                ApplyTarget(connection, snapshot);
             }
             return;
         }
@@ -551,11 +554,11 @@ internal sealed partial class Statement
             Take(";");
             if (position != tokens.Count) throw Syntax();
             if (schemaOnly) return;
-            using var drop = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
-            var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+            using var drop = SchemaWrite(connection, table);
+            var snapshot = TargetSnapshot(connection);
             if (column) snapshot.DropColumn(table, target);
             else snapshot.DropConstraint(table, target);
-            connection.Apply(snapshot);
+            ApplyTarget(connection, snapshot);
             return;
         }
         Require(alter ? "ADD" : "(");
@@ -623,8 +626,8 @@ internal sealed partial class Statement
         Take(";");
         if (position != tokens.Count) throw Syntax();
         if (schemaOnly) return;
-        using var ddlWrite = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
-        var db = connection.Snapshot(command.EffectiveTransaction, true);
+        using var ddlWrite = SchemaWrite(connection, table);
+        var db = TargetSnapshot(connection);
         if (alter)
         {
             // All additions share the private statement snapshot. Publish
@@ -646,7 +649,7 @@ internal sealed partial class Statement
         // column was added by this statement to a populated table.
         foreach (var item in defaults)
             db.AlterColumn(table, item.Column, null, null, item.Expression, item.Name);
-        connection.Apply(db);
+        ApplyTarget(connection, db);
     }
 
     internal (DataTable? Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
@@ -689,6 +692,7 @@ internal sealed partial class Statement
             }
             case "SET":
                 Require("IDENTITY_INSERT");
+                if (position < tokens.Count && tokens[position][0] == '#') throw Syntax();
                 string target = Identifier();
                 bool enabled = Take("ON");
                 if (!enabled) Require("OFF");
@@ -698,6 +702,7 @@ internal sealed partial class Statement
                 connection.SetIdentityInsert(command.EffectiveTransaction, target, enabled);
                 return (null, -1);
             case "CREATE" or "DROP" when position < tokens.Count && tokens[position].ToUpperInvariant() is "VIEW" or "TRIGGER":
+                if (tokens.Any(t => t[0] == '#')) throw Syntax();
                 if (schemaOnly) throw new NotSupportedException();
                 SqlObject(connection, verb == "CREATE");
                 return (null, -1);
@@ -712,7 +717,7 @@ internal sealed partial class Statement
                 if (unique) Require("INDEX");
                 string index = Identifier();
                 Require("ON");
-                string owner = Identifier();
+                string owner = TargetIdentifier();
                 Require("(");
                 var columns = new List<string>();
                 var descending = new List<bool>();
@@ -725,10 +730,10 @@ internal sealed partial class Statement
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
                 if (schemaOnly) return (null, -1);
-                using var createWrite = connection.BeginWrite(command.EffectiveTransaction, owner, ddl: true);
-                var indexed = connection.Snapshot(command.EffectiveTransaction, true);
+                using var createWrite = SchemaWrite(connection, owner);
+                var indexed = TargetSnapshot(connection);
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
-                connection.Apply(indexed);
+                ApplyTarget(connection, indexed);
                 return (null, -1);
             }
             case "ALTER":
@@ -740,7 +745,7 @@ internal sealed partial class Statement
                 if (!dropIndex) Require("TABLE");
                 bool ifPresent = !dropIndex && position + 1 < tokens.Count && Same(tokens[position + 1], "EXISTS") && Take("IF");
                 if (ifPresent) Require("EXISTS");
-                string dropped = Identifier();
+                string dropped = TargetIdentifier();
                 string? indexName = null;
                 if (dropIndex)
                 {
@@ -750,12 +755,12 @@ internal sealed partial class Statement
                 Take(";");
                 if (position != tokens.Count) throw Syntax();
                 if (schemaOnly) return (null, -1);
-                using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped, ddl: true);
-                var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+                using var dropWrite = SchemaWrite(connection, dropped);
+                var snapshot = TargetSnapshot(connection);
                 if (ifPresent && !snapshot.HasTable(dropped)) return (null, -1);
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
-                connection.Apply(snapshot);
+                ApplyTarget(connection, snapshot);
                 return (null, -1);
             }
             case "SELECT" when Take("@@IDENTITY"):
@@ -808,9 +813,15 @@ internal sealed partial class Statement
         int changeLimit = verb != "INSERT" && position + 1 < tokens.Count && tokens[position + 1] == "(" && Take("TOP")
             ? RowCount(CountClause.Top) : int.MaxValue;
         if (verb == "DELETE") Take("FROM");
-        string tableName = Identifier();
+        string tableName = TargetIdentifier();
         var change = verb == "INSERT" ? null : FindChangeSource(tableName);
-        if (change != null) tableName = change.Table;
+        if (change != null)
+        {
+            bool local = tokens[change.Start + 1][0] == '#';
+            if (Same(tableName, change.Table) && temporaryTarget != local) throw Syntax();
+            tableName = change.Table;
+            temporaryTarget = local;
+        }
         bool tableLock = verb == "UPDATE" && Take("WITH");
         if (tableLock)
         {
@@ -822,18 +833,23 @@ internal sealed partial class Statement
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
+        if (temporaryTarget)
+        {
+            if (triggerFrame != null) throw Syntax();
+            if (verb == "INSERT" && !copy) extended = true;
+        }
         if (triggerFrame != null)
         {
             if (Same(tableName, Sdf.ObjectTable) || tableName.StartsWith("__", StringComparison.Ordinal)) throw Syntax();
             if (!schemaOnly) connection.LockTriggerTarget(tableName, verb == "DELETE");
             if (verb == "INSERT" && !copy) extended = true;
         }
-        var writeKey = schemaOnly || triggerFrame != null || tableLock || verb == "INSERT" || change != null ? null : WritePoint(verb == "DELETE");
-        using SqlCeConnection.WriteScope? write = schemaOnly || triggerFrame != null ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
+        var writeKey = schemaOnly || temporaryTarget || triggerFrame != null || tableLock || verb == "INSERT" || change != null ? null : WritePoint(verb == "DELETE");
+        using SqlCeConnection.WriteScope? write = schemaOnly || temporaryTarget || triggerFrame != null ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
             point: writeKey, singleInsert: verb == "INSERT" && !copy && !extended);
         Sdf.Definition[]? triggers = null;
-        if (!schemaOnly && verb == "INSERT")
+        if (!schemaOnly && !temporaryTarget && verb == "INSERT")
         {
             var current = triggerFrame?.Database ?? connection.Snapshot(command.EffectiveTransaction, false);
             triggers = current.Triggers(tableName, verb);
@@ -841,14 +857,14 @@ internal sealed partial class Statement
         }
         // A multi-row insert must be discardable independently of earlier transaction writes.
         bool batch = !schemaOnly && verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
-        var db = triggerFrame?.Database ?? (batch ? connection.ForInsert(command.EffectiveTransaction) :
+        var db = temporaryTarget ? TemporaryDatabase(connection) : triggerFrame?.Database ?? (batch ? connection.ForInsert(command.EffectiveTransaction) :
             connection.Snapshot(command.EffectiveTransaction, !schemaOnly));
         if (!schemaOnly && verb != "INSERT") triggers = db.Triggers(tableName, verb);
         scalarDatabase = db;
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
-            db.Table(tableName, true, indexOnly: change == null && verb != "INSERT" && connection.PointWriter,
-                pointWrite: change == null && !conflict && triggers == null && triggerFrame == null);
+            db.Table(tableName, true, indexOnly: !temporaryTarget && change == null && verb != "INSERT" && connection.PointWriter,
+                pointWrite: !temporaryTarget && change == null && !conflict && triggers == null && triggerFrame == null);
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -969,7 +985,7 @@ internal sealed partial class Statement
         Func<object[], bool> matches = _ => true;
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db), lookup: heap.IndexOwner == null || change != null ? null :
+            matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db), lookup: temporaryTarget || heap.IndexOwner == null || change != null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
         if (connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
         if (verb != "INSERT") output ??= Returning(heap, required);
@@ -1053,7 +1069,7 @@ internal sealed partial class Statement
             db.Save(heap, verb == "DELETE", updating: verb == "UPDATE");
             if (transitions != null)
                 foreach (var row in transitions) FireTriggers(db, connection, heap, triggers!, row);
-            if (triggerFrame == null) connection.Apply(db);
+            if (triggerFrame == null) ApplyTarget(connection, db);
         }
         return (output?.Result, affected);
     }

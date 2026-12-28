@@ -79,15 +79,15 @@ internal sealed partial class Statement
     int Merge(SqlCeConnection connection)
     {
         Take("INTO");
-        string table = Identifier();
+        string table = TargetIdentifier();
         string alias = position < tokens.Count && Same(tokens[position], "USING") ? table : Alias() ?? table;
         Require("USING");
         // A mixed statement can reach different dependent tables on UPDATE and DELETE.
-        using var write = schemaOnly ? (SqlCeConnection.WriteScope?)null :
+        using var write = schemaOnly || temporaryTarget ? (SqlCeConnection.WriteScope?)null :
             connection.BeginWrite(command.EffectiveTransaction, table);
-        using var delete = schemaOnly || !tokens.Contains("DELETE", StringComparer.OrdinalIgnoreCase)
+        using var delete = schemaOnly || temporaryTarget || !tokens.Contains("DELETE", StringComparer.OrdinalIgnoreCase)
             ? (SqlCeConnection.WriteScope?)null : connection.BeginWrite(command.EffectiveTransaction, table, delete: true);
-        var db = connection.Snapshot(command.EffectiveTransaction, !schemaOnly);
+        var db = temporaryTarget ? TemporaryDatabase(connection) : connection.Snapshot(command.EffectiveTransaction, !schemaOnly);
         scalarDatabase = db;
         var heap = db.Table(table, !schemaOnly);
         var target = Fields(alias, heap.Columns, db, table);
@@ -198,7 +198,7 @@ internal sealed partial class Statement
             var triggers = db.Triggers(table, "INSERT");
             return affected + InsertRows(connection, db, db.InsertTable(table), inserts, triggers, null).Affected;
         }
-        if (affected != 0) connection.Apply(db);
+        if (affected != 0) ApplyTarget(connection, db);
         return affected;
     }
 }

@@ -119,6 +119,8 @@ static class WindowTests
             Execute("DROP TABLE IF EXISTS RenamedSelf");
             q.CommandText = "SELECT Id, Team, V AS Points INTO ScoreCopy FROM Scores WHERE Id<=3";
             if (q.ExecuteNonQuery() != 3) throw new Exception("SELECT INTO count.");
+            Execute("SELECT Id INTO #Temp FROM ScoreCopy");
+            Check("SELECT COUNT(*) FROM #Temp", 3);
             Check("SELECT Id, Team, Points FROM ScoreCopy ORDER BY Id", 1,"A",10,2,"a",20,3,"A",10);
             using (var tx = db.BeginTransaction())
             {

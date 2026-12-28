@@ -139,7 +139,7 @@ internal sealed partial class Statement
                 var values = new object[heap.Columns.Length];
                 for (int i = 0; i < values.Length; i++)
                     values[i] = changes.GetValueOrDefault(i) ?? DefaultValue(heap.Columns[i]);
-                var reservation = connection.GenerateIdentity(db, heap, values);
+                var reservation = InsertIdentity(connection, db, heap, values, changes.Keys);
                 last?.Accept();
                 last?.Dispose();
                 last = reservation;
@@ -187,7 +187,7 @@ internal sealed partial class Statement
                 affected++;
             }
             db.FlushInserts();
-            if (triggerFrame == null && (affected != 0 || last != null)) connection.Apply(db);
+            if (triggerFrame == null && (affected != 0 || last != null)) ApplyTarget(connection, db);
             last?.Accept();
             return (output?.Result, affected);
         }

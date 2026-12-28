@@ -200,6 +200,17 @@ public static partial class Program
         Feature("DropIfPresent", delegate {
             Execute(db, "DROP TABLE IF EXISTS AbsentTable");
         });
+        Feature("LocalTemp", delegate {
+            Execute(db, "CREATE TABLE #Batch (Id int PRIMARY KEY)");
+            Execute(db, "INSERT INTO #Batch VALUES (1)");
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM #Batch")) == 1);
+            Execute(db, "DROP TABLE #Batch");
+        });
+        Feature("TempCopy", delegate {
+            Execute(db, "SELECT Id INTO #Copy FROM Scores WHERE Team=1");
+            Check(Convert.ToInt32(Scalar(db, "SELECT SUM(s.Points) FROM Scores s JOIN #Copy b ON s.Id=b.Id")) == 40);
+            Execute(db, "DROP TABLE #Copy");
+        });
         Feature("RenameTable", delegate {
             using (var tx = db.BeginTransaction())
             {

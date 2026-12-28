@@ -547,6 +547,7 @@ try
     DateSplitTests.Run();
     MoreWindowTests.Run();
     TriggerExtensionTests.Run();
+    TemporaryTableTests.Run();
     ExplainTests.Run(engine.LocalConnectionString);
     ExtendedAggregateTests.Run();
     TryConversionTests.Run(engine.LocalConnectionString);

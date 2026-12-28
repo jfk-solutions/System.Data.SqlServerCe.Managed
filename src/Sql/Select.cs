@@ -139,13 +139,19 @@ internal sealed partial class Statement
         }
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
         string table = Identifier();
+        if (commonTables != null && commonTables.TryGetValue(table, out var common))
+            return new(Fields(Alias() ?? table, common.Columns), common.Rows.Select(r => new Row(r, -1)), null);
+        bool temporarySource = tokens[position - 1][0] == '#';
+        if (temporaryTarget || temporarySource)
+        {
+            explanation?.Add("SCAN " + table);
+            return OtherStoreSource(table, temporarySource, forResultSet);
+        }
         if (explanation != null)
         {
             if (!db.HasTable(table)) throw new NotSupportedException("EXPLAIN requires base tables.");
             explanation.Add("SCAN " + table);
         }
-        if (commonTables != null && commonTables.TryGetValue(table, out var common))
-            return new(Fields(Alias() ?? table, common.Columns), common.Rows.Select(r => new Row(r, -1)), null);
         if (!db.HasTable(table) && db.Definitions().FirstOrDefault(d => d.Kind == "VIEW" && Same(d.Name, table)) is { } viewDefinition)
             return ReadView(db, viewDefinition, schemaOnly, depth);
         if (Same(table, "INFORMATION_SCHEMA") && Take("."))

@@ -78,6 +78,8 @@ $windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
 try {
     $windowDb.Open()
     $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='#Temp'"
+    if ($windowQuery.ExecuteScalar() -ne 0) { throw 'Local table leaked into the native catalog.' }
     $windowQuery.CommandText = 'INSERT INTO ParentTable(Qty) VALUES(DEFAULT)'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert after table rename failed' }
     $windowQuery.CommandText = 'SELECT Qty FROM ParentTable WHERE Id=3'
