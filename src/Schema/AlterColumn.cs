@@ -115,14 +115,17 @@ internal sealed partial class Sdf
                 throw AlterError(25551, "An identity column must use int or bigint.");
             if (nullable == true) throw AlterError(25075, "Nullable columns cannot be identity columns.");
         }
+        bool change = source.Code != type.Code || source.Size != type.Size ||
+            source.Precision != type.Precision || source.Scale != type.Scale;
+        // Restating the current declaration without a NULL clause preserves
+        // NOT NULL. A new type, width, precision or scale uses CE's defaults.
+        if (!change && nullable == null) return;
         var target = type with
         {
             Name = name, Nullable = nullable ?? (source.Identity == null),
             Identity = source.Identity, Default = source.Default, Collation = source.Collation,
             RowGuid = source.RowGuid && type.Code == CeType.UniqueIdentifier
         };
-        bool change = source.Code != type.Code || source.Size != type.Size ||
-            source.Precision != type.Precision || source.Scale != type.Scale;
         var index = old.Indexes.FirstOrDefault(ix => ix.Parts.Any(p => p.Ordinal == ordinal));
         if (change)
         {

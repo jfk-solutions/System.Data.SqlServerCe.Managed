@@ -260,12 +260,51 @@ public static class AlterColumnTests
             "24691356.2469135780246913578", "6172839.061728394506172839450617283945");
     }
 
+    static void CheckNullability(SqlCeCommand q, string column, bool nullable)
+    {
+        Check(q, "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='NullRules' AND COLUMN_NAME='" +
+            column + "'", nullable ? "YES" : "NO");
+    }
+
+    public static void ChangeNullability(SqlCeConnection db, SqlCeCommand q)
+    {
+        Execute(q, "CREATE TABLE NullRules (Id int PRIMARY KEY, Label nvarchar(10) NOT NULL, " +
+            "Amount numeric(10,2) NOT NULL, Payload binary(8) NOT NULL, OptionalValue int NULL)");
+        Execute(q, "INSERT INTO NullRules VALUES (1, 'ok', 12.34, 0x1234, 5)");
+        foreach (var declaration in new[] { "Id int", "Label nvarchar(10)", "Amount numeric(10,2)", "Payload binary(8)", "OptionalValue int" })
+        {
+            Execute(q, "ALTER TABLE NullRules ALTER COLUMN " + declaration);
+            string column = declaration.Split(' ')[0];
+            CheckNullability(q, column, column == "OptionalValue");
+        }
+        Reject(q, "ALTER TABLE NullRules ALTER COLUMN Id int NULL", 25584);
+        using (var tx = db.BeginTransaction())
+        using (var alter = new SqlCeCommand("", db, tx))
+        {
+            Execute(alter, "ALTER TABLE NullRules ALTER COLUMN Label nvarchar(10) NULL");
+            Execute(alter, "ALTER TABLE NullRules ALTER COLUMN OptionalValue int NOT NULL");
+            Execute(alter, "ALTER TABLE NullRules ALTER COLUMN Amount numeric(10,3)");
+            CheckNullability(alter, "Label", true);
+            CheckNullability(alter, "OptionalValue", false);
+            CheckNullability(alter, "Amount", true);
+            tx.Rollback();
+        }
+        CheckNullability(q, "Label", false);
+        CheckNullability(q, "OptionalValue", true);
+        CheckNullability(q, "Amount", false);
+        Execute(q, "ALTER TABLE NullRules ALTER COLUMN Label nvarchar(12)");
+        Execute(q, "ALTER TABLE NullRules ALTER COLUMN Amount numeric(11,2)");
+        Execute(q, "ALTER TABLE NullRules ALTER COLUMN Payload binary(9)");
+        Execute(q, "ALTER TABLE NullRules ALTER COLUMN OptionalValue int NOT NULL");
+    }
+
     public static void Change(string path)
     {
         using (var db = new SqlCeConnection("Data Source=" + path))
         using (var q = db.CreateCommand())
         {
             db.Open();
+            ChangeNullability(db, q);
             WriteWide(db, q);
             Execute(q, "ALTER TABLE Digits ALTER COLUMN V numeric(38,30)");
             Execute(q, "CREATE INDEX IX_Digits ON Digits(V)");
@@ -387,6 +426,12 @@ public static class AlterColumnTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            CheckNullability(q, "Id", false);
+            CheckNullability(q, "Label", true);
+            CheckNullability(q, "Amount", true);
+            CheckNullability(q, "Payload", true);
+            CheckNullability(q, "OptionalValue", false);
+            Check(q, "SELECT Amount FROM NullRules WHERE Id=1", 12.34m);
             Next(q, "Reseeded", 28);
             Check(q, "SELECT Id FROM Reseeded WHERE V=3", 7);
             Check(q, "SELECT Id FROM Reseeded WHERE V=4", 31);
