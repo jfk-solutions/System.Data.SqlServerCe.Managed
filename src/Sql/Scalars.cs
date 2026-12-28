@@ -236,7 +236,17 @@ internal sealed partial class Statement
         {
             if (dateFunction)
                 unit = ReadDateUnit(name == "DATEDIFF_BIG");
-            if (unit == null || Take(","))
+            if (name == "ISJSON")
+            {
+                arguments.Add(ReadScalar(depth + 1));
+                if (Take(","))
+                {
+                    string kind = Next().ToUpperInvariant();
+                    if (kind is not ("OBJECT" or "ARRAY" or "SCALAR" or "VALUE")) throw Syntax();
+                    arguments.Add(new("value", [], Constant: new(new("", CeType.NVarChar, 12, 0, false), kind)));
+                }
+            }
+            else if (unit == null || Take(","))
                 do arguments.Add(ReadScalar(depth + 1)); while (Take(","));
             Require(")");
         }
@@ -249,6 +259,11 @@ internal sealed partial class Statement
             "GETDATE" or "GETUTCDATE" or "NEWID" => (0, 0),
             "CONCAT" => (2, 254),
             "NULLIF" => (2, 2),
+            "DATEFROMPARTS" => (3, 3),
+            "EOMONTH" => (1, 2),
+            "ISJSON" or "JSON_QUERY" => (1, 2),
+            "JSON_VALUE" => (2, 2),
+            "JSON_MODIFY" => (3, 3),
             "SPACE" or "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
             "JSON_EXTRACT" or "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG" => (3, 3),
@@ -322,6 +337,8 @@ internal sealed partial class Statement
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
         var operands = args.Select(Bind).ToArray();
+        if (op is "ISJSON" or "JSON_VALUE" or "JSON_QUERY" or "JSON_MODIFY" or "JSON_EXTRACT")
+            return BindJson(op, operands, args.Length == 3 && args[2].Op is "JSON_QUERY" or "JSON_MODIFY");
         if (expression.Target is { } target)
             return BindConversion(target, operands, tryConvert: expression.Op == "TRY_CONVERT");
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
@@ -409,13 +426,12 @@ internal sealed partial class Statement
 
     BoundScalar BindFunction(string name, BoundScalar[] operands, string? sliceName)
     {
+        if (name is "DATEFROMPARTS" or "EOMONTH") return BindCalendar(name, operands);
         if (name == "GETUTCDATE")
             return new(new("", CeType.DateTime, 8, 0, true), _ => utcTimestamp ??= new SqlTypes.SqlDateTime(DateTime.UtcNow).Value);
         if (name == "NULLIF") return BindNullIf(operands[0], operands[1]);
         if (name == "CONCAT") return BindConcat(operands);
         if (name is "TRIM" or "TRIM_LEADING" or "TRIM_TRAILING") return BindTrim(name, operands);
-        if (name == "JSON_EXTRACT")
-            return new(new("", CeType.NText, 0, 0, true), row => ExtractJson(operands[0].Read(row), operands[1].Read(row)));
         if (name == "COALESCE")
         {
             var types = operands.Where(o => !o.NullLiteral).Select(o => o.Column).ToArray();

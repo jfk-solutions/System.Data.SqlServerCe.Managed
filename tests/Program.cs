@@ -543,6 +543,10 @@ try
     ValuesSourceTests.Run();
     TopTiesTests.Run();
     MergeTests.Run();
+    JsonTests.Run(engine.LocalConnectionString);
+    DateSplitTests.Run();
+    MoreWindowTests.Run();
+    TriggerExtensionTests.Run();
     ExtendedAggregateTests.Run();
     TryConversionTests.Run(engine.LocalConnectionString);
     ArithmeticTests.Run(engine.LocalConnectionString);

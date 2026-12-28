@@ -7,6 +7,37 @@ internal sealed partial class Statement
 {
     enum DateUnit { Year, Quarter, Month, DayOfYear, Day, Week, Weekday, Hour, Minute, Second, Millisecond, Microsecond, Nanosecond }
 
+    static BoundScalar BindCalendar(string name, BoundScalar[] operands)
+    {
+        static int NumberPart(object value) => value is SqlDecimal number
+            ? checked((int)SqlDecimal.AdjustScale(number, -number.Scale, false).Value)
+            : checked((int)Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+
+        object Evaluate(object[] row)
+        {
+            object first = operands[0].Read(row);
+            object second = operands.Length > 1 ? operands[1].Read(row) : 0;
+            object third = operands.Length > 2 ? operands[2].Read(row) : 0;
+            if (first is DBNull || second is DBNull || third is DBNull) return DBNull.Value;
+            try
+            {
+                if (name == "DATEFROMPARTS")
+                {
+                    int year = NumberPart(first);
+                    if (year < 1753) throw InvalidDate();
+                    return new DateTime(year, NumberPart(second), NumberPart(third));
+                }
+                var date = DateValue(first).Value.AddMonths(NumberPart(second));
+                if (date.Year < 1753) throw InvalidDate();
+                return new DateTime(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
+            }
+            catch (Exception e) when (e is ArgumentOutOfRangeException or SqlTypeException) { throw InvalidDate(); }
+            catch (Exception e) when (e is FormatException or InvalidCastException) { throw ConversionError(); }
+            catch (OverflowException) { throw ArithmeticError(); }
+        }
+        return new(new("", CeType.DateTime, 8, 0, true), Evaluate);
+    }
+
     DateUnit ReadDateUnit(bool wide)
     {
         if (position == tokens.Count) throw Syntax();

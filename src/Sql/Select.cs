@@ -66,6 +66,8 @@ internal sealed partial class Statement
         if (Take("AS")) return Identifier();
         if (position == tokens.Count) return null;
         string token = tokens[position];
+        if (Same(token, "WINDOW") && position + 3 < tokens.Count &&
+            Same(tokens[position + 2], "AS") && tokens[position + 3] == "(") return null;
         if (token.ToUpperInvariant() is "WITH" or "WHERE" or "FROM" or "INNER" or "JOIN" or "ON" or "ORDER"
             or "LEFT" or "RIGHT" or "FULL" or "OUTER" or "CROSS" or "GROUP" or "HAVING" or "UNION" or "INTERSECT" or "EXCEPT" or "LIMIT" or "OFFSET" or "FETCH") return null;
         return char.IsLetter(token[0]) || token[0] is '[' or '"' or '_' ? Identifier() : null;
@@ -125,6 +127,7 @@ internal sealed partial class Statement
 
     Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
+        if (StartsSplit) return SplitSource(depth, schemaOnly);
         if (position + 1 < tokens.Count && tokens[position] == "(" && Same(tokens[position + 1], "VALUES"))
             return ValuesSource(depth, schemaOnly);
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
@@ -521,8 +524,13 @@ internal sealed partial class Statement
             {
                 if (target != null) throw Syntax();
                 Require("APPLY");
-                Require("(");
                 var input = scope?.Bind(source) ?? source;
+                if (StartsSplit)
+                {
+                    source = SplitSource(depth, schemaOnly, input, source.Fields, outer);
+                    continue;
+                }
+                Require("(");
                 var lateral = new Subquery(input.Fields, apply: true);
                 var derived = DerivedTable(db, depth + 1, schemaOnly, false, lateral);
                 var columns = outer ? derived.Fields.Select(f => f with { Column = f.Column with { Nullable = true } }) : derived.Fields;
@@ -1582,6 +1590,8 @@ internal sealed partial class Statement
         else if (Take("HAVING"))
             throw new SqlCeException(new SqlCeError(25524, -2147217900,
                 "A HAVING clause must have a GROUP BY clause (implicit or explicit).", ["", "", ""]));
+        if (windows.Count != 0 || position < tokens.Count && Same(tokens[position], "WINDOW"))
+            ResolveWindows(windows, source.Fields, plan);
         if (windows.Count != 0)
         {
             rows = EvaluateWindows(rows, windows, db.Collation);

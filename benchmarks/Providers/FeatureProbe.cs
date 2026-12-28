@@ -47,6 +47,20 @@ public static partial class Program
         });
     }
 
+    static void TriggerProbe(DbConnection db, string name, string verb, string body, int expected)
+    {
+        Feature(name, delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "CREATE TABLE AuditLog (V int)", tx);
+                Execute(db, "CREATE TRIGGER LogChange AFTER " + verb + " ON Entries BEGIN " + body + "; END", tx);
+                Execute(db, verb == "UPDATE" ? "UPDATE Entries SET V=9 WHERE Id=1" : "DELETE FROM Entries WHERE Id=1", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(V) FROM AuditLog", tx)) == expected);
+                tx.Rollback();
+            }
+        });
+    }
+
     static void ProbeQueries(DbConnection db)
     {
         Execute(db, "CREATE TABLE Scores (Id int NOT NULL PRIMARY KEY, Team int NOT NULL, Points int NOT NULL)");
@@ -68,6 +82,18 @@ public static partial class Program
         Series(db, "RunningSum", "SUM(Points) OVER (PARTITION BY Team ORDER BY Id ROWS UNBOUNDED PRECEDING)", 10, 20, 40, 7);
         Series(db, "PeerSum", "SUM(Points)" + peers, 20, 20, 40, 7);
         Series(db, "MovingSum", "SUM(Points) OVER (PARTITION BY Team ORDER BY Id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)", 10, 20, 30, 7);
+        Series(db, "Following", "SUM(Points) OVER (PARTITION BY Team ORDER BY Id ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING)", 20, 30, 20, 7);
+        Series(db, "PercentRank", "PERCENT_RANK()" + peers, 0, 0, 1, 0);
+        Feature("CumeDist", delegate {
+            double value = Convert.ToDouble(Scalar(db, "SELECT CUME_DIST()" + peers + " FROM Scores ORDER BY Id"));
+            Check(Math.Abs(value - 2.0 / 3) < 1e-12);
+        });
+        Feature("NthValue", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT NTH_VALUE(Id,2) OVER (ORDER BY Id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM Scores ORDER BY Id")) == 2);
+        });
+        Feature("NamedWindow", delegate {
+            Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Points) OVER w FROM Scores WINDOW w AS (PARTITION BY Team) ORDER BY Id")) == 40);
+        });
         Feature("Recursive", delegate {
             Check(Convert.ToInt32(Scalar(db, "WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<3) SELECT SUM(x) FROM seq")) == 6);
         });
@@ -145,6 +171,13 @@ public static partial class Program
         Feature("TryConvert", delegate { Check(Scalar(db, "SELECT TRY_CONVERT(int,'bad')") is DBNull); });
         Feature("GroupConcat", delegate { Check((string)Scalar(db, "SELECT GROUP_CONCAT(Points, ',') FROM Scores WHERE Points=10") == "10,10"); });
         Feature("Json", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT json_extract('{\"v\":7}','$.v')")) == 7); });
+        Feature("JsonValue", delegate { Check((string)Scalar(db, "SELECT JSON_VALUE('{\"a\":[7]}','$.a[0]')") == "7"); });
+        Feature("IsJson", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT ISJSON('{\"v\":7}')")) == 1); });
+        Feature("JsonQuery", delegate { Check((string)Scalar(db, "SELECT JSON_QUERY('{\"a\":[1]}','$.a')") == "[1]"); });
+        Feature("JsonModify", delegate { Check((string)Scalar(db, "SELECT JSON_MODIFY('{\"v\":7}','$.v',8)") == "{\"v\":8}"); });
+        Feature("DateFromParts", delegate { Check(Object.Equals(Scalar(db, "SELECT DATEFROMPARTS(2024,2,29)"), new DateTime(2024,2,29))); });
+        Feature("Eomonth", delegate { Check(Object.Equals(Scalar(db, "SELECT EOMONTH('20240101',1)"), new DateTime(2024,2,29))); });
+        Feature("StringSplit", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM STRING_SPLIT('a,b,c', ',')")) == 3); });
         Feature("Bitwise", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT 5 & 3")) == 1); });
 
         ChangeProbe(db, "UpdateFrom", "UPDATE t SET Points=s.Points FROM Scores t JOIN Scores s ON s.Id=t.Id+2 WHERE t.Id=1", 1, 20);
@@ -321,6 +354,9 @@ public static partial class Program
                 Execute(db, "DROP TRIGGER Echo");
                 Execute(db, "DELETE FROM Entries WHERE Id=2");
             });
+            TriggerProbe(db, "TriggerUpdate", "UPDATE", "INSERT INTO AuditLog VALUES (new.V-old.V)", 2);
+            TriggerProbe(db, "TriggerDelete", "DELETE", "INSERT INTO AuditLog VALUES (old.V)", 7);
+            TriggerProbe(db, "TriggerMultiple", "UPDATE", "INSERT INTO AuditLog VALUES (old.V); INSERT INTO AuditLog VALUES (new.V)", 16);
             Feature("ForeignKey", delegate {
                 Execute(db, "CREATE TABLE Child (K int REFERENCES Entries(Id) ON DELETE CASCADE)");
                 Execute(db, "INSERT INTO Entries VALUES (3,1)");
