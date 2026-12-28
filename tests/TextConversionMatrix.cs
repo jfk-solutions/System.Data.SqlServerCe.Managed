@@ -95,7 +95,9 @@ public static class TextConversionMatrix
         finally { thread.CurrentCulture = culture; }
         var expected = File.ReadAllLines(reference);
         if (actual.Length != expected.Length) throw new Exception("Incomplete floating-point reference");
-        int skipped = 0, differences = 0;
+        Console.WriteLine("Floating-point comparison using {0} on {1}, culture {2}",
+            typeof(SqlCeConnection).Assembly.GetName().Version, Environment.OSVersion.Version, culture.Name);
+        int skipped = 0, differences = 0, failures = 0;
         for (int i = 0; i < expected.Length; i++)
         {
             var fields = expected[i].Split('|');
@@ -103,7 +105,12 @@ public static class TextConversionMatrix
             if (fields.Length == 3 && fields[2] == "de-DE")
             {
                 // Native CE uses the Windows user locale for its fallback.
-                if (!managed && culture.Name != "de-DE") { skipped++; continue; }
+                if (!managed && culture.Name != "de-DE")
+                {
+                    Console.WriteLine("Locale result: " + actual[i]);
+                    skipped++;
+                    continue;
+                }
             }
             else if (fields.Length == 3)
             {
@@ -112,8 +119,12 @@ public static class TextConversionMatrix
                 differences++;
             }
             if (actual[i] != fields[0] + "|" + result)
-                throw new Exception("Expected " + fields[0] + "|" + result + ", got " + actual[i]);
+            {
+                Console.WriteLine("Floating mismatch: " + actual[i] + " expected " + result);
+                failures++;
+            }
         }
+        if (failures != 0) throw new Exception("Floating-point mismatches: " + failures);
         if (differences != 63) throw new Exception("Unexpected floating-point differences");
         Console.WriteLine("Verified {0} floating-point cases including {1} differences. Skipped {2} locale cases.",
             expected.Length - skipped, differences, skipped);
