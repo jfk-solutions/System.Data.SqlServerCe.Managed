@@ -161,6 +161,14 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
+### Text to numeric
+
+Text conversions to numeric count up to 38 digits before rounding to the destination scale. Leading integer zeroes do not count toward that limit. Fractional zeroes do. The parser accepts a leading sign, a decimal point and surrounding spaces. A grouping comma or exponent produces error 26306. Empty text produces error 25906. Use `GetSqlDecimal` to read the declared precision and scale, including values outside the CLR decimal range.
+
+The [numeric test](../tests/TextConversionMatrix.cs) compares 129 strings across six declarations through CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. The [SQL CE 4.0.8876.1 reference](../tests/SqlCe4.numeric-text) stores one expected outcome per input and type because all six operations agreed. Of 4,644 comparisons, 1,626 matched on value, precision and scale. Another 3,006 matched on native error and HRESULT.
+
+In the 12 remaining cases, rounding `'9.995'` or `'-9.995'` to numeric(3,2) exceeds the declared precision. Microsoft accepts the conversion and throws `OverflowException` on read. Managed rejects the conversion with error 25901 before storing an unreadable value. Two of these cases also appear in the ALTER COLUMN comparison. Direct parameter binding and implicit predicate conversions are outside this test.
+
 ### Text to floating point
 
 The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT and ALTER COLUMN. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
