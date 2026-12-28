@@ -1027,6 +1027,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
+<tr class="note"><td colspan="5">A separate SQL CE 4 comparison covers 979 ALTER COLUMN cases across 17 type declarations. Both providers returned the same 518 values (including NULL) and rejected the same 461 conversions with matching error codes. Each case checks rollback. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#alter-column-conversions">Inputs and conversion limits ↗</a></td></tr>
 <tr data-probe="FilteredIndex"><th scope="row">Filtered index · WHERE Team = 1</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>

@@ -146,7 +146,17 @@ Foreign keys require matching types and declared lengths for each pair of column
 
 ALTER TABLE DROP COLUMN removes a single column and its default. Index and foreign key dependencies prevent removal. The writer preserves column IDs, shifts subsequent key ordinals and copies the surviving fields and large-value descriptors into the new row layout. File exchange tests cover both providers creating and modifying populated tables, rollback, immediate commit, adding a new column under the old name, identity generation and foreign key enforcement. The tests verify schema and data across providers. They do not establish identical physical layouts for DDL.
 
-ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP DEFAULT. The cross-provider test changes text to integers, widens text and an identity column, converts bit to int and nvarchar to ntext, and replaces a default. It checks rollback, immediate commit, subsequent inserts and column removal. Tested errors include truncation, overflow, invalid numeric input, nulls in a required column, indexed and foreign key columns, an existing default and identity restrictions. Changing the type of an existing ntext or image column is rejected. This is a tested subset of conversions. Conversions from high-precision numeric to other scalar types still need wider coverage.
+### ALTER COLUMN conversions
+
+ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP DEFAULT. The file exchange tests convert text to integers, widen text and identity columns, convert bit to int and nvarchar to ntext, and replace defaults. They check rollback, immediate commit, subsequent inserts and column removal. Existing ntext and image columns cannot change type.
+
+The [conversion test](../tests/AlterConversionMatrix.cs) compares 979 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 401 additional cases. The reference contains 328 non-null results, 190 NULL results and 461 rejected conversions. For each rejection the test checks the native error number and HRESULT. After each rollback it checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider. These counts describe the tested inputs. Wider decimal precision, other collations and additional text formats need separate coverage.
+
+- Schema changes have different conversion rules from scalar CAST. For example, CE rejects changing a datetime column to int or binary with error 25947. A short character target can take a prefix of the formatted date.
+- The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
+- Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
+
+### Other DDL and query forms
 
 The reference rejected the tested CHECK constraint, TRUNCATE TABLE and ALTER TABLE RENAME TO syntax with error 25501.
 
