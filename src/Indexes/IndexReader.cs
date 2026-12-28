@@ -100,10 +100,11 @@ internal sealed partial class Sdf
 
         // Decode a leaf once for statistics, including reverse traversal
         // of a descending index. Each slot contains a length and one fixed-width key.
-        internal IndexKeys IntegerKeys()
+        internal IndexKeys FixedKeys()
         {
-            int width = heap.Columns[cursor.Parts[0].Ordinal].Size + 1;
-            if (width is not (2 or 3 or 5 or 9)) throw new InvalidDataException("Invalid integer column width.");
+            var column = heap.Columns[cursor.Parts[0].Ordinal];
+            int width = column.Bit ? 1 : column.Size + 1;
+            if (width is not (1 or 2 or 3 or 5 or 9)) throw new InvalidDataException("Invalid fixed column width.");
             int stride = width + 1;
             byte[] decoded = new byte[677 * stride];
             byte[]? previous = null;
@@ -118,7 +119,10 @@ internal sealed partial class Sdf
                     {
                         var (_, start, end, prefix) = IndexSlot(page, i, count, false);
                         length = ExpandIndexKey(page, key, length, start, end, prefix);
-                        if (length != 1 && length != width) throw new InvalidDataException("Invalid integer key.");
+                        byte tag = cursor.Parts[0].Descending ? (byte)~key[0] : key[0];
+                        if (length == 0 || length != (tag == 5 ? 1 : width) ||
+                            tag is not (5 or 0x45) && !(column.Bit && tag == 0x65))
+                            throw new InvalidDataException("Invalid fixed-width key.");
                         decoded[stride * i] = (byte)length;
                         key[..length].CopyTo(decoded.AsSpan(stride * i + 1));
                     }

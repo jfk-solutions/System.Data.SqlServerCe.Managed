@@ -21,7 +21,7 @@ internal sealed partial class Sdf
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
-        if (heap.Indexes[0].Parts is [var key] && IntegerStatisticsType(heap.Columns[key.Ordinal].Code) && heap.RowCount != 0)
+        if (heap.Indexes[0].Parts is [var key] && FixedStatisticsType(heap.Columns[key.Ordinal].Code) && heap.RowCount != 0)
         {
             var row = catalog[descriptor];
             int offset = 93 + (Short(row, 81) & 32767);
@@ -853,8 +853,8 @@ internal sealed partial class Sdf
             }
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
-            if (newDescriptor >= 0 && index.Parts is [var key] && IntegerStatisticsType(heap.Columns[key.Ordinal].Code))
-                WriteIntegerStatistics(newDescriptor, new IndexKeys(entries.Count, i => entries[i].Key), key.Descending);
+            if (newDescriptor >= 0 && index.Parts is [var key] && FixedStatisticsType(heap.Columns[key.Ordinal].Code))
+                WriteFixedStatistics(newDescriptor, new IndexKeys(entries.Count, i => entries[i].Key), key.Descending, heap.Columns[key.Ordinal].Code);
             if (!index.Unique)
             {
                 int distinct = 0;
@@ -1142,9 +1142,9 @@ internal sealed partial class Sdf
         var prior = pair[..input.Width];
         var key = pair.Slice(9, input.Width);
         bool collect = newDescriptor >= 0;
-        Span<IntegerStep> boundaries = stackalloc IntegerStep[collect ? MaxIntegerSteps : 0];
+        Span<HistogramStep> boundaries = stackalloc HistogramStep[collect ? MaxHistogramSteps : 0];
         int next = collect ? 0 : -1;
-        int target = part.Descending ? MaxIntegerSteps - 1 : 0;
+        int target = part.Descending ? MaxHistogramSteps - 1 : 0;
         for (int i = 0; i < heap.RowCount; i++)
         {
             input.Next(key);
@@ -1155,7 +1155,7 @@ internal sealed partial class Sdf
                 int interior = target == 0 ? 0 : rank - BoundaryRank(target - 1, heap.RowCount) - 1;
                 boundaries[target] = new(value, 1, interior, interior);
                 target += part.Descending ? -1 : 1;
-                if ((uint)target < MaxIntegerSteps)
+                if ((uint)target < MaxHistogramSteps)
                 {
                     next = BoundaryRank(target, heap.RowCount);
                     if (part.Descending) next = heap.RowCount - 1 - next;
@@ -1183,7 +1183,7 @@ internal sealed partial class Sdf
             else
             {
                 int used = CompactOrderedRanges(boundaries);
-                StoreIntegerStatistics(newDescriptor, heap.RowCount, 0, heap.RowCount, boundaries[..used]);
+                StoreFixedStatistics(newDescriptor, heap.RowCount, 0, heap.RowCount, boundaries[..used]);
             }
         }
         input.Rewind();

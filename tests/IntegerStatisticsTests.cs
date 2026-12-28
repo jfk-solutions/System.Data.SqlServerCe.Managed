@@ -21,7 +21,14 @@ public static class IntegerStatisticsTests
         "BigInt:-9223372036854775808,-4294967296,-2147483649,0,3,7,2147483648,4294967296,9223372036854775807",
         "BigInt:ordered-asc", "BigInt:ordered-desc",
         "BigInt:4503599627370497,4503599627370498,4503599627370499,4503599627370500,4503599627370501,4503599627370502",
-        "BigInt:9007199254740993,9007199254740994,9007199254740995,9007199254740996,9007199254740997,9007199254740998"
+        "BigInt:9007199254740993,9007199254740994,9007199254740995,9007199254740996,9007199254740997,9007199254740998",
+        "Bit:NULL,NULL", "Bit:NULL,0,0,1", "Bit:1,1",
+        "Money:NULL,-922337203685477.5808,-0.0001,0,0.0001,922337203685477.5807",
+        "Money:-4,-3,-2,-1,0,0,1,2,3,4",
+        "DateTime:NULL,17530101,18991231,19000101,19000102,99991231",
+        "DateTime:20000101,20000101,20000101 01:00:00.003,20000101 01:00:00.007,20000102,20000103,20000104",
+        "Real:NULL,-3.5,-1,0,0,1,2,3,4,5,6",
+        "Float:NULL,-10000000000.125,-3.5,0,0,1,2,3,4,5,6"
     };
 
     internal static int HistogramCount { get { return Cases.Length * 2; } }
@@ -40,6 +47,11 @@ public static class IntegerStatisticsTests
             case SqlDbType.TinyInt: return byte.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.SmallInt: return short.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.BigInt: return long.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.Bit: return text != "0";
+            case SqlDbType.Money: return decimal.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.Real: return float.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.Float: return double.Parse(text, CultureInfo.InvariantCulture);
+            case SqlDbType.DateTime: return DateTime.ParseExact(text, text.Length == 8 ? "yyyyMMdd" : "yyyyMMdd HH:mm:ss.fff", CultureInfo.InvariantCulture);
             default: return int.Parse(text, CultureInfo.InvariantCulture);
         }
     }
@@ -80,18 +92,33 @@ public static class IntegerStatisticsTests
         using (var command = new SqlCeCommand(sql, db)) command.ExecuteNonQuery();
     }
 
-    static readonly int[] Initial = { 0, 0, 5, 5, 100, 100, 200, 200, 0, 0, 0, 0, 0, 0 };
-    static readonly int[] Inserted = { 625, 626, 626, 627, 650, 651, 675, 676, 625, 626, 625, 626, 625, 626 };
-    internal static readonly bool[] Refreshed = { false, true, false, true, false, true, false, true, false, true, false, true, false, true };
+    static readonly SqlDbType[] OtherTypes = { SqlDbType.TinyInt, SqlDbType.SmallInt, SqlDbType.BigInt,
+        SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float };
+    static readonly int[] InitialRows = { 0, 5, 100, 200 };
+    internal static int ThresholdCount { get { return (InitialRows.Length + OtherTypes.Length) * 2; } }
+
+    static readonly SqlDbType[] WriteTypes = { SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float };
+    internal static int RefreshCount { get { return ThresholdCount + WriteTypes.Length * 2; } }
 
     internal static SqlDbType RefreshType(int i)
     {
-        if (i < 8) return SqlDbType.Int;
-        return i < 10 ? SqlDbType.TinyInt : i < 12 ? SqlDbType.SmallInt : SqlDbType.BigInt;
+        if (i >= ThresholdCount) return WriteTypes[(i - ThresholdCount) / 2];
+        int other = i / 2 - InitialRows.Length;
+        return other < 0 ? SqlDbType.Int : OtherTypes[other];
     }
 
-    internal static int ExpectedChanges(int i) { return Refreshed[i] ? Inserted[i] : 0; }
-    internal static int ExpectedRows(int i) { return Initial[i] + ExpectedChanges(i); }
+    static int Initial(int i) { return i / 2 < InitialRows.Length ? InitialRows[i / 2] : 0; }
+    static int Inserted(int i) { return i >= ThresholdCount ? 626 : 625 + Initial(i) / 4 + i % 2; }
+    internal static int ExpectedChanges(int i) { return i < ThresholdCount && i % 2 == 0 ? 0 : Inserted(i); }
+    internal static int ExpectedRows(int i) { return Initial(i) + ExpectedChanges(i); }
+
+    static object Input(SqlDbType type, int j)
+    {
+        if (type == SqlDbType.Int) return j * 3;
+        if (type == SqlDbType.DateTime) return new DateTime(1899, 12, 1).AddDays(j % 80);
+        if (type == SqlDbType.Bit) return j % 2 == 0;
+        return Value(type, ((j % 80) * 3).ToString(CultureInfo.InvariantCulture));
+    }
 
     internal static void Populate(SqlCeConnection db, string table, int start, int count, string values = "(@v)", SqlDbType type = SqlDbType.Int)
     {
@@ -102,7 +129,7 @@ public static class IntegerStatisticsTests
             var p = c.Parameters.Add("@v", type);
             for (int j = start; j < start + count; j++)
             {
-                p.Value = type == SqlDbType.Int ? (object)(j * 3) : Value(type, ((j % 80) * 3).ToString(CultureInfo.InvariantCulture));
+                p.Value = Input(type, j);
                 c.ExecuteNonQuery();
             }
             tx.Commit();
@@ -235,9 +262,14 @@ public static class IntegerStatisticsTests
 
     static void QueryThresholds(SqlCeConnection db)
     {
-        for (int i = 0; i < Initial.Length; i++)
-            using (var c = new SqlCeCommand("SELECT K FROM Refresh" + i + " WHERE K=18", db))
-                if (!object.Equals(c.ExecuteScalar(), Value(RefreshType(i), "18"))) throw new Exception("Missing indexed key.");
+        for (int i = 0; i < ThresholdCount; i++)
+            using (var c = new SqlCeCommand("SELECT K FROM Refresh" + i + " WHERE K=@p", db))
+            {
+                var type = RefreshType(i);
+                object value = Input(type, 6);
+                c.Parameters.Add("@p", type).Value = value;
+                if (!object.Equals(c.ExecuteScalar(), value)) throw new Exception("Missing indexed key for " + type);
+            }
     }
 
     public static void Create(string path)
@@ -270,17 +302,30 @@ public static class IntegerStatisticsTests
                 Execute(db, create + "IXAsc ON " + table + "(K)");
                 Execute(db, create + "IXDesc ON " + table + "(K DESC)");
             }
-            for (int i = 0; i < Initial.Length; i++)
+            for (int i = 0; i < RefreshCount; i++)
             {
                 string table = "Refresh" + i;
                 Execute(db, "CREATE TABLE " + table + " (K " + RefreshType(i) + " NOT NULL)");
-                Populate(db, table, 0, Initial[i]);
+                Populate(db, table, 0, Initial(i));
                 Execute(db, "CREATE INDEX IX ON " + table + (i >= 4 ? "(K DESC)" : "(K)"));
-                Populate(db, table, Initial[i], Inserted[i], type: RefreshType(i));
+                Populate(db, table, Initial(i), Inserted(i), type: RefreshType(i));
             }
             db.Close();
             db.Open();
             QueryThresholds(db);
+            for (int i = ThresholdCount; i < RefreshCount; i++)
+            {
+                var type = RefreshType(i);
+                bool update = i % 2 == 0;
+                string sql = update ? "UPDATE Refresh" + i + " SET K=@next" : "DELETE FROM Refresh" + i;
+                using (var c = new SqlCeCommand(sql + " WHERE K=@p", db))
+                {
+                    if (update) c.Parameters.Add("@next", type).Value = Input(type, 7);
+                    c.Parameters.Add("@p", type).Value = Input(type, 6);
+                    if (c.ExecuteNonQuery() != (type == SqlDbType.Bit ? 313 : 8))
+                        throw new Exception("Wrong affected row count for " + sql);
+                }
+            }
             QueryPlans(db);
             Execute(db, "CREATE TABLE Counters (Id int NOT NULL, A int, B int, V int)");
             Execute(db, "CREATE UNIQUE INDEX IXId ON Counters(Id)");
@@ -316,6 +361,34 @@ public static class IntegerStatisticsTests
             db.Open();
             QueryThresholds(db);
             VerifyWrites(db);
+            for (int i = ThresholdCount; i < RefreshCount; i++)
+            {
+                var type = RefreshType(i);
+                var expected = new System.Collections.Generic.Dictionary<object, int>();
+                for (int j = 0; j < Inserted(i); j++)
+                {
+                    object key = Input(type, j);
+                    if (object.Equals(key, Input(type, 6)))
+                    {
+                        if (i % 2 != 0) continue;
+                        key = Input(type, 7);
+                    }
+                    int prior;
+                    expected.TryGetValue(key, out prior);
+                    expected[key] = prior + 1;
+                }
+                using (var c = new SqlCeCommand("SELECT K FROM Refresh" + i, db))
+                using (var reader = c.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        object key = reader.GetValue(0);
+                        if (!expected.ContainsKey(key)) throw new Exception("Unexpected persisted key for " + type);
+                        if (--expected[key] == 0) expected.Remove(key);
+                    }
+                }
+                if (expected.Count != 0) throw new Exception("Missing persisted keys for " + type);
+            }
             using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Counters WHERE A=7 AND B=2", db))
                 if (!object.Equals(c.ExecuteScalar(), 3)) throw new Exception("Changed index keys did not survive reopen.");
             for (int i = 0; i < Cases.Length; i++)
@@ -369,7 +442,7 @@ public static class IntegerStatisticsTests
             db.Open();
             using (var tx = db.BeginTransaction())
             {
-                for (int i = 0; i < Initial.Length; i++)
+                for (int i = 0; i < RefreshCount; i++)
                     using (var c = new SqlCeCommand("DROP TABLE Refresh" + i, db, tx)) c.ExecuteNonQuery();
                 for (int i = 0; i < Plans.Length; i++)
                     using (var c = new SqlCeCommand("DROP TABLE Metric" + i, db, tx)) c.ExecuteNonQuery();

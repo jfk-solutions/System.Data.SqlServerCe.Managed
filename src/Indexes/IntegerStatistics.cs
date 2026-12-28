@@ -15,8 +15,9 @@ internal sealed partial class Sdf
         _ => throw new NotSupportedException($"Unsupported key type {code}.")
     };
 
-    internal static bool IntegerStatisticsType(CeType code) =>
-        code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt;
+    internal static bool FixedStatisticsType(CeType code) =>
+        code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
+            CeType.Bit or CeType.Real or CeType.Float or CeType.Money or CeType.DateTime;
 
     static long IntegerKeyValue(ReadOnlySpan<byte> key, bool descending)
     {
@@ -32,13 +33,13 @@ internal sealed partial class Sdf
         return key.Length == 2 ? value ^ byte.MaxValue : ~value;
     }
 
-    readonly record struct IntegerStep(long Key, int Frequency, int Interior = 0, int RangeRows = 0);
-    const int MaxIntegerSteps = 200;
+    readonly record struct HistogramStep(long Key, int Frequency, int Interior = 0, int RangeRows = 0);
+    const int MaxHistogramSteps = 200;
 
     // Retain both endpoints and space intermediate boundaries by row rank.
     // A group of duplicates always ends in the same bucket.
     static int BoundaryRank(int step, int count) =>
-        (int)((long)step * (count - 1) / (MaxIntegerSteps - 1));
+        (int)((long)step * (count - 1) / (MaxHistogramSteps - 1));
 
     // CE stops folding consecutive keys when a unit increment can no
     // longer be represented exactly in the histogram's range calculation.
@@ -48,7 +49,7 @@ internal sealed partial class Sdf
     // A unique index has no missing keys between two boundaries if the
     // distance between them equals the difference in their row ranks.
     // Coalesce adjacent dense ranges without another scan of the heap.
-    static int CompactOrderedRanges(Span<IntegerStep> steps)
+    static int CompactOrderedRanges(Span<HistogramStep> steps)
     {
         int used = 1;
         bool previousDense = false;
@@ -68,21 +69,34 @@ internal sealed partial class Sdf
         return used;
     }
 
-    void WriteIntegerStatistics(int descriptor, IndexKeys entries, bool descending)
+    void WriteFixedStatistics(int descriptor, IndexKeys entries, bool descending, CeType type)
     {
         if (entries.Count == 0) return;
+        bool fold = type is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt;
         // Histograms always run from low to high, including for DESC indexes.
         long Key(int i)
         {
             var key = entries.At(descending ? entries.Count - 1 - i : i);
-            return IntegerKeyValue(key, descending);
+            if (type == CeType.Bit)
+                return (key[0] ^ (descending ? 255 : 0)) switch
+                {
+                    0x45 => 0, 0x65 => -1,
+                    _ => throw new InvalidDataException("Invalid bit index key.")
+                };
+            // Restore the original bits from a signed, sortable key. Negative
+            // floating-point keys invert the magnitude as well as the sign.
+            long raw = IntegerKeyValue(key, descending);
+            if (raw < 0 && type == CeType.Real) return ~raw ^ int.MinValue;
+            if (raw < 0 && type == CeType.Float) return ~raw ^ long.MinValue;
+            return raw;
         }
         int nulls = 0;
-        while (nulls < entries.Count && entries.At(descending ? entries.Count - 1 - nulls : nulls).Length == 1) nulls++;
-        Span<IntegerStep> steps = stackalloc IntegerStep[MaxIntegerSteps];
+        byte nullMarker = descending ? (byte)0xfa : (byte)5;
+        while (nulls < entries.Count && entries.At(descending ? entries.Count - 1 - nulls : nulls)[0] == nullMarker) nulls++;
+        Span<HistogramStep> steps = stackalloc HistogramStep[MaxHistogramSteps];
         int used = 0, distinct = 0;
 
-        void FillByRank(Span<IntegerStep> output)
+        void FillByRank(Span<HistogramStep> output)
         {
             // The sorted entries are already available. Revisit them without
             // allocating a second copy or splitting a repeated key.
@@ -104,7 +118,7 @@ internal sealed partial class Sdf
                 last = j;
                 interior = 0;
                 do { target++; }
-                while (target < MaxIntegerSteps && BoundaryRank(target, count) < j - nulls);
+                while (target < MaxHistogramSteps && BoundaryRank(target, count) < j - nulls);
             }
         }
 
@@ -117,7 +131,7 @@ internal sealed partial class Sdf
             distinct++;
             // CE folds consecutive pairs with the same frequency into a
             // range. Its first key remains an explicit boundary.
-            if (used >= 2 && steps[used - 1].Interior == 0 && steps[used - 1].Frequency == frequency &&
+            if (fold && used >= 2 && steps[used - 1].Interior == 0 && steps[used - 1].Frequency == frequency &&
                 DenseInterval(steps[used - 2].Key, value, 2) && steps[used - 1].Key == value - 1)
             {
                 var previous = steps[used - 2];
@@ -138,15 +152,15 @@ internal sealed partial class Sdf
                 steps[used++] = new(value, frequency);
             }
         }
-        if (descending && distinct == entries.Count && distinct >= 1024 &&
+        if (fold && descending && distinct == entries.Count && distinct >= 1024 &&
             DenseInterval(Key(0), Key(entries.Count - 1), distinct - 1))
             WriteIntegerStatistics(descriptor, Key(0), distinct, true);
-        else StoreIntegerStatistics(descriptor, entries.Count, nulls, distinct, steps[..used]);
+        else StoreFixedStatistics(descriptor, entries.Count, nulls, distinct, steps[..used]);
     }
 
     void WriteIntegerStatistics(int descriptor, long first, int count, bool descending)
     {
-        Span<IntegerStep> steps = stackalloc IntegerStep[3];
+        Span<HistogramStep> steps = stackalloc HistogramStep[3];
         int used = 0;
         steps[used++] = new(first, 1);
         if (count > 2)
@@ -155,21 +169,22 @@ internal sealed partial class Sdf
             steps[used++] = new(first + lastPair, 1, lastPair - 1, lastPair - 1);
         }
         if (!descending && count % 2 == 0) steps[used++] = new(first + (count - 1), 1);
-        StoreIntegerStatistics(descriptor, count, 0, count, steps[..used]);
+        StoreFixedStatistics(descriptor, count, 0, count, steps[..used]);
     }
 
-    void StoreIntegerStatistics(int descriptor, int count, int nulls, int distinct, ReadOnlySpan<IntegerStep> steps)
+    void StoreFixedStatistics(int descriptor, int count, int nulls, int distinct, ReadOnlySpan<HistogramStep> steps)
     {
         const int header = 76;
         var row = catalog[descriptor];
         int offset = 93 + (Short(row, 81) & 32767);
         if (row.Length != offset + header) return;
-        int width = Int(row, offset + 52) switch
+        int kind = Int(row, offset + 52);
+        int width = kind switch
         {
-            0 => 4, 1 => 1, 2 => 2, 3 => 8,
-            _ => throw new InvalidDataException("Invalid integer histogram kind.")
+            0 or 5 => 4, 1 => 1, 2 or 4 => 2, 3 or 6 or 10 or 11 => 8,
+            _ => throw new InvalidDataException("Invalid fixed-width histogram kind.")
         };
-        // CE aligns the boundary value to its storage width. Values shorter
+        // Datetime stores two adjacent 32-bit fields. Values shorter
         // than four bytes leave zero padding at the end of each step.
         int stepSize = width == 8 ? 32 : 24;
         int length = header + steps.Length * stepSize;
@@ -203,7 +218,7 @@ internal sealed partial class Sdf
                 case 1: step[20] = checked((byte)key); break;
                 case 2: WriteInt16LittleEndian(step[20..], checked((short)key)); break;
                 case 4: WriteInt32LittleEndian(step[20..], checked((int)key)); break;
-                case 8: WriteInt64LittleEndian(step[24..], key); break;
+                case 8: WriteInt64LittleEndian(step[(kind == 11 ? 20 : 24)..], key); break;
             }
         }
         if (rangeRows != 0)

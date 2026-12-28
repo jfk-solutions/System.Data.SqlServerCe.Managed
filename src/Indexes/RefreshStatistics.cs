@@ -20,6 +20,11 @@ internal sealed partial class Sdf
     {
         int ordinal = Array.IndexOf(used, true);
         if (ordinal >= 0 && Array.IndexOf(used, true, ordinal + 1) >= 0) yield break;
+        foreach (var cursor in ColumnStatistics(heap, ordinal)) yield return cursor;
+    }
+
+    internal IEnumerable<IndexCursor> ColumnStatistics(Heap heap, int ordinal)
+    {
         foreach (var row in catalog)
         {
             if (Short(row, 15) != 2 || !Same(Name(row, 0), heap.Name!)) continue;
@@ -27,7 +32,7 @@ internal sealed partial class Sdf
             try { parts = ReadParts(row, heap.Columns); }
             catch (NotSupportedException) { continue; }
             if (parts is not [var part] || ordinal >= 0 && ordinal != part.Ordinal ||
-                !IntegerStatisticsType(heap.Columns[part.Ordinal].Code)) continue;
+                !FixedStatisticsType(heap.Columns[part.Ordinal].Code)) continue;
             string name = Name(row, 1);
             if (currentStatistics?.Contains((heap.StatisticsOwner!.Value, name)) != true)
                 yield return new IndexCursor(name, parts, heap.Columns, null);
@@ -70,8 +75,8 @@ internal sealed partial class Sdf
 
         if (heap.IndexOwner == null) heap = Table(heap.Name, false, indexOnly: true);
         var scan = new IndexCursor(cursor.Name, cursor.Parts, heap.Columns, null);
-        var keys = new IndexReader(this, heap, scan, false, null).IntegerKeys();
-        if (keys.Count != count) throw new InvalidDataException("Inconsistent integer index row count.");
+        var keys = new IndexReader(this, heap, scan, false, null).FixedKeys();
+        if (keys.Count != count) throw new InvalidDataException("Inconsistent index row count.");
         if (copy == null)
         {
             copy = CopyForWrite(settings);
@@ -85,7 +90,7 @@ internal sealed partial class Sdf
         WriteInt32LittleEndian(fresh.AsSpan(offset + 52), kind);
         WriteInt32LittleEndian(fresh.AsSpan(offset + 64), 1);
         copy.catalog[descriptor] = fresh;
-        copy.WriteIntegerStatistics(descriptor, keys, cursor.Parts[0].Descending);
+        copy.WriteFixedStatistics(descriptor, keys, cursor.Parts[0].Descending, heap.Columns[cursor.Parts[0].Ordinal].Code);
     }
 }
 

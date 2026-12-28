@@ -52,6 +52,11 @@ internal static class StatisticsLayout
                     System.Data.SqlDbType.TinyInt => (1, 1),
                     System.Data.SqlDbType.SmallInt => (2, 2),
                     System.Data.SqlDbType.BigInt => (3, 8),
+                    System.Data.SqlDbType.Bit => (4, 2),
+                    System.Data.SqlDbType.Real => (5, 4),
+                    System.Data.SqlDbType.Float => (6, 8),
+                    System.Data.SqlDbType.Money => (10, 8),
+                    System.Data.SqlDbType.DateTime => (11, 8),
                     _ => (0, 4)
                 };
                 if (ReadInt32LittleEndian(payload.AsSpan(44)) != kind ||
@@ -85,7 +90,7 @@ internal static class StatisticsLayout
         }
         if (result.Count == IntegerStatisticsTests.HistogramCount && plans != 2 * IntegerStatisticsTests.Plans.Length)
             throw new Exception("Missing projection histograms.");
-        if (result.Count == IntegerStatisticsTests.HistogramCount && thresholds != IntegerStatisticsTests.Refreshed.Length)
+        if (result.Count == IntegerStatisticsTests.HistogramCount && thresholds != IntegerStatisticsTests.RefreshCount)
             throw new Exception("Missing refresh threshold cases.");
         if (visited.Count != ReadInt32LittleEndian(root.AsSpan(208)))
             throw new Exception("Unexpected catalog page ownership.");

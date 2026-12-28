@@ -807,6 +807,13 @@ internal sealed partial class Statement
         statisticsCandidates.Add((heap, cursor));
     }
 
+    // Some predicates are evaluated by scanning rows, but CE still refreshes
+    // the column histogram. Do not select a new access path for maintenance.
+    void ScanStatistics(Sdf db, Heap heap, int ordinal)
+    {
+        foreach (var cursor in db.ColumnStatistics(heap, ordinal)) AddStatistics(heap, cursor);
+    }
+
     internal (DataTable? Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
         var connection = command.ExecutionConnection;
@@ -1169,15 +1176,17 @@ internal sealed partial class Statement
             bool first = true;
             void BindChange(int ordinal, KeyRange range)
             {
-                bool integer = refresh && Sdf.IntegerStatisticsType(heap.Columns[ordinal].Code);
+                bool sample = refresh && Sdf.FixedStatisticsType(heap.Columns[ordinal].Code);
                 // Later terms can refresh other indexes without changing the
                 // point plan or the lock acquired for the first predicate.
                 bool point = first && heap.IndexOwner != null && range.Options == DbRangeOptions.Match;
                 first = false;
-                if (!integer && !point) return;
-                var cursor = db.Lookup(heap, ordinal, range, allowRange: integer);
-                if (point && cursor?.SingleLookup == true) lookup = cursor;
-                if (integer && cursor?.Parts.Length == 1) AddStatistics(heap, cursor);
+                if (!sample && !point) return;
+                var cursor = db.Lookup(heap, ordinal, range, allowRange: sample);
+                if (point && cursor?.SingleLookup == true && heap.Columns[ordinal].Code is not (CeType.Money or CeType.DateTime))
+                    lookup = cursor;
+                if (sample && cursor?.Parts.Length == 1) AddStatistics(heap, cursor);
+                else if (sample && cursor == null) ScanStatistics(db, heap, ordinal);
             }
             matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db),
                 lookup: !temporaryTarget && change == null && (heap.IndexOwner != null || refresh) ? BindChange : null,

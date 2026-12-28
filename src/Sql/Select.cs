@@ -1382,9 +1382,13 @@ internal sealed partial class Statement
             {
                 if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap) return;
                 bool refresh = depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
-                    Sdf.IntegerStatisticsType(heap.Columns[ordinal].Code);
+                    Sdf.FixedStatisticsType(heap.Columns[ordinal].Code);
                 if (selected?.SingleLookup == true && (!refresh || !db.MayNeedStatistics(heap))) return;
-                if (db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
+                if (db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor)
+                {
+                    if (refresh && db.MayNeedStatistics(heap)) ScanStatistics(db, heap, ordinal);
+                    return;
+                }
                 if (refresh && cursor.Parts.Length == 1 && db.MayNeedStatistics(heap, cursor))
                     AddStatistics(heap, cursor);
                 if (selected?.SingleLookup == true) return;
