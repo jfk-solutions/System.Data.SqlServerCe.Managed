@@ -66,7 +66,22 @@ The Windows exchange test creates four databases per provider and checks them wi
 
 The [file exchange test](../tests/IntegerStatisticsTests.cs) builds ascending and descending indexes over 37 sets of int keys with duplicates, gaps, NULLs and both int limits. Each provider verifies and reads the other file. The [layout check](../tests/StatisticsLayout.cs) matches 68 histogram payloads byte for byte except for their creation timestamps. For six more histograms over sparse or repeated keys, the two providers choose different boundaries. The test checks each boundary frequency, interior row count and average frequency against the source keys in both files. Each provider runs 21 parameterized range queries on the other file. The test also checks catalog page ownership after rolling back and committing DROP INDEX and DROP TABLE on both files with the managed provider.
 
-The writer stores up to 200 steps. When compact ranges do not fit, it selects boundaries by row position and keeps equal keys together. Large presorted unique indexes collect boundaries while planning page splits and merge adjacent ranges when every integer between the endpoints is present. Microsoft CE can choose different boundaries even for consecutive keys beyond 200 distinct values. Query plans can therefore differ. Automatic refresh after data changes is outside this comparison.
+The writer stores up to 200 steps. When compact ranges do not fit, it selects boundaries by row position and keeps equal keys together. Large presorted unique indexes collect boundaries while planning page splits and merge adjacent ranges when every integer between the endpoints is present. Microsoft CE can choose different boundaries even for consecutive keys beyond 200 distinct values. Query plans can therefore differ.
+
+#### Automatic statistics refresh
+
+A successful top-level SELECT with a predicate on a single-column int index can update the SDF catalog. The managed provider checks the number of changes since the histogram was built. It refreshes when this exceeds 500 plus one fifth of the current row count. The check runs after the query, so the new histogram is available for later plans.
+
+| Rows at index creation | Inserts without refresh | Inserts triggering refresh |
+| ---: | ---: | ---: |
+| 0 | 625 | 626 |
+| 5 | 626 | 627 |
+| 100 | 650 | 651 |
+| 200 | 675 | 676 |
+
+These eight tests use separate tables and a point lookup after reopening. Both providers stored the same change counters and row counts. The tests include descending keys and replacement of statistics stored outside the catalog row.
+
+Managed refresh requires a writable autocommit connection with no other open session. It skips competing locks and stale snapshots. Plain scans, explicit transactions and read-only connections do not trigger this maintenance. The first qualifying lookup can read all index leaves and write catalog pages. For inspection without file changes, use `Mode=Read Only` with `Temp File Directory`. Microsoft CE can also refresh on aggregates and writes. The managed provider does not yet cover every trigger or index type.
 
 ### Numeric parameters on integer columns
 
@@ -190,7 +205,7 @@ MIN and MAX can follow an index on an integer, money, numeric, real, float, date
 
 A pending insert batch uses its current in-memory rows. Text and varbinary extrema, computed arguments or an unsupported aggregate in the same group can require a scan. For varbinary, MIN and MAX compare values with zero padding. If `0x02` and `0x0200` tie, the returned bytes depend on which representation the scan encounters first. Tests cover a heap scan and ascending, descending and composite covering indexes. These shortcuts do not validate unrelated records. Use SqlCeEngine.Verify for integrity checks.
 
-A single insert can promote both the primary and secondary roots or split both rightmost leaves. The physical comparison covers new and repeated secondary keys, checks the first and last duplicate with Seek, and verifies a regular append to a two-level index. A point delete test starts from a native file with statistics already created by a predicate query. It checks the sorted free-space list, both index leaves, the primary branch and the unchanged secondary branch. On a cold file CE 4 also created catalog statistics for this predicate. The managed provider does not yet reproduce that side effect.
+A single insert can promote both the primary and secondary roots or split both rightmost leaves. The physical comparison covers new and repeated secondary keys, checks the first and last duplicate with Seek, and verifies a regular append to a two-level index. A point delete test starts from a native file with statistics already created by a predicate query. It checks the sorted free-space list, both index leaves, the primary branch and the unchanged secondary branch. On a cold file CE 4 also created catalog statistics for this predicate. Managed point SELECTs can now [refresh integer index statistics](#automatic-statistics-refresh). A DELETE alone does not trigger managed refresh.
 
 The append writer compresses existing entries on a full index leaf before requesting another page. Physical comparisons start with 369, 466 and 500 native rows to exercise three compression passes. Files with a single integer primary key and 501 or 1,001 rows exercise root promotion and a rightmost child split. Both splits run under autocommit and immediate commit. The tests compare the new pages, both allocation maps, unused bytes and the previous generation with and without encryption. The existing header exclusions still apply. More complex splits can still rebuild the index with a different layout.
 

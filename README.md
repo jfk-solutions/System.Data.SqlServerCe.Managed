@@ -382,6 +382,8 @@ A child insert or reassignment protects the new parent, including composite and 
 
 Other writes reserve the file for one writer through commit or rollback. Opt-in cursor batches hold that reservation until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
+A SELECT on a writable connection can [refresh stale integer index statistics](docs/compatibility.md#automatic-statistics-refresh) and write catalog pages. To inspect an SDF without modifying it, specify `Mode=Read Only` and `Temp File Directory`.
+
 Exclusive mode requires sole access. Shared Read permits one writer and Read Only connections. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout handles OS file sharing violations in seconds (0 to 30). On Windows the default mode permits copying an open file between writes. Unix writers retain an exclusive advisory lock.
 
 The default `Mode=Read Write` and `Mode=Exclusive` both use [shadow commits](docs/storage.md#shadow-commits) for eligible point writes. The provider flushes and checks the new pages before switching roots, then flushes and checks the header. Other connections in the same process see the committed snapshot. **Close all connections before copying an SDF for backup.** A concurrent file copy can mix generations. A power loss during the header write can require repair. [Opt-in exclusive recovery](docs/storage.md#opt-in-recovery-on-exclusive-open) can restore a verified new generation, including an unacknowledged change.
