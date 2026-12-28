@@ -21,7 +21,7 @@ internal sealed partial class Sdf
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
-        try { RebuildIndexes(heap, new RowPointers(pointers)); }
+        try { RebuildIndexes(heap, new RowPointers(pointers), descriptor); }
         catch (SqlCeException error) when (definition.Constraint && error.NativeError == 25016)
         {
             throw SqlCeException.Duplicate(name, heap.Indexes[0].Name, -2147467259);
@@ -217,7 +217,7 @@ internal sealed partial class Sdf
         }
     }
 
-    internal IEnumerable<IndexPart[]> IndexKeys(string table, Column[] columns)
+    internal IEnumerable<(int Ordinal, IndexPart[] Parts, bool EmptyStats)> IndexDefinitions(string table, Column[] columns)
     {
         foreach (var row in catalog)
         {
@@ -225,7 +225,10 @@ internal sealed partial class Sdf
             IndexPart[] parts;
             try { parts = ReadParts(row, columns); }
             catch (NotSupportedException) { continue; }
-            yield return parts;
+            int stats = 93 + (Short(row, 81) & 32767);
+            int end = 93 + (Short(row, 83) & 32767);
+            bool empty = end - stats >= 76 && end <= row.Length && Int(row, stats + 16) == 0;
+            yield return (Short(row, 25), parts, empty);
         }
     }
 
@@ -234,7 +237,7 @@ internal sealed partial class Sdf
 
     internal bool? LeadingDirection(string table, Column[] columns, int ordinal)
     {
-        foreach (var parts in IndexKeys(table, columns))
+        foreach (var (_, parts, _) in IndexDefinitions(table, columns))
             if (parts[0].Ordinal == ordinal) return parts[0].Descending;
         return null;
     }
@@ -828,13 +831,13 @@ internal sealed partial class Sdf
         }
     }
 
-    void RebuildIndexes(Heap heap, RowPointers pointers)
+    void RebuildIndexes(Heap heap, RowPointers pointers, int newDescriptor = -1)
     {
         foreach (var index in heap.Indexes)
         {
             if (heap.RowCount >= 1024 && index is { Unique: true, Parts: [var part] } &&
                 heap.Columns[part.Ordinal] is { Nullable: false, Code: CeType.Int or CeType.BigInt } &&
-                TryOrderedIntegers(heap, pointers, index, part))
+                TryOrderedIntegers(heap, pointers, index, part, newDescriptor))
             {
                 Store(pages[index.Page]);
                 continue;
@@ -851,6 +854,9 @@ internal sealed partial class Sdf
             }
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
+            if (newDescriptor >= 0 && index.Parts is [{ Descending: false } key] &&
+                heap.Columns[key.Ordinal] is { Code: CeType.Int, Nullable: false })
+                WriteIntegerStatistics(newDescriptor, entries);
             if (!index.Unique)
             {
                 int distinct = 0;
@@ -1129,7 +1135,7 @@ internal sealed partial class Sdf
     // Plan splits without retaining a key per row. Only a strictly ordered
     // unique index can skip the general sort. No page changes before this
     // pass completes, so unordered input falls back without undo work.
-    bool TryOrderedIntegers(Heap heap, RowPointers pointers, TableIndex index, IndexPart part)
+    bool TryOrderedIntegers(Heap heap, RowPointers pointers, TableIndex index, IndexPart part, int newDescriptor)
     {
         var input = new IntegerLeaves(heap, pointers, part);
         var ends = new List<int>();
@@ -1137,9 +1143,11 @@ internal sealed partial class Sdf
         Span<byte> pair = stackalloc byte[18];
         var prior = pair[..input.Width];
         var key = pair.Slice(9, input.Width);
+        int first = 0;
         for (int i = 0; i < heap.RowCount; i++)
         {
             input.Next(key);
+            if (i == 0 && input.Width == 5) first = IntegerKeyValue(key);
             if (i > 0 && prior.SequenceCompareTo(key) >= 0) return false;
             int prefix = i == 0 ? 0 : SharedPrefix(prior, key);
             int required = key.Length + 6 - prefix + PrefixSize(prefix);
@@ -1153,6 +1161,11 @@ internal sealed partial class Sdf
             key.CopyTo(prior);
         }
         ends.Add(heap.RowCount);
+        // The pass above proved strict ordering. Equal row count and
+        // inclusive span therefore prove density without another scan.
+        if (newDescriptor >= 0 && input.Width == 5 && !part.Descending &&
+            (long)IntegerKeyValue(prior) - first + 1 == heap.RowCount)
+            WriteIntegerStatistics(newDescriptor, first, heap.RowCount);
         input.Rewind();
         WriteLeaves(pages[index.Page], ends, default, input);
         return true;

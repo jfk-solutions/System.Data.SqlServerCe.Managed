@@ -2,7 +2,8 @@ namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
-    sealed record NumericAccess(bool Leading, List<string[]>? Prefixes, List<string>? Alternatives);
+    sealed record NumericAccess(bool Leading, List<string[]>? Prefixes, List<string>? Alternatives,
+        bool? NumericFirst = null, bool EmptyIntegerStats = false);
     static readonly NumericAccess LeadingNumericKey = new(true, null, null);
 
     // A numeric segment can supply an index bound after equality bindings
@@ -12,8 +13,21 @@ internal sealed partial class Statement
         bool leading = false;
         List<string[]>? prefixes = null;
         List<string>? alternatives = null;
-        foreach (var parts in db.IndexKeys(table, columns))
+        int? numericOrder = null, integerOrder = null;
+        int indexCount = 0;
+        bool emptyIntegerStats = false;
+        foreach (var (order, parts, emptyStats) in db.IndexDefinitions(table, columns))
         {
+            indexCount++;
+            if (parts.Length == 1)
+            {
+                if (parts[0].Ordinal == ordinal) numericOrder = order;
+                else if (columns[parts[0].Ordinal].Code == CeType.Int)
+                {
+                    integerOrder = order;
+                    emptyIntegerStats = emptyStats;
+                }
+            }
             int index = 0;
             while (index < parts.Length && parts[index].Ordinal != ordinal) index++;
             if (index == 0) leading = true;
@@ -27,7 +41,30 @@ internal sealed partial class Statement
             }
         }
         if (!leading && prefixes == null) return null;
-        return prefixes == null && alternatives == null ? LeadingNumericKey : new(leading, prefixes, alternatives);
+        if (prefixes == null && alternatives == null) return LeadingNumericKey;
+        bool? numericFirst = indexCount == 2 && numericOrder.HasValue && integerOrder.HasValue
+            ? numericOrder.Value < integerOrder.Value : null;
+        return new(leading, prefixes, alternatives, numericFirst, emptyIntegerStats);
+    }
+
+    // Two single-column equality seeks can supply different numeric
+    // comparison scales. CE uses the first index for an unordered read
+    // and the last for a write. A matching sort key takes priority.
+    bool PreferNumericEquality(Field field, string alternative, bool numericFirst, int end)
+    {
+        if (!readStatement) return !numericFirst;
+        if (end + 2 >= tokens.Count || !Same(tokens[end], "ORDER") || !Same(tokens[end + 1], "BY"))
+            return numericFirst;
+        int key = end + 2;
+        if (key + 2 < tokens.Count && tokens[key + 1] == ".")
+        {
+            if (DecodeIdentifier(tokens[key]) is not { } alias || !Same(alias, field.Source)) return numericFirst;
+            key += 2;
+        }
+        if (DecodeIdentifier(tokens[key]) is not { } column) return numericFirst;
+        if (Same(column, field.Column.Name)) return true;
+        if (Same(column, alternative)) return false;
+        return numericFirst;
     }
 
     // Decide before binding parameters, since a later AND/OR term can change
@@ -36,8 +73,10 @@ internal sealed partial class Statement
     {
         if (comparison >= tokens.Count) return false;
         bool range = tokens[comparison] is "<" or "<=" or ">" or ">=" || Same(tokens[comparison], "BETWEEN");
-        bool checkOtherKeys = range && access.Alternatives != null;
+        bool tie = tokens[comparison] == "=" && access.NumericFirst.HasValue;
+        bool checkOtherKeys = (range || tie) && access.Alternatives != null;
         HashSet<string>? fixedColumns = null;
+        bool integerLiteral = false;
         int end = start, depth = 0;
         for (; end < tokens.Count; end++)
         {
@@ -53,7 +92,13 @@ internal sealed partial class Statement
             if (access.Prefixes?.Any(prefix => prefix.All(fixedColumns.Contains)) == true) return true;
             // A competing equality seek takes precedence over a range. CE
             // then evaluates the numeric term as an ordinary row comparison.
-            if (checkOtherKeys && access.Alternatives!.Exists(fixedColumns.Contains)) return false;
+            if (checkOtherKeys && access.Alternatives!.Exists(fixedColumns.Contains))
+            {
+                // On reopen a literal equality on an integer index with no
+                // samples takes precedence even over a matching ORDER BY.
+                if (!tie || integerLiteral && access.EmptyIntegerStats) return false;
+                return PreferNumericEquality(field, access.Alternatives[0], access.NumericFirst.GetValueOrDefault(), end);
+            }
         }
         return access.Leading;
 
@@ -89,8 +134,11 @@ internal sealed partial class Statement
                 }
                 else if ((access.Prefixes != null || checkOtherKeys) && !target)
                 {
-                    if (FixedColumn(term, i) is { } name)
+                    if (FixedColumn(term, i, out bool literal) is { } name)
+                    {
+                        if (literal && tie && Same(name, access.Alternatives![0])) integerLiteral = true;
                         (fixedColumns ??= new(StringComparer.OrdinalIgnoreCase)).Add(name);
+                    }
                 }
                 term = i + 1;
             }
@@ -111,14 +159,22 @@ internal sealed partial class Statement
 
         bool Constant(int i) => tokens[i][0] is '@' or '?' || IsNumericToken(tokens[i]) || tokens[i].EndsWith('\'');
 
-        string? FixedColumn(int from, int to)
+        string? FixedColumn(int from, int to, out bool literal)
         {
+            literal = false;
             if (from + 2 < to && Constant(from) && tokens[from + 1] == "=")
+            {
+                literal = IsNumericToken(tokens[from]);
                 return ColumnToken(from + 2, to) == to - 1 ? DecodeIdentifier(tokens[to - 1]) : null;
+            }
             int col = ColumnToken(from, to);
             if (col < 0) return null;
-            if (col + 3 == to && tokens[col + 1] == "=" && Constant(col + 2) ||
-                col + 5 == to && Same(tokens[col + 1], "IN") && tokens[col + 2] == "(" &&
+            if (col + 3 == to && tokens[col + 1] == "=" && Constant(col + 2))
+            {
+                literal = IsNumericToken(tokens[col + 2]);
+                return DecodeIdentifier(tokens[col]);
+            }
+            if (col + 5 == to && Same(tokens[col + 1], "IN") && tokens[col + 2] == "(" &&
                 Constant(col + 3) && tokens[col + 4] == ")") return DecodeIdentifier(tokens[col]);
             return null;
         }

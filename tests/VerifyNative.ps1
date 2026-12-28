@@ -15,6 +15,8 @@ Add-Type -Path "$PSScriptRoot/IntegralPredicateTests.cs" -ReferencedAssemblies @
 Add-Type -Path "$PSScriptRoot/ScaledPredicateTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ScaledPredicateTests]::Run()
+[ScaledPredicateTests]::Verify("$Database.scaled-managed")
+[ScaledPredicateTests]::Create("$Database.scaled-native")
 Add-Type -Path "$PSScriptRoot/HeapDirectoryTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [HeapDirectoryTests]::Check("$Database.reused.sdf")

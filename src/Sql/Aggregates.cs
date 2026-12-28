@@ -477,7 +477,7 @@ internal sealed partial class Statement
             if (keys.Length == 0)
             {
                 if (filteredQuery && filterOrdinal < 0 || !aggregates.Exists(a => a.Result.Code == CeType.VarBinary)) return;
-                foreach (var parts in db.IndexKeys(name, heap.Columns))
+                foreach (var (_, parts, _) in db.IndexDefinitions(name, heap.Columns))
                 {
                     if (filterOrdinal >= 0 && !parts.Any(p => p.Ordinal == filterOrdinal)) continue;
                     if (!aggregates.All(a => a.Argument == null || parts.Any(p => p.Ordinal == a.Argument.Ordinal))) continue;
@@ -491,7 +491,7 @@ internal sealed partial class Statement
             if (keys.Any(k => k.Ordinal < 0)) return;
             IndexPart[]? scan = null, filtered = null, covering = null;
             bool competingRanges = false;
-            foreach (var parts in db.IndexKeys(name, heap.Columns))
+            foreach (var (_, parts, _) in db.IndexDefinitions(name, heap.Columns))
             {
                 if (parts[0].Ordinal == filterOrdinal)
                 {

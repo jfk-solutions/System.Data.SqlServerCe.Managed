@@ -63,12 +63,7 @@ public static class ScaledPredicateTests
     static void Combined(SqlCeConnection db)
     {
         Execute(db, "CREATE TABLE Bounds (Id int NOT NULL,K numeric(8,2) NOT NULL,M int)");
-        int id = 0;
-        foreach (var key in new[] { "-1", "1", "1.01", "10.04", "100" })
-        {
-            id++;
-            Execute(db, "INSERT INTO Bounds VALUES (" + id + "," + key + ",0)");
-        }
+        PopulateBounds(db);
         foreach (var index in new[] { "K", "K DESC", "K,Id", "Id,K" })
         {
             Execute(db, "CREATE INDEX IXBounds ON Bounds(" + index + ")");
@@ -115,11 +110,130 @@ public static class ScaledPredicateTests
             Execute(db, "DROP INDEX Bounds.IXFirst");
             Execute(db, "DROP INDEX Bounds.IXSecond");
         }
+        Execute(db, "DROP TABLE Bounds");
+        CompetingEqualities(db);
+    }
+
+    static void CompetingEqualities(SqlCeConnection db)
+    {
+        foreach (bool empty in new[] { false, true })
+        foreach (bool primary in new[] { false, true })
+        foreach (bool numericFirst in new[] { false, true })
+        {
+            Execute(db, "CREATE TABLE Bounds (Id int NOT NULL,K numeric(8,2) NOT NULL,M int)");
+            if (!empty) PopulateBounds(db);
+            string byId = primary ? "ALTER TABLE Bounds ADD CONSTRAINT PKBounds PRIMARY KEY(Id)" :
+                "CREATE INDEX IXA ON Bounds(Id)";
+            const string byNumber = "CREATE INDEX IXZ ON Bounds(K)";
+            Execute(db, numericFirst ? byNumber : byId);
+            Execute(db, numericFirst ? byId : byNumber);
+            if (empty) PopulateBounds(db);
+            db.Close();
+            db.Open();
+            CheckEqualities(db, numericFirst, empty);
+            Execute(db, "DROP TABLE Bounds");
+        }
+    }
+
+    static string ConnectionString(string path, bool empty, bool numericFirst)
+    {
+        return "Data Source=" + path + (empty ? ".empty" : ".populated") + (numericFirst ? ".k.sdf" : ".id.sdf");
+    }
+
+    public static void Create(string path)
+    {
+        foreach (bool empty in new[] { false, true })
+        foreach (bool numericFirst in new[] { false, true })
+        {
+            string cs = ConnectionString(path, empty, numericFirst);
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                Execute(db, "CREATE TABLE Bounds (Id int NOT NULL,K numeric(8,2) NOT NULL,M int)");
+                if (!empty) PopulateBounds(db);
+                Execute(db, "CREATE INDEX IXFirst ON Bounds(" + (numericFirst ? "K" : "Id") + ")");
+                Execute(db, "CREATE INDEX IXSecond ON Bounds(" + (numericFirst ? "Id" : "K") + ")");
+                if (empty) PopulateBounds(db);
+                if (numericFirst && !empty)
+                {
+                    Execute(db, "CREATE TABLE DenseKeys (Id int NOT NULL)");
+                    using (var tx = db.BeginTransaction())
+                    using (var insert = new SqlCeCommand("INSERT INTO DenseKeys VALUES (@id)", db, tx))
+                    {
+                        var id = insert.Parameters.Add("@id", SqlDbType.Int);
+                        for (int n = -512; n < 512; n++)
+                        {
+                            id.Value = n;
+                            insert.ExecuteNonQuery();
+                        }
+                        tx.Commit();
+                    }
+                    Execute(db, "CREATE UNIQUE INDEX IXDense ON DenseKeys(Id)");
+                }
+            }
+        }
+    }
+
+    public static void Verify(string path)
+    {
+        foreach (bool empty in new[] { false, true })
+        foreach (bool numericFirst in new[] { false, true })
+        {
+            string cs = ConnectionString(path, empty, numericFirst);
+            using (var engine = new SqlCeEngine(cs))
+                if (!engine.Verify(VerifyOption.Enhanced)) throw new Exception("Index verification failed.");
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                CheckEqualities(db, numericFirst, empty);
+                if (numericFirst && !empty)
+                using (var q = new SqlCeCommand("SELECT Id FROM DenseKeys ORDER BY Id", db))
+                using (var r = q.ExecuteReader())
+                {
+                    for (int n = -512; n < 512; n++)
+                        if (!r.Read() || r.GetInt32(0) != n) throw new Exception("Dense index mismatch.");
+                    if (r.Read()) throw new Exception("Unexpected dense index entry.");
+                }
+            }
+        }
+    }
+
+    static void CheckEqualities(SqlCeConnection db, bool numericFirst, bool empty)
+    {
+        foreach (string id in new[] { "@id", "4" })
+        foreach (string predicate in new[] { "K=@p AND Id=" + id, "Id=" + id + " AND K=@p" })
+        {
+            bool literalWithoutStats = empty && id == "4";
+            foreach (string order in new[] { "", "Id", "K", "M", "Id DESC", "K DESC" })
+            {
+                bool useNumber = order.StartsWith("K") || (!order.StartsWith("Id") && numericFirst);
+                CheckAction(db, predicate, "SELECT Id FROM Bounds", useNumber && !literalWithoutStats ? "4" : "",
+                    order == "" ? "" : " ORDER BY " + order);
+            }
+            CheckAction(db, predicate, "UPDATE Bounds SET M=1", numericFirst || literalWithoutStats ? "" : "4", " ORDER BY Id");
+            CheckAction(db, predicate, "DELETE FROM Bounds", numericFirst || literalWithoutStats ? "" : "4", " ORDER BY Id");
+        }
+    }
+
+    static void PopulateBounds(SqlCeConnection db)
+    {
+        int id = 0;
+        foreach (var key in new[] { "-1", "1", "1.01", "10.04", "100" })
+        {
+            id++;
+            Execute(db, "INSERT INTO Bounds VALUES (" + id + "," + key + ",0)");
+        }
     }
 
     static void Match(SqlCeConnection db, string predicate, string expected)
     {
         foreach (string action in new[] { "SELECT Id FROM Bounds", "UPDATE Bounds SET M=1", "DELETE FROM Bounds" })
+            CheckAction(db, predicate, action, expected, " ORDER BY Id");
+    }
+
+    static void CheckAction(SqlCeConnection db, string predicate, string action, string expected, string order)
+    {
         using (var tx = db.BeginTransaction())
         using (var c = new SqlCeCommand(action + " WHERE " + predicate, db, tx))
         {
@@ -132,7 +246,7 @@ public static class ScaledPredicateTests
                 c.Parameters.Clear();
                 c.CommandText = delete ? "SELECT Id FROM Bounds" : "SELECT Id FROM Bounds WHERE M=1";
             }
-            c.CommandText += " ORDER BY Id";
+            c.CommandText += order;
             string actual = "";
             using (var r = c.ExecuteReader()) while (r.Read()) actual += r.GetInt32(0);
             string wanted = expected;
@@ -141,7 +255,7 @@ public static class ScaledPredicateTests
                 wanted = "12345";
                 foreach (char key in expected) wanted = wanted.Replace(key.ToString(), "");
             }
-            if (actual != wanted) throw new Exception(action + " " + predicate + " got [" + actual + "] expected [" + wanted + "]");
+            if (actual != wanted) throw new Exception(action + " " + predicate + order + " got [" + actual + "] expected [" + wanted + "]");
             tx.Rollback();
         }
     }
