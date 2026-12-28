@@ -30,7 +30,7 @@ Reusing a command retains the original SQL parameter type and width in the teste
 
 ### Parameters on numeric and money columns
 
-**Match the parameter type, precision and scale to the key before updating or deleting rows.** Microsoft CE 4.0.8876.1 can select a different row when it uses a numeric index bound. The managed provider matches the [484 tested cases](../tests/ScaledPredicateTests.cs). The tests check repeated reads, ranges, membership and the actual keys changed by UPDATE and DELETE inside rolled-back transactions.
+**Match the parameter type, precision and scale to the key before updating or deleting rows.** Microsoft CE 4.0.8876.1 can select a different row when it uses a numeric index bound. The managed provider matches the [740 tested cases](../tests/ScaledPredicateTests.cs). The tests check repeated reads, ranges, membership and the actual keys changed by UPDATE and DELETE inside rolled-back transactions.
 
 For example, consider `WHERE K = @p` on a numeric(8,2) column containing the values below. Each row uses a fresh command.
 
@@ -45,7 +45,7 @@ For example, consider `WHERE K = @p` on a numeric(8,2) column containing the val
 
 For these index bounds, CE interprets the digits of a wider-scale Decimal at the key's scale. Money supplies four fractional digits and Int supplies none. A narrower Decimal expands to the key's scale. The effect also occurs for numeric(14,6). Predicates such as `<>` and `NOT IN` use the ordinary numeric comparison in the tested cases. On a money key, a Decimal value of 1.00001 remains distinct from 1.0000. These rules affect parameter comparisons only. The file format is unchanged.
 
-The comparison includes 124 simple cases and 360 cases with combined conditions and different index layouts. The latter run each of 120 combinations through SELECT, UPDATE and DELETE. For the same Decimal value of 1.004 and a numeric(8,2) column K, these examples illustrate when the scale changes.
+The comparison includes 124 simple cases, 360 cases with combined conditions and 256 cases with competing equality lookups. The combined conditions exercise 120 combinations through SELECT, UPDATE and DELETE. For the same Decimal value of 1.004 and a numeric(8,2) column K, these examples illustrate when the scale changes.
 
 | Index | Condition | Comparison applied to K |
 | --- | --- | --- |
@@ -56,7 +56,11 @@ The comparison includes 124 simple cases and 360 cases with combined conditions 
 | (Id, K) | `Id > 0 AND K = @p` | Ordinary comparison to 1.004 |
 | Separate (Id) and (K) | `Id = 3 AND K < @p` | Ordinary comparison to 1.004 |
 
-**Two competing equality lookups remain a known difference.** With separate indexes on Id and K, Microsoft CE can choose different bounds for `Id = 4 AND K = @p` depending on index creation order, ordering of results and whether the statement reads or writes. The managed provider uses the numeric bound in this case. Do not rely on a SELECT alone to predict affected rows. Test the actual UPDATE or DELETE in a rolled-back transaction on a disposable copy. Joins and other complex plans may also differ.
+**Competing equality lookups can select different rows for reads and writes.** The 256 cases use separate single-column indexes on Id (int) and K (numeric). They vary which index was created first, whether Id is a primary key, whether the table was populated at index creation, parameter order, literal versus parameter binding, and sorting. Both providers reopen the database before the checks.
+
+For `Id = @id AND K = @p`, an unordered SELECT uses the first index in the tested layouts. Ordering by either key favors that index in either direction. UPDATE and DELETE use the last index. If the integer index has no samples at reopen, an integer literal such as `Id = 4` takes precedence in the tested cases. Microsoft CE can make a different choice before the first reopen. The managed provider uses the stored statistics. Joins, additional indexes, different data distributions and other plans may also differ.
+
+The Windows exchange test creates four databases per provider and checks them with the other provider, including enhanced verification and rolled-back changes. Test the actual UPDATE or DELETE in a rolled-back transaction on a disposable copy before migrating mixed-scale predicates.
 
 ### Numeric parameters on integer columns
 
