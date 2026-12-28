@@ -75,6 +75,8 @@ internal sealed partial class Statement
         bool binary = source.Code is CeType.Binary or CeType.VarBinary;
         bool allowed = target.Code switch
         {
+            _ when altering && source.Code == CeType.DateTime =>
+                target.Code is CeType.DateTime or CeType.NChar or CeType.NVarChar,
             CeType.NText => text || source.Code == CeType.NText,
             CeType.Image => binary || source.Code == CeType.Image,
             CeType.NChar or CeType.NVarChar => source.Code != CeType.Image,
@@ -108,6 +110,7 @@ internal sealed partial class Statement
             if (tryConvert && style is DBNull) return DBNull.Value;
             try
             {
+                if (altering) return AlterValue(value, source, target);
                 return CastValue(value, source, target,
                     style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture), altering);
             }

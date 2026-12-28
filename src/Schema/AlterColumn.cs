@@ -7,12 +7,88 @@ internal sealed partial class Statement
     internal static Func<object[], object> ColumnConversion(Column source, Column target, int ordinal) =>
         BindConversion(target, [new(source, row => row[ordinal])], altering: true).Read;
 
+    // ALTER COLUMN uses a different conversion contract from scalar CAST.
+    static object AlterValue(object value, Column source, Column target)
+    {
+        if (value is string text)
+        {
+            if (target.Code == CeType.Bit)
+            {
+                if (Same(text, "TRUE")) return true;
+                if (Same(text, "FALSE")) return false;
+                var digits = text.AsSpan().TrimEnd(' ');
+                if (digits.ContainsAnyExceptInRange('0', '9')) throw InvalidColumnValue(-2147217913);
+                return digits.ContainsAnyExcept('0');
+            }
+            if (target.Code == CeType.TinyInt && long.TryParse(text, Globalization.NumberStyles.Integer,
+                Globalization.CultureInfo.InvariantCulture, out long integer)) value = integer;
+            // CE expects the whole declared input buffer for money conversions.
+            if ((target.Code == CeType.Money && text.Length * 2 != source.Size) ||
+                (target.Code == CeType.Numeric && string.IsNullOrWhiteSpace(text))) throw ConversionError(25906);
+            if (target.Code == CeType.DateTime)
+            {
+                var date = text.Trim();
+                if (date.StartsWith('+')) throw InvalidDate(25905);
+                if (date.Length > 4 && date.All(char.IsAsciiDigit))
+                {
+                    if (date.Length == 6) value = (date[0] < '5' ? "20" : "19") + date;
+                    else if (date.Length != 8) throw InvalidDate(25905);
+                }
+            }
+        }
+        // The int path checks the OLE Automation range before applying the
+        // two-day epoch adjustment. Bigint uses SQL datetime days directly.
+        if (target.Code == CeType.DateTime && value is int dateDays &&
+            (dateDays < -657434 || dateDays > SqlTypes.SqlDateTime.MaxValue.DayTicks + 2))
+            throw ArithmeticError(-2147217900);
+        if (target.Code == CeType.DateTime && value is long days)
+        {
+            if (days < SqlTypes.SqlDateTime.MinValue.DayTicks || days > SqlTypes.SqlDateTime.MaxValue.DayTicks)
+                throw new SqlCeException(new SqlCeError(25927, -2147217900,
+                    "An overflow might have occurred while converting bigint to datetime.", ["", "", ""]));
+            return new SqlTypes.SqlDateTime((int)days, 0).Value;
+        }
+        try
+        {
+            return CastValue(value, source, target, 0, altering: source.Code != CeType.DateTime);
+        }
+        catch (SqlCeException e) when (e.NativeError == 25953)
+        {
+            throw new SqlCeException(new SqlCeError(e.NativeError, -2147217900, e.Message, ["", "", ""]));
+        }
+        catch (SqlCeException e) when (e.NativeError == 26306 && value is byte[] && target.Code == CeType.Numeric)
+        {
+            throw InvalidColumnValue();
+        }
+        catch (SqlCeException e) when (e.NativeError == 25920 && target.Type == typeof(string))
+        {
+            switch (source.Code)
+            {
+                case CeType.UniqueIdentifier: throw ArithmeticError();
+                case CeType.Money: throw new SqlCeException(new SqlCeError(0, -2147467259, "Unknown error", ["", "", ""]));
+                case CeType.Float:
+                case CeType.Real: throw new SqlCeException(new SqlCeError(25613, -2147467259,
+                    "A conversion from float to string data failed.", ["", "", ""]));
+                default: throw;
+            }
+        }
+        catch (FormatException) when (target.Code is CeType.Money or CeType.Numeric)
+        {
+            throw ConversionError(target.Code == CeType.Money ? 25906 : 26306);
+        }
+        catch (Exception e) when (target.Code == CeType.Numeric && value is long or string &&
+            e is ArithmeticException or SqlTypes.SqlTypeException)
+        {
+            throw ArithmeticError();
+        }
+    }
+
     static SqlCeException TruncatedColumn() => new(new SqlCeError(25920, -2147467259,
         "The data was truncated while converting from one data type to another. [ Name of function(if known) =  ]", ["", "", ""]));
 
-    static SqlCeException InvalidColumnValue()
+    static SqlCeException InvalidColumnValue(int hresult = -2147217900)
     {
-        var error = new SqlCeError(26306, -2147217900, "Data conversion failed. [ OLE DB status value = 2 ]", ["", "", ""]);
+        var error = new SqlCeError(26306, hresult, "Data conversion failed. [ OLE DB status value (if known) = 2 ]", ["", "", ""]);
         error.NumericErrorParameters[0] = 2;
         return new(error);
     }
