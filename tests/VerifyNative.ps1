@@ -111,6 +111,9 @@ Add-Type -Path "$PSScriptRoot/ConnectionOptionTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/LockEscalationTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [LockEscalationTests]::Run()
+Add-Type -Path "$PSScriptRoot/LockHintTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[LockHintTests]::Run()
 Add-Type -Path "$PSScriptRoot/ParallelUpdateTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParallelUpdateTests]::Run()

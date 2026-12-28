@@ -90,6 +90,28 @@ public sealed partial class SqlCeConnection
         sealed class Footprint
         {
             HashSet<long>? keys = [];
+            HashSet<long>? updates, exclusive;
+            bool tableUpdate, tableExclusive;
+
+            internal void Reserve(long? key, bool x)
+            {
+                if (key == null)
+                {
+                    tableUpdate = true;
+                    tableExclusive |= x;
+                    return;
+                }
+                (updates ??= []).Add(key.Value);
+                if (x) (exclusive ??= []).Add(key.Value);
+            }
+
+            internal bool BlocksRead(long? key, bool update, bool x)
+            {
+                if (x) return Overlaps(key);
+                if (tableExclusive || update && tableUpdate) return true;
+                var reserved = update ? updates : exclusive;
+                return reserved != null && (key == null || reserved.Contains(key.Value));
+            }
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
             internal bool MovingKey;
@@ -229,7 +251,6 @@ public sealed partial class SqlCeConnection
         }
 
         readonly Dictionary<int, Dictionary<string, Footprint>> readers = [];
-        readonly Dictionary<string, (int Session, bool Exclusive)> reservations = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<int, Dictionary<string, Footprint>> writers = [];
         int exclusiveWriter;
 
@@ -342,12 +363,6 @@ public sealed partial class SqlCeConnection
             lock (this)
             {
                 bool notify = endTransaction && readers.Remove(session);
-                if (endTransaction && reservations.Count != 0)
-                    foreach (var key in reservations.Where(p => p.Value.Session == session).Select(p => p.Key).ToArray())
-                    {
-                        reservations.Remove(key);
-                        notify = true;
-                    }
                 if (exclusiveWriter == session) exclusiveWriter = 0;
                 notify |= writers.Remove(session);
                 if (notify) Monitor.PulseAll(this);
@@ -373,17 +388,16 @@ public sealed partial class SqlCeConnection
             {
                 long deadline = Environment.TickCount64 + timeout;
                 while (OtherWrite(session.Number, table, key) != null ||
-                    reservations.TryGetValue(table, out var other) && other.Session != session.Number &&
-                        (other.Exclusive || update || exclusive) ||
-                    exclusive && readers.Any(p => p.Key != session.Number && p.Value.ContainsKey(table)))
+                    readers.Any(p => p.Key != session.Number && p.Value.TryGetValue(table, out var held) &&
+                        held.BlocksRead(key, update, exclusive)))
                     Wait(session, deadline, table, OtherWrite(session.Number, table, key)?.Escalated == true
                         ? "is lock (x blocks)" : "s lock (x blocks)");
                 if (!found) return;
                 if (update || exclusive)
-                    reservations[table] = (session.Number, exclusive || reservations.GetValueOrDefault(table).Exclusive);
+                    Held(session.Number, table).Reserve(key, exclusive);
                 if (key is long value)
                     Retain(session, table, value, writers.GetValueOrDefault(session.Number)?.GetValueOrDefault(table), reference);
-                else Held(session.Number, table).Add(null, level == IsolationLevel.Serializable);
+                else Held(session.Number, table).Add(null, update || level == IsolationLevel.Serializable);
             }
         }
 
@@ -521,7 +535,7 @@ public sealed partial class SqlCeConnection
             return true;
         var session = file!;
         bool found = true;
-        long? key = level == IsolationLevel.RepeatableRead && !update && !exclusive
+        long? key = update || exclusive || hold || level == IsolationLevel.RepeatableRead
             ? (pending ?? database!).LockKey(table, point, out found, out _) : null;
         session.Shared.Locks.Read(session, table, level, settings.DefaultLockTimeout, update, exclusive, key, found);
         // Re-run the projection if a writer committed while this statement was

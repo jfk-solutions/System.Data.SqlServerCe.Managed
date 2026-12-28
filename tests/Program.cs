@@ -14,6 +14,7 @@ if (args is ["--temp-limit"])
 
 if (args is ["--locks"])
 {
+    LockHintTests.Run();
     LockEscalationTests.Run();
     ParallelUpdateTests.Run();
     IsolationTests.Run();
@@ -198,6 +199,7 @@ TransactionCursorTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".s
 NullRangeTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 CursorRefreshTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 IsolationTests.Run();
+LockHintTests.Run();
 LockEscalationTests.Run();
 ParallelUpdateTests.Run(args.Length == 1 ? args[0] + ".parallel.sdf" : "");
 EnlistmentTests.Run().GetAwaiter().GetResult();

@@ -105,7 +105,10 @@ internal sealed partial class Statement
                 hints.Count(h => h is "PAGLOCK" or "ROWLOCK" or "TABLOCK") > 1)
                 throw new SqlCeException(new SqlCeError(25578, -2147467259, "Conflicting locking hints specified.", ["", "", ""]));
         }
-        if (!command.ExecutionConnection.ProtectRead(table, hints.Contains("HOLDLOCK"), hints.Contains("UPDLOCK"), hints.Contains("XLOCK")))
+        var target = index == null && !hints.Contains("TABLOCK") && !hints.Contains("PAGLOCK") &&
+            command.EffectiveTransaction != null ? PointPredicate(position) : null;
+        if (!command.ExecutionConnection.ProtectRead(table, hints.Contains("HOLDLOCK"), hints.Contains("UPDLOCK"),
+            hints.Contains("XLOCK"), target))
             throw new RefreshQueryException();
         return index;
     }
