@@ -28,7 +28,8 @@ public static class IntegerStatisticsTests
         "DateTime:NULL,17530101,18991231,19000101,19000102,99991231",
         "DateTime:20000101,20000101,20000101 01:00:00.003,20000101 01:00:00.007,20000102,20000103,20000104",
         "Real:NULL,-3.5,-1,0,0,1,2,3,4,5,6",
-        "Float:NULL,-10000000000.125,-3.5,0,0,1,2,3,4,5,6"
+        "Float:NULL,-10000000000.125,-3.5,0,0,1,2,3,4,5,6",
+        "sparse-626", "sparse-627", "sparse-632", "sparse-751", "sparse-798", "sparse-876", "sparse-1024"
     };
 
     internal static int HistogramCount { get { return Cases.Length * 2; } }

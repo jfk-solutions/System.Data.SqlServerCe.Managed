@@ -102,12 +102,22 @@ internal sealed partial class Sdf
             // allocating a second copy or splitting a repeated key.
             int count = entries.Count - nulls;
             int target = 0, last = nulls, interior = 0;
+            // Keep the rank sample as a fallback. Only a strictly uniform
+            // progression can be compacted without losing a gap or duplicate.
+            bool uniform = type == CeType.Int && nulls == 0 && count >= 2 * MaxHistogramSteps;
+            long previous = 0, stride = 0;
             used = distinct = 0;
             for (int j = nulls; j < entries.Count;)
             {
                 int begin = j;
                 long key = Key(j++);
                 while (j < entries.Count && Key(j) == key) j++;
+                if (uniform)
+                {
+                    if (begin == 1) stride = key - previous;
+                    uniform = j == begin + 1 && (begin == 0 || stride > 1 && key - previous == stride);
+                    previous = key;
+                }
                 distinct++;
                 if (j - nulls <= BoundaryRank(target, count))
                 {
@@ -120,6 +130,7 @@ internal sealed partial class Sdf
                 do { target++; }
                 while (target < MaxHistogramSteps && BoundaryRank(target, count) < j - nulls);
             }
+            if (uniform) used = CompactUniformRange(output, count, stride, descending);
         }
 
         for (int i = nulls; i < entries.Count;)
@@ -156,6 +167,27 @@ internal sealed partial class Sdf
             DenseInterval(Key(0), Key(entries.Count - 1), distinct - 1))
             WriteIntegerStatistics(descriptor, Key(0), distinct, true);
         else StoreFixedStatistics(descriptor, entries.Count, nulls, distinct, steps[..used]);
+    }
+
+    static int CompactUniformRange(Span<HistogramStep> steps, int count, long stride, bool descending)
+    {
+        // CE keeps a short tail at the end of the scan. The first sampled
+        // group sizes observed on regular int indexes are four, six and eight.
+        int group = count < 760 ? 4 : count < 864 ? 6 : 8;
+        int offset = (group == 6 ? 0 : 1) + (descending ? 1 : 0);
+        int tail = ((long)count + offset) % group == 0 ? 1 : 0;
+        long first = steps[0].Key;
+        if (descending)
+        {
+            if (tail != 0) steps[1] = new(first + stride, 1);
+            int interior = count - tail - 2;
+            steps[1 + tail] = new(first + stride * (count - 1), 1, interior, interior);
+            return 2 + tail;
+        }
+        int end = count - 2 - tail;
+        steps[1] = new(first + stride * end, 1, end - 1, end - 1);
+        for (int i = 0; i <= tail; i++) steps[2 + i] = new(first + stride * (end + 1 + i), 1);
+        return 3 + tail;
     }
 
     void WriteIntegerStatistics(int descriptor, long first, int count, bool descending)

@@ -7,7 +7,9 @@ internal static class StatisticsLayout
     const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
     delegate byte[] ReadPayload(ReadOnlySpan<byte> descriptor, HashSet<int>? visited);
 
-    internal static SortedDictionary<string, byte[]> Read(string path)
+    internal static SortedDictionary<string, byte[]> Read(string path) => ReadCatalog(path, null);
+
+    static SortedDictionary<string, byte[]> ReadCatalog(string path, Dictionary<string, byte[]>? refreshed)
     {
         using var db = new SqlCeConnection("Data Source=" + path);
         db.Open();
@@ -45,6 +47,7 @@ internal static class StatisticsLayout
             {
                 int i = int.Parse(key.AsSpan(7, key.IndexOf('.') - 7));
                 thresholds++;
+                refreshed?.Add(key, payload[8..]);
                 int changes = ReadInt32LittleEndian(payload.AsSpan(24));
                 int rows = ReadInt32LittleEndian(payload.AsSpan(8));
                 var (kind, width) = IntegerStatisticsTests.RefreshType(i) switch
@@ -238,8 +241,12 @@ internal static class StatisticsLayout
 
     public static void Compare(string managed, string native)
     {
-        var actual = Read(managed);
-        var expected = Read(native);
+        Dictionary<string, byte[]> managedRefresh = [], nativeRefresh = [];
+        var actual = ReadCatalog(managed, managedRefresh);
+        var expected = ReadCatalog(native, nativeRefresh);
+        foreach (var pair in nativeRefresh)
+            if (!managedRefresh[pair.Key].AsSpan().SequenceEqual(pair.Value))
+                throw new Exception($"Refreshed histogram differs for {pair.Key}.");
         if (expected.Count != IntegerStatisticsTests.HistogramCount || actual.Count != expected.Count) throw new Exception("Wrong histogram count.");
         foreach (var pair in expected)
         {
