@@ -52,6 +52,7 @@ internal sealed partial class Sdf
         readonly Sdf db;
         readonly Heap heap;
         readonly IndexCursor cursor;
+        internal string IndexName => cursor.Name;
         readonly bool single;
         readonly List<byte[]> leaves;
         readonly int[] ends;

@@ -127,11 +127,23 @@ internal sealed partial class Statement
 
     Source ReadSource(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter = false, bool deferScan = false, Subquery? scope = null)
     {
-        if (StartsSplit) return SplitSource(depth, schemaOnly);
+        if (StartsSplit)
+        {
+            explanation?.Add("SCAN STRING_SPLIT");
+            return SplitSource(depth, schemaOnly);
+        }
         if (position + 1 < tokens.Count && tokens[position] == "(" && Same(tokens[position + 1], "VALUES"))
+        {
+            explanation?.Add("SCAN VALUES");
             return ValuesSource(depth, schemaOnly);
+        }
         if (Take("(")) return DerivedTable(db, depth + 1, schemaOnly, forResultSet, scope?.DerivedScope());
         string table = Identifier();
+        if (explanation != null)
+        {
+            if (!db.HasTable(table)) throw new NotSupportedException("EXPLAIN requires base tables.");
+            explanation.Add("SCAN " + table);
+        }
         if (commonTables != null && commonTables.TryGetValue(table, out var common))
             return new(Fields(Alias() ?? table, common.Columns), common.Rows.Select(r => new Row(r, -1)), null);
         if (!db.HasTable(table) && db.Definitions().FirstOrDefault(d => d.Kind == "VIEW" && Same(d.Name, table)) is { } viewDefinition)
@@ -144,7 +156,8 @@ internal sealed partial class Statement
         }
         bool indexed = command.CommandType == CommandType.TableDirect && !string.IsNullOrEmpty(command.IndexName);
         string alias = Alias() ?? table;
-        string? hint = ReadHints(table, alias);
+        if (explanation != null && position < tokens.Count && Same(tokens[position], "WITH")) throw Syntax();
+        string? hint = explanation == null ? ReadHints(table, alias) : null;
         if (hint != null)
         {
             var target = db.Table(table, false, indexOnly: !forResultSet);
@@ -155,7 +168,7 @@ internal sealed partial class Statement
         // Wait for binding before loading records. A point lookup or a scalar
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
-        var heap = db.Table(table, false, indexOnly: indexed || deferred);
+        var heap = db.Table(table, false, indexOnly: indexed || deferred || explanation != null);
         var snapshot = deferred && heap.IndexOwner != null
             ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()
@@ -584,6 +597,7 @@ internal sealed partial class Statement
                 }
             }
             int? pad = left || full ? right.Fields.Length : reverse ? source.Fields.Length : null;
+            explanation?.Add("NESTED LOOP JOIN");
             source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse, full ? source.Fields.Length : null,
                 fields.Any(f => f.Deferred), spool, range, target != null), null);
         }
@@ -1195,6 +1209,7 @@ internal sealed partial class Statement
         var source = Take("FROM")
             ? From(db, depth, schemaOnly, forResultSet, standalone || readSubquery, aggregated || stream || readSubquery, query)
             : new Source([], [new Row([], 0)], null);
+        if (explanation is { Count: 0 }) explanation.Add("CONSTANT ROW");
         int localCount = source.Fields.Length;
         if (rowRequest != null) stream = false;
         bool[]? required = null;
@@ -1361,6 +1376,7 @@ internal sealed partial class Statement
             if (!forResultSet && keySet != null && keySet.Ordinal < localCount && lookupHeap is { } table &&
                 db.SelectKeys(table, keySet.Ordinal, keySet.Values, keySet.FromQuery, snapshot) is { } hits)
             {
+                if (explanation != null) explanation[^1] = "SEARCH " + table.Name + " USING INDEX KEY SET";
                 rangeCount = hits.Count;
                 rows = hits.Values.Select(values => new Row(values, -1));
             }
@@ -1369,6 +1385,7 @@ internal sealed partial class Statement
             {
                 if (cursor.SingleLookup)
                 {
+                    if (explanation != null) explanation[^1] = $"SEARCH {heap.Name} USING INDEX {cursor.Name} (POINT)";
                     point = cursor;
                     if (snapshot != null) rangeCount = 1;
                     rows = db.ScanIndex(heap, cursor, false, snapshot).Select(entry => new Row(entry.Values, entry.Index));
@@ -1401,12 +1418,14 @@ internal sealed partial class Statement
                 }
                 else if (aggregated)
                 {
+                    explanation?.Add("AGGREGATE RANGE CANDIDATE " + cursor.Name);
                     if (exactRange) aggregateRange = cursor;
                     // A scalar range summary can avoid building the row reader entirely.
                     rows = RangeRows(rows, heap, cursor);
                 }
                 else if (Narrowest(heap, cursor) is { } matches)
                 {
+                    if (explanation != null) explanation[^1] = $"SEARCH {heap.Name} USING INDEX {matches.IndexName} (RANGE)";
                     rangeCount = matches.RangeCount;
                     if (snapshot != null && exactRange && alternatives == null)
                         forwardRange = matches;
@@ -1725,6 +1744,16 @@ internal sealed partial class Statement
         if (source.Heap != null) result.TableName = source.Heap.Name;
         else if (source.Derived != null) result.TableName = source.Derived.TableName;
         if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result, source.Heap);
+        if (explanation != null)
+        {
+            if (predicate != null) explanation.Add("FILTER");
+            if (plan != null) explanation.Add(plan.GroupSize > 0 ? "GROUP BY" : "AGGREGATE");
+            if (windows.Count > 0) explanation.Add("WINDOW");
+            if (distinct) explanation.Add("DISTINCT");
+            if (ordered) explanation.Add("ORDER BY");
+            if (top || limit != int.MaxValue) explanation.Add(withTies ? "TOP WITH TIES" : "LIMIT");
+            explanation.Add("PROJECT " + result.Columns.Count);
+        }
         if (schemaOnly) return result;
         // A table-direct command always projects the complete base row.
         if (!forResultSet && source.Heap is { } indexed &&

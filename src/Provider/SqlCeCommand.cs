@@ -674,6 +674,7 @@ internal sealed partial class Statement
         switch (verb)
         {
             case "MERGE": return (null, Merge(connection));
+            case "EXPLAIN": return (Explain(connection), -1);
             case "SAVEPOINT":
             case "ROLLBACK":
             case "RELEASE":

@@ -192,6 +192,11 @@ public static partial class Program
             Execute(db, "CREATE TABLE IF NOT EXISTS Scores (Other int)");
             Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Scores")) == 4);
         });
+        Feature("ExplainQueryPlan", delegate {
+            using (var cmd = Query(db, "EXPLAIN QUERY PLAN SELECT Points FROM Scores WHERE Id=2"))
+            using (var reader = cmd.ExecuteReader())
+                Check(reader.FieldCount == 4 && reader.Read() && reader.GetString(3).Length != 0);
+        });
         Feature("DropIfPresent", delegate {
             Execute(db, "DROP TABLE IF EXISTS AbsentTable");
         });
