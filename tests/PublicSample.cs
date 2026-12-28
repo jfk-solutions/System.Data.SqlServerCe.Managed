@@ -35,21 +35,22 @@ public static class PublicSample
         var cs = new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(destination) }.ConnectionString;
         using (var engine = new SqlCeEngine(cs))
             if (IsLegacy(destination)) engine.Upgrade();
-        Change(cs, false);
+        Change(cs, false, destination + ".original");
         return Scan(destination);
     }
 #else
     public static string Restore(string path, string expected)
     {
         if (Scan(path) != expected) throw new InvalidDataException("CE 4 read different values after managed commit.");
-        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true);
+        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true, path + ".original");
+        File.Delete(path + ".original");
         return Scan(path);
     }
 #endif
 
     // Both clients use the same commands. Keep the original value alongside
     // the changed data so the second provider can restore the source rows.
-    static void Change(string cs, bool restore)
+    static void Change(string cs, bool restore, string originalPath)
     {
         using (var db = new SqlCeConnection(cs))
         {
@@ -61,16 +62,26 @@ public static class PublicSample
                 var tables = new List<string>();
                 q.CommandText = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='TABLE'";
                 using (var r = q.ExecuteReader()) while (r.Read()) tables.Add(r.GetString(0));
-                if (!restore)
-                {
-                    q.CommandText = "CREATE TABLE RoundTripCheck (Id int PRIMARY KEY, Original nvarchar(255))";
-                    q.ExecuteNonQuery();
-                }
                 string table = "", id = "", column = "";
                 if (tables.Contains("StaffUnit")) { table = "Person"; id = "ID"; column = "Name"; }
                 else if (tables.Contains("Person")) { table = "Person"; id = "PersonID"; column = "FirstName"; }
                 else if (tables.Contains("Favorites")) { table = "Favorites"; id = "ID"; column = "Name"; }
                 else if (tables.Contains("Artist")) { table = "Artist"; id = "ArtistId"; column = "Name"; }
+                else if (tables.Contains("umbracoLanguage")) { table = "umbracoLanguage"; id = "id"; column = "languageCultureName"; }
+                else if (tables.Contains("Funcionario")) { table = "Funcionario"; id = "Id"; column = "Nome"; }
+                else if (tables.Contains("Contact"))
+                {
+                    // The two code generator samples share a schema. One has no rows.
+                    q.CommandText = "SELECT COUNT(*) FROM Customer";
+                    if (Convert.ToInt32(q.ExecuteScalar()) == 0) ChangeEmpty(q, restore, "Contact", "Name");
+                    else { table = "Contact"; id = "Id"; column = "Name"; }
+                }
+                else if (tables.Contains("LogEntries")) ChangeEmpty(q, restore, "LogEntries", "Message");
+                else if (tables.Contains("ErrorLog")) ChangeEmpty(q, restore, "ErrorLog", "Id");
+                else if (tables.Contains("Products") && !tables.Contains("Categories"))
+                {
+                    table = "Products"; id = "Id"; column = "Name";
+                }
                 else if (tables.Contains("Products"))
                 {
                     table = "Products";
@@ -78,6 +89,11 @@ public static class PublicSample
                     bool spaced = Convert.ToInt32(q.ExecuteScalar()) == 1;
                     id = spaced ? "[Product ID]" : "ProductID";
                     column = spaced ? "Product Name" : "ProductName";
+                    q.CommandText = "SELECT COUNT(*) FROM Products";
+                    if (Convert.ToInt32(q.ExecuteScalar()) == 0)
+                    {
+                        table = "Categories"; id = "[Category ID]"; column = "Category Name";
+                    }
                 }
                 else if (tables.Contains("Owner"))
                 {
@@ -86,6 +102,16 @@ public static class PublicSample
                 }
                 else if (!tables.Contains("AutoStepDependency") && tables.Count != (restore ? 1 : 0)) throw new Exception("Unrecognized sample.");
 
+                // Keep DDL coverage on the original fixtures. For the other schemas
+                // exercise ordinary DML without also rebuilding catalog indexes.
+                bool checkTable = table == "Person" || table == "Artist" || table == "Favorites" ||
+                    table == "Products" && id != "Id" || tables.Contains("Owner") || tables.Contains("AutoStepDependency") ||
+                    tables.Count == 0 || tables.Contains("RoundTripCheck");
+                if (checkTable && !restore)
+                {
+                    q.CommandText = "CREATE TABLE RoundTripCheck (Id int PRIMARY KEY, Original nvarchar(255))";
+                    q.ExecuteNonQuery();
+                }
                 if (table != "")
                 {
                     q.CommandText = "SELECT MIN(" + id + ") FROM [" + table + "]";
@@ -97,30 +123,43 @@ public static class PublicSample
                     const string marker = "CE interop";
                     if (restore)
                     {
-                        if (previous != marker) throw new Exception("Missing managed update.");
-                        q.CommandText = "SELECT Original FROM RoundTripCheck WHERE Id=@key";
-                        var old = q.ExecuteScalar();
-                        if (!(old is string)) throw new Exception("Missing original value.");
-                        previous = (string)old;
+                        if (previous.TrimEnd(' ') != marker) throw new Exception("Missing managed update.");
+                        if (checkTable)
+                        {
+                            q.CommandText = "SELECT Original FROM RoundTripCheck WHERE Id=@key";
+                            var old = q.ExecuteScalar();
+                            if (!(old is string)) throw new Exception("Missing original value.");
+                            previous = (string)old;
+                        }
+                        else previous = File.ReadAllText(originalPath);
                     }
                     else
                     {
-                        q.CommandText = "INSERT INTO RoundTripCheck VALUES (@key,@value)";
-                        q.Parameters.AddWithValue("@value", previous);
-                        q.ExecuteNonQuery();
-                        q.Parameters.RemoveAt("@value");
+                        if (previous.TrimEnd(' ') == marker) throw new Exception("Update would leave the original row unchanged.");
+                        if (checkTable)
+                        {
+                            q.CommandText = "INSERT INTO RoundTripCheck VALUES (@key,@value)";
+                            q.Parameters.AddWithValue("@value", previous);
+                            q.ExecuteNonQuery();
+                            q.Parameters.RemoveAt("@value");
+                        }
+                        else
+                        {
+                            using (var file = new StreamWriter(File.Open(originalPath, FileMode.CreateNew, FileAccess.Write)))
+                                file.Write(previous);
+                        }
                     }
                     q.CommandText = "UPDATE [" + table + "] SET [" + column + "]=@value WHERE " + id + "=@key";
                     q.Parameters.AddWithValue("@value", restore ? previous : marker);
                     if (q.ExecuteNonQuery() != 1) throw new Exception("Expected a single text update.");
                     q.Parameters.Clear();
                 }
-                else if (!restore)
+                else if (checkTable && !restore)
                 {
                     q.CommandText = "INSERT INTO RoundTripCheck VALUES (1,'CE interop')";
                     q.ExecuteNonQuery();
                 }
-                if (restore)
+                if (checkTable && restore)
                 {
                     q.CommandText = "DROP TABLE RoundTripCheck";
                     q.ExecuteNonQuery();
@@ -128,6 +167,14 @@ public static class PublicSample
                 tx.Commit(CommitMode.Immediate);
             }
         }
+    }
+
+    static void ChangeEmpty(SqlCeCommand command, bool restore, string table, string column)
+    {
+        command.CommandText = restore
+            ? "DELETE FROM [" + table + "] WHERE [" + column + "]='CE interop'"
+            : "INSERT INTO [" + table + "] ([" + column + "]) VALUES ('CE interop')";
+        if (command.ExecuteNonQuery() != 1) throw new Exception("Expected a single row change in " + table);
     }
 
     static string ReadTables(string path, bool legacy)
