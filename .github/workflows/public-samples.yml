@@ -1,0 +1,36 @@
+name: Public SDF round trips
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '.github/workflows/public-samples.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '.github/workflows/public-samples.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  round-trip:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Verify scans and writes on disposable SDF copies with both providers
+        shell: pwsh
+        run: |
+          nuget install Microsoft.SqlServer.Compact -Version 4.0.8876.1 -OutputDirectory packages -NonInteractive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = 'packages/Microsoft.SqlServer.Compact.4.0.8876.1'
+          $native = "$package/NativeBinaries/x86"
+          Copy-Item "$package/lib/net40/System.Data.SqlServerCe.dll" $native
+          ./tests/PublicSamples.ps1 -Provider "$native/System.Data.SqlServerCe.dll" -RoundTrip -ContinueOnError
