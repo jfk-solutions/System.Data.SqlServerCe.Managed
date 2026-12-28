@@ -223,9 +223,10 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare single and paired inserts, repeated secondary keys and new first keys against CE 4.
 - [x] Compare leaf compression, root promotion and rightmost child splits for ascending integer primary keys against native plain and encrypted files.
 - [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
-- [x] Compare existing integer histogram refresh across fourteen threshold cases and twenty query cases, including commit and rollback.
+- [x] Compare fixed-width histogram refresh across 24 threshold cases and twenty query cases, including commit and rollback.
 - [x] Verify pre-write integer statistics in eighteen UPDATE and DELETE cases. Exchange files and check surviving rows, missed keys, commit and rollback.
-- [x] Compare 94 histograms for tinyint, smallint, int and bigint in both directions. Check range frequencies and parameterized reads for the ten cases with different boundaries.
+- [x] Compare 126 histograms for nine fixed-width types in both directions. Check range frequencies and parameterized reads for the ten cases with different boundaries.
+- [x] Verify UPDATE and DELETE on bit, money, datetime, real and float indexes with cross-provider reads and pre-write histogram comparisons.
 - [ ] Match the remaining sampled boundaries and check for additional cases of first-use statistics creation beyond refresh of an existing header.
 - [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
 - [x] Check the free-space directory when updates cross the 64-byte threshold or remove existing continuation slots on full pages.

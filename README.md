@@ -382,7 +382,7 @@ A child insert or reassignment protects the new parent, including composite and 
 
 Other writes reserve the file for one writer through commit or rollback. Opt-in cursor batches hold that reservation until flush. Default Lock Timeout sets the wait in milliseconds (5000 by default). A timeout raises SqlCeLockTimeoutException with native error 25090. A write to an unrelated table can also time out because locking is coarser than native CE row locking.
 
-Even `SELECT COUNT(*)` on a writable connection can [refresh stale integer index statistics](docs/compatibility.md#automatic-statistics-refresh) and write catalog pages. An indexed UPDATE or DELETE can also refresh statistics even if it matches no rows. To inspect an SDF without modifying it, specify `Mode=Read Only` and `Temp File Directory`.
+Even `SELECT COUNT(*)` on a writable connection can [refresh stale index statistics](docs/compatibility.md#automatic-statistics-refresh) and write catalog pages. An indexed UPDATE or DELETE can also refresh statistics even if it matches no rows. To inspect an SDF without modifying it, specify `Mode=Read Only` and `Temp File Directory`.
 
 Exclusive mode requires sole access. Shared Read permits one writer and Read Only connections. Read Only requires Temp File Directory and rejects writes. File Access Retry Timeout handles OS file sharing violations in seconds (0 to 30). On Windows the default mode permits copying an open file between writes. Unix writers retain an exclusive advisory lock.
 
