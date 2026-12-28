@@ -8,23 +8,38 @@ internal sealed partial class Statement
     Sdf? scalarDatabase;
     int caseDepth;
 
+    When ReadCondition(string delimiter)
+    {
+        int begin = position, first = parameterIndex, nested = 0, subquery = -1;
+        while (position < tokens.Count)
+        {
+            if (nested == 0 && Same(tokens[position], delimiter)) break;
+            // The outer SELECT must group even if its only aggregate occurs
+            // in the deferred condition. Nested SELECTs own their aggregates.
+            if (subquery == -1)
+            {
+                if (Same(tokens[position], "SELECT")) subquery = nested;
+                else if (IsAggregate) aggregateCount++;
+            }
+            string token = Next();
+            if (token == "?") parameterIndex++;
+            else if (token == "(" || Same(token, "CASE")) nested++;
+            else if ((token == ")" || Same(token, "END")) && --nested < 0) throw Syntax();
+            if (nested < subquery) subquery = -1;
+        }
+        if (position == begin) throw Syntax();
+        var condition = new When(begin, position, first);
+        Require(delimiter);
+        return condition;
+    }
+
     Scalar ReadCase(int depth)
     {
         List<When> tests = [];
         List<Scalar> results = [];
         while (Take("WHEN"))
         {
-            int begin = position, first = parameterIndex, nested = 0;
-            while (position < tokens.Count)
-            {
-                if (nested == 0 && Same(tokens[position], "THEN")) break;
-                string token = Next();
-                if (token == "?") parameterIndex++;
-                else if (Same(token, "CASE")) nested++;
-                else if (Same(token, "END") && --nested < 0) throw Syntax();
-            }
-            tests.Add(new(begin, position, first));
-            Require("THEN");
+            tests.Add(ReadCondition("THEN"));
             results.Add(ReadScalar(depth + 1));
         }
         if (tests.Count == 0) throw Syntax();

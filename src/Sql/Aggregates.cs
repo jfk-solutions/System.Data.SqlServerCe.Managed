@@ -83,7 +83,53 @@ internal sealed partial class Statement
         return new(item, item.Name == "*" ? null : Alias(), null);
     }
 
-    sealed record Aggregate(string Function, Column Result, BoundScalar? Argument, BoundScalar? Separator)
+    (Scalar Key, bool Descending)[] ReadAggregateOrder(int depth)
+    {
+        Require("GROUP");
+        Require("(");
+        Require("ORDER");
+        Require("BY");
+        var terms = new List<(Scalar, bool)>();
+        do
+        {
+            var key = ReadScalar(depth + 1);
+            bool desc = Take("DESC");
+            if (!desc) Take("ASC");
+            terms.Add((key, desc));
+        } while (Take(","));
+        Require(")");
+        return terms.ToArray();
+    }
+
+    // Keep only the sort keys and rendered values, not the entire input row.
+    sealed class OrderedText((BoundScalar Key, bool Descending)[] order, TextSort collation, string? separator)
+        : IComparer<object[]>
+    {
+        readonly List<(object[] Keys, string? Text)> values = [];
+
+        internal void Add(object[] row, string? text)
+        {
+            object[] keys = new object[order.Length];
+            for (int i = 0; i < order.Length; i++) keys[i] = order[i].Key.Read(row);
+            values.Add((keys, text));
+        }
+
+        public int Compare(object[]? left, object[]? right)
+        {
+            for (int i = 0; i < order.Length; i++)
+            {
+                int cmp = order[i].Descending ? Statement.Compare(right![i], left![i], collation)
+                    : Statement.Compare(left![i], right![i], collation);
+                if (cmp != 0) return cmp;
+            }
+            return 0;
+        }
+
+        public override string ToString() => string.Join(separator, values.OrderBy(v => v.Keys, this).Select(v => v.Text));
+    }
+
+    sealed record Aggregate(string Function, Column Result, BoundScalar? Argument, BoundScalar? Separator,
+        bool Distinct, (BoundScalar Key, bool Descending)[]? Order, TextSort Collation)
     {
         Column? Input => Argument?.Column;
         internal bool? BinaryDescending;
@@ -139,6 +185,13 @@ internal sealed partial class Statement
             if (Argument == null) { state.Integer++; return; }
             object value = Argument.Read(row);
             if (value is DBNull) return;
+            if (Distinct)
+            {
+                if (state.Best is not HashSet<object> seen)
+                    state.Best = seen = new HashSet<object>(value is string or byte[]
+                        ? new MembershipComparer(Collation, binaryKey: true) : null);
+                if (!seen.Add(Argument.Column.WideNumeric ? AsNumeric(value) : value)) return;
+            }
             switch (Function)
             {
                 case "COUNT":
@@ -150,6 +203,14 @@ internal sealed partial class Statement
                     if (state.Best == null || Prefer(value, state.Best)) state.Best = value;
                     return;
                 case "GROUP_CONCAT":
+                    if (Order != null)
+                    {
+                        if (state.Best is not OrderedText sorted)
+                            state.Best = sorted = new OrderedText(Order, Collation,
+                                Convert.ToString(Separator!.Read(row), CultureInfo.InvariantCulture));
+                        sorted.Add(row, Convert.ToString(value, CultureInfo.InvariantCulture));
+                        return;
+                    }
                     if (state.Best is not System.Text.StringBuilder text)
                         state.Best = text = new System.Text.StringBuilder();
                     else text.Append(Separator == null ? "," : Convert.ToString(Separator.Read(row), CultureInfo.InvariantCulture));
@@ -313,11 +374,12 @@ internal sealed partial class Statement
                 [reference.Source ?? "", reference.Name, ""]));
         }
 
-        internal BoundScalar Bind(string function, BoundScalar? bound, BoundScalar? separator = null)
+        internal BoundScalar Bind(string function, BoundScalar? bound, BoundScalar? separator,
+            bool distinct, (BoundScalar Key, bool Descending)[]? order)
         {
             var result = Aggregate.Type(function, bound?.Column);
             int slot = Keys.Length + aggregates.Count;
-            aggregates.Add(new(function, result, bound, separator));
+            aggregates.Add(new(function, result, bound, separator, distinct, order, collation));
             return new(result, row => row[slot]);
         }
 
@@ -398,7 +460,6 @@ internal sealed partial class Statement
             return values;
         }
 
-        // GROUP_CONCAT uses a mutable text buffer which cannot be rolled back by copying the state.
         internal int GroupSize => keys.Length;
         IndexPart[]? groupOrder;
         IndexPart[]? inputOrder;
@@ -489,7 +550,8 @@ internal sealed partial class Statement
                 max is not DBNull && Compare(high, max, sort) < 0;
         }
         internal bool RecoverGroups;
-        internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT");
+        // Text buffers and distinct sets cannot be rolled back by copying the state.
+        internal bool CanResume => aggregates.All(a => a.Function != "GROUP_CONCAT" && !a.Distinct);
 
         internal (Heap Heap, IndexCursor? Range)? GroupScan;
 
@@ -557,12 +619,13 @@ internal sealed partial class Statement
         internal IEnumerable<Row> Evaluate(IEnumerable<Row> source, Sdf db, Heap? wholeTable, WorkLimit tempLimit,
             bool recover, NullFilter? filter)
         {
-            if (GroupScan is { } scan && CanFoldIntegers())
+            bool distinct = aggregates.Exists(a => a.Distinct);
+            if (!distinct && GroupScan is { } scan && CanFoldIntegers())
             {
                 foreach (var row in FoldIntegers(db, scan.Heap, scan.Range, tempLimit)) yield return row;
                 yield break;
             }
-            if (keys.Length == 0 && (wholeTable != null ? Summary(db, wholeTable, filter) : RangeValues(db)) is { } summary)
+            if (!distinct && keys.Length == 0 && (wholeTable != null ? Summary(db, wholeTable, filter) : RangeValues(db)) is { } summary)
             {
                 yield return new(summary, -1);
                 yield break;

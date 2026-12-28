@@ -1052,6 +1052,12 @@ internal sealed partial class Statement
         if (!IsComparison(op)) throw TokenError(position - 1);
         priority = op switch { "=" => 0, "!=" or "<>" => 2, _ => 1 };
         if (position == tokens.Count || IsComparison(tokens[position])) throw TokenError(position);
+        if (nullLiteral)
+        {
+            // An untyped NULL provides no conversion target for the other operand.
+            BindScalar(ReadScalar(1), fields, plan);
+            return _ => null;
+        }
         // When the integral digits of a quoted number exceed the column's
         // capacity, CE instead compares the row as text of the literal's width.
         string token = tokens[position];

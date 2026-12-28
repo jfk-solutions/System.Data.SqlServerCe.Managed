@@ -67,7 +67,7 @@ internal sealed partial class Statement
         return new("", code, size, 0, true, precision, scale);
     }
 
-    static BoundScalar BindConversion(Column target, BoundScalar[] operands, bool altering = false)
+    static BoundScalar BindConversion(Column target, BoundScalar[] operands, bool altering = false, bool tryConvert = false)
     {
         var input = operands[0];
         var source = input.Column;
@@ -92,7 +92,7 @@ internal sealed partial class Statement
         }
 
         // Direct parameters take their type from the enclosing conversion.
-        if (input.Parameter && target.Type != typeof(byte[]) && target.Type != typeof(Guid))
+        if (!tryConvert && input.Parameter && target.Type != typeof(byte[]) && target.Type != typeof(Guid))
         {
             object parameter = input.Read([]);
             if (parameter is not (DBNull or SqlDecimal))
@@ -105,10 +105,19 @@ internal sealed partial class Statement
             object value = input.Read(row);
             if (value is DBNull) return value;
             object style = operands.Length > 1 ? operands[1].Read(row) : 0;
+            if (tryConvert && style is DBNull) return DBNull.Value;
             try
             {
                 return CastValue(value, source, target,
                     style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture), altering);
+            }
+            // Only recover from bad data in this conversion. Binding errors and
+            // exceptions from evaluating either operand must still propagate.
+            catch (Exception e) when (tryConvert && e is ArithmeticException or SqlTypeException or
+                ArgumentOutOfRangeException or InvalidCastException or FormatException or
+                SqlCeException { NativeError: 25901 or 25903 or 25905 or 25906 or 25925 or 25933 or 25941 or 25953 or 26306 })
+            {
+                return DBNull.Value;
             }
             catch (Exception e) when (e is ArithmeticException or SqlTypeException or ArgumentOutOfRangeException)
             {
@@ -117,7 +126,7 @@ internal sealed partial class Statement
             catch (FormatException) when (altering) { throw InvalidColumnValue(); }
             catch (FormatException) { throw ConversionError(target.Code == CeType.Money ? 25906 : 26306); }
         }
-        return new(target, Evaluate);
+        return new(tryConvert ? target with { Nullable = true } : target, Evaluate);
     }
 
     static object CastValue(object value, Column source, Column target, int style, bool altering = false)

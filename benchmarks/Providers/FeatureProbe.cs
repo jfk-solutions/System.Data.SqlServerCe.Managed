@@ -87,6 +87,18 @@ public static partial class Program
             Check(Object.Equals(Scalar(db, "SELECT DATEDIFF_BIG(ms,'1900-01-01','2020-01-01')"), 3786825600000L));
         });
         Feature("CountBig", delegate { Check(Object.Equals(Scalar(db, "SELECT COUNT_BIG(*) FROM Scores"), 4L)); });
+        Feature("NullIf", delegate { Check(Scalar(db, "SELECT NULLIF(Points,10) FROM Scores WHERE Id=1") is DBNull); });
+        Feature("Concat", delegate { Check((string)Scalar(db, "SELECT CONCAT('a',NULL,'b')") == "ab"); });
+        Feature("Trim", delegate { Check((string)Scalar(db, "SELECT TRIM(' test ')") == "test"); });
+        Feature("GetUtcDate", delegate { Check(Scalar(db, "SELECT GETUTCDATE()") is DateTime); });
+        Feature("Iif", delegate { Check((string)Scalar(db, "SELECT IIF(Points=10,'yes','no') FROM Scores WHERE Id=1") == "yes"); });
+        Feature("StringAgg", delegate { Check((string)Scalar(db, "SELECT STRING_AGG(Points, ',') FROM Scores WHERE Points=10") == "10,10"); });
+        Feature("StringAggOrdered", delegate { Check((string)Scalar(db, "SELECT STRING_AGG(Points, ',') WITHIN GROUP (ORDER BY Id DESC) FROM Scores") == "7,20,10,10"); });
+        Feature("CountDistinct", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(DISTINCT Points) FROM Scores")) == 3); });
+        Feature("SumDistinct", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT SUM(DISTINCT Points) FROM Scores")) == 37); });
+        Feature("AvgDistinct", delegate { Check(Convert.ToDouble(Scalar(db, "SELECT AVG(DISTINCT Points) FROM Scores WHERE Team=1")) == 15); });
+        Feature("TryCast", delegate { Check(Scalar(db, "SELECT TRY_CAST('bad' AS int)") is DBNull); });
+        Feature("TryConvert", delegate { Check(Scalar(db, "SELECT TRY_CONVERT(int,'bad')") is DBNull); });
         Feature("GroupConcat", delegate { Check((string)Scalar(db, "SELECT GROUP_CONCAT(Points, ',') FROM Scores WHERE Points=10") == "10,10"); });
         Feature("Json", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT json_extract('{\"v\":7}','$.v')")) == 7); });
         Feature("Bitwise", delegate { Check(Convert.ToInt32(Scalar(db, "SELECT 5 & 3")) == 1); });

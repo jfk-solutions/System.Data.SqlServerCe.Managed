@@ -9,6 +9,9 @@ internal sealed partial class Statement
     sealed record Scalar(string Op, Scalar[] Arguments, Reference? Field = null,
         Literal? Constant = null, bool Parameter = false, DateUnit? Unit = null, string? Spelling = null, Column? Target = null, When[]? Conditions = null, When? QueryRange = null)
     {
+        internal bool AggregateDistinct { get; init; }
+        internal (Scalar Key, bool Descending)[]? AggregateOrder { get; init; }
+
         internal bool Matches(Scalar other, Field[] input)
         {
             if (Op != other.Op || Target != other.Target || Unit != other.Unit || Arguments.Length != other.Arguments.Length) return false;
@@ -25,7 +28,7 @@ internal sealed partial class Statement
         internal bool HasColumn(Field[] input) => Field is { } reference
             ? input[Resolve(input, reference)].Scope == 0 : Arguments.Any(a => a.HasColumn(input));
 
-        internal bool IsConstant => QueryRange == null && Conditions == null && Field == null && Op is not ("GETDATE" or "NEWID" or "RAND")
+        internal bool IsConstant => QueryRange == null && Conditions == null && Field == null && Op is not ("GETDATE" or "GETUTCDATE" or "NEWID" or "RAND")
             && Arguments.All(a => a.IsConstant);
     }
 
@@ -170,16 +173,26 @@ internal sealed partial class Statement
         if (position + 1 >= tokens.Count || tokens[position + 1] != "(")
             return new("field", [], Field: ReadReference());
 
-        bool aggregate = IsAggregate;
+        bool aggregate = IsAggregate || Same(tokens[position], "STRING_AGG");
         string spelling = Next();
         string name = spelling.ToUpperInvariant();
         Require("(");
-        if (name is "CAST" or "CONVERT")
+        if (name == "IIF")
+        {
+            var condition = ReadCondition(",");
+            var yes = ReadScalar(depth + 1);
+            Require(",");
+            var no = ReadScalar(depth + 1);
+            Require(")");
+            return new("CASE", [yes, no], Conditions: [condition]);
+        }
+        if (name == "TRIM") return ReadTrim(depth);
+        if (name is "CAST" or "CONVERT" or "TRY_CAST" or "TRY_CONVERT")
         {
             Column target;
             Scalar input;
             Scalar? style = null;
-            if (name == "CAST")
+            if (name is "CAST" or "TRY_CAST")
             {
                 input = ReadScalar(depth + 1);
                 Require("AS");
@@ -193,20 +206,27 @@ internal sealed partial class Statement
                 if (Take(",")) style = ReadScalar(depth + 1);
             }
             Require(")");
-            return new("CONVERT", style == null ? [input] : [input, style], Target: target);
+            return new(name.StartsWith("TRY_", StringComparison.Ordinal) ? "TRY_CONVERT" : "CONVERT",
+                style == null ? [input] : [input, style], Target: target);
         }
         if (aggregate)
         {
             int current = ++aggregateCount;
             bool all = Take("ALL");
+            bool distinct = !all && Take("DISTINCT");
+            if (distinct && name is not ("COUNT" or "COUNT_BIG" or "SUM" or "AVG")) throw Syntax();
             Scalar? argument = Take("*") ? null : ReadScalar(depth + 1);
-            Scalar? separator = name == "GROUP_CONCAT" && Take(",") ? ReadScalar(depth + 1) : null;
-            if (argument == null && (name is not ("COUNT" or "COUNT_BIG") || all)) throw Syntax();
+            Scalar? separator = name is "GROUP_CONCAT" or "STRING_AGG" && Take(",") ? ReadScalar(depth + 1) : null;
+            if (argument == null && (name is not ("COUNT" or "COUNT_BIG") || all || distinct)) throw Syntax();
+            if (name == "STRING_AGG" && (all || separator?.IsConstant != true)) throw Syntax();
             Require(")");
+            var order = name == "STRING_AGG" && Take("WITHIN") ? ReadAggregateOrder(depth) : null;
             if (aggregateCount != current)
                 throw new SqlCeException(new SqlCeError(25516, -2147217900,
                     "Nested aggregate expressions are not allowed.", ["", "", ""]));
-            return new(name, argument == null ? [] : separator == null ? [argument] : [argument, separator]);
+            return new(name == "STRING_AGG" ? "GROUP_CONCAT" : name,
+                argument == null ? [] : separator == null ? [argument] : [argument, separator])
+                { AggregateDistinct = distinct, AggregateOrder = order };
         }
         var arguments = new List<Scalar>();
         bool dateFunction = name is "DATEPART" or "DATENAME" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG";
@@ -225,7 +245,9 @@ internal sealed partial class Statement
                 ["", "", ""]));
         var (min, max) = name switch
         {
-            "GETDATE" or "NEWID" => (0, 0),
+            "GETDATE" or "GETUTCDATE" or "NEWID" => (0, 0),
+            "CONCAT" => (2, 254),
+            "NULLIF" => (2, 2),
             "SPACE" or "LEN" or "DATALENGTH" or "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "ISNULL" => (1, 1),
             "JSON_EXTRACT" or "REPLICATE" or "DATEPART" or "DATENAME" => (2, 2),
             "SUBSTRING" or "REPLACE" or "DATEADD" or "DATEDIFF" or "DATEDIFF_BIG" => (3, 3),
@@ -290,7 +312,8 @@ internal sealed partial class Statement
             if (plan == null) throw new SqlCeException(new SqlCeError(25525, -2147217900,
                 "The WHERE clause cannot refer to aggregate expressions.", ["", "", ""]));
             return plan.Bind(op, args.Length == 0 ? null : BindScalar(args[0], plan.Input),
-                args.Length == 2 ? BindScalar(args[1], plan.Input) : null);
+                args.Length == 2 ? BindScalar(args[1], plan.Input) : null, expression.AggregateDistinct,
+                expression.AggregateOrder?.Select(item => (BindScalar(item.Key, plan.Input), item.Descending)).ToArray());
         }
         BoundScalar Bind(Scalar argument) => BindScalar(argument, fields, plan, false,
             ReferenceEquals(args[0], argument) ? op : null);
@@ -298,7 +321,8 @@ internal sealed partial class Statement
         if (Priority(op) != 0)
             return args.Length == 1 ? Unary(op, Bind(args[0])) : Arithmetic(op, Bind(args[0]), Bind(args[1]));
         var operands = args.Select(Bind).ToArray();
-        if (expression.Target is { } target) return BindConversion(target, operands);
+        if (expression.Target is { } target)
+            return BindConversion(target, operands, tryConvert: expression.Op == "TRY_CONVERT");
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
         if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
         if (op == "LEN" && operands[0].Column.Long) throw InvalidArgument(expression.Spelling!, 1);
@@ -384,6 +408,11 @@ internal sealed partial class Statement
 
     BoundScalar BindFunction(string name, BoundScalar[] operands, string? sliceName)
     {
+        if (name == "GETUTCDATE")
+            return new(new("", CeType.DateTime, 8, 0, true), _ => utcTimestamp ??= new SqlTypes.SqlDateTime(DateTime.UtcNow).Value);
+        if (name == "NULLIF") return BindNullIf(operands[0], operands[1]);
+        if (name == "CONCAT") return BindConcat(operands);
+        if (name is "TRIM" or "TRIM_LEADING" or "TRIM_TRAILING") return BindTrim(name, operands);
         if (name == "JSON_EXTRACT")
             return new(new("", CeType.NText, 0, 0, true), row => ExtractJson(operands[0].Read(row), operands[1].Read(row)));
         if (name == "COALESCE")
