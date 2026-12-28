@@ -161,6 +161,14 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
+### Parameterized writes
+
+The [AddWithValue test](../tests/ParameterWriteMatrix.cs) writes 46 values to 13 column types using both INSERT and UPDATE under en-US culture. Each operation runs in a separate transaction. It reads back successful writes and compares rejected writes by CLR exception type or by native error and HRESULT. The [Microsoft SQL CE 4.0.8876.1 reference](../tests/SqlCe4.parameter-writes) contains 598 pairs of outcomes.
+
+**1,194 of 1,196 outcomes match exactly.** Passing the string `12345678901234567890.123456789012345678` to a float column produces adjacent double values on the two runtimes, once on INSERT and once on UPDATE. The test checks both bit patterns explicitly.
+
+Direct parameters follow different rules from SQL expressions. For an int destination, decimal parameters `1.5m` and `2.5m` both produce 2. A money destination truncates `-1.23456m` to -1.2345. Numeric text parameters pass through CLR decimal precision. Use a typed `SqlDecimal` to preserve more than 29 significant digits in managed numeric columns. This comparison does not cover every explicit parameter declaration or regional format.
+
 ### Text to numeric
 
 Text conversions to numeric count up to 38 digits before rounding to the destination scale. Leading integer zeroes do not count toward that limit. Fractional zeroes do. The parser accepts a leading sign, a decimal point and surrounding spaces. A grouping comma or exponent produces error 26306. Empty text produces error 25906. Use `GetSqlDecimal` to read the declared precision and scale, including values outside the CLR decimal range.

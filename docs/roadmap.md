@@ -98,6 +98,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare [1,416 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
 - [x] Compare 110 datetime strings through six SQL operations. Test storage errors and successful writes against CE 4.
 - [x] Check row precision and scale separately from schema metadata in 372 mixed numeric expressions.
+- [x] Compare [1,196 parameterized writes](compatibility.md#parameterized-writes) across 13 column types and pin both floating-point differences.
 - [x] Compare [4,644 text-to-numeric conversions](compatibility.md#text-to-numeric) across six SQL operations. Verify precision, scale, values, native errors and early rejection of unreadable rounding results.
 - [x] Compare [4,032 real and float conversions](compatibility.md#text-to-floating-point) by bit pattern and error code. Verify signed zero and typed reader metadata.
 - [x] Compare complete Windows x64 and ARM64 reference runs with the x86 provider. Check en-US and de-DE managed results on every platform.
