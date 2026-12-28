@@ -524,7 +524,7 @@ UPDATE can use the same unique key lookup. When encoded index keys stay unchange
 
 Inserts can avoid rebuilding the table from the first write after opening a file. The rows must fit on the last data page and their keys must fit in the rightmost index leaves without changing separators. Explicit transactions remain preferable for bulk loads.
 
-## Views and insert triggers
+## Views and row triggers
 
 `CREATE VIEW` and `CREATE TRIGGER` are opt-in [managed extensions](docs/compatibility.md#stored-sql-definitions). The first such statement creates a visible, ordinary CE 4 table named `SqlCeManagedDefinitions`. The table stays in the database after the last definition is dropped. Existing databases do not need a format upgrade.
 
@@ -540,6 +540,17 @@ SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
 ```
 
 `DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
+
+### JSON, dates and split values
+
+```sql
+SELECT JSON_VALUE('{"item":{"id":3}}', '$.item.id') AS ItemId
+SELECT JSON_MODIFY('{"tags":[]}', 'append $.tags', 'blue') AS Updated
+SELECT EOMONTH(DATEFROMPARTS(2024, 2, 1)) AS LastDay
+SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordinal
+```
+
+Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
 ### Creating a table from a query
 

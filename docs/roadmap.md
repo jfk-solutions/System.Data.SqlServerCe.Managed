@@ -325,10 +325,10 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Test ordinary DISTINCT aggregates, TRY_CAST and TRY_CONVERT, including overflow and operand failures.
 - [x] Verify joined UPDATE and DELETE, scalar subqueries in SET, TOP limits and OUTPUT row images. Check rollback and ambiguous source matches.
 - [x] Implement SELECT INTO, TOP WITH TIES, CROSS JOIN with VALUES and MERGE. Verify failures leave no partial writes or tables.
-- [ ] Add JSON_VALUE, ISJSON, JSON_QUERY and JSON_MODIFY. Test invalid paths, nulls and escaping.
-- [ ] Extend stored triggers to AFTER UPDATE, AFTER DELETE and multi-statement bodies. Verify transaction rollback and native visibility of definitions.
-- [ ] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.
-- [ ] Test STRING_SPLIT, DATEFROMPARTS and EOMONTH at type and calendar boundaries.
+- [x] Add JSON_VALUE, ISJSON, JSON_QUERY and JSON_MODIFY. Test invalid paths, nulls and escaping.
+- [x] Extend stored triggers to AFTER UPDATE, AFTER DELETE and multi-statement bodies. Verify transaction rollback and native visibility of definitions.
+- [x] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.
+- [x] Test STRING_SPLIT, DATEFROMPARTS and EOMONTH at type and calendar boundaries.
 - [ ] Implement session-local temporary tables and EXPLAIN QUERY PLAN.
 - [ ] Evaluate CHECK constraints, computed columns, filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
 - [ ] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.

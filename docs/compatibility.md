@@ -389,10 +389,11 @@ FROM Scores
 ORDER BY Team, Position
 ```
 
-- Ranking includes ROW_NUMBER, RANK, DENSE_RANK and NTILE with a positive integer bucket count. Add a unique final sort key when row order matters.
+- Ranking includes ROW_NUMBER, RANK, DENSE_RANK and NTILE with a positive integer bucket count. PERCENT_RANK and CUME_DIST return Double. Add a unique final sort key when row order matters.
 - LAG and LEAD take an optional nonnegative integer offset and a fallback expression. FIRST_VALUE and LAST_VALUE use the current frame.
 - COUNT, SUM, AVG, MIN and MAX support whole partitions and running aggregates. With ORDER BY the default frame includes all ties up to the current sort key. Without ordering the default covers the whole partition.
-- ROWS supports an unbounded or fixed preceding start through the current row. ROWS and RANGE also support the full partition between UNBOUNDED PRECEDING and UNBOUNDED FOLLOWING. Named windows, arbitrary following offsets, exclusion clauses and nested window expressions are outside the current grammar.
+- ROWS supports numeric PRECEDING and FOLLOWING offsets, CURRENT ROW and unbounded endpoints. RANGE supports peer and unbounded boundaries. NTH_VALUE uses a positive one-based position and returns NULL outside the frame.
+- Multiple expressions can share a named WINDOW definition after HAVING and before ORDER BY. Definitions can inherit another window without overriding its partition, order or frame. Exclusion clauses and nested window expressions are unsupported.
 - Windows are top-level SELECT expressions. Use a derived table to filter a computed rank. The engine buffers the filtered rows and sorts each partition in memory. Large windows can require substantial memory. The result is read-only.
 
 The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggregate frames, offset functions and saving results with INSERT SELECT.
@@ -414,6 +415,9 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 - OUTPUT accepts qualified columns, optional AS aliases and qualified wildcards. INSERT VALUES can return INSERTED, DELETE can return DELETED, and UPDATE can return both. OUTPUT INTO, expressions in OUTPUT and combining OUTPUT with ON CONFLICT are unsupported. The returned values describe the statement and can still be rolled back.
 - WITH materializes named SELECT results. WITH RECURSIVE supports a SELECT seed followed by UNION or UNION ALL and a recursive SELECT. The recursive step reads the previous generation. The limit is 1,000 steps. Memory use grows with the rows produced.
 - GROUP_CONCAT skips NULL values and accepts an optional separator. JSON_EXTRACT reads a single path with object members and zero-based array indexes. It returns text, including for numbers, and SQL NULL for a missing member or JSON null. Use an explicit cast for numeric operations.
+- ISJSON accepts objects and arrays by default. Its optional type constraint is VALUE, ARRAY, OBJECT or SCALAR. JSON_VALUE returns scalar text up to 4,000 UTF-16 code units. JSON_QUERY returns objects and arrays. Missing paths, wrong result shapes and oversized scalars yield SQL NULL in lax mode and an error in strict mode. Invalid JSON raises an error during extraction.
+- JSON_MODIFY accepts a single path. SQL NULL removes a property in lax mode and writes JSON null for an existing property in strict mode. Array slots retain their positions. Use an append path for an existing array. Pass JSON_QUERY directly as the new value to embed a fragment. Ordinary strings are escaped. Wildcards and automatic creation of missing parent objects are unsupported.
+- STRING_SPLIT takes one nonzero UTF-16 separator character. A literal third argument of 1 enables a one-based bigint ordinal. NULL and empty input yield no tokens. Repeated separators yield empty tokens. Use ORDER BY ordinal for deterministic output. DATEFROMPARTS and EOMONTH return midnight within the CE datetime range from 1753 through 9999.
 - VALUES accepts multiple tuples in one atomic statement. ON CONFLICT targets the columns of a unique index and supports DO NOTHING or DO UPDATE SET with excluded values. INSERT VALUES, UPDATE and DELETE can return a list of columns or * with RETURNING.
 - ALTER TABLE RENAME COLUMN preserves the column ordinal, key membership and default. Disable tracking before renaming a tracked column.
 
@@ -426,4 +430,6 @@ CREATE VIEW OpenItems AS SELECT Id, Qty FROM Items WHERE Qty > 0
 CREATE TRIGGER Adjust AFTER INSERT ON Items BEGIN UPDATE Items SET Qty=NEW.Qty+1 WHERE Id=NEW.Id; END
 ```
 
-Execute each statement separately. Views are read-only named SELECT queries. Triggers support AFTER INSERT on SQL VALUES and INSERT SELECT, with one UPDATE action per inserted row. NEW fields are bound as parameters. The action and the insert share a private statement image, so failure discards both. SQL RETURNING reports the inserted values before the action. Other trigger events, trigger chains, cursor writes and automatic rewriting of dependent definitions after schema changes are outside this implementation. Managed DROP TABLE rejects a table with an attached trigger. CREATE TABLE rejects names already used by a managed view or trigger. Drop dependent definitions before changing other referenced tables or columns. Native DDL cannot enforce these checks.
+Execute each definition separately. Views are read-only named SELECT queries. AFTER INSERT, AFTER UPDATE and AFTER DELETE run per row for managed SQL changes, including MERGE. Use semicolon-separated INSERT, UPDATE or DELETE statements inside BEGIN and END. OLD and NEW values are bound as typed parameters. INSERT exposes NEW, DELETE exposes OLD and UPDATE exposes both. A failed action discards the entire statement. RETURNING and OUTPUT describe values before the actions. Nested triggers skip an already active trigger and allow up to 16 levels.
+
+Native clients, cursor writes and foreign-key cascades do not fire managed triggers. Managed DROP TABLE rejects a table with an attached trigger. CREATE TABLE rejects names already used by a managed view or trigger. Drop dependent definitions before changing other referenced tables or columns. Native DDL cannot enforce these checks.

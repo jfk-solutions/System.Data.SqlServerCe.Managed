@@ -643,6 +643,36 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr data-probe="PercentRank"><th scope="row">PERCENT_RANK</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="CumeDist"><th scope="row">CUME_DIST</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="NthValue"><th scope="row">NTH_VALUE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="Following"><th scope="row">ROWS · CURRENT ROW AND 1 FOLLOWING</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="NamedWindow"><th scope="row">Named WINDOW · OVER w</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
 <tr data-probe="MovingSum"><th scope="row">SUM · two-row moving window</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
@@ -726,6 +756,24 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <tr data-probe="CharIndex"><th scope="row">CHARINDEX</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="StringSplit"><th scope="row">STRING_SPLIT · table source</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="DateFromParts"><th scope="row">DATEFROMPARTS</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Eomonth"><th scope="row">EOMONTH</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
@@ -832,6 +880,30 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr data-probe="JsonValue"><th scope="row">JSON_VALUE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="IsJson"><th scope="row">ISJSON</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="JsonQuery"><th scope="row">JSON_QUERY</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="JsonModify"><th scope="row">JSON_MODIFY</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
 <tr data-probe="Json"><th scope="row">JSON · json_extract</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
@@ -924,13 +996,31 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr data-probe="TriggerUpdate"><th scope="row">CREATE TRIGGER · AFTER UPDATE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="TriggerDelete"><th scope="row">CREATE TRIGGER · AFTER DELETE</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="TriggerMultiple"><th scope="row">Multi-statement trigger body</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
 <tr data-probe="Trigger"><th scope="row">CREATE TRIGGER · AFTER INSERT → UPDATE</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr class="note"><td colspan="5">SQL CE Managed creates the visible table <code>SqlCeManagedDefinitions</code> on the first CREATE VIEW or CREATE TRIGGER. Managed triggers run one UPDATE per row inserted through SQL. Microsoft SQL CE can read the definitions but does not execute them. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#stored-sql-definitions">View and trigger limits ↗</a><br><br>The foreign key check enables enforcement explicitly on SQLite. Changing a column type there can require rebuilding the table.<div><a href="https://sqlite.org/lang_altertable.html">SQLite ALTER TABLE ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">SQL CE Managed creates the visible table <code>SqlCeManagedDefinitions</code> on the first CREATE VIEW or CREATE TRIGGER. Managed SQL triggers can run multiple INSERT, UPDATE and DELETE actions per affected row. Microsoft SQL CE can read the definitions but does not execute them. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#stored-sql-definitions">View and trigger limits ↗</a><br><br>The foreign key check enables enforcement explicitly on SQLite. Changing a column type there can require rebuilding the table.<div><a href="https://sqlite.org/lang_altertable.html">SQLite ALTER TABLE ↗</a></div></td></tr></tbody>
 <tbody data-topic="transactions"><tr class="topic"><th scope="rowgroup" colspan="5">Transactions</th></tr>
 <tr><th scope="row">BeginTransaction()</th>
 <td data-provider="SQL CE Managed">ReadCommitted</td>
@@ -1348,9 +1438,9 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed cf10199, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed 5711577, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=cf10199" download>346 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=5711577" download>406 probe results ↓ CSV</a></div>
 </section>
 <script>
 {
