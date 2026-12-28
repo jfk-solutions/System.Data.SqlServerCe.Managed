@@ -402,6 +402,15 @@ The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggreg
 
 Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
 
+### CHECK constraints
+
+Use a column or table CHECK in CREATE TABLE or add one with `ALTER TABLE Prices ADD CONSTRAINT CK_Price CHECK (Price >= 0)`. Adding a rule checks all existing rows before publication. A failing predicate raises `System.Data.ConstraintException`. FALSE rejects a row. TRUE and UNKNOWN pass, so use NOT NULL when a missing value must fail. Evaluation uses the stored value after type conversion and rounding.
+
+- The provider binds deterministic row predicates. Parameters, subqueries, random values, clocks and generated GUIDs are rejected. Tests cover multi-row statements, prepared inserts, cursor updates and transactional DDL rollback. Names are unique across managed definitions. Use explicit names to simplify later changes.
+- Use `ALTER TABLE Prices DROP CONSTRAINT CK_Price` before changing a referenced column. Dropping the target table removes its rules. Local table rules stay inside the connection.
+- For a permanent table, CHECK can use an existing `SqlCeManagedDefinitions` table. To let CHECK create it, enable `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", true)`. The process-wide switch defaults to off. Switching it off does not disable enforcement.
+- Microsoft SQL CE 4.0.8876.1 successfully inserted a negative value into a table with a managed positive-value rule. The managed provider reopened the file and detected that row with `ALTER TABLE Ranked CHECK CONSTRAINT CK_Positive`. After correcting the row, validation passed. Use `ALTER TABLE Ranked CHECK CONSTRAINT ALL` to check every managed rule on that table. Ordinary reads do not perform this scan. Keep the definition table intact.
+
 ### Connection-local tables
 
 In SQL text, an unquoted `#name` selects a private in-memory catalog with the database's locale and case sensitivity. Use `CREATE TABLE` or `SELECT INTO` to populate it. Local tables can participate in joins and `INSERT … SELECT` with permanent tables. Closing the connection discards its local catalog. Other connections can independently use the same local names.
@@ -433,7 +442,7 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 
 ### Stored SQL definitions
 
-The first managed view or trigger creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
+The first managed view, trigger or opted-in permanent CHECK creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
 
 ```sql
 CREATE VIEW OpenItems AS SELECT Id, Qty FROM Items WHERE Qty > 0

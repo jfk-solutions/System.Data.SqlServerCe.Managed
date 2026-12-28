@@ -552,6 +552,26 @@ SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordina
 
 Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
+### CHECK constraints
+
+Use a row predicate to reject invalid writes. On a permanent table, allow the provider to create its visible definition table if the database does not already have one.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", true);
+```
+
+```sql
+CREATE TABLE Prices (
+    Id int PRIMARY KEY,
+    Price numeric(8,2) NOT NULL,
+    CONSTRAINT CK_Price CHECK (Price >= 0)
+)
+```
+
+The switch controls creation of `SqlCeManagedDefinitions` for CHECK. Existing rules remain active with the switch off. Local `#` tables need no switch.
+
+**Microsoft SQL CE can write values that violate managed rules.** After external writes, run `ALTER TABLE Prices CHECK CONSTRAINT ALL` to validate existing rows. See [CHECK constraints](docs/compatibility.md#check-constraints) for details.
+
 ### Connection-local tables
 
 Run each statement separately on the same open connection.
