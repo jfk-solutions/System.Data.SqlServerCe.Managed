@@ -313,6 +313,8 @@ static class WindowTests
             Execute("INSERT INTO Ranked SELECT Id, ROW_NUMBER()" + order + " FROM Scores");
             Check("SELECT Seq FROM Ranked WHERE Id=2", 3L);
             Execute("ALTER TABLE Ranked ADD CONSTRAINT CK_Positive CHECK (Seq > 0)");
+            Execute("ALTER TABLE ScoreCopy ADD Doubled AS (Points * 2)");
+            Check("SELECT Doubled FROM ScoreCopy WHERE Id=2", 40);
         }
         finally { if (output == null) File.Delete(path); }
     }

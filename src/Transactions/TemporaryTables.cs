@@ -103,8 +103,11 @@ internal sealed partial class Statement
         var remote = temporary ? TemporaryDatabase(connection) : connection.Snapshot(command.EffectiveTransaction, false);
         if (!temporary && !connection.ProtectRead(name)) throw new DBConcurrencyException("Source changed during temporary table write.");
         var heap = remote.Table(name, false, indexOnly: schemaOnly);
-        var fields = Fields(Alias() ?? name, heap.Columns, remote, name);
+        string alias = Alias() ?? name;
+        var rows = heap.Rows.Select((record, i) => new Row(heap.Decode(record), i));
+        if (BindComputed(remote, name, alias, heap.Columns) is { } virtuals) return virtuals.Project(rows);
+        var fields = Fields(alias, heap.Columns, remote, name);
         // Never pass a page or index owner to the other database.
-        return new(fields, heap.Rows.Select((record, i) => new Row(heap.Decode(record), i)), null);
+        return new(fields, rows, null);
     }
 }

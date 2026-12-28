@@ -518,6 +518,7 @@ internal sealed partial class Statement
             else
             {
                 snapshot.GuardCheckedColumns(table, oldName);
+                snapshot.GuardComputedColumn(table, replacement, adding: true);
                 snapshot.RenameColumn(table, oldName, replacement);
             }
             ApplyTarget(connection, snapshot);
@@ -572,12 +573,12 @@ internal sealed partial class Statement
             if (schemaOnly) return;
             using var drop = SchemaWrite(connection, table);
             var snapshot = TargetSnapshot(connection);
-            if (column)
+            if (column && !snapshot.DropComputedColumn(table, target))
             {
                 snapshot.GuardCheckedColumns(table, target);
                 snapshot.DropColumn(table, target);
             }
-            else snapshot.DropConstraint(table, target);
+            else if (!column) snapshot.DropConstraint(table, target);
             ApplyTarget(connection, snapshot);
             return;
         }
@@ -585,6 +586,7 @@ internal sealed partial class Statement
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
         var checks = new List<(string? Name, string Sql)>();
+        var computed = new List<(string Name, string Sql)>();
         var references = new List<ForeignKeyDefinition>();
         var defaults = new List<(string? Name, string Column, string Expression)>();
         var explicitNulls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -613,6 +615,11 @@ internal sealed partial class Statement
                 continue;
             }
             string name = Identifier();
+            if (Take("AS"))
+            {
+                computed.Add((name, ParenthesizedSql()));
+                continue;
+            }
             var definition = ReadSqlType(conversion: false);
             var code = definition.Code;
             bool rowGuid = code == CeType.UniqueIdentifier && Take("ROWGUIDCOL");
@@ -656,6 +663,7 @@ internal sealed partial class Statement
         {
             // All additions share the private statement snapshot. Publish
             // only after the final key has validated the existing rows.
+            foreach (var column in columns) db.GuardComputedColumn(table, column.Name, adding: true);
             if (columns.Count != 0)
                 db.AppendColumns(table, columns, primary: keys.FirstOrDefault(k => k.Primary),
                     explicitNulls: explicitNulls, generated: connection.RecordIdentity);
@@ -677,6 +685,14 @@ internal sealed partial class Statement
             !(AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", out bool enabled) && enabled))
             throw new NotSupportedException("Set System.Data.SqlServerCe.Managed.CreateCheckMetadata to allow CHECK to create SqlCeManagedDefinitions.");
         foreach (var check in checks) db.AddCheck(table, check.Name, check.Sql);
+        if (computed.Count > 0)
+        {
+            if (!temporaryTarget && !db.HasTable(Sdf.ObjectTable) &&
+                !(AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", out bool allow) && allow))
+                throw new NotSupportedException("Set System.Data.SqlServerCe.Managed.CreateComputedMetadata to allow computed columns to create SqlCeManagedDefinitions.");
+            foreach (var item in computed) AddComputed(db, table, item.Name, item.Sql);
+            BindComputed(db, table, table, db.Table(table, false, indexOnly: true).Columns);
+        }
         ApplyTarget(connection, db);
     }
 
@@ -889,10 +905,11 @@ internal sealed partial class Statement
             connection.Snapshot(command.EffectiveTransaction, !schemaOnly));
         if (!schemaOnly && verb != "INSERT") triggers = db.Triggers(tableName, verb);
         scalarDatabase = db;
+        bool virtualTarget = verb != "INSERT" && db.HasDefinitionTable && db.ComputedColumns(tableName).Any();
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
-            db.Table(tableName, true, indexOnly: !temporaryTarget && change == null && verb != "INSERT" && connection.PointWriter,
-                pointWrite: !temporaryTarget && change == null && !conflict && triggers == null && triggerFrame == null);
+            db.Table(tableName, true, indexOnly: !virtualTarget && !temporaryTarget && change == null && verb != "INSERT" && connection.PointWriter,
+                pointWrite: !virtualTarget && !temporaryTarget && change == null && !conflict && triggers == null && triggerFrame == null);
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -962,9 +979,11 @@ internal sealed partial class Statement
             if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers, inserted);
         }
         var joined = change == null ? default : ChangeJoin(db, heap, change);
-        bool[]? required = triggers == null && change == null && verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
+        var virtuals = virtualTarget && change == null ? BindComputed(db, tableName, tableName, heap.Columns) : null;
+        bool[]? required = virtuals == null && triggers == null && change == null && verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)
         {
+            if (virtuals != null) return virtuals.Fields;
             var fields = Fields(tableName, heap.Columns, source);
             if (required != null)
                 for (int i = 0; i < fields.Length; i++)
@@ -1015,7 +1034,7 @@ internal sealed partial class Statement
         if (verb != "INSERT" && Take("WHERE"))
             matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db), lookup: temporaryTarget || heap.IndexOwner == null || change != null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
-        if (connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
+        if (!virtualTarget && connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
         if (verb != "INSERT") output ??= Returning(heap, required);
         Take(";");
         if (position != tokens.Count) throw Syntax();
@@ -1083,7 +1102,8 @@ internal sealed partial class Statement
                 object[]? input = null;
                 if (selected != null && !selected.TryGetValue(i, out input)) continue;
                 var row = heap.DecodeForChange(heap.Rows[i], required);
-                if (selected == null && !matches(row)) continue;
+                if (virtuals != null) input = virtuals.Expand(row);
+                if (selected == null && !matches(input ?? row)) continue;
                 if (verb == "DELETE") removed.Add(i);
                 else heap.Rows[i] = Update(row, heap.Rows[i], input);
                 transitions?.Add(new(row, verb == "DELETE" ? null : heap.DecodeStorage(heap.Rows[i])));

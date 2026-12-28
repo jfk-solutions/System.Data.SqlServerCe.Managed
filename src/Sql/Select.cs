@@ -169,6 +169,8 @@ internal sealed partial class Statement
             var target = db.Table(table, false, indexOnly: !forResultSet);
             var cursor = db.OpenIndex(target, hint, null);
             var rows = db.ScanIndex(target, cursor, forResultSet).Select(r => new Row(r.Values, r.Index, null, r.Record));
+            if (!forResultSet && BindComputed(db, table, alias, target.Columns) is { } projected)
+                return projected.Project(rows);
             return new(Fields(alias, target.Columns, db, table), rows, forResultSet ? target : null);
         }
         // Wait for binding before loading records. A point lookup or a scalar
@@ -188,6 +190,13 @@ internal sealed partial class Statement
             }
             for (int i = 0; i < heap.Rows.Count; i++)
                 yield return new Row(heap.Decode(heap.Rows[i]), i);
+        }
+        if (!forResultSet && !indexed && command.CommandType == CommandType.Text &&
+            BindComputed(db, table, alias, heap.Columns) is { } virtuals)
+        {
+            if (rowRequest != null) throw Syntax();
+            snapshot = null;
+            return virtuals.Project(Scan());
         }
         return new(Fields(alias, heap.Columns, db, table), Scan(), heap, Snapshot: snapshot);
     }

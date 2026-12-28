@@ -226,6 +226,23 @@ public static partial class Program
         if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", false);
 #endif
         CheckProbe(db, "LocalCheck", "#CheckedValues");
+        Feature("ComputedColumn", delegate {
+#if !NATIVE
+            if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", true);
+#endif
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "CREATE TABLE OrderLines (Qty int, Price int, Total AS (Qty * Price))", tx);
+                Execute(db, "INSERT INTO OrderLines (Qty, Price) VALUES (2,7)", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT Total FROM OrderLines", tx)) == 14);
+                Execute(db, "UPDATE OrderLines SET Qty=3", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT Total FROM OrderLines", tx)) == 21);
+                tx.Rollback();
+            }
+#if !NATIVE
+            if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", false);
+#endif
+        });
         Feature("LocalTemp", delegate {
             Execute(db, "CREATE TABLE #Batch (Id int PRIMARY KEY)");
             Execute(db, "INSERT INTO #Batch VALUES (1)");

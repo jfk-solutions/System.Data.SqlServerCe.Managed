@@ -40,7 +40,8 @@ internal sealed partial class Statement
         {
             for (int i = 0; i < heap.Rows.Count; i++) yield return new(heap.Decode(heap.Rows[i]), i);
         }
-        var target = new Source(Fields(change.Alias, heap.Columns, db, change.Table), Targets(), heap);
+        var target = BindComputed(db, change.Table, change.Alias, heap.Columns)?.Project(Targets()) ??
+            new Source(Fields(change.Alias, heap.Columns, db, change.Table), Targets(), heap);
         var source = From(db, 0, schemaOnly, false, false, false, null, target: target);
         var result = (source, position, parameterIndex);
         (position, parameterIndex) = saved;

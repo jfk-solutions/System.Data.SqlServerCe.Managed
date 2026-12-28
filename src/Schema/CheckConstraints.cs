@@ -7,28 +7,13 @@ internal sealed partial class Statement
         int start = position;
         string? name = Take("CONSTRAINT") ? Identifier() : null;
         if (!Take("CHECK")) { position = start; return false; }
-        Require("(");
-        int body = position;
-        for (int depth = 1; depth != 0;)
-        {
-            string token = Next();
-            if (token == "(") depth++;
-            if (token == ")") depth--;
-        }
-        if (position == body + 1) throw Syntax();
-        checks.Add((name, string.Join(" ", tokens.Skip(body).Take(position - body - 1))));
+        checks.Add((name, ParenthesizedSql()));
         return true;
     }
 
     internal static Action<object[]> BindCheck(Sdf db, Heap heap, Sdf.Definition rule)
     {
-        var statement = new Statement(new SqlCeCommand(rule.Sql)) { scalarDatabase = db };
-        // Definitions may originate in a file written by a different client.
-        // Recheck the scope when binding stored text, including on reopen.
-        foreach (var token in statement.tokens)
-            if (token[0] is '@' or '?' || token.ToUpperInvariant() is
-                "SELECT" or "EXISTS" or "GETDATE" or "GETUTCDATE" or "NEWID" or "RAND" or "CURRENT_TIMESTAMP")
-                throw new NotSupportedException("CHECK requires a deterministic row expression.");
+        var statement = RowExpression(db, rule.Sql);
         var test = statement.Expression(db, Fields(heap.Name!, heap.Columns), 0);
         if (statement.position != statement.tokens.Count) throw Syntax();
         return values =>
@@ -46,6 +31,7 @@ internal sealed partial class Sdf
 
     internal void GuardCheckedColumns(string table, string column)
     {
+        GuardComputedColumn(table, column);
         if (HasTable(ObjectTable) && Checks(table).Any(d => Statement.ReferencesName(d.Sql, column)))
             throw new InvalidOperationException("Drop dependent CHECK constraints before changing this column.");
     }
