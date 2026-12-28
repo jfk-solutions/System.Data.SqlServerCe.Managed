@@ -57,6 +57,7 @@ public static class ParameterMetadataTests
                 db.Open();
                 QueryBinding(db);
                 Reuse(db);
+                MultipleBindings(db);
                 Project(db, 1.005m, 8, 2, 1.01m);
                 Project(db, -1.005m, 8, 2, -1.01m);
                 Project(db, 42, 8, 2, 42.00m);
@@ -74,6 +75,62 @@ public static class ParameterMetadataTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void MultipleBindings(SqlCeConnection db)
+    {
+        using (var create = new SqlCeCommand("CREATE TABLE PairValues (Label nvarchar(10), Amount numeric(9,3))", db))
+            create.ExecuteNonQuery();
+
+        foreach (bool positional in new[] { false, true })
+        foreach (bool numberFirst in new[] { false, true })
+        foreach (bool insert in new[] { false, true })
+        foreach (string change in new[] { "same", "precision", "scale", "smaller", "integral", "null" })
+        using (var tx = db.BeginTransaction())
+        {
+            string fields = numberFirst ? "Amount, Label" : "Label, Amount";
+            string args = positional ? "?, ?" : numberFirst ? "@n, @s" : "@s, @n";
+            string sql = insert ? "INSERT INTO PairValues (" + fields + ") VALUES (" + args + ")" : "SELECT " + args;
+            using (var q = new SqlCeCommand(sql, db, tx))
+            {
+                var number = new SqlCeParameter("n", SqlDbType.Decimal);
+                number.Precision = 6;
+                number.Scale = 2;
+                number.Value = change == "null" ? (object)DBNull.Value : 0m;
+                var text = new SqlCeParameter("s", SqlDbType.NChar, 3);
+                text.Value = "old";
+                // Named parameters can be added in a different order than they appear.
+                bool addNumberFirst = positional ? numberFirst : !numberFirst;
+                q.Parameters.Add(addNumberFirst ? number : text);
+                q.Parameters.Add(addNumberFirst ? text : number);
+                q.Prepare();
+                if (insert) q.ExecuteNonQuery();
+                else q.ExecuteScalar();
+
+                text.Size = 5;
+                text.Value = "abcde";
+                if (change == "precision") number.Precision = 7;
+                if (change == "smaller") number.Precision = 5;
+                if (change == "smaller" || change == "integral") number.Scale = 1;
+                if (change == "scale") number.Scale = 3;
+                number.Value = 1.237m;
+                if (insert)
+                {
+                    q.ExecuteNonQuery();
+                    q.CommandText = "SELECT " + fields + " FROM PairValues WHERE Amount > 0";
+                    q.Parameters.Clear();
+                }
+                string label = change == "same" || change == "smaller" ? "abc" : "abcde";
+                decimal expected = change == "scale" ? 1.237m : change == "integral" ? 1.2m : 1.24m;
+                using (var r = q.ExecuteReader())
+                {
+                    if (!r.Read() || r.GetString(numberFirst ? 1 : 0) != label ||
+                        r.GetDecimal(numberFirst ? 0 : 1) != expected || r.Read())
+                        throw new Exception("Unexpected binding after " + change + " in " + sql);
+                }
+            }
+            tx.Rollback();
+        }
     }
 
     static void Reuse(SqlCeConnection db)

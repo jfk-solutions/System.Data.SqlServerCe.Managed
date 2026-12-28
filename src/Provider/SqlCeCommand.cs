@@ -111,10 +111,12 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
 
     // CE retains the SQL declaration on first execution, even if a parameter
     // object is replaced. Never retain the caller's value or a connection session.
-    readonly record struct Binding(SqlDbType Type, int Size, byte Precision, byte Scale, int InputLimit = -1)
+    readonly record struct Binding(SqlDbType Type, int Size, byte Precision, byte Scale, int InputLimit = -1, bool NullDecimal = false)
     {
         internal static Binding From(SqlCeParameter p) => p.SqlDbType == SqlDbType.Decimal
-            ? new(p.SqlDbType, p.Size, p.Precision, p.Scale)
+            ? p.Value is DBNull or System.Data.SqlTypes.INullable { IsNull: true }
+                ? new(p.SqlDbType, p.Size, 38, 0, NullDecimal: true)
+                : new(p.SqlDbType, p.Size, p.Precision, p.Scale)
             : new(p.SqlDbType, p.Size, 0, 0, (p.SqlDbType, p.Size, p.Value) switch
             {
                 (SqlDbType.NChar, 0, string text) => text.Length,
@@ -124,7 +126,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
 
         internal bool NeedsExpansion(Binding next)
         {
-            if (next.Type != SqlDbType.Decimal) return false;
+            if (next.Type != SqlDbType.Decimal || next.NullDecimal) return false;
             // A smaller decimal declaration continues to use the prepared scale.
             var (precision, scale) = Type switch
             {
@@ -136,11 +138,32 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
                 SqlDbType.Money => (19, 4),
                 _ => (0, 0)
             };
-            return next.Precision > precision || next.Scale > scale;
+            return next.Precision - next.Scale > precision - scale || next.Scale > scale;
         }
     }
     Dictionary<string, Binding>? bindings;
     int bindingGeneration;
+    bool positionalBindings;
+
+    void CheckDecimalBindings()
+    {
+        // Growing either part of a decimal causes CE to reprepare the whole
+        // command. Check before consuming any value, including earlier fields
+        // in a repeated INSERT and parameters used to choose row locks.
+        if (bindings is not { Count: > 1 }) return;
+        for (int i = 0; i < Parameters.Count; i++)
+        {
+            var parameter = Parameters[i];
+            if (!parameter.HasDeclaredType || parameter.SqlDbType != SqlDbType.Decimal) continue;
+            string key = positionalBindings ? i.ToString(CultureInfo.InvariantCulture) :
+                parameter.ParameterName.StartsWith('@') ? parameter.ParameterName : "@" + parameter.ParameterName;
+            if (bindings.TryGetValue(key, out var initial) && initial.NeedsExpansion(Binding.From(parameter)))
+            {
+                bindings.Clear();
+                return;
+            }
+        }
+    }
 
     internal SqlCeParameter BindParameter(string token, int ordinal = -1)
     {
@@ -151,7 +174,11 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             bindingGeneration = connection.OpenGeneration;
             bindings = null;
         }
-        bindings ??= new(StringComparer.OrdinalIgnoreCase);
+        if (bindings == null)
+        {
+            bindings = new(StringComparer.OrdinalIgnoreCase);
+            positionalBindings = ordinal >= 0;
+        }
         string key = ordinal < 0 ? token : ordinal.ToString(CultureInfo.InvariantCulture);
         var current = Binding.From(parameter);
         if (!bindings.TryGetValue(key, out var initial) || initial.NeedsExpansion(current))
@@ -159,7 +186,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             bindings[key] = current;
             return parameter;
         }
-        if (current == initial) return parameter;
+        if (current == initial || current.NullDecimal) return parameter;
         // An unsized fixed-width parameter keeps the first input buffer
         // length separately from its padded SQL result width.
         if (initial.Type == current.Type && initial.InputLimit >= 0 && current.InputLimit >= 0)
@@ -223,6 +250,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
     internal IReadOnlyList<string> Tokens()
     {
         ThrowIfDisposed();
+        CheckDecimalBindings();
         return tokens ??= Statement.Tokenize(text, type);
     }
 
