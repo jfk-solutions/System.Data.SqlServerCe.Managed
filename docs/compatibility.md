@@ -165,7 +165,7 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 
 The [AddWithValue test](../tests/ParameterWriteMatrix.cs) writes 46 values to 13 column types using both INSERT and UPDATE under en-US culture. Each operation runs in a separate transaction. It reads back successful writes and compares rejected writes by CLR exception type or by native error and HRESULT. The [Microsoft SQL CE 4.0.8876.1 reference](../tests/SqlCe4.parameter-writes) contains 598 pairs of outcomes.
 
-**1,194 of 1,196 outcomes match exactly.** Passing the string `12345678901234567890.123456789012345678` to a float column produces adjacent double values on the two runtimes, once on INSERT and once on UPDATE. The test checks both bit patterns explicitly.
+**1,194 of 1,196 outcomes match the local CE 4 reference exactly.** For the string `12345678901234567890.123456789012345678` in a float column, even Microsoft CE returned adjacent doubles on different Windows hosts. The Windows CI reference matched the managed result on both INSERT and UPDATE. The test requires the exact bit pattern returned by the host CLR's double parser on both operations.
 
 Direct parameters follow different rules from SQL expressions. For an int destination, decimal parameters `1.5m` and `2.5m` both produce 2. A money destination truncates `-1.23456m` to -1.2345. Numeric text parameters pass through CLR decimal precision. Use a typed `SqlDecimal` to preserve more than 29 significant digits in managed numeric columns. This comparison does not cover every explicit parameter declaration or regional format.
 

@@ -245,7 +245,7 @@ Add-Type -Path "$PSScriptRoot/NumericComparison.cs" -ReferencedAssemblies @(
 [NumericComparison]::Run("$Database.numeric.txt", $true)
 Add-Type -Path "$PSScriptRoot/ParameterWriteMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
-[ParameterWriteMatrix]::Verify("$PSScriptRoot/SqlCe4.parameter-writes", $false)
+[ParameterWriteMatrix]::Verify("$PSScriptRoot/SqlCe4.parameter-writes")
 
 Add-Type -Path "$PSScriptRoot/TextConversionMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)

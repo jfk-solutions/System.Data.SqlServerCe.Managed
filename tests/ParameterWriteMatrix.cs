@@ -56,7 +56,7 @@ public static class ParameterWriteMatrix
         }
     }
 
-    public static void Verify(string path, bool managed)
+    public static void Verify(string path)
     {
         var reference = File.ReadAllLines(path);
         var actual = Run();
@@ -64,15 +64,19 @@ public static class ParameterWriteMatrix
         int differences = 0;
         for (int i = 0; i < reference.Length; i++)
         {
-            if (actual[i] == reference[i]) continue;
-            // The CLR decimal text parsers choose adjacent doubles for this input.
-            const string input = "float String '12345678901234567890.123456789012345678'|";
-            if (managed && reference[i] == input + "E2-63-9D-31-95-6A-E5-43|E2-63-9D-31-95-6A-E5-43|" &&
-                actual[i] == input + "E1-63-9D-31-95-6A-E5-43|E1-63-9D-31-95-6A-E5-43|")
+            // The CLR parser itself differs by one ULP on some Windows runtimes.
+            const string digits = "12345678901234567890.123456789012345678";
+            const string input = "float String '" + digits + "'|";
+            if (reference[i] == input + "E2-63-9D-31-95-6A-E5-43|E2-63-9D-31-95-6A-E5-43|")
             {
-                differences += 2;
+                double parsed = double.Parse(digits, CultureInfo.InvariantCulture);
+                string bits = BitConverter.ToString(BitConverter.GetBytes(parsed));
+                if (actual[i] != input + bits + "|" + bits + "|")
+                    throw new Exception("Parameter conversion disagrees with CLR parsing for " + digits);
+                if (actual[i] != reference[i]) differences += 2;
                 continue;
             }
+            if (actual[i] == reference[i]) continue;
             throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
         }
         Console.WriteLine("Parameterized writes matched {0} of {1} reference outcomes.", actual.Length * 2 - differences, actual.Length * 2);
