@@ -34,6 +34,7 @@ internal sealed partial class Statement
 
     sealed record BoundScalar(Column Column, Func<object[], object> Read, bool Parameter = false, bool NullLiteral = false, int Ordinal = -1);
 
+    bool readingAssignment;
     bool IsScalar => position < tokens.Count && (tokens[position].EndsWith('\'') ||
         IsNumericToken(tokens[position]) || tokens[position][0] is '+' or '-' or '~' or '@' or '?' ||
         tokens[position] == "(" || HasArithmetic || Same(tokens[position], "CASE") || Same(tokens[position], "NULL") ||
@@ -65,7 +66,7 @@ internal sealed partial class Statement
         {
             if (position < tokens.Count && Same(tokens[position], "SELECT"))
             {
-                if (!readingProjection) throw TokenError(position);
+                if (!readingProjection && !readingAssignment) throw TokenError(position);
                 int start = position, first = parameterIndex, nested = 0;
                 while (position < tokens.Count && (nested != 0 || tokens[position] != ")"))
                 {

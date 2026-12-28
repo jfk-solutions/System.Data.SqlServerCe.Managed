@@ -437,7 +437,35 @@ public static class UnionTests
                 q.Parameters.AddWithValue("@mask", 5);
                 Rows(q, "SELECT @mask & 3, ~@mask", 1L, -6L);
                 q.Parameters.Clear();
-                Reject(q, "UPDATE Entries SET Qty=(SELECT MAX(Qty) FROM Entries)", 25501);
+                if (!extensions) Reject(q, "UPDATE Entries SET Qty=(SELECT MAX(Qty) FROM Entries)", 25501);
+                else
+                {
+                    using (var tx = db.BeginTransaction())
+                    {
+                        q.Transaction = tx;
+                        q.CommandText = "UPDATE Entries SET Qty=(SELECT MAX(Qty) FROM Entries)";
+                        Check(q.ExecuteNonQuery() == 2, "Scalar aggregate assignment");
+                        Rows(q, "SELECT Qty FROM Entries ORDER BY Id", 1, 1);
+                        q.CommandText = "UPDATE Entries SET Qty=(SELECT s.Id FROM Entries s WHERE s.Id=Entries.Id)";
+                        Check(q.ExecuteNonQuery() == 2, "Correlated assignment");
+                        q.CommandText = "UPDATE Entries SET Qty=(SELECT s.Qty FROM Entries s WHERE s.Id=3-Entries.Id)";
+                        Check(q.ExecuteNonQuery() == 2, "Self-referencing assignment");
+                        Rows(q, "SELECT Qty FROM Entries ORDER BY Id", 2, 1);
+                        q.CommandText = "UPDATE Entries SET Qty=(SELECT s.Id FROM Entries s WHERE s.Id>=Entries.Id)";
+                        try { q.ExecuteNonQuery(); throw new Exception("Expected scalar cardinality error"); }
+                        catch (InvalidOperationException) { }
+                        Rows(q, "SELECT Qty FROM Entries ORDER BY Id", 2, 1);
+                        q.CommandText = "UPDATE Entries SET Qty=(SELECT s.Id FROM Entries s WHERE s.Id=?) WHERE Id=?";
+                        q.Parameters.AddWithValue("@source", 5);
+                        q.Parameters.AddWithValue("@target", 2);
+                        Check(q.ExecuteNonQuery() == 1, "Parameterized scalar assignment");
+                        q.Parameters.Clear();
+                        Rows(q, "SELECT Qty FROM Entries ORDER BY Id", 2, DBNull.Value);
+                        tx.Rollback();
+                        q.Transaction = null;
+                    }
+                    Rows(q, "SELECT Qty FROM Entries ORDER BY Id", DBNull.Value, 1);
+                }
                 if (extensions) Rows(q, "SELECT (SELECT 1) FROM Entries", 1, 1);
                 else Reject(q, "SELECT (SELECT 1) FROM Entries", 25501);
                 Reject(q, "SELECT Id FROM Entries WHERE (Id=1)=(1=0)", 25501);

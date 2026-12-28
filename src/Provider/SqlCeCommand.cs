@@ -920,7 +920,11 @@ internal sealed partial class Statement
                 if (Take("DEFAULT")) assignments.Add(i, _ => DefaultValue(column));
                 else
                 {
-                    var expression = BindScalar(ReadScalar(1), fields);
+                    Scalar assignment;
+                    readingAssignment = true;
+                    try { assignment = ReadScalar(1); }
+                    finally { readingAssignment = false; }
+                    var expression = BindScalar(assignment, fields);
                     assignments.Add(i, row => AssignmentValue(expression.Read(row), column, expression.Parameter));
                 }
             } while (Take(","));
