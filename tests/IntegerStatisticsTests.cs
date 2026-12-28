@@ -53,6 +53,36 @@ public static class IntegerStatisticsTests
         using (var command = new SqlCeCommand(sql, db)) command.ExecuteNonQuery();
     }
 
+    static readonly int[] Initial = { 0, 0, 5, 5, 100, 100, 200, 200 };
+    static readonly int[] Inserted = { 625, 626, 626, 627, 650, 651, 675, 676 };
+    internal static readonly bool[] Refreshed = { false, true, false, true, false, true, false, true };
+
+    internal static int ExpectedChanges(int i) { return Refreshed[i] ? Inserted[i] : 0; }
+    internal static int ExpectedRows(int i) { return Initial[i] + ExpectedChanges(i); }
+
+    internal static void Populate(SqlCeConnection db, string table, int start, int count)
+    {
+        if (count == 0) return;
+        using (var tx = db.BeginTransaction())
+        using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES (@v)", db, tx))
+        {
+            var p = c.Parameters.Add("@v", SqlDbType.Int);
+            for (int j = start; j < start + count; j++)
+            {
+                p.Value = j * 3;
+                c.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+    }
+
+    static void QueryThresholds(SqlCeConnection db)
+    {
+        for (int i = 0; i < Initial.Length; i++)
+            using (var c = new SqlCeCommand("SELECT K FROM Refresh" + i + " WHERE K=18", db))
+                if (!object.Equals(c.ExecuteScalar(), 18)) throw new Exception("Missing indexed key.");
+    }
+
     public static void Create(string path)
     {
         string cs = "Data Source=" + path;
@@ -82,6 +112,17 @@ public static class IntegerStatisticsTests
                 Execute(db, create + "IXAsc ON " + table + "(K)");
                 Execute(db, create + "IXDesc ON " + table + "(K DESC)");
             }
+            for (int i = 0; i < Initial.Length; i++)
+            {
+                string table = "Refresh" + i;
+                Execute(db, "CREATE TABLE " + table + " (K int NOT NULL)");
+                Populate(db, table, 0, Initial[i]);
+                Execute(db, "CREATE INDEX IX ON " + table + (i >= 4 ? "(K DESC)" : "(K)"));
+                Populate(db, table, Initial[i], Inserted[i]);
+            }
+            db.Close();
+            db.Open();
+            QueryThresholds(db);
             Execute(db, "CREATE TABLE Counters (Id int NOT NULL, A int, B int, V int)");
             Execute(db, "CREATE UNIQUE INDEX IXId ON Counters(Id)");
             for (int i = 1; i <= 10; i++)
@@ -114,6 +155,7 @@ public static class IntegerStatisticsTests
         using (var db = new SqlCeConnection(cs))
         {
             db.Open();
+            QueryThresholds(db);
             using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Counters WHERE A=7 AND B=2", db))
                 if (!object.Equals(c.ExecuteScalar(), 3)) throw new Exception("Changed index keys did not survive reopen.");
             for (int i = 0; i < Cases.Length; i++)
@@ -165,6 +207,8 @@ public static class IntegerStatisticsTests
             db.Open();
             using (var tx = db.BeginTransaction())
             {
+                for (int i = 0; i < Initial.Length; i++)
+                    using (var c = new SqlCeCommand("DROP TABLE Refresh" + i, db, tx)) c.ExecuteNonQuery();
                 using (var c = new SqlCeCommand("DROP TABLE Counters", db, tx)) c.ExecuteNonQuery();
                 for (int i = Cases.Length - 1; i >= 0; i--)
                 {

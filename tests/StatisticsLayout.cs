@@ -22,6 +22,7 @@ internal static class StatisticsLayout
         var name = type.GetMethod("Name", BindingFlags.Static | BindingFlags.NonPublic)!;
         var result = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         HashSet<int> visited = [];
+        int thresholds = 0;
         foreach (var row in catalog)
         {
             if (row[15] == 1 && (string?)name.Invoke(null, [row, 1]) == "Counters")
@@ -40,6 +41,16 @@ internal static class StatisticsLayout
             var descriptor = row.AsSpan(start, end - start);
             read(descriptor, visited);
             var payload = read(descriptor, null);
+            if (key.StartsWith("Refresh", StringComparison.Ordinal))
+            {
+                int i = int.Parse(key.AsSpan(7, key.IndexOf('.') - 7));
+                thresholds++;
+                int changes = ReadInt32LittleEndian(payload.AsSpan(24));
+                int rows = ReadInt32LittleEndian(payload.AsSpan(8));
+                if (changes != IntegerStatisticsTests.ExpectedChanges(i) || rows != IntegerStatisticsTests.ExpectedRows(i))
+                    throw new Exception($"Refresh mismatch for {key} in {path}, got {changes} changes and {rows} rows.");
+                continue;
+            }
             if (key.StartsWith("Counters.", StringComparison.Ordinal))
             {
                 int baseline = ReadInt32LittleEndian(payload.AsSpan(24));
@@ -51,6 +62,8 @@ internal static class StatisticsLayout
             payload.AsSpan(0, 8).Clear();
             result.Add(key, payload);
         }
+        if (result.Count == 74 && thresholds != IntegerStatisticsTests.Refreshed.Length)
+            throw new Exception("Missing refresh threshold cases.");
         if (visited.Count != ReadInt32LittleEndian(root.AsSpan(208)))
             throw new Exception("Unexpected catalog page ownership.");
         return result;
@@ -87,6 +100,72 @@ internal static class StatisticsLayout
                 throw new Exception($"Wrong histogram frequencies in {name} at key {key}.");
         }
         if (pos != keys.Length) throw new Exception($"Missing rows in {name}.");
+    }
+
+    public static void CheckRefresh(string path)
+    {
+        string cs = "Data Source=" + path;
+        using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            using var create = new SqlCeCommand("CREATE TABLE Probe (K int PRIMARY KEY)", db);
+            create.ExecuteNonQuery();
+            IntegerStatisticsTests.Populate(db, "Probe", 0, 626);
+        }
+        byte[] before = File.ReadAllBytes(path);
+        void Probe(SqlCeConnection db, SqlCeTransaction? tx = null)
+        {
+            using var query = new SqlCeCommand("SELECT K FROM Probe WHERE K=18", db, tx);
+            if (!Equals(query.ExecuteScalar(), 18)) throw new Exception("Stale statistics hid a key.");
+        }
+        void Unchanged()
+        {
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(before))
+                throw new Exception("Unexpected statistics publication.");
+        }
+        using (var db = new SqlCeConnection(cs + ";Mode=Read Only;Temp File Directory=" + Path.GetTempPath()))
+        {
+            db.Open();
+            Probe(db);
+        }
+        Unchanged();
+        using (var db = new SqlCeConnection(cs))
+        using (var peer = new SqlCeConnection(cs))
+        {
+            db.Open();
+            peer.Open();
+            Probe(db);
+            peer.Close();
+            using var tx = db.BeginTransaction();
+            Probe(db, tx);
+            tx.Rollback();
+            using var scan = new SqlCeCommand("SELECT K FROM Probe", db);
+            scan.ExecuteScalar();
+        }
+        Unchanged();
+        void Search()
+        {
+            using var db = new SqlCeConnection(cs);
+            db.Open();
+            Probe(db);
+        }
+        Search();
+        byte[] payload = Read(path).Single().Value;
+        if (ReadInt32LittleEndian(payload.AsSpan(8)) != 626 || ReadInt32LittleEndian(payload.AsSpan(24)) != 626)
+            throw new Exception("Missing statistics refresh.");
+        before = File.ReadAllBytes(path);
+        Search();
+        Unchanged();
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            IntegerStatisticsTests.Populate(db, "Probe", 626, 783);
+        }
+        Search();
+        payload = Read(path).Single().Value;
+        if (ReadInt32LittleEndian(payload.AsSpan(24)) != 1409)
+            throw new Exception("Failed to refresh external statistics.");
     }
 
     public static void CheckDrop(string path)

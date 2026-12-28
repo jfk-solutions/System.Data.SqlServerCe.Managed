@@ -500,7 +500,15 @@ TextConversionMatrix.VerifyDates(Path.Combine(AppContext.BaseDirectory, "SqlCe4.
 DateConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.dates"));
 AlterConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.alter"), true);
 if (args.Length != 0) ScaledPredicateTests.Create(args[0] + ".scaled-managed");
-if (args.Length != 0) IntegerStatisticsTests.Create(args[0] + ".hist-managed.sdf");
+string refreshPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+try { StatisticsLayout.CheckRefresh(refreshPath); }
+finally { File.Delete(refreshPath); }
+if (args.Length != 0)
+{
+    string histogramPath = args[0] + ".hist-managed.sdf";
+    IntegerStatisticsTests.Create(histogramPath);
+    StatisticsLayout.Read(histogramPath);
+}
 else
 {
     string statsPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");

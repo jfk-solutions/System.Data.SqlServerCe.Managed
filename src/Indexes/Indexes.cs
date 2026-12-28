@@ -862,7 +862,7 @@ internal sealed partial class Sdf
             var leaf = pages[index.Page];
             WriteEntries(leaf, entries, index);
             if (newDescriptor >= 0 && index.Parts is [var key] && heap.Columns[key.Ordinal].Code == CeType.Int)
-                WriteIntegerStatistics(newDescriptor, entries, key.Descending);
+                WriteIntegerStatistics(newDescriptor, new IndexKeys(entries.Count, i => entries[i].Key), key.Descending);
             if (!index.Unique)
             {
                 int distinct = 0;

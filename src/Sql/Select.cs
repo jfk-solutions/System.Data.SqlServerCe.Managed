@@ -1386,6 +1386,10 @@ internal sealed partial class Statement
                 {
                     selected = cursor;
                     selectedRange = range;
+                    if (depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
+                        command.EffectiveTransaction == null && cursor.Parts.Length == 1 &&
+                        heap.Columns[ordinal].Code == CeType.Int && db.MayNeedStatistics(heap, cursor))
+                        statisticsCandidate = (heap, cursor);
                 }
                 else (alternatives ??= []).Add((cursor, range));
             }

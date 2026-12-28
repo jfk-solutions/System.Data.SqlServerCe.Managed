@@ -98,6 +98,34 @@ internal sealed partial class Sdf
             keys = new IndexKeys(cursor.ExcludesNulls ? total : end - start, i => Key(origin + i));
         }
 
+        // Decode a leaf once for statistics, including reverse traversal
+        // of a descending index. Each slot contains a length and up to five bytes.
+        internal IndexKeys IntegerKeys()
+        {
+            byte[] decoded = new byte[677 * 6];
+            byte[]? previous = null;
+            ReadOnlySpan<byte> At(int ordinal)
+            {
+                var (page, slot, count) = Locate(ordinal);
+                if (page != previous)
+                {
+                    Span<byte> key = stackalloc byte[5];
+                    int length = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var (_, start, end, prefix) = IndexSlot(page, i, count, false);
+                        length = ExpandIndexKey(page, key, length, start, end, prefix);
+                        if (length is not (1 or 5)) throw new InvalidDataException("Invalid integer key.");
+                        decoded[6 * i] = (byte)length;
+                        key[..length].CopyTo(decoded.AsSpan(6 * i + 1));
+                    }
+                    previous = page;
+                }
+                return decoded.AsSpan(6 * slot + 1, decoded[6 * slot]);
+            }
+            return new(total, At);
+        }
+
         int RangeEdge(int count, bool upper)
         {
             int lo = 0, hi = count;

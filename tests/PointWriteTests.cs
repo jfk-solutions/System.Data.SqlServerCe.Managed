@@ -6,8 +6,16 @@ internal static class PointWriteTests
     internal static void Run(string path, bool encrypted)
     {
         IndexedUpdateTests.Create(path, encrypted);
-        var original = File.ReadAllBytes(path);
         string cs = "Data Source=" + path + (encrypted ? ";Password=Updates123" : "");
+        // Establish the cold index statistics before measuring only the
+        // physical pages changed by the two non-key updates.
+        using (var warm = new SqlCeConnection(cs))
+        {
+            warm.Open();
+            using var read = new SqlCeCommand("SELECT Id FROM Entries WHERE Id=1001", warm);
+            if (!Equals(read.ExecuteScalar(), 1001)) throw new Exception("Missing point key.");
+        }
+        var original = File.ReadAllBytes(path);
         using (var db = new SqlCeConnection(cs))
         using (var q = db.CreateCommand())
         {

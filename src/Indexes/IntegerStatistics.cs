@@ -38,17 +38,17 @@ internal sealed partial class Sdf
         return used;
     }
 
-    void WriteIntegerStatistics(int descriptor, List<(int Pointer, byte[] Key)> entries, bool descending)
+    void WriteIntegerStatistics(int descriptor, IndexKeys entries, bool descending)
     {
         if (entries.Count == 0) return;
         // Histograms always run from low to high, including for DESC indexes.
         int Key(int i)
         {
-            var key = entries[descending ? entries.Count - 1 - i : i].Key;
+            var key = entries.At(descending ? entries.Count - 1 - i : i);
             return descending ? ~IntegerKeyValue(key) : IntegerKeyValue(key);
         }
         int nulls = 0;
-        while (nulls < entries.Count && entries[descending ? entries.Count - 1 - nulls : nulls].Key.Length == 1) nulls++;
+        while (nulls < entries.Count && entries.At(descending ? entries.Count - 1 - nulls : nulls).Length == 1) nulls++;
         Span<IntegerStep> steps = stackalloc IntegerStep[MaxIntegerSteps];
         int used = 0, distinct = 0;
 
