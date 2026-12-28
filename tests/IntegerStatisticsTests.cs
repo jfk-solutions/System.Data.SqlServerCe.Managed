@@ -30,7 +30,11 @@ public static class IntegerStatisticsTests
         "Real:NULL,-3.5,-1,0,0,1,2,3,4,5,6",
         "Float:NULL,-10000000000.125,-3.5,0,0,1,2,3,4,5,6",
         "sparse-626", "sparse-627", "sparse-632", "sparse-751", "sparse-798", "sparse-876", "sparse-1024",
+        "Decimal:NULL,-1.23,-1.23,0,6.79",
+        "Decimal:-9999999999999999999999999999,-0.0000000001,0.0000000001,9999999999999999999999999999",
         "UniqueIdentifier:NULL,NULL",
+        "Decimal:NULL,-1.23,-1.23,0,6.79",
+        "Decimal:-9999999999999999999999999999,-0.0000000001,0.0000000001,9999999999999999999999999999",
         "UniqueIdentifier:NULL,98765432-1122-3344-5566-778899aabbcc,00112233-4455-6677-8899-aabbccddeeff,00112233-4455-6677-8899-aabbccddeeff",
         "UniqueIdentifier:00000000-0000-0000-0000-000000000000,01000000-0000-0000-0000-000000000000,00000000-0000-0000-0001-000000000000,00000000-0000-0000-0000-000000000001,ffffffff-ffff-ffff-ffff-ffffffffffff"
     };
@@ -53,6 +57,7 @@ public static class IntegerStatisticsTests
             case SqlDbType.BigInt: return long.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.UniqueIdentifier: return new Guid(text);
             case SqlDbType.Bit: return text != "0";
+            case SqlDbType.Decimal:
             case SqlDbType.Money: return decimal.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.Real: return float.Parse(text, CultureInfo.InvariantCulture);
             case SqlDbType.Float: return double.Parse(text, CultureInfo.InvariantCulture);
@@ -98,11 +103,11 @@ public static class IntegerStatisticsTests
     }
 
     static readonly SqlDbType[] OtherTypes = { SqlDbType.TinyInt, SqlDbType.SmallInt, SqlDbType.BigInt,
-        SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier };
+        SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier, SqlDbType.Decimal };
     static readonly int[] InitialRows = { 0, 5, 100, 200 };
     internal static int ThresholdCount { get { return (InitialRows.Length + OtherTypes.Length) * 2; } }
 
-    static readonly SqlDbType[] WriteTypes = { SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier };
+    static readonly SqlDbType[] WriteTypes = { SqlDbType.Bit, SqlDbType.Money, SqlDbType.DateTime, SqlDbType.Real, SqlDbType.Float, SqlDbType.UniqueIdentifier, SqlDbType.Decimal };
     internal static int RefreshCount { get { return ThresholdCount + WriteTypes.Length * 2; } }
 
     internal static SqlDbType RefreshType(int i)
@@ -117,8 +122,11 @@ public static class IntegerStatisticsTests
     internal static int ExpectedChanges(int i) { return i < ThresholdCount && i % 2 == 0 ? 0 : Inserted(i); }
     internal static int ExpectedRows(int i) { return Initial(i) + ExpectedChanges(i); }
 
+    static string Declaration(SqlDbType type) { return type == SqlDbType.Decimal ? "numeric(38,10)" : type.ToString(); }
+
     static object Input(SqlDbType type, int j)
     {
+        if (type == SqlDbType.Decimal) return (j % 80 - 40) / 100m;
         if (type == SqlDbType.Int) return j * 3;
         if (type == SqlDbType.DateTime) return new DateTime(1899, 12, 1).AddDays(j % 80);
         if (type == SqlDbType.UniqueIdentifier)
@@ -291,7 +299,7 @@ public static class IntegerStatisticsTests
                 string table = Table(i);
                 bool ordered = Cases[i].Contains("ordered-");
                 var type = KeyType(i);
-                Execute(db, "CREATE TABLE " + table + " (K " + type + (ordered ? " NOT NULL)" : ")"));
+                Execute(db, "CREATE TABLE " + table + " (K " + Declaration(type) + (ordered ? " NOT NULL)" : ")"));
                 using (var tx = db.BeginTransaction())
                 using (var c = new SqlCeCommand("INSERT INTO " + table + " VALUES (@v)", db, tx))
                 {
@@ -312,7 +320,7 @@ public static class IntegerStatisticsTests
             for (int i = 0; i < RefreshCount; i++)
             {
                 string table = "Refresh" + i;
-                Execute(db, "CREATE TABLE " + table + " (K " + RefreshType(i) + " NOT NULL)");
+                Execute(db, "CREATE TABLE " + table + " (K " + Declaration(RefreshType(i)) + " NOT NULL)");
                 Populate(db, table, 0, Initial(i));
                 Execute(db, "CREATE INDEX IX ON " + table + (i >= 4 ? "(K DESC)" : "(K)"));
                 Populate(db, table, Initial(i), Inserted(i), type: RefreshType(i));
@@ -407,7 +415,11 @@ public static class IntegerStatisticsTests
                 for (int j = 0; j < values.Length; j++)
                 {
                     string value = values[descending ? values.Length - j - 1 : j];
-                    if (!r.Read() || (value == "NULL" ? !r.IsDBNull(0) : !object.Equals(r.GetValue(0), Value(KeyType(i), value))))
+                    if (!r.Read()) throw new Exception("Missing histogram row in " + Table(i));
+                    bool matches = value == "NULL" ? r.IsDBNull(0) : KeyType(i) == SqlDbType.Decimal
+                        ? r.GetSqlDecimal(0).CompareTo(System.Data.SqlTypes.SqlDecimal.Parse(value)) == 0
+                        : object.Equals(r.GetValue(0), Value(KeyType(i), value));
+                    if (!matches)
                         throw new Exception("Histogram row mismatch in " + Table(i));
                 }
                 if (r.Read()) throw new Exception("Unexpected row in " + Table(i));

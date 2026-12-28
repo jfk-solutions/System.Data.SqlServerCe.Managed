@@ -17,7 +17,7 @@ internal sealed partial class Sdf
 
     internal static bool FixedStatisticsType(CeType code) =>
         code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
-            CeType.Bit or CeType.Real or CeType.Float or CeType.Money or CeType.DateTime or CeType.UniqueIdentifier;
+            CeType.Bit or CeType.Real or CeType.Float or CeType.Money or CeType.DateTime or CeType.UniqueIdentifier or CeType.Numeric;
 
     static long IntegerKeyValue(ReadOnlySpan<byte> key, bool descending)
     {
@@ -90,17 +90,20 @@ internal sealed partial class Sdf
             if (raw < 0 && type == CeType.Float) return ~raw ^ long.MinValue;
             return raw;
         }
-        // A GUID needs all 128 bits for equality. Keep only the physical
+        // Wide keys need more than 64 bits for equality. Keep only the physical
         // ordinal in the step and copy the boundary before the leaf changes.
         long Group(ref int position)
         {
-            if (type == CeType.UniqueIdentifier)
+            if (type is CeType.UniqueIdentifier or CeType.Numeric)
             {
                 int ordinal = descending ? entries.Count - 1 - position : position;
-                var guid = new Guid(entries.At(ordinal)[1..]);
+                Span<byte> boundary = stackalloc byte[type == CeType.Numeric ? 18 : 17];
+                var first = entries.At(ordinal);
+                if (first.Length != boundary.Length) throw new InvalidDataException("Invalid wide index key.");
+                first.CopyTo(boundary);
                 position++;
                 while (position < entries.Count &&
-                    new Guid(entries.At(descending ? entries.Count - 1 - position : position)[1..]) == guid)
+                    boundary.SequenceEqual(entries.At(descending ? entries.Count - 1 - position : position)))
                     position++;
                 return ordinal;
             }
@@ -230,12 +233,12 @@ internal sealed partial class Sdf
         int kind = Int(row, offset + 52);
         int width = kind switch
         {
-            0 or 5 => 4, 1 => 1, 2 or 4 => 2, 3 or 6 or 10 or 11 => 8, 9 => 16,
+            0 or 5 => 4, 1 => 1, 2 or 4 => 2, 3 or 6 or 10 or 11 => 8, 9 => 16, 12 => 19,
             _ => throw new InvalidDataException("Invalid fixed-width histogram kind.")
         };
         // Datetime stores two adjacent 32-bit fields. Values shorter
         // than four bytes leave zero padding at the end of each step.
-        int stepSize = width switch { 16 => 40, 8 => 32, _ => 24 };
+        int stepSize = width switch { 16 or 19 => 40, 8 => 32, _ => 24 };
         int length = header + steps.Length * stepSize;
         Array.Resize(ref row, offset + length);
         var stats = row.AsSpan(offset);
@@ -267,6 +270,14 @@ internal sealed partial class Sdf
                 case 1: step[20] = checked((byte)key); break;
                 case 2: WriteInt16LittleEndian(step[20..], checked((short)key)); break;
                 case 4: WriteInt32LittleEndian(step[20..], checked((int)key)); break;
+                case 19:
+                    var number = entries.At(checked((int)key));
+                    var raw = step.Slice(20, 19);
+                    stats.Slice(56, 2).CopyTo(raw);
+                    raw[2] = (number[1] == 255) != (number[0] == 0xba) ? (byte)1 : (byte)0;
+                    // Negative and descending keys each invert the magnitude.
+                    for (int j = 0; j < 16; j++) raw[3 + j] = (byte)(number[17 - j] ^ (255 - number[1]));
+                    break;
                 case 16:
                     // Reverse the SQL sort permutation used by KeyPart.
                     var encoded = entries.At(checked((int)key));

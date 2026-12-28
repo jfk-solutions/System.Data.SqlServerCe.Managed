@@ -62,7 +62,8 @@ internal sealed partial class Sdf
         var field = row.AsSpan(offset);
         ReadOnlySpan<byte> payload = Int(field, 0) > 248
             ? new LargeValues(this, pages[1027]).Read(field) : field[8..];
-        int kind = StatisticsKind(heap.Columns[cursor.Parts[0].Ordinal].Code);
+        var column = heap.Columns[cursor.Parts[0].Ordinal];
+        int kind = StatisticsKind(column.Code);
         if (payload.Length < 68 || Int(payload, 44) != kind || ReadUInt16LittleEndian(payload[22..]) != 1)
             return;
         var root = pages.Read(owner);
@@ -88,6 +89,11 @@ internal sealed partial class Sdf
         WriteInt16LittleEndian(fresh.AsSpan(offset + 30), 1);
         WriteInt32LittleEndian(fresh.AsSpan(offset + 32), changes);
         WriteInt32LittleEndian(fresh.AsSpan(offset + 52), kind);
+        if (column.Code == CeType.Numeric)
+        {
+            fresh[offset + 56] = column.Precision;
+            fresh[offset + 57] = column.Scale;
+        }
         WriteInt32LittleEndian(fresh.AsSpan(offset + 64), 1);
         copy.catalog[descriptor] = fresh;
         copy.WriteFixedStatistics(descriptor, keys, cursor.Parts[0].Descending, heap.Columns[cursor.Parts[0].Ordinal].Code);

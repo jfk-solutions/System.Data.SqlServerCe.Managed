@@ -1183,7 +1183,7 @@ internal sealed partial class Statement
                 first = false;
                 if (!sample && !point) return;
                 var cursor = db.Lookup(heap, ordinal, range, allowRange: sample);
-                if (point && cursor?.SingleLookup == true && heap.Columns[ordinal].Code is not (CeType.Money or CeType.DateTime))
+                if (point && cursor?.SingleLookup == true && heap.Columns[ordinal].Code is not (CeType.Money or CeType.DateTime or CeType.Numeric))
                     lookup = cursor;
                 if (sample && cursor?.Parts.Length == 1) AddStatistics(heap, cursor);
                 else if (sample && cursor == null) ScanStatistics(db, heap, ordinal);
