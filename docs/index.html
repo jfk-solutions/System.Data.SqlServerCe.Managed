@@ -446,6 +446,55 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr data-probe="UpdateFrom"><th scope="row">UPDATE … FROM · target alias JOIN</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="DeleteFrom"><th scope="row">DELETE … FROM · target alias JOIN</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="UpdateSubquery"><th scope="row">UPDATE SET · correlated scalar subquery</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="UpdateTop"><th scope="row">UPDATE TOP (n)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="DeleteTop"><th scope="row">DELETE TOP (n)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="OutputInsert"><th scope="row">INSERT · OUTPUT INSERTED</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="OutputUpdate"><th scope="row">UPDATE · OUTPUT DELETED, INSERTED</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="OutputDelete"><th scope="row">DELETE · OUTPUT DELETED</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr class="note"><td colspan="5">The join probes use SQL Server syntax with the target alias after UPDATE or DELETE and the target table first in FROM. Results cover this syntax only. Managed UPDATE rejects ambiguous matches. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/README.md#joined-writes-and-output">Examples and limits ↗</a></td></tr>
 <tr data-probe="Returning"><th scope="row">UPDATE … RETURNING</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
@@ -1275,9 +1324,9 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed 0596f38, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed c5b3a12, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=0596f38" download>298 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=c5b3a12" download>330 probe results ↓ CSV</a></div>
 </section>
 <script>
 {

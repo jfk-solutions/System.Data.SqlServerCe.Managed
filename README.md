@@ -541,6 +541,20 @@ SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
 
 `DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
 
+### Joined writes and OUTPUT
+
+The managed engine can apply adjustments from a second table and return both versions of each changed value.
+
+```sql
+UPDATE c SET V = c.V + d.Amount
+OUTPUT DELETED.V AS BeforeValue, INSERTED.V AS AfterValue
+FROM Changes AS c JOIN Deltas AS d ON c.Id = d.K
+```
+
+Use ExecuteReader to consume the result. Put the target first in FROM. Make sure each target row matches at most one source row for UPDATE. DELETE accepts multiple matches and deletes the target once. Use `UPDATE TOP (n)` or `DELETE TOP (n)` for a bounded batch with no guaranteed row order.
+
+Scalar subqueries in SET read the original values, so earlier changes in the same statement do not affect later assignments. Microsoft CE 4 rejects these extensions. See [query limits](docs/compatibility.md#managed-query-extensions) before sharing SQL between engines.
+
 ### Additional SQL functions
 
 The managed provider can count distinct valid numbers and build an ordered list in one query. For a team with raw values `'3'`, `'bad'`, `'3'` and labels `' A '`, `' B '`, NULL in ID order, the query returns 1 and `A, B`.
