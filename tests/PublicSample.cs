@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Data.SqlServerCe;
 using System.Globalization;
 using System.IO;
@@ -36,17 +37,86 @@ public static class PublicSample
         using (var engine = new SqlCeEngine(cs))
             if (IsLegacy(destination)) engine.Upgrade();
         Change(cs, false);
-        return Scan(destination);
+        return VerifyRollback(destination, cs);
     }
 #else
     public static string Restore(string path, string expected)
     {
-        var scan = Scan(path);
+        string cs = new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString;
+        var scan = VerifyRollback(path, cs);
         if (scan != expected) throw new InvalidDataException("CE 4 read different values after managed commit. " + scan + " expected " + expected);
-        Change(new SqlCeConnectionStringBuilder { DataSource = Path.GetFullPath(path) }.ConnectionString, true);
+        Change(cs, true);
         return Scan(path);
     }
 #endif
+
+    static void CheckCount(SqlCeCommand q, string sql, int expected)
+    {
+        q.CommandText = sql;
+        if (!object.Equals(q.ExecuteScalar(), expected))
+            throw new InvalidDataException("Expected " + expected + " for " + sql);
+    }
+
+    static void CheckSchema(SqlCeCommand q, bool present)
+    {
+        CheckCount(q, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='RoundTripCheck' AND COLUMN_NAME='Revision'", present ? 1 : 0);
+        CheckCount(q, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_NAME='RoundTripCheck' AND INDEX_NAME='IX_Revision'", present ? 2 : 0);
+        CheckCount(q, "SELECT COUNT(*) FROM RoundTripCheck", 4);
+        if (!present) return;
+        CheckCount(q, "SELECT COUNT(*) FROM RoundTripCheck WHERE Revision=17", 1);
+        q.CommandText = "SELECT Id FROM RoundTripCheck WHERE Revision=17";
+        int key = Convert.ToInt32(q.ExecuteScalar());
+        int[] ids = { key ^ 1, key ^ 2, key, key ^ 4 };
+        if (ids[0] > ids[1]) Array.Reverse(ids, 0, 2);
+        int[] revisions = { 23, 23, 17, -5 };
+        using (var index = new SqlCeCommand("RoundTripCheck", q.Connection, q.Transaction))
+        {
+            index.CommandType = CommandType.TableDirect;
+            index.IndexName = "IX_Revision";
+            using (var r = index.ExecuteReader())
+            {
+                for (int i = 0; i < ids.Length; i++)
+                    if (!r.Read() || r.GetInt32(0) != ids[i] || r.GetInt32(2) != revisions[i])
+                        throw new InvalidDataException("Unexpected composite index order at " + i);
+                if (r.Read()) throw new InvalidDataException("Extra index entry.");
+                for (int i = 0; i < ids.Length; i++)
+                    if (!r.Seek(DbSeekOptions.FirstEqual, revisions[i], ids[i]) || !r.Read() || r.GetInt32(0) != ids[i])
+                        throw new InvalidDataException("Composite index seek failed at " + i);
+            }
+        }
+    }
+
+    static void RemoveSchema(SqlCeCommand q)
+    {
+        q.CommandText = "DROP INDEX RoundTripCheck.IX_Revision";
+        q.ExecuteNonQuery();
+        q.CommandText = "ALTER TABLE RoundTripCheck DROP COLUMN Revision";
+        q.ExecuteNonQuery();
+        CheckSchema(q, false);
+    }
+
+    static string VerifyRollback(string path, string cs)
+    {
+        var before = Scan(path);
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            using (var q = db.CreateCommand())
+            {
+                q.Transaction = tx;
+                CheckSchema(q, true);
+                RemoveSchema(q);
+                tx.Rollback();
+            }
+            db.Close();
+            db.Open();
+            using (var q = db.CreateCommand()) CheckSchema(q, true);
+        }
+        var after = Scan(path);
+        if (after != before) throw new InvalidDataException("DDL rollback changed the database contents.");
+        return after;
+    }
 
     // Both clients use the same commands. Keep the original value alongside
     // the changed data so the second provider can restore the source rows.
@@ -145,8 +215,27 @@ public static class PublicSample
                     q.CommandText = "INSERT INTO RoundTripCheck VALUES (1,'CE interop')";
                     q.ExecuteNonQuery();
                 }
-                if (restore)
+                if (!restore)
                 {
+                    q.CommandText = "ALTER TABLE RoundTripCheck ADD Revision int NOT NULL DEFAULT 17";
+                    q.ExecuteNonQuery();
+                    q.CommandText = "SELECT Id FROM RoundTripCheck";
+                    int original = Convert.ToInt32(q.ExecuteScalar());
+                    q.CommandText = "INSERT INTO RoundTripCheck (Id, Revision) VALUES (@id, @revision)";
+                    for (int i = 0; i < 3; i++)
+                    {
+                        q.Parameters.AddWithValue("@id", original ^ (1 << i));
+                        q.Parameters.AddWithValue("@revision", i < 2 ? 23 : -5);
+                        if (q.ExecuteNonQuery() != 1) throw new Exception("Missing index test row.");
+                        q.Parameters.Clear();
+                    }
+                    q.CommandText = "CREATE UNIQUE INDEX IX_Revision ON RoundTripCheck (Revision DESC, Id)";
+                    q.ExecuteNonQuery();
+                    CheckSchema(q, true);
+                }
+                else
+                {
+                    RemoveSchema(q);
                     q.CommandText = "DROP TABLE RoundTripCheck";
                     q.ExecuteNonQuery();
                 }
