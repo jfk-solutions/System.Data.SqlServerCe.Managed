@@ -191,13 +191,24 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
     {
         object value = data is SqlDecimal { IsNull: false } number && (preserveDecimal || number.Precision > 28)
             ? number : RecordValues.Unwrap(data) ?? throw new ArgumentNullException(ParameterName);
-        if (explicitType && type == SqlDbType.NVarChar && size == 0 && value is string { Length: > 4000 } text)
-            throw new InvalidOperationException($"{name} : String truncation: max=4000, len={text.Length}");
-        if (size == 0 || value is Enum) return UnderlyingValue(value);
+        int limit = size;
+        if (explicitType && type is SqlDbType.NChar or SqlDbType.NVarChar)
+        {
+            if (size == 0 && value is string { Length: > 4000 } text)
+                throw new InvalidOperationException($"{name} : String truncation: max=4000, len={text.Length}");
+            limit = Math.Min(size, 4000);
+        }
+        else if (explicitType && type is SqlDbType.Binary or SqlDbType.VarBinary)
+        {
+            if (size == 0 && value is byte[] { Length: > 8000 })
+                throw new InvalidOperationException($"{name} : Byte array truncation to a length of 8000.");
+            limit = Math.Min(size, 8000);
+        }
+        if (limit == 0 || value is Enum) return UnderlyingValue(value);
         return value switch
         {
-            string s when s.Length > size => s[..size],
-            byte[] b when b.Length > size => b[..size],
+            string s when s.Length > limit => s[..limit],
+            byte[] b when b.Length > limit => b[..limit],
             _ => value
         };
     }

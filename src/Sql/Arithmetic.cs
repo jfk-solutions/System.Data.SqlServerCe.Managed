@@ -26,7 +26,17 @@ internal sealed partial class Statement
     static object ParameterAssignment(SqlCeParameter parameter, Column target, bool update = false)
     {
         object value = parameter.Bind(preserveDecimal: true);
-        if (!parameter.HasDeclaredType) return AssignmentValue(value, target, parameter: true);
+        if (!parameter.HasDeclaredType)
+        {
+            if (!target.Long)
+            {
+                if (value is string textValue && target.Type == typeof(string) && textValue.Length > target.Size / 2)
+                    throw new InvalidOperationException($"{parameter.ParameterName} : String truncation: max={target.Size / 2}, len={textValue.Length}");
+                if (value is byte[] bytes && target.Type == typeof(byte[]) && bytes.Length > target.Size)
+                    throw new InvalidOperationException($"{parameter.ParameterName} : Byte array truncation to a length of {target.Size}.");
+            }
+            return AssignmentValue(value, target, parameter: true);
+        }
 
         // A declared parameter is first bound to its own type. The engine
         // then converts that SQL value to the destination column.
@@ -48,6 +58,33 @@ internal sealed partial class Statement
                 [from, to, ""]));
         }
         if (value is DBNull) return value;
+        if (source.Type == typeof(string) && target.Type == typeof(string))
+        {
+            var input = (string)AssignmentValue(value, source, parameter: true);
+            int length = target.Long ? int.MaxValue : target.Size / 2;
+            if (parameter.Size > 0 && input.Length > parameter.Size) input = input[..parameter.Size];
+            if (input.Length > length)
+            {
+                if (input.AsSpan(length).ContainsAnyExcept(' ')) throw TruncatedColumn();
+                return input[..length];
+            }
+            if (source.Code != CeType.NChar) return input;
+            int width = Math.Min(length, parameter.Size is > 0 and < 4000 ? parameter.Size : 4000);
+            return input.PadRight(width);
+        }
+        if (source.Type == typeof(byte[]) && target.Type == typeof(byte[]) && value is byte[] inputBytes)
+        {
+            int length = target.Long ? int.MaxValue : target.Size;
+            if (inputBytes.Length > length)
+            {
+                if (inputBytes.AsSpan(length).ContainsAnyExcept((byte)0)) throw TruncatedColumn();
+                return inputBytes[..length];
+            }
+            if (source.Code != CeType.Binary) return inputBytes;
+            int width = Math.Min(length, parameter.Size is > 0 and < 8000 ? parameter.Size : 8000);
+            if (width > inputBytes.Length) Array.Resize(ref inputBytes, width);
+            return inputBytes;
+        }
         if (source.Code == CeType.Numeric && source.Scale > source.Precision)
             throw new ArgumentException($"Precision value '{source.Precision}' is either less than 0 or greater than the maximum allowed precision of 38.");
         value = AssignmentValue(value, source, parameter: true);

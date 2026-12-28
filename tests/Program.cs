@@ -481,6 +481,7 @@ finally
 }
 
 ParameterWriteMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.parameter-writes"));
+ParameterWriteMatrix.VerifyWidths(Path.Combine(AppContext.BaseDirectory, "SqlCe4.width-writes"));
 ParameterWriteMatrix.VerifyTyped(Path.Combine(AppContext.BaseDirectory, "SqlCe4.typed-writes"), false);
 ParameterWriteMatrix.VerifyTyped(Path.Combine(AppContext.BaseDirectory, "SqlCe4.date-guid-writes"), true);
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.money"), false);
@@ -1400,7 +1401,7 @@ try
         for (int i = 0; i < inserted; i++) cmd.ExecuteNonQuery();
         cmd.Parameters["@name"].Value = new string('a', 61);
         try { cmd.ExecuteNonQuery(); throw new Exception("Oversized string accepted."); }
-        catch (ArgumentException) { }
+        catch (InvalidOperationException e) when (e.Message.Contains("@name")) { }
         cmd.CommandText = "SELECT COUNT(*) FROM Items";
         Check((int)cmd.ExecuteScalar()! == inserted + 2, "Failed insert changed transaction.");
     }

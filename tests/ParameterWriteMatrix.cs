@@ -48,7 +48,8 @@ public static class ParameterWriteMatrix
                         parameter.Precision = 5;
                         parameter.Scale = 2;
                     }
-                    if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary) parameter.Size = size;
+                    if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary ||
+                        type == SqlDbType.Binary || type == SqlDbType.NChar) parameter.Size = size;
                     parameter.Value = input;
                 }
                 else cmd.Parameters.AddWithValue("@p", input);
@@ -67,6 +68,102 @@ public static class ParameterWriteMatrix
             tx.Rollback();
             return result;
         }
+    }
+
+    static string WidthResult(string value)
+    {
+        if (value.Length <= 80) return value;
+        if (value.StartsWith("00-") || value.StartsWith("01-"))
+        {
+            int end = value.Length;
+            string last = value.EndsWith("-01") ? "-01" : "";
+            end -= last.Length;
+            while (end >= 3 && value[end - 3] == '-' && value[end - 2] == '0' && value[end - 1] == '0') end -= 3;
+            return value.Substring(0, end) + "+" + ((value.Length - end) / 3) + " zero bytes" + last;
+        }
+        string suffix = value.EndsWith("!") ? "!" : "";
+        var body = value.Substring(0, value.Length - suffix.Length);
+        var trimmed = body.TrimEnd(' ');
+        return trimmed + "+" + (body.Length - trimmed.Length) + " spaces" + suffix;
+    }
+
+    public static void VerifyWidths(string path)
+    {
+        var reference = File.ReadAllLines(path);
+        var actual = Widths();
+        if (reference.Length != 758 || actual.Length != reference.Length) throw new Exception("Width case count changed.");
+        for (int i = 0; i < reference.Length; i++)
+            if (actual[i] != reference[i]) throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
+        Console.WriteLine("Parameter widths matched {0} reference outcomes.", actual.Length * 2);
+    }
+
+    static string[] Widths()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
+        var rows = new List<string>();
+        try
+        {
+            string cs = "Data Source=" + path;
+            using (var engine = new SqlCeEngine(cs)) engine.CreateDatabase();
+            using (var db = new SqlCeConnection(cs))
+            using (var cmd = db.CreateCommand())
+            {
+                db.Open();
+                cmd.CommandText = "CREATE TABLE Batch (V nvarchar(60))";
+                cmd.ExecuteNonQuery();
+                using (var tx = db.BeginTransaction())
+                using (var insert = new SqlCeCommand("INSERT INTO Batch VALUES (@name)", db, tx))
+                {
+                    var name = insert.Parameters.AddWithValue("@name", new string('a', 60));
+                    for (int i = 0; i < 100; i++) insert.ExecuteNonQuery();
+                    name.Value = new string('a', 61);
+                    try { insert.ExecuteNonQuery(); throw new Exception("Oversized parameter accepted."); }
+                    catch (InvalidOperationException) { }
+                    insert.Parameters.Clear();
+                    insert.CommandText = "SELECT COUNT(*) FROM Batch";
+                    if (!object.Equals(insert.ExecuteScalar(), 100)) throw new Exception("Unexpected batch size.");
+                    tx.Rollback();
+                }
+                foreach (string target in new[] { "nchar(3)", "nvarchar(3)", "binary(3)", "varbinary(3)", "ntext", "image" })
+                {
+                    bool text = target[0] == 'n';
+                    cmd.CommandText = "CREATE TABLE Dest (V " + target + ")";
+                    cmd.ExecuteNonQuery();
+                    foreach (var type in text ? new SqlDbType?[] { null, SqlDbType.NChar, SqlDbType.NVarChar }
+                        : new SqlDbType?[] { null, SqlDbType.Binary, SqlDbType.VarBinary })
+                    foreach (int size in type.HasValue ? new[] { 0, 2, 3, 5, text ? 4000 : 8000, text ? 4001 : 8001 } : new[] { 0 })
+                    foreach (object value in text ? new object[] { DBNull.Value, "", "a", "ab ", "abc", "abc ", "abcd", "abc  ", " ABCD", "äöü" }
+                        : new object[] { DBNull.Value, new byte[0], new byte[] { 1 }, new byte[] { 1, 2, 0 },
+                            new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 3, 0 }, new byte[] { 1, 2, 3, 4 }, new byte[5] })
+                    {
+                        string label = value is DBNull ? "NULL" : value is byte[] ? BitConverter.ToString((byte[])value) : (string)value;
+                        string key = target + " " + (type.HasValue ? type.ToString() : "Inferred") + "(" + size + ") '" + label + "'";
+                        rows.Add(key + "|" + WidthResult(Probe(db, value, false, type, size)) + "|" + WidthResult(Probe(db, value, true, type, size)) + "|");
+                    }
+                    if (target == "ntext" || target == "image")
+                    {
+                        int max = text ? 4000 : 8000;
+                        foreach (var type in text ? new SqlDbType?[] { null, SqlDbType.NChar, SqlDbType.NVarChar }
+                            : new SqlDbType?[] { null, SqlDbType.Binary, SqlDbType.VarBinary })
+                        foreach (int size in type.HasValue ? new[] { 0, max, max + 1 } : new[] { 0 })
+                        foreach (int count in new[] { max, max + 1 })
+                        foreach (bool marker in new[] { false, true })
+                        {
+                            object value = text ? (object)new string(' ', count) : new byte[count];
+                            if (marker && text) value = new string(' ', count - 1) + "!";
+                            if (marker && !text) ((byte[])value)[count - 1] = 1;
+                            string key = target + " " + (type.HasValue ? type.ToString() : "Inferred") + "(" + size + ") length " + count + (marker ? " marked" : "");
+                            rows.Add(key + "|" + WidthResult(Probe(db, value, false, type, size)) + "|" +
+                                WidthResult(Probe(db, value, true, type, size)) + "|");
+                        }
+                    }
+                    cmd.CommandText = "DROP TABLE Dest";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+        finally { File.Delete(path); }
+        return rows.ToArray();
     }
 
     public static void VerifyTyped(string path, bool datesAndGuids)

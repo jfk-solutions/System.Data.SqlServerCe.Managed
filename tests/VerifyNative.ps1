@@ -246,6 +246,7 @@ Add-Type -Path "$PSScriptRoot/NumericComparison.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/ParameterWriteMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParameterWriteMatrix]::Verify("$PSScriptRoot/SqlCe4.parameter-writes")
+[ParameterWriteMatrix]::VerifyWidths("$PSScriptRoot/SqlCe4.width-writes")
 [ParameterWriteMatrix]::VerifyTyped("$PSScriptRoot/SqlCe4.typed-writes", $false)
 [ParameterWriteMatrix]::VerifyTyped("$PSScriptRoot/SqlCe4.date-guid-writes", $true)
 

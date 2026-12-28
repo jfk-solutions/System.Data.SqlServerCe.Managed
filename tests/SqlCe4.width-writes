@@ -1,0 +1,758 @@
+nchar(3) Inferred(0) 'NULL'|NULL|NULL|
+nchar(3) Inferred(0) ''|   |   |
+nchar(3) Inferred(0) 'a'|a  |a  |
+nchar(3) Inferred(0) 'ab '|ab |ab |
+nchar(3) Inferred(0) 'abc'|abc|abc|
+nchar(3) Inferred(0) 'abc '|InvalidOperationException|InvalidOperationException|
+nchar(3) Inferred(0) 'abcd'|InvalidOperationException|InvalidOperationException|
+nchar(3) Inferred(0) 'abc  '|InvalidOperationException|InvalidOperationException|
+nchar(3) Inferred(0) ' ABCD'|InvalidOperationException|InvalidOperationException|
+nchar(3) Inferred(0) 'äöü'|äöü|äöü|
+nchar(3) NChar(0) 'NULL'|NULL|NULL|
+nchar(3) NChar(0) ''|   |   |
+nchar(3) NChar(0) 'a'|a  |a  |
+nchar(3) NChar(0) 'ab '|ab |ab |
+nchar(3) NChar(0) 'abc'|abc|abc|
+nchar(3) NChar(0) 'abc '|abc|abc|
+nchar(3) NChar(0) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(0) 'abc  '|abc|abc|
+nchar(3) NChar(0) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(0) 'äöü'|äöü|äöü|
+nchar(3) NChar(2) 'NULL'|NULL|NULL|
+nchar(3) NChar(2) ''|   |   |
+nchar(3) NChar(2) 'a'|a  |a  |
+nchar(3) NChar(2) 'ab '|ab |ab |
+nchar(3) NChar(2) 'abc'|ab |ab |
+nchar(3) NChar(2) 'abc '|ab |ab |
+nchar(3) NChar(2) 'abcd'|ab |ab |
+nchar(3) NChar(2) 'abc  '|ab |ab |
+nchar(3) NChar(2) ' ABCD'| A | A |
+nchar(3) NChar(2) 'äöü'|äö |äö |
+nchar(3) NChar(3) 'NULL'|NULL|NULL|
+nchar(3) NChar(3) ''|   |   |
+nchar(3) NChar(3) 'a'|a  |a  |
+nchar(3) NChar(3) 'ab '|ab |ab |
+nchar(3) NChar(3) 'abc'|abc|abc|
+nchar(3) NChar(3) 'abc '|abc|abc|
+nchar(3) NChar(3) 'abcd'|abc|abc|
+nchar(3) NChar(3) 'abc  '|abc|abc|
+nchar(3) NChar(3) ' ABCD'| AB| AB|
+nchar(3) NChar(3) 'äöü'|äöü|äöü|
+nchar(3) NChar(5) 'NULL'|NULL|NULL|
+nchar(3) NChar(5) ''|   |   |
+nchar(3) NChar(5) 'a'|a  |a  |
+nchar(3) NChar(5) 'ab '|ab |ab |
+nchar(3) NChar(5) 'abc'|abc|abc|
+nchar(3) NChar(5) 'abc '|abc|abc|
+nchar(3) NChar(5) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(5) 'abc  '|abc|abc|
+nchar(3) NChar(5) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(5) 'äöü'|äöü|äöü|
+nchar(3) NChar(4000) 'NULL'|NULL|NULL|
+nchar(3) NChar(4000) ''|   |   |
+nchar(3) NChar(4000) 'a'|a  |a  |
+nchar(3) NChar(4000) 'ab '|ab |ab |
+nchar(3) NChar(4000) 'abc'|abc|abc|
+nchar(3) NChar(4000) 'abc '|abc|abc|
+nchar(3) NChar(4000) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(4000) 'abc  '|abc|abc|
+nchar(3) NChar(4000) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(4000) 'äöü'|äöü|äöü|
+nchar(3) NChar(4001) 'NULL'|NULL|NULL|
+nchar(3) NChar(4001) ''|   |   |
+nchar(3) NChar(4001) 'a'|a  |a  |
+nchar(3) NChar(4001) 'ab '|ab |ab |
+nchar(3) NChar(4001) 'abc'|abc|abc|
+nchar(3) NChar(4001) 'abc '|abc|abc|
+nchar(3) NChar(4001) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(4001) 'abc  '|abc|abc|
+nchar(3) NChar(4001) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NChar(4001) 'äöü'|äöü|äöü|
+nchar(3) NVarChar(0) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(0) ''|   |   |
+nchar(3) NVarChar(0) 'a'|a  |a  |
+nchar(3) NVarChar(0) 'ab '|ab |ab |
+nchar(3) NVarChar(0) 'abc'|abc|abc|
+nchar(3) NVarChar(0) 'abc '|abc|abc|
+nchar(3) NVarChar(0) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(0) 'abc  '|abc|abc|
+nchar(3) NVarChar(0) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(0) 'äöü'|äöü|äöü|
+nchar(3) NVarChar(2) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(2) ''|   |   |
+nchar(3) NVarChar(2) 'a'|a  |a  |
+nchar(3) NVarChar(2) 'ab '|ab |ab |
+nchar(3) NVarChar(2) 'abc'|ab |ab |
+nchar(3) NVarChar(2) 'abc '|ab |ab |
+nchar(3) NVarChar(2) 'abcd'|ab |ab |
+nchar(3) NVarChar(2) 'abc  '|ab |ab |
+nchar(3) NVarChar(2) ' ABCD'| A | A |
+nchar(3) NVarChar(2) 'äöü'|äö |äö |
+nchar(3) NVarChar(3) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(3) ''|   |   |
+nchar(3) NVarChar(3) 'a'|a  |a  |
+nchar(3) NVarChar(3) 'ab '|ab |ab |
+nchar(3) NVarChar(3) 'abc'|abc|abc|
+nchar(3) NVarChar(3) 'abc '|abc|abc|
+nchar(3) NVarChar(3) 'abcd'|abc|abc|
+nchar(3) NVarChar(3) 'abc  '|abc|abc|
+nchar(3) NVarChar(3) ' ABCD'| AB| AB|
+nchar(3) NVarChar(3) 'äöü'|äöü|äöü|
+nchar(3) NVarChar(5) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(5) ''|   |   |
+nchar(3) NVarChar(5) 'a'|a  |a  |
+nchar(3) NVarChar(5) 'ab '|ab |ab |
+nchar(3) NVarChar(5) 'abc'|abc|abc|
+nchar(3) NVarChar(5) 'abc '|abc|abc|
+nchar(3) NVarChar(5) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(5) 'abc  '|abc|abc|
+nchar(3) NVarChar(5) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(5) 'äöü'|äöü|äöü|
+nchar(3) NVarChar(4000) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(4000) ''|   |   |
+nchar(3) NVarChar(4000) 'a'|a  |a  |
+nchar(3) NVarChar(4000) 'ab '|ab |ab |
+nchar(3) NVarChar(4000) 'abc'|abc|abc|
+nchar(3) NVarChar(4000) 'abc '|abc|abc|
+nchar(3) NVarChar(4000) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(4000) 'abc  '|abc|abc|
+nchar(3) NVarChar(4000) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(4000) 'äöü'|äöü|äöü|
+nchar(3) NVarChar(4001) 'NULL'|NULL|NULL|
+nchar(3) NVarChar(4001) ''|   |   |
+nchar(3) NVarChar(4001) 'a'|a  |a  |
+nchar(3) NVarChar(4001) 'ab '|ab |ab |
+nchar(3) NVarChar(4001) 'abc'|abc|abc|
+nchar(3) NVarChar(4001) 'abc '|abc|abc|
+nchar(3) NVarChar(4001) 'abcd'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(4001) 'abc  '|abc|abc|
+nchar(3) NVarChar(4001) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nchar(3) NVarChar(4001) 'äöü'|äöü|äöü|
+nvarchar(3) Inferred(0) 'NULL'|NULL|NULL|
+nvarchar(3) Inferred(0) ''|||
+nvarchar(3) Inferred(0) 'a'|a|a|
+nvarchar(3) Inferred(0) 'ab '|ab |ab |
+nvarchar(3) Inferred(0) 'abc'|abc|abc|
+nvarchar(3) Inferred(0) 'abc '|InvalidOperationException|InvalidOperationException|
+nvarchar(3) Inferred(0) 'abcd'|InvalidOperationException|InvalidOperationException|
+nvarchar(3) Inferred(0) 'abc  '|InvalidOperationException|InvalidOperationException|
+nvarchar(3) Inferred(0) ' ABCD'|InvalidOperationException|InvalidOperationException|
+nvarchar(3) Inferred(0) 'äöü'|äöü|äöü|
+nvarchar(3) NChar(0) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(0) ''|   |   |
+nvarchar(3) NChar(0) 'a'|a  |a  |
+nvarchar(3) NChar(0) 'ab '|ab |ab |
+nvarchar(3) NChar(0) 'abc'|abc|abc|
+nvarchar(3) NChar(0) 'abc '|abc|abc|
+nvarchar(3) NChar(0) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(0) 'abc  '|abc|abc|
+nvarchar(3) NChar(0) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(0) 'äöü'|äöü|äöü|
+nvarchar(3) NChar(2) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(2) ''|  |  |
+nvarchar(3) NChar(2) 'a'|a |a |
+nvarchar(3) NChar(2) 'ab '|ab|ab|
+nvarchar(3) NChar(2) 'abc'|ab|ab|
+nvarchar(3) NChar(2) 'abc '|ab|ab|
+nvarchar(3) NChar(2) 'abcd'|ab|ab|
+nvarchar(3) NChar(2) 'abc  '|ab|ab|
+nvarchar(3) NChar(2) ' ABCD'| A| A|
+nvarchar(3) NChar(2) 'äöü'|äö|äö|
+nvarchar(3) NChar(3) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(3) ''|   |   |
+nvarchar(3) NChar(3) 'a'|a  |a  |
+nvarchar(3) NChar(3) 'ab '|ab |ab |
+nvarchar(3) NChar(3) 'abc'|abc|abc|
+nvarchar(3) NChar(3) 'abc '|abc|abc|
+nvarchar(3) NChar(3) 'abcd'|abc|abc|
+nvarchar(3) NChar(3) 'abc  '|abc|abc|
+nvarchar(3) NChar(3) ' ABCD'| AB| AB|
+nvarchar(3) NChar(3) 'äöü'|äöü|äöü|
+nvarchar(3) NChar(5) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(5) ''|   |   |
+nvarchar(3) NChar(5) 'a'|a  |a  |
+nvarchar(3) NChar(5) 'ab '|ab |ab |
+nvarchar(3) NChar(5) 'abc'|abc|abc|
+nvarchar(3) NChar(5) 'abc '|abc|abc|
+nvarchar(3) NChar(5) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(5) 'abc  '|abc|abc|
+nvarchar(3) NChar(5) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(5) 'äöü'|äöü|äöü|
+nvarchar(3) NChar(4000) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(4000) ''|   |   |
+nvarchar(3) NChar(4000) 'a'|a  |a  |
+nvarchar(3) NChar(4000) 'ab '|ab |ab |
+nvarchar(3) NChar(4000) 'abc'|abc|abc|
+nvarchar(3) NChar(4000) 'abc '|abc|abc|
+nvarchar(3) NChar(4000) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(4000) 'abc  '|abc|abc|
+nvarchar(3) NChar(4000) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(4000) 'äöü'|äöü|äöü|
+nvarchar(3) NChar(4001) 'NULL'|NULL|NULL|
+nvarchar(3) NChar(4001) ''|   |   |
+nvarchar(3) NChar(4001) 'a'|a  |a  |
+nvarchar(3) NChar(4001) 'ab '|ab |ab |
+nvarchar(3) NChar(4001) 'abc'|abc|abc|
+nvarchar(3) NChar(4001) 'abc '|abc|abc|
+nvarchar(3) NChar(4001) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(4001) 'abc  '|abc|abc|
+nvarchar(3) NChar(4001) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NChar(4001) 'äöü'|äöü|äöü|
+nvarchar(3) NVarChar(0) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(0) ''|||
+nvarchar(3) NVarChar(0) 'a'|a|a|
+nvarchar(3) NVarChar(0) 'ab '|ab |ab |
+nvarchar(3) NVarChar(0) 'abc'|abc|abc|
+nvarchar(3) NVarChar(0) 'abc '|abc|abc|
+nvarchar(3) NVarChar(0) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(0) 'abc  '|abc|abc|
+nvarchar(3) NVarChar(0) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(0) 'äöü'|äöü|äöü|
+nvarchar(3) NVarChar(2) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(2) ''|||
+nvarchar(3) NVarChar(2) 'a'|a|a|
+nvarchar(3) NVarChar(2) 'ab '|ab|ab|
+nvarchar(3) NVarChar(2) 'abc'|ab|ab|
+nvarchar(3) NVarChar(2) 'abc '|ab|ab|
+nvarchar(3) NVarChar(2) 'abcd'|ab|ab|
+nvarchar(3) NVarChar(2) 'abc  '|ab|ab|
+nvarchar(3) NVarChar(2) ' ABCD'| A| A|
+nvarchar(3) NVarChar(2) 'äöü'|äö|äö|
+nvarchar(3) NVarChar(3) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(3) ''|||
+nvarchar(3) NVarChar(3) 'a'|a|a|
+nvarchar(3) NVarChar(3) 'ab '|ab |ab |
+nvarchar(3) NVarChar(3) 'abc'|abc|abc|
+nvarchar(3) NVarChar(3) 'abc '|abc|abc|
+nvarchar(3) NVarChar(3) 'abcd'|abc|abc|
+nvarchar(3) NVarChar(3) 'abc  '|abc|abc|
+nvarchar(3) NVarChar(3) ' ABCD'| AB| AB|
+nvarchar(3) NVarChar(3) 'äöü'|äöü|äöü|
+nvarchar(3) NVarChar(5) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(5) ''|||
+nvarchar(3) NVarChar(5) 'a'|a|a|
+nvarchar(3) NVarChar(5) 'ab '|ab |ab |
+nvarchar(3) NVarChar(5) 'abc'|abc|abc|
+nvarchar(3) NVarChar(5) 'abc '|abc|abc|
+nvarchar(3) NVarChar(5) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(5) 'abc  '|abc|abc|
+nvarchar(3) NVarChar(5) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(5) 'äöü'|äöü|äöü|
+nvarchar(3) NVarChar(4000) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(4000) ''|||
+nvarchar(3) NVarChar(4000) 'a'|a|a|
+nvarchar(3) NVarChar(4000) 'ab '|ab |ab |
+nvarchar(3) NVarChar(4000) 'abc'|abc|abc|
+nvarchar(3) NVarChar(4000) 'abc '|abc|abc|
+nvarchar(3) NVarChar(4000) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(4000) 'abc  '|abc|abc|
+nvarchar(3) NVarChar(4000) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(4000) 'äöü'|äöü|äöü|
+nvarchar(3) NVarChar(4001) 'NULL'|NULL|NULL|
+nvarchar(3) NVarChar(4001) ''|||
+nvarchar(3) NVarChar(4001) 'a'|a|a|
+nvarchar(3) NVarChar(4001) 'ab '|ab |ab |
+nvarchar(3) NVarChar(4001) 'abc'|abc|abc|
+nvarchar(3) NVarChar(4001) 'abc '|abc|abc|
+nvarchar(3) NVarChar(4001) 'abcd'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(4001) 'abc  '|abc|abc|
+nvarchar(3) NVarChar(4001) ' ABCD'|25920/-2147467259|25920/-2147467259|
+nvarchar(3) NVarChar(4001) 'äöü'|äöü|äöü|
+binary(3) Inferred(0) 'NULL'|NULL|NULL|
+binary(3) Inferred(0) ''|00-00-00|00-00-00|
+binary(3) Inferred(0) '01'|01-00-00|01-00-00|
+binary(3) Inferred(0) '01-02-00'|01-02-00|01-02-00|
+binary(3) Inferred(0) '01-02-03'|01-02-03|01-02-03|
+binary(3) Inferred(0) '01-02-03-00'|InvalidOperationException|InvalidOperationException|
+binary(3) Inferred(0) '01-02-03-04'|InvalidOperationException|InvalidOperationException|
+binary(3) Inferred(0) '00-00-00-00-00'|InvalidOperationException|InvalidOperationException|
+binary(3) Binary(0) 'NULL'|NULL|NULL|
+binary(3) Binary(0) ''|00-00-00|00-00-00|
+binary(3) Binary(0) '01'|01-00-00|01-00-00|
+binary(3) Binary(0) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(0) '01-02-03'|01-02-03|01-02-03|
+binary(3) Binary(0) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) Binary(0) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) Binary(0) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) Binary(2) 'NULL'|NULL|NULL|
+binary(3) Binary(2) ''|00-00-00|00-00-00|
+binary(3) Binary(2) '01'|01-00-00|01-00-00|
+binary(3) Binary(2) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(2) '01-02-03'|01-02-00|01-02-00|
+binary(3) Binary(2) '01-02-03-00'|01-02-00|01-02-00|
+binary(3) Binary(2) '01-02-03-04'|01-02-00|01-02-00|
+binary(3) Binary(2) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) Binary(3) 'NULL'|NULL|NULL|
+binary(3) Binary(3) ''|00-00-00|00-00-00|
+binary(3) Binary(3) '01'|01-00-00|01-00-00|
+binary(3) Binary(3) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(3) '01-02-03'|01-02-03|01-02-03|
+binary(3) Binary(3) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) Binary(3) '01-02-03-04'|01-02-03|01-02-03|
+binary(3) Binary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) Binary(5) 'NULL'|NULL|NULL|
+binary(3) Binary(5) ''|00-00-00|00-00-00|
+binary(3) Binary(5) '01'|01-00-00|01-00-00|
+binary(3) Binary(5) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(5) '01-02-03'|01-02-03|01-02-03|
+binary(3) Binary(5) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) Binary(5) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) Binary(5) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) Binary(8000) 'NULL'|NULL|NULL|
+binary(3) Binary(8000) ''|00-00-00|00-00-00|
+binary(3) Binary(8000) '01'|01-00-00|01-00-00|
+binary(3) Binary(8000) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(8000) '01-02-03'|01-02-03|01-02-03|
+binary(3) Binary(8000) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) Binary(8000) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) Binary(8000) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) Binary(8001) 'NULL'|NULL|NULL|
+binary(3) Binary(8001) ''|00-00-00|00-00-00|
+binary(3) Binary(8001) '01'|01-00-00|01-00-00|
+binary(3) Binary(8001) '01-02-00'|01-02-00|01-02-00|
+binary(3) Binary(8001) '01-02-03'|01-02-03|01-02-03|
+binary(3) Binary(8001) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) Binary(8001) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) Binary(8001) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(0) 'NULL'|NULL|NULL|
+binary(3) VarBinary(0) ''|00-00-00|00-00-00|
+binary(3) VarBinary(0) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(0) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(0) '01-02-03'|01-02-03|01-02-03|
+binary(3) VarBinary(0) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) VarBinary(0) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) VarBinary(0) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(2) 'NULL'|NULL|NULL|
+binary(3) VarBinary(2) ''|00-00-00|00-00-00|
+binary(3) VarBinary(2) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(2) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(2) '01-02-03'|01-02-00|01-02-00|
+binary(3) VarBinary(2) '01-02-03-00'|01-02-00|01-02-00|
+binary(3) VarBinary(2) '01-02-03-04'|01-02-00|01-02-00|
+binary(3) VarBinary(2) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(3) 'NULL'|NULL|NULL|
+binary(3) VarBinary(3) ''|00-00-00|00-00-00|
+binary(3) VarBinary(3) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(3) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(3) '01-02-03'|01-02-03|01-02-03|
+binary(3) VarBinary(3) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) VarBinary(3) '01-02-03-04'|01-02-03|01-02-03|
+binary(3) VarBinary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(5) 'NULL'|NULL|NULL|
+binary(3) VarBinary(5) ''|00-00-00|00-00-00|
+binary(3) VarBinary(5) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(5) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(5) '01-02-03'|01-02-03|01-02-03|
+binary(3) VarBinary(5) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) VarBinary(5) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) VarBinary(5) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(8000) 'NULL'|NULL|NULL|
+binary(3) VarBinary(8000) ''|00-00-00|00-00-00|
+binary(3) VarBinary(8000) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(8000) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(8000) '01-02-03'|01-02-03|01-02-03|
+binary(3) VarBinary(8000) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) VarBinary(8000) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) VarBinary(8000) '00-00-00-00-00'|00-00-00|00-00-00|
+binary(3) VarBinary(8001) 'NULL'|NULL|NULL|
+binary(3) VarBinary(8001) ''|00-00-00|00-00-00|
+binary(3) VarBinary(8001) '01'|01-00-00|01-00-00|
+binary(3) VarBinary(8001) '01-02-00'|01-02-00|01-02-00|
+binary(3) VarBinary(8001) '01-02-03'|01-02-03|01-02-03|
+binary(3) VarBinary(8001) '01-02-03-00'|01-02-03|01-02-03|
+binary(3) VarBinary(8001) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+binary(3) VarBinary(8001) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) Inferred(0) 'NULL'|NULL|NULL|
+varbinary(3) Inferred(0) ''|||
+varbinary(3) Inferred(0) '01'|01|01|
+varbinary(3) Inferred(0) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Inferred(0) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Inferred(0) '01-02-03-00'|InvalidOperationException|InvalidOperationException|
+varbinary(3) Inferred(0) '01-02-03-04'|InvalidOperationException|InvalidOperationException|
+varbinary(3) Inferred(0) '00-00-00-00-00'|InvalidOperationException|InvalidOperationException|
+varbinary(3) Binary(0) 'NULL'|NULL|NULL|
+varbinary(3) Binary(0) ''|00-00-00|00-00-00|
+varbinary(3) Binary(0) '01'|01-00-00|01-00-00|
+varbinary(3) Binary(0) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Binary(0) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Binary(0) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) Binary(0) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) Binary(0) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) Binary(2) 'NULL'|NULL|NULL|
+varbinary(3) Binary(2) ''|00-00|00-00|
+varbinary(3) Binary(2) '01'|01-00|01-00|
+varbinary(3) Binary(2) '01-02-00'|01-02|01-02|
+varbinary(3) Binary(2) '01-02-03'|01-02|01-02|
+varbinary(3) Binary(2) '01-02-03-00'|01-02|01-02|
+varbinary(3) Binary(2) '01-02-03-04'|01-02|01-02|
+varbinary(3) Binary(2) '00-00-00-00-00'|00-00|00-00|
+varbinary(3) Binary(3) 'NULL'|NULL|NULL|
+varbinary(3) Binary(3) ''|00-00-00|00-00-00|
+varbinary(3) Binary(3) '01'|01-00-00|01-00-00|
+varbinary(3) Binary(3) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Binary(3) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Binary(3) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) Binary(3) '01-02-03-04'|01-02-03|01-02-03|
+varbinary(3) Binary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) Binary(5) 'NULL'|NULL|NULL|
+varbinary(3) Binary(5) ''|00-00-00|00-00-00|
+varbinary(3) Binary(5) '01'|01-00-00|01-00-00|
+varbinary(3) Binary(5) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Binary(5) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Binary(5) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) Binary(5) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) Binary(5) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) Binary(8000) 'NULL'|NULL|NULL|
+varbinary(3) Binary(8000) ''|00-00-00|00-00-00|
+varbinary(3) Binary(8000) '01'|01-00-00|01-00-00|
+varbinary(3) Binary(8000) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Binary(8000) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Binary(8000) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) Binary(8000) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) Binary(8000) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) Binary(8001) 'NULL'|NULL|NULL|
+varbinary(3) Binary(8001) ''|00-00-00|00-00-00|
+varbinary(3) Binary(8001) '01'|01-00-00|01-00-00|
+varbinary(3) Binary(8001) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) Binary(8001) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) Binary(8001) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) Binary(8001) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) Binary(8001) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) VarBinary(0) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(0) ''|||
+varbinary(3) VarBinary(0) '01'|01|01|
+varbinary(3) VarBinary(0) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) VarBinary(0) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) VarBinary(0) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) VarBinary(0) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) VarBinary(0) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) VarBinary(2) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(2) ''|||
+varbinary(3) VarBinary(2) '01'|01|01|
+varbinary(3) VarBinary(2) '01-02-00'|01-02|01-02|
+varbinary(3) VarBinary(2) '01-02-03'|01-02|01-02|
+varbinary(3) VarBinary(2) '01-02-03-00'|01-02|01-02|
+varbinary(3) VarBinary(2) '01-02-03-04'|01-02|01-02|
+varbinary(3) VarBinary(2) '00-00-00-00-00'|00-00|00-00|
+varbinary(3) VarBinary(3) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(3) ''|||
+varbinary(3) VarBinary(3) '01'|01|01|
+varbinary(3) VarBinary(3) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) VarBinary(3) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) VarBinary(3) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) VarBinary(3) '01-02-03-04'|01-02-03|01-02-03|
+varbinary(3) VarBinary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) VarBinary(5) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(5) ''|||
+varbinary(3) VarBinary(5) '01'|01|01|
+varbinary(3) VarBinary(5) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) VarBinary(5) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) VarBinary(5) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) VarBinary(5) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) VarBinary(5) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) VarBinary(8000) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(8000) ''|||
+varbinary(3) VarBinary(8000) '01'|01|01|
+varbinary(3) VarBinary(8000) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) VarBinary(8000) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) VarBinary(8000) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) VarBinary(8000) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) VarBinary(8000) '00-00-00-00-00'|00-00-00|00-00-00|
+varbinary(3) VarBinary(8001) 'NULL'|NULL|NULL|
+varbinary(3) VarBinary(8001) ''|||
+varbinary(3) VarBinary(8001) '01'|01|01|
+varbinary(3) VarBinary(8001) '01-02-00'|01-02-00|01-02-00|
+varbinary(3) VarBinary(8001) '01-02-03'|01-02-03|01-02-03|
+varbinary(3) VarBinary(8001) '01-02-03-00'|01-02-03|01-02-03|
+varbinary(3) VarBinary(8001) '01-02-03-04'|25920/-2147467259|25920/-2147467259|
+varbinary(3) VarBinary(8001) '00-00-00-00-00'|00-00-00|00-00-00|
+ntext Inferred(0) 'NULL'|NULL|NULL|
+ntext Inferred(0) ''|||
+ntext Inferred(0) 'a'|a|a|
+ntext Inferred(0) 'ab '|ab |ab |
+ntext Inferred(0) 'abc'|abc|abc|
+ntext Inferred(0) 'abc '|abc |abc |
+ntext Inferred(0) 'abcd'|abcd|abcd|
+ntext Inferred(0) 'abc  '|abc  |abc  |
+ntext Inferred(0) ' ABCD'| ABCD| ABCD|
+ntext Inferred(0) 'äöü'|äöü|äöü|
+ntext NChar(0) 'NULL'|NULL|NULL|
+ntext NChar(0) ''|+4000 spaces|+4000 spaces|
+ntext NChar(0) 'a'|a+3999 spaces|a+3999 spaces|
+ntext NChar(0) 'ab '|ab+3998 spaces|ab+3998 spaces|
+ntext NChar(0) 'abc'|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(0) 'abc '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(0) 'abcd'|abcd+3996 spaces|abcd+3996 spaces|
+ntext NChar(0) 'abc  '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(0) ' ABCD'| ABCD+3995 spaces| ABCD+3995 spaces|
+ntext NChar(0) 'äöü'|äöü+3997 spaces|äöü+3997 spaces|
+ntext NChar(2) 'NULL'|NULL|NULL|
+ntext NChar(2) ''|  |  |
+ntext NChar(2) 'a'|a |a |
+ntext NChar(2) 'ab '|ab|ab|
+ntext NChar(2) 'abc'|ab|ab|
+ntext NChar(2) 'abc '|ab|ab|
+ntext NChar(2) 'abcd'|ab|ab|
+ntext NChar(2) 'abc  '|ab|ab|
+ntext NChar(2) ' ABCD'| A| A|
+ntext NChar(2) 'äöü'|äö|äö|
+ntext NChar(3) 'NULL'|NULL|NULL|
+ntext NChar(3) ''|   |   |
+ntext NChar(3) 'a'|a  |a  |
+ntext NChar(3) 'ab '|ab |ab |
+ntext NChar(3) 'abc'|abc|abc|
+ntext NChar(3) 'abc '|abc|abc|
+ntext NChar(3) 'abcd'|abc|abc|
+ntext NChar(3) 'abc  '|abc|abc|
+ntext NChar(3) ' ABCD'| AB| AB|
+ntext NChar(3) 'äöü'|äöü|äöü|
+ntext NChar(5) 'NULL'|NULL|NULL|
+ntext NChar(5) ''|     |     |
+ntext NChar(5) 'a'|a    |a    |
+ntext NChar(5) 'ab '|ab   |ab   |
+ntext NChar(5) 'abc'|abc  |abc  |
+ntext NChar(5) 'abc '|abc  |abc  |
+ntext NChar(5) 'abcd'|abcd |abcd |
+ntext NChar(5) 'abc  '|abc  |abc  |
+ntext NChar(5) ' ABCD'| ABCD| ABCD|
+ntext NChar(5) 'äöü'|äöü  |äöü  |
+ntext NChar(4000) 'NULL'|NULL|NULL|
+ntext NChar(4000) ''|+4000 spaces|+4000 spaces|
+ntext NChar(4000) 'a'|a+3999 spaces|a+3999 spaces|
+ntext NChar(4000) 'ab '|ab+3998 spaces|ab+3998 spaces|
+ntext NChar(4000) 'abc'|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4000) 'abc '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4000) 'abcd'|abcd+3996 spaces|abcd+3996 spaces|
+ntext NChar(4000) 'abc  '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4000) ' ABCD'| ABCD+3995 spaces| ABCD+3995 spaces|
+ntext NChar(4000) 'äöü'|äöü+3997 spaces|äöü+3997 spaces|
+ntext NChar(4001) 'NULL'|NULL|NULL|
+ntext NChar(4001) ''|+4000 spaces|+4000 spaces|
+ntext NChar(4001) 'a'|a+3999 spaces|a+3999 spaces|
+ntext NChar(4001) 'ab '|ab+3998 spaces|ab+3998 spaces|
+ntext NChar(4001) 'abc'|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4001) 'abc '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4001) 'abcd'|abcd+3996 spaces|abcd+3996 spaces|
+ntext NChar(4001) 'abc  '|abc+3997 spaces|abc+3997 spaces|
+ntext NChar(4001) ' ABCD'| ABCD+3995 spaces| ABCD+3995 spaces|
+ntext NChar(4001) 'äöü'|äöü+3997 spaces|äöü+3997 spaces|
+ntext NVarChar(0) 'NULL'|NULL|NULL|
+ntext NVarChar(0) ''|||
+ntext NVarChar(0) 'a'|a|a|
+ntext NVarChar(0) 'ab '|ab |ab |
+ntext NVarChar(0) 'abc'|abc|abc|
+ntext NVarChar(0) 'abc '|abc |abc |
+ntext NVarChar(0) 'abcd'|abcd|abcd|
+ntext NVarChar(0) 'abc  '|abc  |abc  |
+ntext NVarChar(0) ' ABCD'| ABCD| ABCD|
+ntext NVarChar(0) 'äöü'|äöü|äöü|
+ntext NVarChar(2) 'NULL'|NULL|NULL|
+ntext NVarChar(2) ''|||
+ntext NVarChar(2) 'a'|a|a|
+ntext NVarChar(2) 'ab '|ab|ab|
+ntext NVarChar(2) 'abc'|ab|ab|
+ntext NVarChar(2) 'abc '|ab|ab|
+ntext NVarChar(2) 'abcd'|ab|ab|
+ntext NVarChar(2) 'abc  '|ab|ab|
+ntext NVarChar(2) ' ABCD'| A| A|
+ntext NVarChar(2) 'äöü'|äö|äö|
+ntext NVarChar(3) 'NULL'|NULL|NULL|
+ntext NVarChar(3) ''|||
+ntext NVarChar(3) 'a'|a|a|
+ntext NVarChar(3) 'ab '|ab |ab |
+ntext NVarChar(3) 'abc'|abc|abc|
+ntext NVarChar(3) 'abc '|abc|abc|
+ntext NVarChar(3) 'abcd'|abc|abc|
+ntext NVarChar(3) 'abc  '|abc|abc|
+ntext NVarChar(3) ' ABCD'| AB| AB|
+ntext NVarChar(3) 'äöü'|äöü|äöü|
+ntext NVarChar(5) 'NULL'|NULL|NULL|
+ntext NVarChar(5) ''|||
+ntext NVarChar(5) 'a'|a|a|
+ntext NVarChar(5) 'ab '|ab |ab |
+ntext NVarChar(5) 'abc'|abc|abc|
+ntext NVarChar(5) 'abc '|abc |abc |
+ntext NVarChar(5) 'abcd'|abcd|abcd|
+ntext NVarChar(5) 'abc  '|abc  |abc  |
+ntext NVarChar(5) ' ABCD'| ABCD| ABCD|
+ntext NVarChar(5) 'äöü'|äöü|äöü|
+ntext NVarChar(4000) 'NULL'|NULL|NULL|
+ntext NVarChar(4000) ''|||
+ntext NVarChar(4000) 'a'|a|a|
+ntext NVarChar(4000) 'ab '|ab |ab |
+ntext NVarChar(4000) 'abc'|abc|abc|
+ntext NVarChar(4000) 'abc '|abc |abc |
+ntext NVarChar(4000) 'abcd'|abcd|abcd|
+ntext NVarChar(4000) 'abc  '|abc  |abc  |
+ntext NVarChar(4000) ' ABCD'| ABCD| ABCD|
+ntext NVarChar(4000) 'äöü'|äöü|äöü|
+ntext NVarChar(4001) 'NULL'|NULL|NULL|
+ntext NVarChar(4001) ''|||
+ntext NVarChar(4001) 'a'|a|a|
+ntext NVarChar(4001) 'ab '|ab |ab |
+ntext NVarChar(4001) 'abc'|abc|abc|
+ntext NVarChar(4001) 'abc '|abc |abc |
+ntext NVarChar(4001) 'abcd'|abcd|abcd|
+ntext NVarChar(4001) 'abc  '|abc  |abc  |
+ntext NVarChar(4001) ' ABCD'| ABCD| ABCD|
+ntext NVarChar(4001) 'äöü'|äöü|äöü|
+ntext Inferred(0) length 4000|+4000 spaces|+4000 spaces|
+ntext Inferred(0) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext Inferred(0) length 4001|+4001 spaces|+4001 spaces|
+ntext Inferred(0) length 4001 marked|+4000 spaces!|+4000 spaces!|
+ntext NChar(0) length 4000|+4000 spaces|+4000 spaces|
+ntext NChar(0) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NChar(0) length 4001|InvalidOperationException|InvalidOperationException|
+ntext NChar(0) length 4001 marked|InvalidOperationException|InvalidOperationException|
+ntext NChar(4000) length 4000|+4000 spaces|+4000 spaces|
+ntext NChar(4000) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NChar(4000) length 4001|+4000 spaces|+4000 spaces|
+ntext NChar(4000) length 4001 marked|+4000 spaces|+4000 spaces|
+ntext NChar(4001) length 4000|+4000 spaces|+4000 spaces|
+ntext NChar(4001) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NChar(4001) length 4001|+4000 spaces|+4000 spaces|
+ntext NChar(4001) length 4001 marked|+4000 spaces|+4000 spaces|
+ntext NVarChar(0) length 4000|+4000 spaces|+4000 spaces|
+ntext NVarChar(0) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NVarChar(0) length 4001|InvalidOperationException|InvalidOperationException|
+ntext NVarChar(0) length 4001 marked|InvalidOperationException|InvalidOperationException|
+ntext NVarChar(4000) length 4000|+4000 spaces|+4000 spaces|
+ntext NVarChar(4000) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NVarChar(4000) length 4001|+4000 spaces|+4000 spaces|
+ntext NVarChar(4000) length 4001 marked|+4000 spaces|+4000 spaces|
+ntext NVarChar(4001) length 4000|+4000 spaces|+4000 spaces|
+ntext NVarChar(4001) length 4000 marked|+3999 spaces!|+3999 spaces!|
+ntext NVarChar(4001) length 4001|+4000 spaces|+4000 spaces|
+ntext NVarChar(4001) length 4001 marked|+4000 spaces|+4000 spaces|
+image Inferred(0) 'NULL'|NULL|NULL|
+image Inferred(0) ''|||
+image Inferred(0) '01'|01|01|
+image Inferred(0) '01-02-00'|01-02-00|01-02-00|
+image Inferred(0) '01-02-03'|01-02-03|01-02-03|
+image Inferred(0) '01-02-03-00'|01-02-03-00|01-02-03-00|
+image Inferred(0) '01-02-03-04'|01-02-03-04|01-02-03-04|
+image Inferred(0) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image Binary(0) 'NULL'|NULL|NULL|
+image Binary(0) ''|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(0) '01'|01+7999 zero bytes|01+7999 zero bytes|
+image Binary(0) '01-02-00'|01-02+7998 zero bytes|01-02+7998 zero bytes|
+image Binary(0) '01-02-03'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(0) '01-02-03-00'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(0) '01-02-03-04'|01-02-03-04+7996 zero bytes|01-02-03-04+7996 zero bytes|
+image Binary(0) '00-00-00-00-00'|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(2) 'NULL'|NULL|NULL|
+image Binary(2) ''|00-00|00-00|
+image Binary(2) '01'|01-00|01-00|
+image Binary(2) '01-02-00'|01-02|01-02|
+image Binary(2) '01-02-03'|01-02|01-02|
+image Binary(2) '01-02-03-00'|01-02|01-02|
+image Binary(2) '01-02-03-04'|01-02|01-02|
+image Binary(2) '00-00-00-00-00'|00-00|00-00|
+image Binary(3) 'NULL'|NULL|NULL|
+image Binary(3) ''|00-00-00|00-00-00|
+image Binary(3) '01'|01-00-00|01-00-00|
+image Binary(3) '01-02-00'|01-02-00|01-02-00|
+image Binary(3) '01-02-03'|01-02-03|01-02-03|
+image Binary(3) '01-02-03-00'|01-02-03|01-02-03|
+image Binary(3) '01-02-03-04'|01-02-03|01-02-03|
+image Binary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+image Binary(5) 'NULL'|NULL|NULL|
+image Binary(5) ''|00-00-00-00-00|00-00-00-00-00|
+image Binary(5) '01'|01-00-00-00-00|01-00-00-00-00|
+image Binary(5) '01-02-00'|01-02-00-00-00|01-02-00-00-00|
+image Binary(5) '01-02-03'|01-02-03-00-00|01-02-03-00-00|
+image Binary(5) '01-02-03-00'|01-02-03-00-00|01-02-03-00-00|
+image Binary(5) '01-02-03-04'|01-02-03-04-00|01-02-03-04-00|
+image Binary(5) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image Binary(8000) 'NULL'|NULL|NULL|
+image Binary(8000) ''|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8000) '01'|01+7999 zero bytes|01+7999 zero bytes|
+image Binary(8000) '01-02-00'|01-02+7998 zero bytes|01-02+7998 zero bytes|
+image Binary(8000) '01-02-03'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(8000) '01-02-03-00'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(8000) '01-02-03-04'|01-02-03-04+7996 zero bytes|01-02-03-04+7996 zero bytes|
+image Binary(8000) '00-00-00-00-00'|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8001) 'NULL'|NULL|NULL|
+image Binary(8001) ''|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8001) '01'|01+7999 zero bytes|01+7999 zero bytes|
+image Binary(8001) '01-02-00'|01-02+7998 zero bytes|01-02+7998 zero bytes|
+image Binary(8001) '01-02-03'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(8001) '01-02-03-00'|01-02-03+7997 zero bytes|01-02-03+7997 zero bytes|
+image Binary(8001) '01-02-03-04'|01-02-03-04+7996 zero bytes|01-02-03-04+7996 zero bytes|
+image Binary(8001) '00-00-00-00-00'|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(0) 'NULL'|NULL|NULL|
+image VarBinary(0) ''|||
+image VarBinary(0) '01'|01|01|
+image VarBinary(0) '01-02-00'|01-02-00|01-02-00|
+image VarBinary(0) '01-02-03'|01-02-03|01-02-03|
+image VarBinary(0) '01-02-03-00'|01-02-03-00|01-02-03-00|
+image VarBinary(0) '01-02-03-04'|01-02-03-04|01-02-03-04|
+image VarBinary(0) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image VarBinary(2) 'NULL'|NULL|NULL|
+image VarBinary(2) ''|||
+image VarBinary(2) '01'|01|01|
+image VarBinary(2) '01-02-00'|01-02|01-02|
+image VarBinary(2) '01-02-03'|01-02|01-02|
+image VarBinary(2) '01-02-03-00'|01-02|01-02|
+image VarBinary(2) '01-02-03-04'|01-02|01-02|
+image VarBinary(2) '00-00-00-00-00'|00-00|00-00|
+image VarBinary(3) 'NULL'|NULL|NULL|
+image VarBinary(3) ''|||
+image VarBinary(3) '01'|01|01|
+image VarBinary(3) '01-02-00'|01-02-00|01-02-00|
+image VarBinary(3) '01-02-03'|01-02-03|01-02-03|
+image VarBinary(3) '01-02-03-00'|01-02-03|01-02-03|
+image VarBinary(3) '01-02-03-04'|01-02-03|01-02-03|
+image VarBinary(3) '00-00-00-00-00'|00-00-00|00-00-00|
+image VarBinary(5) 'NULL'|NULL|NULL|
+image VarBinary(5) ''|||
+image VarBinary(5) '01'|01|01|
+image VarBinary(5) '01-02-00'|01-02-00|01-02-00|
+image VarBinary(5) '01-02-03'|01-02-03|01-02-03|
+image VarBinary(5) '01-02-03-00'|01-02-03-00|01-02-03-00|
+image VarBinary(5) '01-02-03-04'|01-02-03-04|01-02-03-04|
+image VarBinary(5) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image VarBinary(8000) 'NULL'|NULL|NULL|
+image VarBinary(8000) ''|||
+image VarBinary(8000) '01'|01|01|
+image VarBinary(8000) '01-02-00'|01-02-00|01-02-00|
+image VarBinary(8000) '01-02-03'|01-02-03|01-02-03|
+image VarBinary(8000) '01-02-03-00'|01-02-03-00|01-02-03-00|
+image VarBinary(8000) '01-02-03-04'|01-02-03-04|01-02-03-04|
+image VarBinary(8000) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image VarBinary(8001) 'NULL'|NULL|NULL|
+image VarBinary(8001) ''|||
+image VarBinary(8001) '01'|01|01|
+image VarBinary(8001) '01-02-00'|01-02-00|01-02-00|
+image VarBinary(8001) '01-02-03'|01-02-03|01-02-03|
+image VarBinary(8001) '01-02-03-00'|01-02-03-00|01-02-03-00|
+image VarBinary(8001) '01-02-03-04'|01-02-03-04|01-02-03-04|
+image VarBinary(8001) '00-00-00-00-00'|00-00-00-00-00|00-00-00-00-00|
+image Inferred(0) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image Inferred(0) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image Inferred(0) length 8001|00+8000 zero bytes|00+8000 zero bytes|
+image Inferred(0) length 8001 marked|00+8000 zero bytes-01|00+8000 zero bytes-01|
+image Binary(0) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(0) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image Binary(0) length 8001|InvalidOperationException|InvalidOperationException|
+image Binary(0) length 8001 marked|InvalidOperationException|InvalidOperationException|
+image Binary(8000) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8000) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image Binary(8000) length 8001|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8000) length 8001 marked|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8001) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8001) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image Binary(8001) length 8001|00+7999 zero bytes|00+7999 zero bytes|
+image Binary(8001) length 8001 marked|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(0) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(0) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image VarBinary(0) length 8001|InvalidOperationException|InvalidOperationException|
+image VarBinary(0) length 8001 marked|InvalidOperationException|InvalidOperationException|
+image VarBinary(8000) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(8000) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image VarBinary(8000) length 8001|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(8000) length 8001 marked|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(8001) length 8000|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(8001) length 8000 marked|00+7999 zero bytes-01|00+7999 zero bytes-01|
+image VarBinary(8001) length 8001|00+7999 zero bytes|00+7999 zero bytes|
+image VarBinary(8001) length 8001 marked|00+7999 zero bytes|00+7999 zero bytes|
