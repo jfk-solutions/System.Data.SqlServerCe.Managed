@@ -15,11 +15,15 @@ internal static class ExtentCacheTests
         FileShare.None, 1, FileOptions.DeleteOnClose)
     {
         internal int Calls;
+        internal readonly List<(long Offset, int Size)> Requests = [];
         internal int Limit = int.MaxValue;
         public override int Read(Span<byte> buffer)
         {
             Calls++;
-            return base.Read(buffer[..Math.Min(Limit, buffer.Length)]);
+            long offset = Position;
+            int size = base.Read(buffer[..Math.Min(Limit, buffer.Length)]);
+            Requests.Add((offset, size));
+            return size;
         }
     }
 
@@ -58,6 +62,56 @@ internal static class ExtentCacheTests
                 if (i == blocks - 1) Check(!data.AsSpan(4096).ContainsAnyExcept((byte)0), "Stale pooled tail.");
             }
         }
+    }
+
+    static void ActiveExtents(string path, string cs)
+    {
+        const int extent = 65536, page = 4096;
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags shared = BindingFlags.Static | BindingFlags.NonPublic;
+        var provider = typeof(SqlCeConnection).Assembly;
+        var imageType = provider.GetType("System.Data.SqlServerCe.PageImage")!;
+        var versionType = provider.GetType("System.Data.SqlServerCe.FileVersion")!;
+        var open = provider.GetType("System.Data.SqlServerCe.Sdf")!.GetMethod("OpenSession", shared)!;
+        var options = new SqlCeConnectionStringBuilder(cs + ";Mode=Read Only");
+        byte[] source = File.ReadAllBytes(path);
+        int Address(int physical, int i) =>
+            (int)(BitConverter.ToUInt64(source, physical * page + 16 + i / 3 * 8) >> (20 * (i % 3))) & 0xfffff;
+        int root = BitConverter.ToInt32(source, 44) & 0xfffff;
+        var active = new HashSet<int> { 0, root };
+        for (int i = 0; i < 1025; i++)
+        {
+            int map = Address(root, i);
+            if (map == 0) continue;
+            active.Add(map);
+            for (int j = 0; j < 1527; j++) active.Add(Address(map, j));
+        }
+        var expected = active.Select(p => p / 16).ToHashSet();
+        using var file = new CountedInput(Path.GetTempFileName());
+        file.Write(source);
+        file.SetLength(source.Length + 4 * 1024 * 1024);
+        void Load()
+        {
+            var image = imageType.GetMethod("BeginRead", shared)!.Invoke(null, [file, options])!;
+            using var cache = (IDisposable)imageType.GetProperty("Cache", instance)!.GetValue(image)!;
+            var version = Activator.CreateInstance(versionType, instance, null, [image], null)!;
+            open.Invoke(null, [version, options]);
+        }
+        Load();
+        var actual = new HashSet<int>();
+        foreach (var (offset, size) in file.Requests)
+            for (long pos = offset; pos < offset + size; pos += extent)
+                Check(actual.Add((int)(pos / extent)), "Duplicate active extent read.");
+        Check(expected.SetEquals(actual), "Read-ahead crossed an inactive extent or missed an active one.");
+        Check(file.Calls < expected.Count / 2, $"Expected grouped active reads, got {file.Calls} for {expected.Count} extents.");
+        Console.WriteLine($"Active snapshot: {file.Calls} reads for {expected.Count} extents.");
+        var largest = file.Requests.MaxBy(r => r.Size);
+        int damaged = active.First(p => p * page >= largest.Offset + extent && p * page < largest.Offset + largest.Size);
+        file.Position = damaged * page + 57;
+        file.WriteByte((byte)(source[damaged * page + 57] ^ 1));
+        try { Load(); throw new Exception("Corrupt page in an active batch was accepted."); }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidDataException failure &&
+            failure.Message.Contains($"at {damaged}.")) { }
     }
 
     static void DirtyExtents()
@@ -248,6 +302,7 @@ internal static class ExtentCacheTests
                 }
                 db.Close();
                 Check(new FileInfo(path).Length > 1024 * 1024, "Cache fixture too small.");
+                ActiveExtents(path, cs);
                 if (password.Length != 0)
                 {
                     using var wrong = new SqlCeConnection(cs.Replace("CacheTest123", "bad"));

@@ -155,6 +155,7 @@ internal sealed partial class Sdf
             int address = Address(root, i);
             if (address == 0) continue;
             var map = LoadMetadata(i + 2, address, 2, options.DataSource);
+            if (mapped != null) image.ActiveMap(map);
             if (activeAddresses != null) activeAddresses[address >> 5] |= 1U << (address & 31);
             for (int j = 0; j < 1527; j++)
             {
@@ -238,7 +239,7 @@ internal sealed partial class Sdf
         return true;
     }
 
-    static int Address(ReadOnlySpan<byte> map, int slot) =>
+    internal static int Address(ReadOnlySpan<byte> map, int slot) =>
         (int)(ReadUInt64LittleEndian(map[(16 + slot / 3 * 8)..]) >> (slot % 3 * 20)) & Mask;
 
     byte[] Load(int id, int physical, int? type = null)
