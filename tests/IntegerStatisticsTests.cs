@@ -82,12 +82,20 @@ public static class IntegerStatisticsTests
         internal readonly string Sql;
         internal readonly int Mask;
         internal readonly bool? Commit;
+        internal readonly int? Affected;
+        internal readonly bool Unique;
+        internal readonly int ExpectedK;
+        internal readonly bool ChangesM;
 
-        internal Plan(string sql, int mask, bool? commit = null)
+        internal Plan(string sql, int mask, bool? commit = null, int? affected = null, bool unique = false, int expectedK = 0, bool changesM = false)
         {
             Sql = sql;
             Mask = mask;
             Commit = commit;
+            Affected = affected;
+            Unique = unique;
+            ExpectedK = expectedK;
+            ChangesM = changesM;
         }
     }
 
@@ -99,7 +107,19 @@ public static class IntegerStatisticsTests
         new Plan("MAX(Id), MIN(M)", 0), new Plan("Id + 1", 1),
         new Plan("COUNT(M)", 2), new Plan("COUNT(1)", 3),
         new Plan("COUNT(*)", 3, true), new Plan("COUNT(*)", 0, false),
-        new Plan("Id FROM {0} WHERE Id=18", 1, true), new Plan("Id FROM {0} WHERE Id=18", 0, false)
+        new Plan("Id FROM {0} WHERE Id=18", 1, true), new Plan("Id FROM {0} WHERE Id=18", 0, false),
+        new Plan("UPDATE {0} SET K=1 WHERE Id=18", 1, affected: 1, expectedK: 1),
+        new Plan("DELETE FROM {0} WHERE M=18", 2, affected: 1),
+        new Plan("UPDATE {0} SET M=2 WHERE Id=99999", 1, affected: 0),
+        new Plan("DELETE FROM {0} WHERE K=1", 0, affected: 0),
+        new Plan("UPDATE {0} SET K=4", 0, affected: 710, expectedK: 4),
+        new Plan("UPDATE {0} SET M=1 WHERE Id<6", 1, true, 2, changesM: true),
+        new Plan("UPDATE {0} SET M=1 WHERE Id<6", 0, false, 2),
+        new Plan("DELETE FROM {0} WHERE M>=2124", 2, true, 2),
+        new Plan("DELETE FROM {0} WHERE M>=2124", 0, false, 2),
+        new Plan("UPDATE {0} SET K=4 WHERE Id=18", 1, affected: 1, unique: true, expectedK: 4),
+        new Plan("DELETE FROM {0} WHERE Id=18", 1, affected: 1, unique: true),
+        new Plan("DELETE FROM {0} WHERE Id=99999", 1, affected: 0, unique: true)
     };
 
     static void QueryPlans(SqlCeConnection db)
@@ -109,7 +129,7 @@ public static class IntegerStatisticsTests
             string table = "Metric" + i;
             Execute(db, "CREATE TABLE " + table + " (Id int NOT NULL, K int, M int)");
             Populate(db, table, 0, 10, "(@v,0,@v)");
-            Execute(db, "CREATE INDEX IXId ON " + table + "(Id)");
+            Execute(db, (Plans[i].Unique ? "CREATE UNIQUE" : "CREATE") + " INDEX IXId ON " + table + "(Id)");
             Execute(db, "CREATE INDEX IXM ON " + table + "(M)");
             Populate(db, table, 10, 700, "(@v,0,@v)");
         }
@@ -119,15 +139,53 @@ public static class IntegerStatisticsTests
         {
             var plan = Plans[i];
             string text = plan.Sql.Contains("{0}") ? plan.Sql : plan.Sql + " FROM {0}";
-            string sql = "SELECT " + string.Format(CultureInfo.InvariantCulture, text, "Metric" + i);
+            string sql = (plan.Affected.HasValue ? "" : "SELECT ") + string.Format(CultureInfo.InvariantCulture, text, "Metric" + i);
             using (var tx = plan.Commit.HasValue ? db.BeginTransaction() : null)
             {
                 using (var c = new SqlCeCommand(sql, db, tx))
-                using (var reader = c.ExecuteReader())
-                    if (!reader.Read()) throw new Exception("Missing result for " + sql);
+                {
+                    if (plan.Affected.HasValue)
+                    {
+                        if (c.ExecuteNonQuery() != plan.Affected.Value) throw new Exception("Unexpected row count for " + sql);
+                    }
+                    else using (var reader = c.ExecuteReader())
+                        if (!reader.Read()) throw new Exception("Missing result for " + sql);
+                }
                 if (tx == null) continue;
                 if (plan.Commit == true) tx.Commit();
                 else tx.Rollback();
+            }
+        }
+    }
+
+    static void VerifyWrites(SqlCeConnection db)
+    {
+        for (int i = 0; i < Plans.Length; i++)
+        {
+            var plan = Plans[i];
+            if (!plan.Affected.HasValue) continue;
+            // No single index covers all three columns. Avoid refreshing a
+            // previously untouched histogram during the exchange check.
+            var seen = new bool[710];
+            using (var c = new SqlCeCommand("SELECT Id, K, M FROM Metric" + i, db))
+            using (var reader = c.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    int id = reader.GetInt32(0);
+                    int k = plan.Affected == 710 || id == 18 ? plan.ExpectedK : 0;
+                    int m = plan.ChangesM && id < 6 ? 1 : id;
+                    if (id < 0 || id >= 2130 || id % 3 != 0 || seen[id / 3] ||
+                        reader.GetInt32(1) != k || reader.GetInt32(2) != m)
+                        throw new Exception("Unexpected row after " + plan.Sql);
+                    seen[id / 3] = true;
+                }
+            }
+            for (int j = 0; j < seen.Length; j++)
+            {
+                bool deleted = plan.Commit != false && plan.Sql.StartsWith("DELETE", StringComparison.Ordinal) &&
+                    (plan.Affected == 1 && j == 6 || plan.Affected == 2 && j >= 708);
+                if (seen[j] == deleted) throw new Exception("Unexpected key set after " + plan.Sql);
             }
         }
     }
@@ -213,6 +271,7 @@ public static class IntegerStatisticsTests
         {
             db.Open();
             QueryThresholds(db);
+            VerifyWrites(db);
             using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Counters WHERE A=7 AND B=2", db))
                 if (!object.Equals(c.ExecuteScalar(), 3)) throw new Exception("Changed index keys did not survive reopen.");
             for (int i = 0; i < Cases.Length; i++)

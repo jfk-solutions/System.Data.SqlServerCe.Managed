@@ -1152,10 +1152,22 @@ internal sealed partial class Statement
             (position, parameterIndex) = (joined.End, joined.Parameters);
         }
         Func<object[], bool> matches = _ => true;
-        IndexCursor? lookup = null;
+        IndexCursor? lookup = null, statistics = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db), lookup: temporaryTarget || heap.IndexOwner == null || change != null ? null :
-                (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
+        {
+            bool refresh = !schemaOnly && !temporaryTarget && !virtualTarget && change == null &&
+                triggers == null && triggerFrame == null && db.MayNeedStatistics(heap);
+            void BindChange(int ordinal, KeyRange range)
+            {
+                bool integer = refresh && heap.Columns[ordinal].Code == CeType.Int;
+                if (!integer && (heap.IndexOwner == null || range.Options != DbRangeOptions.Match)) return;
+                var cursor = db.Lookup(heap, ordinal, range, allowRange: integer);
+                if (heap.IndexOwner != null && cursor?.SingleLookup == true) lookup = cursor;
+                if (integer && cursor?.Parts.Length == 1) statistics = cursor;
+            }
+            matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db),
+                lookup: !temporaryTarget && change == null && (heap.IndexOwner != null || refresh) ? BindChange : null);
+        }
         if (!virtualTarget && connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
         if (verb != "INSERT") output ??= Returning(heap, required);
         Take(";");
@@ -1175,6 +1187,13 @@ internal sealed partial class Statement
         }
         else
         {
+            bool refreshed = false;
+            if (statistics != null && connection.WriteStatistics(db, heap, statistics) is { } updatedCatalog)
+            {
+                db = scalarDatabase = updatedCatalog;
+                heap = db.Table(tableName, true, indexOnly: heap.IndexOwner != null);
+                refreshed = true;
+            }
             byte[] Update(object[] original, byte[] previous, object[]? input = null)
             {
                 // All assignments, including swaps, see the original row.
@@ -1186,7 +1205,11 @@ internal sealed partial class Statement
             if (lookup != null)
             {
                 var hit = db.ScanIndex(heap, lookup, bookmarks: verb == "DELETE").SingleOrDefault();
-                if (hit.Values == null || !matches(hit.Values)) return (output?.Result, 0);
+                if (hit.Values == null || !matches(hit.Values))
+                {
+                    if (refreshed) connection.ApplyStatistics(db);
+                    return (output?.Result, 0);
+                }
                 byte[]? updated = null;
                 if (verb == "DELETE")
                 {
@@ -1233,6 +1256,7 @@ internal sealed partial class Statement
                 affected++;
             }
             db.DeleteRows(heap, removed);
+            if (affected == 0 && refreshed) connection.ApplyStatistics(db);
         }
         if (affected != 0)
         {

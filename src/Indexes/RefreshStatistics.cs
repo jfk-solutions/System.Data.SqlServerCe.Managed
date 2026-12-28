@@ -63,7 +63,7 @@ internal sealed partial class Sdf
         int changes = Int(root, 380), count = Int(root, 388);
         if (count <= 0 || unchecked((uint)(changes - Int(payload, 24))) <= 500u + (uint)count / 5)
         {
-            (currentStatistics ??= []).Add((owner, cursor.Name));
+            if (committed != null) (currentStatistics ??= []).Add((owner, cursor.Name));
             return;
         }
 
@@ -150,7 +150,33 @@ public sealed partial class SqlCeConnection
         pending = PrepareStatistics(source, candidates, session, 2);
     }
 
-    Sdf? PrepareStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates, Session session, int users)
+    // Build on the pre-statement image. The caller publishes this fork with
+    // the row change, so failed statements discard both changes together.
+    internal Sdf? WriteStatistics(Sdf statement, Heap heap, IndexCursor cursor)
+    {
+        if (file is not { Writing: true } session || session.Shared.Users != (parent == null ? 1 : 2) ||
+            session.Shared.Version != database!.Version) return null;
+        var source = pending ?? database;
+        if (!source.MayNeedStatistics(heap, cursor)) return null;
+        var copy = BuildStatistics(source, [(heap, cursor)]);
+        if (copy == null) return null;
+        copy.WriteBsn = statement.WriteBsn;
+        copy.WriteContext = statement.WriteContext;
+        copy.TrackingDirty = statement.TrackingDirty;
+        return copy;
+    }
+
+    // A missed lookup can still refresh a histogram. If a peer commits first,
+    // the observation is stale and there is no row change to replay.
+    sealed class StatisticsOnly : IRowEdit
+    {
+        internal static readonly StatisticsOnly Instance = new();
+        public void Replay(Sdf db) { }
+    }
+
+    internal void ApplyStatistics(Sdf db) => Apply(db, PointWriter ? StatisticsOnly.Instance : null);
+
+    Sdf? BuildStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates)
     {
         Sdf? copy;
         try
@@ -161,7 +187,13 @@ public sealed partial class SqlCeConnection
         }
         catch (NotSupportedException) { return null; }
         catch (SqlCeException error) when (error.NativeError == 25104) { return null; }
+        return copy;
+    }
 
+    Sdf? PrepareStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates, Session session, int users)
+    {
+        var copy = BuildStatistics(source, candidates);
+        if (copy == null) return null;
         // Do the expensive work against the original immutable snapshot.
         // Never wait behind a writer or publish statistics over a newer commit.
         return session.Shared.Locks.TryReserveStatistics(session, source, users) ? copy : null;

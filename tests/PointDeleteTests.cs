@@ -19,7 +19,24 @@ internal static class PointDeleteTests
                 q.CommandText = sql;
                 if (q.ExecuteNonQuery() != count) throw new Exception(sql);
             }
+            // The missed lookup renews a stale primary key histogram. Verify
+            // rollback first, then isolate the later point-only page checks.
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                Delete("DELETE Entries WHERE Id=2000", 0);
+                tx.Rollback();
+                q.Transaction = null;
+            }
+            db.Close();
+            if (!original.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Miss rollback changed file.");
+            db.Open();
             Delete("DELETE Entries WHERE Id=2000", 0);
+            db.Close();
+            var refreshed = File.ReadAllBytes(path);
+            if (original.SequenceEqual(refreshed)) throw new Exception("Missing delete statistics.");
+            original = refreshed;
+            db.Open();
             Delete("DELETE Entries WHERE Id=5 AND Code=0", 0);
             (long Bytes, double Milliseconds) Measure(string key)
             {

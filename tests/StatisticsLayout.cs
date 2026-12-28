@@ -150,12 +150,19 @@ internal static class StatisticsLayout
             peer.Open();
             Probe(db);
             peer.Close();
+            using (var duplicate = new SqlCeCommand("UPDATE Probe SET K=21 WHERE K=18", db))
+            {
+                try { duplicate.ExecuteNonQuery(); throw new Exception("Duplicate key accepted."); }
+                catch (SqlCeException error) when (error.NativeError == 25016) { }
+            }
             using var tx = db.BeginTransaction();
             Probe(db, tx);
             tx.Rollback();
             using var saved = db.BeginTransaction();
             using (var save = new SqlCeCommand("SAVEPOINT initial", db, saved)) save.ExecuteNonQuery();
             Probe(db, saved);
+            using (var delete = new SqlCeCommand("DELETE FROM Probe WHERE K=18", db, saved))
+                if (delete.ExecuteNonQuery() != 1) throw new Exception("Expected a delete before rollback.");
             using (var undo = new SqlCeCommand("ROLLBACK TO initial", db, saved)) undo.ExecuteNonQuery();
             saved.Commit();
             using var scan = new SqlCeCommand("SELECT K FROM Probe WHERE K+0=18", db);

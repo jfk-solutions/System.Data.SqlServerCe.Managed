@@ -431,6 +431,17 @@ internal static class ShadowCommitTests
                 }
                 tx.Commit(CommitMode.Immediate);
             }
+            // The first indexed write can grow the catalog. Exercise that
+            // separately before tracing point-only map relocation order.
+            using (var db = new SqlCeConnection(cs))
+            {
+                db.Open();
+                using var miss = new SqlCeCommand("DELETE FROM Wide WHERE Id=1801", db);
+                if (miss.ExecuteNonQuery() != 0) throw new Exception("Unexpected map test delete.");
+            }
+            var histogram = StatisticsLayout.Read(path).Single().Value;
+            if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(histogram.AsSpan(8)) != 1800)
+                throw new Exception("Missing pre-write statistics on the wide table.");
             using (var file = new FileStream(path, FileMode.Append)) file.Write(new byte[256 * 1024]);
             int total = 0;
             foreach (var mode in new[] { CommitMode.Immediate, CommitMode.Deferred })
