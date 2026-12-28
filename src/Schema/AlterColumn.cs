@@ -13,16 +13,6 @@ internal sealed partial class Statement
     {
         if (value is string text)
         {
-            if (target.Code == CeType.Bit)
-            {
-                if (Same(text, "TRUE")) return true;
-                if (Same(text, "FALSE")) return false;
-                var digits = text.AsSpan().TrimEnd(' ');
-                if (digits.ContainsAnyExceptInRange('0', '9')) throw InvalidColumnValue(-2147217913);
-                return digits.ContainsAnyExcept('0');
-            }
-            if (target.Code == CeType.TinyInt && long.TryParse(text, Globalization.NumberStyles.Integer,
-                Globalization.CultureInfo.InvariantCulture, out long integer)) value = integer;
             if (target.Code == CeType.Money) return TextMoney(text, text.Length * 2 == source.Size);
             if (target.Code == CeType.Numeric && string.IsNullOrWhiteSpace(text)) throw ConversionError(25906);
         }

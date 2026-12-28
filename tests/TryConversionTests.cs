@@ -18,6 +18,12 @@ public static class TryConversionTests
         Expect("TRY_CAST('x' AS int)", DBNull.Value);
         Expect("TRY_CONVERT(int, '2147483648')", DBNull.Value);
         Expect("TRY_CONVERT(tinyint, -1)", DBNull.Value);
+        Expect("TRY_CAST('-1' AS tinyint)", DBNull.Value);
+        Expect("TRY_CAST('-1' AS bit)", DBNull.Value);
+        Expect("TRY_CONVERT(bit, '9223372036854775808')", true);
+        Expect("TRY_CAST('1e2' AS int)", 100);
+        Expect("TRY_CAST('1e2' AS bigint)", DBNull.Value);
+        Expect("TRY_CAST('25e-1' AS smallint)", (short)2);
         Expect("TRY_CAST('abc' AS uniqueidentifier)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, 'not a date', 101)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, '12/31/2024', 101)", new DateTime(2024, 12, 31));

@@ -193,12 +193,13 @@ internal sealed partial class Statement
             value = date.DayTicks + stamp.TimeOfDay.TotalDays;
         }
         if (target.Code == CeType.Money && value is string amount) return TextMoney(amount);
-        if (value is string text && string.IsNullOrWhiteSpace(text)) value = 0;
-        if (target.Code == CeType.Bit)
+        if (value is string text)
         {
-            if (value is string token && !bool.TryParse(token, out _)) value = long.Parse(token, culture);
-            return Convert.ToBoolean(value, culture);
+            if (target.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit)
+                return TextInteger(text, target.Code, altering);
+            if (string.IsNullOrWhiteSpace(text)) value = 0;
         }
+        if (target.Code == CeType.Bit) return Convert.ToBoolean(value, culture);
         if (target.Code == CeType.Money)
         {
             decimal sum = Convert.ToDecimal(value, culture);
