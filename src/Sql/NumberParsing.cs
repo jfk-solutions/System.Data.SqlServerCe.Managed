@@ -8,8 +8,8 @@ internal sealed partial class Statement
     {
         var text = input.AsSpan().Trim();
         if (text.IsEmpty) text = "0";
-        double parsed = ParseNumber(text, true, out int exponent);
-        if (!double.IsFinite(parsed) || parsed == 0 && exponent > 308) throw new OverflowException();
+        double parsed = ParseNumber(text, true, out _);
+        if (!double.IsFinite(parsed)) throw new OverflowException();
         // CE converts the text to double before narrowing to single precision.
         if (type == CeType.Float) return parsed;
         float single = (float)parsed;

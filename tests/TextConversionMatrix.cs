@@ -84,39 +84,45 @@ public static class TextConversionMatrix
 
     public static void VerifyFloating(string reference, bool managed)
     {
+        var expected = File.ReadAllLines(reference);
         var thread = System.Threading.Thread.CurrentThread;
         var culture = thread.CurrentCulture;
-        string[] actual;
+        if (!managed)
+        {
+            CheckFloating(expected, Floating(), culture.Name, false);
+            return;
+        }
         try
         {
-            if (managed) thread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-            actual = Floating();
+            foreach (string name in new[] { "en-US", "de-DE" })
+            {
+                thread.CurrentCulture = CultureInfo.GetCultureInfo(name);
+                CheckFloating(expected, Floating(), name, true);
+            }
         }
         finally { thread.CurrentCulture = culture; }
-        var expected = File.ReadAllLines(reference);
+    }
+
+    static void CheckFloating(string[] expected, string[] actual, string culture, bool managed)
+    {
         if (actual.Length != expected.Length) throw new Exception("Incomplete floating-point reference");
-        Console.WriteLine("Floating-point comparison using {0} on {1}, culture {2}",
-            typeof(SqlCeConnection).Assembly.GetName().Version, Environment.OSVersion.Version, culture.Name);
-        int skipped = 0, differences = 0, failures = 0;
+        // Compare each native run to a complete observed result set. Do not
+        // accept a mixture of the two behaviors at extreme exponents.
+        int primary = 0, alternate = 0, failures = 0;
         for (int i = 0; i < expected.Length; i++)
         {
             var fields = expected[i].Split('|');
             string result = fields[1];
-            if (fields.Length == 3 && fields[2] == "de-DE")
+            if (fields.Length == 4 && fields[2] == "de-DE" && culture == "de-DE")
+                result = fields[3];
+            if (fields.Length == 4 && fields[2] == "alternate")
             {
-                // Native CE uses the Windows user locale for its fallback.
-                if (!managed && culture.Name != "de-DE")
+                if (actual[i] == fields[0] + "|" + result) primary++;
+                else if (!managed && actual[i] == fields[0] + "|" + fields[3])
                 {
-                    Console.WriteLine("Locale result: " + actual[i]);
-                    skipped++;
+                    alternate++;
                     continue;
                 }
-            }
-            else if (fields.Length == 3)
-            {
-                // The managed result preserves exact zero and CLR rounding.
-                if (managed) result = fields[2];
-                differences++;
             }
             if (actual[i] != fields[0] + "|" + result)
             {
@@ -125,9 +131,9 @@ public static class TextConversionMatrix
             }
         }
         if (failures != 0) throw new Exception("Floating-point mismatches: " + failures);
-        if (differences != 63) throw new Exception("Unexpected floating-point differences");
-        Console.WriteLine("Verified {0} floating-point cases including {1} differences. Skipped {2} locale cases.",
-            expected.Length - skipped, differences, skipped);
+        if (primary != 81 && alternate != 81) throw new Exception("Inconsistent extreme exponent results");
+        Console.WriteLine("Verified {0} floating-point cases in {1}, {2} extreme exponent results.",
+            expected.Length, culture, alternate == 0 ? "standard" : "alternate");
     }
 
     public static string[] Floating()

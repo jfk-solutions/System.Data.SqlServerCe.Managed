@@ -163,14 +163,18 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 
 ### Text to floating point
 
-The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT and ALTER COLUMN. Of [2,016 cases with SQL CE 4.0.8876.1](../tests/SqlCe4.floating), 1,401 returned identical IEEE 754 bits and 552 produced matching native errors and HRESULTs. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
+The [floating-point comparison](../tests/TextConversionMatrix.cs) covers 336 inputs converted to real and float through CAST, CONVERT and ALTER COLUMN. The reader preserves negative zero, including through typed getters. For real, the provider parses a double before narrowing it to single precision.
 
-There are 63 differing float results across 21 inputs. The third field in the reference records the managed bits for each difference.
+The two [Microsoft SQL CE 4.0.8876.1 runs](../tests/SqlCe4.floating) produced different results on 147 of 2,016 cases. Both used the x86 provider. The tests compare the managed provider in both cultures on each platform.
 
-- For 15 spellings of zero with large positive exponents, including `0e256`, CE returned a tiny nonzero number. Managed preserves signed zero.
-- For six inputs near `1e-307` and `2e-307`, the CLR parser and CE differ by one representable double. Managed uses CLR rounding.
+| Reference environment | Identical IEEE 754 bits | Matching native error and HRESULT | Differences |
+| --- | ---: | ---: | ---: |
+| Windows build 26100, x64, en-US | 1,416 | 600 | 0 |
+| Windows build 26200, ARM64, de-DE | 1,401 | 534 | 81 |
 
-The provider tries US English number syntax first, then the current culture. The reference was measured on Windows with German regional settings. The managed test runs with de-DE on every platform. The native test skips the 66 cases marked `de-DE` on other locales. Other regional settings and direct parameter binding need separate comparisons.
+The parser tries US English number syntax first, then the current culture. The 66 cases marked `de-DE` include euro signs and separators accepted by the German fallback. Direct parameter binding and other regional settings need separate comparisons.
+
+The 81 cases marked `alternate` involve extreme exponents. The second Microsoft run returned a tiny nonzero number for 45 conversions of zero, reported overflow for another 18 and rounded 18 results near `1e-307` or `2e-307` one representable double away from the first run. The reason for the difference between hosts is unconfirmed. Managed preserves signed zero and uses CLR rounding on both. The native test checks the entire set of 81 against one observed behavior per run.
 
 ### Text to integers
 

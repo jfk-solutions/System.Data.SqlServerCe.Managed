@@ -97,7 +97,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
 - [x] Compare [1,416 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
 - [x] Compare [2,016 real and float conversions](compatibility.md#text-to-floating-point) by bit pattern and error code. Verify signed zero and typed reader metadata.
-- [ ] Investigate the 63 floating-point differences at extreme exponents and verify regional fallback on additional Windows locales.
+- [x] Compare complete Windows x64 and ARM64 reference runs with the x86 provider. Check en-US and de-DE managed results on every platform.
+- [ ] Isolate the cause of the 81 host-dependent extreme exponent differences and verify additional Windows locales.
 - [x] Compare [3,075 text-to-integer conversions](compatibility.md#text-to-integers) across five targets, including signs, whitespace, exponents, bit values, Unicode digits and overflow.
 - [x] Compare [612 text-to-money conversions](compatibility.md#text-to-money) using CAST, CONVERT and ALTER COLUMN with currency symbols, grouping, signs, rounding and range checks.
 - [ ] Extend ALTER COLUMN coverage to other text formats and collations. Compare additional wide numeric windows and mixed expressions.
