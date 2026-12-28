@@ -184,6 +184,24 @@ The new heap extension comparison starts with 155 native rows and a cleared free
 
 Plain and encrypted autocommit tests append 16 rows to a 2 MiB file with unused extents. The narrow case fits on one page. A second case starts with 35 wide rows and requires an additional page per insert in a heap with a bitmap directory. A second connection checks the row count after every insert. An index reader opened before the inserts can still seek the original last key and cannot see the new keys. A fresh reader on the same connection can seek the final inserted key. A new connection using the wrong password fails with error 25028 while the encrypted database is still open. After the first insert each call must allocate less than the file size on the calling thread. The test closes both connections and verifies every key after reopening. The bulk benchmark separately compares 2,000 inserts from identical starting files with final close included.
 
+### Locking reads
+
+[Two-connection tests](../tests/LockHintTests.cs) select row 1 by integer primary key in an explicit transaction. Both providers allow a plain read and an update to row 2 with `UPDLOCK`, `ROWLOCK, UPDLOCK`, `HOLDLOCK` or `XLOCK`. An update to row 1 times out with error 25090. Two update reservations conflict. A shared HOLDLOCK can coexist with an update reservation. TABLOCK or PAGLOCK with UPDLOCK blocks both updates in this two-row test. Managed treats page hints conservatively as table scope. Complex predicates and forced indexes can also widen the lock.
+
+Microsoft CE 4 rejects the following [managed extensions](../README.md#reserving-work-across-connections).
+
+| Read | Conflict handling |
+| --- | --- |
+| `FOR UPDATE` | Wait up to Default Lock Timeout, then fail with 25090. |
+| `FOR UPDATE NOWAIT` or `WITH (UPDLOCK, NOWAIT)` | Fail immediately on conflict without partially reserving the result. |
+| `FOR UPDATE SKIP LOCKED` or `WITH (UPDLOCK, READPAST)` | Skip other writers and update or exclusive reservations, then reserve the selected rows together. |
+| `WITH (READPAST)` | Skip busy rows without reserving them. |
+| `WITH (NOWAIT)` | Fail immediately on a conflicting writer or exclusive reservation. Compatible update reservations allow a plain read. |
+
+Use ExecuteReader or ExecuteScalar with a single base table and a single INT or BIGINT primary key. Direct columns, WHERE, ORDER BY and TOP are supported. Skipping can buffer all candidates even for TOP (1). A table-wide update reservation can leave no eligible rows. A reservation does not guarantee a later write can proceed if another transaction holds a shared lock or a conflicting index lock.
+
+Reservations require an explicit ReadCommitted transaction. Plain NOWAIT and READPAST also work in autocommit. Use either the suffix or table hints. The hints allow ROWLOCK and optional UPDLOCK. Combining NOWAIT with skipping is invalid. Joins, subqueries, computed projections, grouping, windows, DISTINCT, OFFSET and updatable result sets are outside this scope. Coordination is process-local and adds no SDF metadata.
+
 ### Lock escalation
 
 [LockEscalationTests.cs](../tests/LockEscalationTests.cs) runs the same two-connection transactions against Microsoft CE 4 and the managed provider. The first open sets `Default Lock Escalation` even if the second connection requests a different value. Each table has its own count. These are the first accesses that blocked a disjoint peer operation in the tested schemas.

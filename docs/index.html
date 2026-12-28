@@ -741,6 +741,80 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr><th scope="row">WITH (UPDLOCK)</th>
+<td data-provider="SQL CE Managed">Only the update to row 1 times out</td>
+<td data-provider="Microsoft SQL CE 4">Only the update to row 1 times out</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">WITH (ROWLOCK, UPDLOCK)</th>
+<td data-provider="SQL CE Managed">Only the update to row 1 times out</td>
+<td data-provider="Microsoft SQL CE 4">Only the update to row 1 times out</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">WITH (HOLDLOCK)</th>
+<td data-provider="SQL CE Managed">Only the update to row 1 times out</td>
+<td data-provider="Microsoft SQL CE 4">Only the update to row 1 times out</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">WITH (XLOCK)</th>
+<td data-provider="SQL CE Managed">Only the update to row 1 times out</td>
+<td data-provider="Microsoft SQL CE 4">Only the update to row 1 times out</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">WITH (TABLOCK, UPDLOCK)</th>
+<td data-provider="SQL CE Managed">Both updates time out</td>
+<td data-provider="Microsoft SQL CE 4">Both updates time out</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr><th scope="row">WITH (NOLOCK)</th>
+<td data-provider="SQL CE Managed">Both updates succeed</td>
+<td data-provider="Microsoft SQL CE 4">Both updates succeed</td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr class="note"><td colspan="5">For each lock hint, one connection reads <code>SELECT V FROM T WITH (UPDLOCK) WHERE Id = 1</code> in an explicit transaction, substituting the hint shown. A second connection tries to update row 2, then row 1, with a 100 ms lock timeout. Both rows exist and <code>Id</code> is an integer primary key. These results cover this lookup only. Managed lock hints were checked separately on f7f5a93. Both SQLite providers reject this syntax.</td></tr>
+<tr data-probe="locking reads queue"><th scope="row">SELECT … FOR UPDATE</th>
+<td data-provider="SQL CE Managed">Reserve returned keys until commit or rollback</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="locking reads queue"><th scope="row">FOR UPDATE NOWAIT</th>
+<td data-provider="SQL CE Managed">Fail immediately on conflict · 25090</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="locking reads queue"><th scope="row">FOR UPDATE SKIP LOCKED</th>
+<td data-provider="SQL CE Managed">Skip busy rows before TOP and reserve the rest of the result</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="locking reads queue"><th scope="row">WITH (NOWAIT)</th>
+<td data-provider="SQL CE Managed">Fail immediately on incompatible locks · add UPDLOCK to reserve</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="locking reads queue"><th scope="row">WITH (READPAST)</th>
+<td data-provider="SQL CE Managed">Skip busy rows without reserving them</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="locking reads queue"><th scope="row">WITH (UPDLOCK, READPAST)</th>
+<td data-provider="SQL CE Managed">Skip busy rows and reserve selected keys</td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr class="note"><td colspan="5">These managed extensions support direct columns from one table with an INT or BIGINT primary key. Reservations require an explicit ReadCommitted transaction. Two simultaneous workers selected different keys with TOP (1) and SKIP LOCKED. See <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/README.md#reserving-work-across-connections">the C# example</a> and <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#locking-reads">query limits</a>.</td></tr>
 <tr><th scope="row">Concurrent writes</th>
 <td data-provider="SQL CE Managed">Updates on distinct integer keys · child writes protect parent keys, including composite and self-references · changed indexes stay locked</td>
 <td data-provider="Microsoft SQL CE 4">Native SQL CE locking</td>

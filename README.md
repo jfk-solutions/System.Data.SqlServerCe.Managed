@@ -332,6 +332,28 @@ Independent Read Write connections in one process share a database identifier an
 
 SqlCeConnection.BeginTransaction() defaults to ReadCommitted. DbConnection.BeginTransaction() reports Unspecified and also reads the latest committed data. RepeatableRead protects reads until transaction completion. Inserts can proceed until the read locks escalate to a table lock. A complete primary key equality can allow a peer to update another row. This covers INT, BIGINT, NVARCHAR and UNIQUEIDENTIFIER keys. Supply GUID values as Guid parameters. Broader queries can lock the entire table. Serializable protects the whole table against inserts, updates and deletes. ReadUncommitted, Snapshot and Chaos are rejected.
 
+### Reserving work across connections
+
+Use one connection per worker and an explicit ReadCommitted transaction. The following managed extension picks the first available job and marks it as claimed before releasing the reservation.
+
+```csharp
+using var tx = connection.BeginTransaction();
+using var next = new SqlCeCommand(
+    "SELECT TOP (1) Id FROM Jobs WHERE State = 0 ORDER BY Id FOR UPDATE SKIP LOCKED",
+    connection, tx);
+if (next.ExecuteScalar() is int id)
+{
+    using var claim = new SqlCeCommand("UPDATE Jobs SET State = 1 WHERE Id = @id", connection, tx);
+    claim.Parameters.AddWithValue("@id", id);
+    claim.ExecuteNonQuery();
+}
+tx.Commit();
+```
+
+`FOR UPDATE` waits for competing writers or update reservations. Add `NOWAIT` to fail immediately with native error 25090, or `SKIP LOCKED` to skip busy rows before applying `TOP`. Closing the reader keeps reservations until commit or rollback. The equivalent table hints for these two options are `WITH (UPDLOCK, NOWAIT)` and `WITH (UPDLOCK, READPAST)`. Without `UPDLOCK`, the hints only read.
+
+These extensions coordinate connections in one process. Use a single base table with an INT or BIGINT primary key and select columns directly. See [locking read limits](docs/compatibility.md#locking-reads) for supported query shapes and differences from Microsoft CE.
+
 ### Lock escalation
 
 The first connection to a file sets `Default Lock Escalation` for the shared session. The default is 100 and the minimum is 50. The number counts locks, so a table lock can take effect before that many rows have been read. With the default setting, [the comparison tests](docs/compatibility.md#lock-escalation) observe escalation on the 97th distinct primary key and the 98th row of a plain forward scan. Commit or roll back to release the locks.
@@ -602,4 +624,4 @@ The `-Suite Joins` comparison covers database creation, joins, right joins, conc
 
 Use `-Suite Focused` for the 84 provider-specific cases or omit `-Suite` for all 11,053 cases selected by the upstream CI filter. The 335-case regression suite includes the focused cases plus queries covering expressions, operators, parameters, aggregates and in-memory sources. Use `-DotNetHost` to select an x64 dotnet executable. The script checks out a pinned revision in a new temporary directory, changes the assembly loader to select and verify the provider, and uses separate database copies. It leaves local logs, TRX files and a comparison CSV there. To compare existing runs, pass `-MicrosoftTrx` and `-ManagedTrx`. The comparison groups repeated names by class, method and displayed case, then compares all outcomes within each group. Missing cases and different outcomes fail the comparison. Two failures with the same status still require reviewing their diagnostics.
 
-Lock hints use the managed provider’s table-level transaction locks. Hints cannot force row or page granularity. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.
+In an explicit transaction, UPDLOCK, HOLDLOCK and XLOCK can protect a single primary key. Broader predicates, TABLOCK and PAGLOCK can lock the entire table. ROWLOCK does not prevent escalation. NOLOCK reads the current snapshot and does not expose uncommitted changes from other connections.
