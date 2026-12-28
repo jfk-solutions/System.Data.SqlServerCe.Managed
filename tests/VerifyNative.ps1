@@ -78,6 +78,14 @@ $windowDb = New-Object System.Data.SqlServerCe.SqlCeConnection $windowConnection
 try {
     $windowDb.Open()
     $windowQuery = $windowDb.CreateCommand()
+    $windowQuery.CommandText = 'INSERT INTO ParentTable(Qty) VALUES(DEFAULT)'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert after table rename failed' }
+    $windowQuery.CommandText = 'SELECT Qty FROM ParentTable WHERE Id=3'
+    if ($windowQuery.ExecuteScalar() -ne 7) { throw 'Identity or default lost after table rename' }
+    $windowQuery.CommandText = 'DELETE FROM ParentTable WHERE Id=1'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native delete after table rename failed' }
+    $windowQuery.CommandText = 'SELECT COUNT(*) FROM Ref'
+    if ($windowQuery.ExecuteScalar() -ne 0) { throw 'Foreign key lost after table rename' }
     $windowQuery.CommandText = 'SELECT Points FROM ScoreCopy WHERE Id=2'
     if ($windowQuery.ExecuteScalar() -ne 20) { throw 'Incorrect SELECT INTO result' }
     $windowQuery.CommandText = 'UPDATE ScoreCopy SET Points=30 WHERE Id=2'

@@ -332,6 +332,8 @@ internal sealed partial class Statement
     }
     void Require(string token) { if (!Take(token)) throw Syntax(); }
     string Identifier() => DecodeIdentifier(Next()) ?? throw Syntax();
+    internal static bool ReferencesName(string sql, string name) =>
+        Tokenize(sql, CommandType.Text).Any(t => DecodeIdentifier(t) is { } id && Same(id, name));
     static string? DecodeIdentifier(string name)
     {
         if (name[0] == '[') return name[1..^1].Replace("]]", "]");
@@ -486,11 +488,12 @@ internal sealed partial class Statement
     void DefineTable(SqlCeConnection connection, bool alter)
     {
         Require("TABLE");
+        bool ifMissing = !alter && position + 1 < tokens.Count && Same(tokens[position + 1], "NOT") && Take("IF");
+        if (ifMissing) { Require("NOT"); Require("EXISTS"); }
         string table = Identifier();
         if (alter && Take("RENAME"))
         {
-            Require("COLUMN");
-            string oldName = Identifier();
+            string? oldName = Take("COLUMN") ? Identifier() : null;
             Require("TO");
             string replacement = Identifier();
             Take(";");
@@ -498,7 +501,8 @@ internal sealed partial class Statement
             if (schemaOnly) return;
             using var write = connection.BeginWrite(command.EffectiveTransaction, table, ddl: true);
             var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
-            snapshot.RenameColumn(table, oldName, replacement);
+            if (oldName == null) snapshot.RenameTable(table, replacement);
+            else snapshot.RenameColumn(table, oldName, replacement);
             connection.Apply(snapshot);
             return;
         }
@@ -633,6 +637,7 @@ internal sealed partial class Statement
         }
         else
         {
+            if (ifMissing && db.HasTable(table)) return;
             if (db.Definitions().Any(d => Same(d.Name, table)))
                 throw new InvalidOperationException("Duplicate SQL object name.");
             db.CreateTable(table, columns, keys, references);
@@ -732,6 +737,8 @@ internal sealed partial class Statement
             {
                 bool dropIndex = Take("INDEX");
                 if (!dropIndex) Require("TABLE");
+                bool ifPresent = !dropIndex && position + 1 < tokens.Count && Same(tokens[position + 1], "EXISTS") && Take("IF");
+                if (ifPresent) Require("EXISTS");
                 string dropped = Identifier();
                 string? indexName = null;
                 if (dropIndex)
@@ -744,6 +751,7 @@ internal sealed partial class Statement
                 if (schemaOnly) return (null, -1);
                 using var dropWrite = connection.BeginWrite(command.EffectiveTransaction, dropped, ddl: true);
                 var snapshot = connection.Snapshot(command.EffectiveTransaction, true);
+                if (ifPresent && !snapshot.HasTable(dropped)) return (null, -1);
                 if (indexName == null) snapshot.DropTable(dropped);
                 else snapshot.DropIndex(dropped, indexName);
                 connection.Apply(snapshot);

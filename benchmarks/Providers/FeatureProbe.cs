@@ -188,6 +188,21 @@ public static partial class Program
         ChangeProbe(db, "OutputInsert", "INSERT INTO Scores OUTPUT INSERTED.Points VALUES(5,1,25)", 5, 25, 25);
         ChangeProbe(db, "OutputUpdate", "UPDATE Scores SET Points=25 OUTPUT DELETED.Points, INSERTED.Points WHERE Id=1", 1, 25, 10, 25);
         ChangeProbe(db, "OutputDelete", "DELETE FROM Scores OUTPUT DELETED.Points WHERE Id=1", 1, null, 10);
+        Feature("CreateIfMissing", delegate {
+            Execute(db, "CREATE TABLE IF NOT EXISTS Scores (Other int)");
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM Scores")) == 4);
+        });
+        Feature("DropIfPresent", delegate {
+            Execute(db, "DROP TABLE IF EXISTS AbsentTable");
+        });
+        Feature("RenameTable", delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "ALTER TABLE Scores RENAME TO RenamedScores", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Points) FROM RenamedScores", tx)) == 47);
+                tx.Rollback();
+            }
+        });
         Execute(db, "CREATE TABLE BatchRows (Id int NOT NULL PRIMARY KEY, V int NOT NULL)");
         Feature("InsertSelect", delegate {
             Execute(db, "INSERT INTO BatchRows (Id,V) SELECT Id,Points FROM Scores");

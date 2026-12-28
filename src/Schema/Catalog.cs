@@ -334,6 +334,55 @@ internal sealed partial class Sdf
             WriteUInt16LittleEndian(record.AsSpan(i), checked((ushort)(record.Length - 93)));
     }
 
+    static byte[] ReplaceCatalogText(byte[] record, int field, string value)
+    {
+        int slot = 73 + field * 2;
+        int start = 93 + (Short(record, slot) & 32767);
+        int end = field == 9 ? record.Length : 93 + (Short(record, slot + 2) & 32767);
+        var updated = record[..start];
+        AppendCatalogText(ref updated, field, value);
+        int delta = updated.Length - end;
+        for (int i = slot + 2; i <= 91; i += 2)
+        {
+            int old = Short(record, i);
+            int offset = checked((old & 32767) + delta);
+            if (offset is < 0 or > 32767) throw new InvalidDataException("Invalid catalog field offset.");
+            WriteUInt16LittleEndian(updated.AsSpan(i), (ushort)(offset | (old & 32768)));
+        }
+        return [.. updated, .. record.AsSpan(end)];
+    }
+
+    internal void RenameTable(string table, string replacement)
+    {
+        ValidateCatalog();
+        if (!HasTable(table)) throw new InvalidOperationException("Table does not exist.");
+        if (table.StartsWith("__", StringComparison.Ordinal) || Same(table, ObjectTable) || Tracking(table) != null)
+            throw TrackedDdl(table);
+        if (replacement.Length is 0 or > 128 || replacement.StartsWith("__", StringComparison.Ordinal) ||
+            Same(replacement, ObjectTable) || !Same(table, replacement) && HasTable(replacement))
+            throw new ArgumentException("Invalid or duplicate table name.");
+        foreach (var definition in Definitions())
+            if (Same(definition.Name, replacement) || Same(definition.Target, table) ||
+                Statement.ReferencesName(definition.Sql, table))
+                throw new InvalidOperationException("Resolve dependent views or triggers before renaming this table.");
+        CatalogSortKey(replacement);
+        // Preserve object IDs, physical pages, key ordinals and constraint names.
+        // A self-referencing foreign key needs both its owner and parent changed.
+        for (int i = 0; i < catalog.Count; i++)
+        {
+            var record = catalog[i];
+            int kind = Short(record, 15);
+            int field = kind == 1 ? 1 : 0;
+            if (Same(Name(record, field), table)) record = ReplaceCatalogText(record, field, replacement);
+            if (kind == 8 && Int(record, 61) == 2 && Same(Name(record, 7), table))
+                record = ReplaceCatalogText(record, 7, replacement);
+            catalog[i] = record;
+        }
+        ForgetTable(table);
+        ForgetTable(replacement);
+        SaveCatalog(Int(pages[0], 24));
+    }
+
     internal void RenameColumn(string table, string column, string replacement)
     {
         var (heap, ordinal) = ColumnForAlter(table, column);
@@ -348,27 +397,9 @@ internal sealed partial class Sdf
             var record = catalog[i];
             if (!Same(Name(record, 0), table)) continue;
             if (Short(record, 15) == 4 && Short(record, 25) == ordinal)
-            {
-                int start = 93 + (Short(record, 75) & 32767);
-                int end = 93 + (Short(record, 77) & 32767);
-                var updated = record[..start];
-                AppendCatalogText(ref updated, 1, replacement);
-                int delta = updated.Length - end;
-                for (int slot = 77; slot <= 91; slot += 2)
-                {
-                    int old = Short(record, slot);
-                    int offset = checked((old & 32767) + delta);
-                    if (offset is < 0 or > 32767) throw new InvalidDataException("Invalid catalog field offset.");
-                    WriteUInt16LittleEndian(updated.AsSpan(slot), (ushort)(offset | (old & 32768)));
-                }
-                catalog[i] = [.. updated, .. record.AsSpan(end)];
-            }
+                catalog[i] = ReplaceCatalogText(record, 1, replacement);
             else if (Short(record, 15) == 8 && Int(record, 61) == 3 && Same(Name(record, 9), column))
-            {
-                var updated = record[..(93 + (Short(record, 91) & 32767))];
-                AppendCatalogText(ref updated, 9, replacement);
-                catalog[i] = updated;
-            }
+                catalog[i] = ReplaceCatalogText(record, 9, replacement);
         }
         SaveCatalog(Int(pages[0], 24));
     }

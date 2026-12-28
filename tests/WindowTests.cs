@@ -80,6 +80,43 @@ static class WindowTests
             Check("SELECT JSON_EXTRACT('{\"a\":[1,{\"x\":\"hello\"}]}','$.a[1].x'),JSON_EXTRACT('{}','$.absent')," +
                 "JSON_EXTRACT('[null]','$[0]'),JSON_EXTRACT('{\"v\":7}','$.v')", "hello",DBNull.Value,DBNull.Value,"7");
             Execute("CREATE TABLE Changes (Id int PRIMARY KEY, V int)");
+            Execute("DROP TABLE IF EXISTS MissingTable");
+            Execute("CREATE TABLE IF NOT EXISTS Root(Id int IDENTITY PRIMARY KEY, Qty int DEFAULT 7)");
+            Execute("CREATE INDEX RootQty ON Root(Qty)");
+            Execute("INSERT INTO Root(Qty) VALUES (DEFAULT)");
+            Execute("CREATE TABLE IF NOT EXISTS Root(Other int)");
+            Check("SELECT Id, Qty FROM Root", 1,7);
+            Execute("CREATE TABLE Referrer(K int REFERENCES Root(Id) ON DELETE CASCADE)");
+            Execute("INSERT INTO Referrer VALUES(1)");
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                Execute("ALTER TABLE Root RENAME TO TemporaryName");
+                Check("SELECT Qty FROM TemporaryName WHERE Id=1", 7);
+                Execute("DELETE FROM TemporaryName WHERE Id=1");
+                Check("SELECT COUNT(*) FROM Referrer", 0);
+                tx.Rollback();
+                q.Transaction = null;
+            }
+            Check("SELECT Qty FROM Root WHERE Id=1", 7);
+            Check("SELECT COUNT(*) FROM Referrer", 1);
+            try { Execute("ALTER TABLE Root RENAME TO Changes"); throw new Exception("Name collision accepted."); }
+            catch (ArgumentException) { }
+            Execute("CREATE VIEW Dependency AS SELECT Qty FROM [Root]");
+            try { Execute("ALTER TABLE Root RENAME TO ParentTable"); throw new Exception("Dependent view ignored."); }
+            catch (InvalidOperationException) { }
+            Execute("DROP VIEW Dependency");
+            Execute("DROP TABLE SqlCeManagedDefinitions");
+            Execute("ALTER TABLE Root RENAME TO ParentTable");
+            Execute("ALTER TABLE Referrer RENAME TO Ref");
+            Execute("INSERT INTO ParentTable(Qty) VALUES(DEFAULT)");
+            Check("SELECT Id FROM ParentTable WHERE Qty=7 ORDER BY Id", 1,2);
+            Execute("CREATE TABLE SelfKey(Id int PRIMARY KEY, P int REFERENCES SelfKey(Id))");
+            Execute("ALTER TABLE SelfKey RENAME TO RenamedSelf");
+            Execute("INSERT INTO RenamedSelf VALUES (1,NULL),(2,1)");
+            Check("SELECT P FROM RenamedSelf WHERE Id=2", 1);
+            Execute("DROP TABLE IF EXISTS RenamedSelf");
+            Execute("DROP TABLE IF EXISTS RenamedSelf");
             q.CommandText = "SELECT Id, Team, V AS Points INTO ScoreCopy FROM Scores WHERE Id<=3";
             if (q.ExecuteNonQuery() != 3) throw new Exception("SELECT INTO count.");
             Check("SELECT Id, Team, Points FROM ScoreCopy ORDER BY Id", 1,"A",10,2,"a",20,3,"A",10);
