@@ -13,6 +13,8 @@ internal sealed partial class Sdf
     internal void GuardComputedColumn(string table, string column, bool adding = false)
     {
         if (!HasTable(ObjectTable)) return;
+        if (!adding && ManagedIndexes(table).Any(d => Statement.ReferencesName(d.Sql, column)))
+            throw new InvalidOperationException("Drop dependent managed indexes before changing this column.");
         foreach (var item in ComputedColumns(table))
         {
             if (Same(Statement.ComputedName(item), column))

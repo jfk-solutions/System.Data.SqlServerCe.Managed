@@ -177,6 +177,8 @@ internal sealed partial class Statement
         // aggregate may need only the table root and one path through an index.
         bool deferred = deferFilter && (deferScan || position < tokens.Count && Same(tokens[position], "WHERE"));
         var heap = db.Table(table, false, indexOnly: indexed || deferred || explanation != null);
+        if (!forResultSet && !indexed && depth == 0 && command.CommandType == CommandType.Text &&
+            ManagedSource(db, heap, alias) is { } managed) return managed;
         var snapshot = deferred && heap.IndexOwner != null
             ? new Heap.SnapshotProjection() : null;
         IEnumerable<Row> Scan()

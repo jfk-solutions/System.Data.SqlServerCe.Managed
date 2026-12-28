@@ -219,6 +219,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    ManagedIndexTests.AfterNative(nativePath + ".windows.sdf");
     ComputedColumnTests.AfterNative(nativePath + ".windows.sdf");
     CheckConstraintTests.AfterNative(nativePath + ".windows.sdf");
     AutoShrinkTests.Boundaries(nativePath + ".shrink-native.sdf");
@@ -551,6 +552,7 @@ try
     TriggerExtensionTests.Run();
     CheckConstraintTests.Run();
     ComputedColumnTests.Run();
+    ManagedIndexTests.Run();
     TemporaryTableTests.Run();
     ExplainTests.Run(engine.LocalConnectionString);
     ExtendedAggregateTests.Run();

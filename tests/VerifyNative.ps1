@@ -93,7 +93,9 @@ try {
     $windowQuery.CommandText = 'UPDATE ScoreCopy SET Points=30 WHERE Id=2'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of SELECT INTO result failed' }
     $windowQuery.CommandText = 'SELECT COUNT(*) FROM SqlCeManagedDefinitions'
-    if ($windowQuery.ExecuteScalar() -ne 6) { throw 'Native definition table read failed' }
+    if ($windowQuery.ExecuteScalar() -ne 8) { throw 'Native definition table read failed' }
+    $windowQuery.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES WHERE INDEX_NAME IN ('IX_Double','IX_Big')"
+    if ($windowQuery.ExecuteScalar() -ne 0) { throw 'Managed index leaked into the native catalog' }
     $windowQuery.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='ScoreCopy' AND COLUMN_NAME='Doubled'"
     if ($windowQuery.ExecuteScalar() -ne 0) { throw 'Virtual column leaked into the native schema' }
     $windowQuery.CommandText = 'INSERT INTO Ranked VALUES (99, -1)'

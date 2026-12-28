@@ -226,6 +226,32 @@ public static partial class Program
         if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", false);
 #endif
         CheckProbe(db, "LocalCheck", "#CheckedValues");
+#if !NATIVE
+        if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateIndexMetadata", true);
+#endif
+        Feature("FilteredIndex", delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "CREATE INDEX IX_Points ON Scores(Points) WHERE Team=1", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Id) FROM Scores WHERE Points=10 AND Team=1", tx)) == 3);
+                Execute(db, "UPDATE Scores SET Team=2 WHERE Id=2", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Id) FROM Scores WHERE Points=10 AND Team=1", tx)) == 1);
+                tx.Rollback();
+            }
+        });
+        Feature("ExpressionIndex", delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "CREATE INDEX IX_Expression ON Scores(Points * 2)", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Id) FROM Scores WHERE Points * 2=20", tx)) == 3);
+                Execute(db, "UPDATE Scores SET Points=15 WHERE Id=1", tx);
+                Check(Convert.ToInt32(Scalar(db, "SELECT SUM(Id) FROM Scores WHERE Points * 2=20", tx)) == 2);
+                tx.Rollback();
+            }
+        });
+#if !NATIVE
+        if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateIndexMetadata", false);
+#endif
         Feature("ComputedColumn", delegate {
 #if !NATIVE
             if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", true);

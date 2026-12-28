@@ -315,6 +315,10 @@ static class WindowTests
             Execute("ALTER TABLE Ranked ADD CONSTRAINT CK_Positive CHECK (Seq > 0)");
             Execute("ALTER TABLE ScoreCopy ADD Doubled AS (Points * 2)");
             Check("SELECT Doubled FROM ScoreCopy WHERE Id=2", 40);
+            Execute("CREATE INDEX IX_Double ON ScoreCopy(Points * 2)");
+            Execute("CREATE INDEX IX_Big ON ScoreCopy(Id) WHERE Points >= 25");
+            Check("SELECT Id FROM ScoreCopy WHERE Points*2=40", 2);
+            Check("SELECT COUNT(*) FROM ScoreCopy WHERE Points>=25", 0);
         }
         finally { if (output == null) File.Delete(path); }
     }

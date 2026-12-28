@@ -763,6 +763,11 @@ internal sealed partial class Statement
                 Require("ON");
                 string owner = TargetIdentifier();
                 Require("(");
+                if (ExtendedIndex())
+                {
+                    CreateManagedIndex(connection, owner, index, unique);
+                    return (null, -1);
+                }
                 var columns = new List<string>();
                 var descending = new List<bool>();
                 do
@@ -776,6 +781,8 @@ internal sealed partial class Statement
                 if (schemaOnly) return (null, -1);
                 using var createWrite = SchemaWrite(connection, owner);
                 var indexed = TargetSnapshot(connection);
+                if (indexed.HasDefinitionTable && indexed.ManagedIndexes(owner).Any(d => Same(d.Name, index)))
+                    throw new ArgumentException("Duplicate index name.");
                 indexed.CreateIndex(owner, new(index, false, columns, unique, descending, Constraint: false));
                 ApplyTarget(connection, indexed);
                 return (null, -1);
@@ -803,7 +810,7 @@ internal sealed partial class Statement
                 var snapshot = TargetSnapshot(connection);
                 if (ifPresent && !snapshot.HasTable(dropped)) return (null, -1);
                 if (indexName == null) snapshot.DropTable(dropped);
-                else snapshot.DropIndex(dropped, indexName);
+                else if (!snapshot.DropManagedIndex(dropped, indexName)) snapshot.DropIndex(dropped, indexName);
                 ApplyTarget(connection, snapshot);
                 return (null, -1);
             }

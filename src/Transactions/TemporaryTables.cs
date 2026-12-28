@@ -102,8 +102,10 @@ internal sealed partial class Statement
         var connection = command.ExecutionConnection;
         var remote = temporary ? TemporaryDatabase(connection) : connection.Snapshot(command.EffectiveTransaction, false);
         if (!temporary && !connection.ProtectRead(name)) throw new DBConcurrencyException("Source changed during temporary table write.");
-        var heap = remote.Table(name, false, indexOnly: schemaOnly);
         string alias = Alias() ?? name;
+        if (remote.HasDefinitionTable && position < tokens.Count && Same(tokens[position], "WHERE") &&
+            ManagedSource(remote, remote.Table(name, false, indexOnly: true), alias) is { } managed) return managed;
+        var heap = remote.Table(name, false, indexOnly: schemaOnly);
         var rows = heap.Rows.Select((record, i) => new Row(heap.Decode(record), i));
         if (BindComputed(remote, name, alias, heap.Columns) is { } virtuals) return virtuals.Project(rows);
         var fields = Fields(alias, heap.Columns, remote, name);

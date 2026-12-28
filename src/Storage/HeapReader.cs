@@ -15,6 +15,7 @@ internal sealed partial class Sdf
         readonly int initialLimit = limit;
         int remaining = limit;
         int slot, count;
+        internal int Pointer => (Int(leaves.Current.Span, 4) & Mask) << 12 | (slot - 1);
         RecordChain? chain;
 
         internal void Rewind()
