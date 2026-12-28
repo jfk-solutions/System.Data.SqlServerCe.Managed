@@ -309,7 +309,15 @@ Seeded RAND tests compare reference sequences, including zero and negative seeds
 
 Shared tests compare scientific notation in projections, arithmetic, date expressions, column defaults, inserts, updates and predicates. A missing exponent after E or its sign is treated as zero. Overflow reports error 25509 with the unsigned literal. The tests distinguish ORDER BY column numbers (25547) from constant expressions (25637) and check the position of the offending expression. Floating-point parsing uses the CLR and has not been compared across all subnormal values or rounding boundaries.
 
-Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Numeric literals use the 1900 epoch. Both engines convert -0.25 to 1899-12-31 17:59:59.997. Tests also compare integer and decimal range checks. Direct parameters use the inferred argument type, so passing a Double as a date raises InvalidCastException. Locale-specific parsing and high-scale numeric inputs still need work. For example, CE 4 converts 0.500000000 to 11:59:59.997 while the managed provider returns noon.
+### Datetime conversions
+
+Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date part aliases, datetime precision, month ends, grouping, parameter binding, writes and errors. Coverage focuses on English names and Gregorian US and ISO input. Numeric literals use the 1900 epoch. Both engines convert -0.25 to 1899-12-31 17:59:59.997. Tests also compare integer and decimal range checks. Direct parameters use the inferred argument type, so passing a Double as a date raises InvalidCastException.
+
+The [datetime test](../tests/DateConversionMatrix.cs) runs 1,356 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 746 values and rejected the same 610 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
+
+The numeric cases cover scales 0 through 38. Both providers convert `0.5` to noon and `0.500000000` to 11:59:59.997 on January 1, 1900. At scale 9, CE discards the fractional tick. At higher scales the intermediate product can overflow even if the date fits. Use an explicit datetime parameter when the scale of a numeric expression is uncertain. Other languages, calendar settings and untested input combinations may differ.
+
+### Table-direct readers
 
 Transactional table-direct readers follow staged inserts and deletes during navigation. A shared test compares row order, SingleRow seeks, deletion after a successful seek, the HRESULT raised by the getter, subsequent navigation and rollback.
 
