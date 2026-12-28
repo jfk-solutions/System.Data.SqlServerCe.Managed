@@ -168,7 +168,7 @@ internal sealed partial class Statement
     }
 
     static IEnumerable<Row> Join(IEnumerable<Row> left, IEnumerable<Row> right, Func<object[], bool> on,
-        int? pad, bool reverse, int? fullWidth, bool deferred, bool[]? spool, bool range)
+        int? pad, bool reverse, int? fullWidth, bool deferred, bool[]? spool, bool range, bool retainTarget = false)
     {
         // Preserve the projection order even when the right side drives the join.
         if (reverse) (left, right) = (right, left);
@@ -213,12 +213,13 @@ internal sealed partial class Statement
                 else if (!on(values)) continue;
                 if (seen != null) seen[i] = true;
                 matched = true;
-                yield return new(values, -1);
+                yield return new(values, retainTarget ? (reverse ? b : a).Index : -1);
             }
             if (!matched && pad.HasValue)
             {
                 var missing = Enumerable.Repeat<object>(DBNull.Value, pad.Value);
-                yield return new(reverse ? [.. missing, .. a.Values] : [.. a.Values, .. missing], -1);
+                yield return new(reverse ? [.. missing, .. a.Values] : [.. a.Values, .. missing],
+                    retainTarget && !reverse ? a.Index : -1);
             }
         }
         if (seen != null)
@@ -504,16 +505,18 @@ internal sealed partial class Statement
         };
     }
 
-    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool deferScan, Subquery? scope, int nesting = 0)
+    Source From(Sdf db, int depth, bool schemaOnly, bool forResultSet, bool deferFilter, bool deferScan, Subquery? scope,
+        int nesting = 0, Source? target = null)
     {
         if (nesting > 64) throw Syntax();
-        var source = ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan, scope);
+        var source = target ?? ReadSource(db, depth, schemaOnly, forResultSet, deferFilter, deferScan, scope);
         while (true)
         {
             bool outer = Take("OUTER");
             bool cross = !outer && Take("CROSS");
             if (outer || cross && position < tokens.Count && Same(tokens[position], "APPLY"))
             {
+                if (target != null) throw Syntax();
                 Require("APPLY");
                 Require("(");
                 var input = scope?.Bind(source) ?? source;
@@ -571,7 +574,7 @@ internal sealed partial class Statement
             }
             int? pad = left || full ? right.Fields.Length : reverse ? source.Fields.Length : null;
             source = new(fields, Join(source.Rows, right.Rows, on, pad, reverse, full ? source.Fields.Length : null,
-                fields.Any(f => f.Deferred), spool, range), null);
+                fields.Any(f => f.Deferred), spool, range, target != null), null);
         }
         return source;
     }

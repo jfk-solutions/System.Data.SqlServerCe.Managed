@@ -794,6 +794,8 @@ internal sealed partial class Statement
                 throw Syntax();
         }
         string tableName = Identifier();
+        var change = verb == "INSERT" ? null : FindChangeSource(tableName);
+        if (change != null) tableName = change.Table;
         bool tableLock = verb == "UPDATE" && Take("WITH");
         if (tableLock)
         {
@@ -805,7 +807,7 @@ internal sealed partial class Statement
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
-        var writeKey = schemaOnly || tableLock || verb == "INSERT" ? null : WritePoint(verb == "DELETE");
+        var writeKey = schemaOnly || tableLock || verb == "INSERT" || change != null ? null : WritePoint(verb == "DELETE");
         using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
             point: writeKey, singleInsert: verb == "INSERT" && !copy && !extended);
@@ -825,7 +827,8 @@ internal sealed partial class Statement
         scalarDatabase = db;
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
-            db.Table(tableName, true, indexOnly: verb != "INSERT" && connection.PointWriter, pointWrite: !conflict);
+            db.Table(tableName, true, indexOnly: change == null && verb != "INSERT" && connection.PointWriter,
+                pointWrite: change == null && !conflict);
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -894,7 +897,8 @@ internal sealed partial class Statement
             } while (tuples != null && Take(","));
             if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers, inserted);
         }
-        bool[]? required = verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
+        var joined = change == null ? default : ChangeJoin(db, heap, change);
+        bool[]? required = change == null && verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)
         {
             var fields = Fields(tableName, heap.Columns, source);
@@ -910,11 +914,17 @@ internal sealed partial class Statement
         if (verb == "UPDATE")
         {
             assignments = [];
-            var fields = ChangeFields();
+            var fields = joined.Source?.Fields ?? ChangeFields();
             Require("SET");
             do
             {
-                int i = TargetColumn(Identifier());
+                string target = Identifier();
+                if (change != null && Take("."))
+                {
+                    if (!Same(target, change.Alias)) throw Syntax();
+                    target = Identifier();
+                }
+                int i = TargetColumn(target);
                 if (heap.Columns[i].Identity != null || i == heap.RowVersionOrdinal || heap.Columns[i].SystemColumn) throw Identity.ReadOnly(heap.Columns[i], true);
                 Require("=");
                 var column = heap.Columns[i];
@@ -931,10 +941,15 @@ internal sealed partial class Statement
             } while (Take(","));
         }
         var output = verb == "INSERT" ? null : ReadOutput(heap, verb, required);
+        if (change != null)
+        {
+            if (position != change.Start) throw Syntax();
+            (position, parameterIndex) = (joined.End, joined.Parameters);
+        }
         Func<object[], bool> matches = _ => true;
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
-            matches = Predicate(db, ChangeFields(db), lookup: heap.IndexOwner == null ? null :
+            matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db), lookup: heap.IndexOwner == null || change != null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
         if (connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
         if (verb != "INSERT") output ??= Returning(heap, required);
@@ -953,11 +968,11 @@ internal sealed partial class Statement
         }
         else
         {
-            byte[] Update(object[] original, byte[] previous)
+            byte[] Update(object[] original, byte[] previous, object[]? input = null)
             {
                 // All assignments, including swaps, see the original row.
                 var row = (object[])original.Clone();
-                foreach (var (index, evaluate) in assignments!) row[index] = evaluate(original);
+                foreach (var (index, evaluate) in assignments!) row[index] = evaluate(input ?? original);
                 db.Stamp(heap, row, false);
                 return heap.Encode(row, previous, original);
             }
@@ -995,13 +1010,16 @@ internal sealed partial class Statement
                 return (output?.Result, 1);
             }
             if (heap.IndexOwner != null) heap = db.Table(tableName, true);
+            var selected = joined.Source == null ? null : ChangeMatches(joined.Source, matches, verb == "UPDATE");
             var removed = new HashSet<int>();
             for (int i = heap.Rows.Count - 1; i >= 0; i--)
             {
+                object[]? input = null;
+                if (selected != null && !selected.TryGetValue(i, out input)) continue;
                 var row = heap.DecodeForChange(heap.Rows[i], required);
-                if (!matches(row)) continue;
+                if (selected == null && !matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
-                else heap.Rows[i] = Update(row, heap.Rows[i]);
+                else heap.Rows[i] = Update(row, heap.Rows[i], input);
                 output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]), row);
                 affected++;
             }

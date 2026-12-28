@@ -110,6 +110,33 @@ static class WindowTests
             try { Execute("INSERT INTO Changes VALUES(3,1),(2,1)"); throw new Exception("Duplicate accepted."); }
             catch (SqlCeException e) when (e.NativeError == 25016) { }
             Check("SELECT COUNT(*) FROM Changes", 2);
+            Execute("CREATE TABLE Deltas (K int, Amount int)");
+            Execute("INSERT INTO Deltas VALUES (1,10),(9,20)");
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                q.Parameters.AddWithValue("@add", 3);
+                q.Parameters.AddWithValue("@min", 5);
+                q.Parameters.AddWithValue("@key", 1);
+                Check("UPDATE c SET c.V=c.V+d.Amount+? OUTPUT DELETED.V, INSERTED.V " +
+                    "FROM Changes c JOIN Deltas d ON c.Id=d.K AND d.Amount>? WHERE c.Id=?", 7,20);
+                q.Parameters.Clear();
+                Check("UPDATE c SET V=0 OUTPUT INSERTED.Id FROM Changes AS c LEFT JOIN Deltas AS d " +
+                    "ON c.Id=d.K WHERE d.K IS NULL", 2);
+                Execute("INSERT INTO Deltas VALUES (1,15)");
+                try
+                {
+                    Execute("UPDATE c SET V=d.Amount FROM Changes c JOIN Deltas d ON c.Id=d.K");
+                    throw new Exception("Ambiguous UPDATE was accepted.");
+                }
+                catch (InvalidOperationException) { }
+                Check("SELECT V FROM Changes ORDER BY Id", 20,0);
+                Check("DELETE c OUTPUT DELETED.* FROM Changes c JOIN Deltas d ON d.K=c.Id WHERE d.Amount>0", 1,20);
+                Check("SELECT COUNT(*) FROM Changes", 1);
+                tx.Rollback();
+                q.Transaction = null;
+            }
+            Check("SELECT V FROM Changes ORDER BY Id", 7,5);
             Execute("CREATE TABLE Renamed (K int PRIMARY KEY, OldValue int DEFAULT 13)");
             Execute("CREATE INDEX IX_Value ON Renamed(OldValue)");
             Execute("ALTER TABLE Renamed RENAME COLUMN OldValue TO NewAmount");
