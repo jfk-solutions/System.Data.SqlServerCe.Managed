@@ -185,6 +185,8 @@ WHERE and JOIN predicates support BETWEEN, IN (including correlated subqueries),
 
 Use named parameters such as `@id` or positional `?` markers in a single command. Named parameters can be reused. Size limits the bound text or binary value while retaining the original Value. Only input parameters are supported.
 
+**For numeric keys, match the parameter type, precision and scale to the column.** In both Microsoft CE 4 and this source build, an explicit Decimal value of 1.004 can match 10.04 on an indexed numeric(8,2) column. This also affects UPDATE and DELETE. See the [tested parameter comparisons](docs/compatibility.md#parameters-on-numeric-and-money-columns).
+
 GETDATE() supplies a statement-local timestamp for datetime inserts, updates and filters. Variable columns can declare a combined maximum above the row limit. The writer compresses Latin-1 NVARCHAR values and enforces the 8,060-byte budget on the stored row.
 
 Use INSERT with a SELECT source to copy a query result. INTO is optional for both SELECT and VALUES sources. The provider materializes the source in memory before it appends rows, so a table can also be its own source.

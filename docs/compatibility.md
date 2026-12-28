@@ -28,6 +28,25 @@ The same fixture checks declared query parameters on both providers. Fixed-width
 
 Reusing a command retains the original SQL parameter type and width in the tested projections, even after replacing or clearing parameters. A smaller Size limits the new input before padding. Increasing Size alone does not widen the prepared result. Unsized NChar and Binary inputs can fail on growth beyond the first value's length. Call Prepare(), reassign CommandText (even the same text), or reopen the connection to bind fresh declarations.
 
+### Parameters on numeric and money columns
+
+**Match the parameter type, precision and scale to the key before updating or deleting rows.** Microsoft CE 4.0.8876.1 can select a different row when a numeric column leads an index. The managed provider reproduces that behavior in the [124 tested cases](../tests/ScaledPredicateTests.cs). The tests check repeated reads, ranges, membership and the actual keys changed by UPDATE and DELETE inside rolled-back transactions.
+
+For example, consider `WHERE K = @p` on a numeric(8,2) column containing the values below. Each row uses a fresh command.
+
+| Input | Without an index | Primary key or leading secondary key |
+| --- | --- | --- |
+| Decimal 1.00 | 1.00 | 1.00 |
+| Decimal 1.000 | 1.00 | 10.00 |
+| Decimal 1.004 | No match | 10.04 |
+| Money 1 | 1.00 | 100.00 |
+| Int 1 | 1.00 | 0.01 |
+| AddWithValue 1.004m | 1.00 | 1.00 |
+
+For these index bounds, CE interprets the digits of a wider-scale Decimal at the key's scale. Money supplies four fractional digits and Int supplies none. A narrower Decimal expands to the key's scale. The effect also occurs for numeric(14,6). Predicates such as `<>` and `NOT IN` use the ordinary numeric comparison in the tested cases. On a money key, a Decimal value of 1.00001 remains distinct from 1.0000. These rules affect parameter comparisons only. The file format is unchanged.
+
+The tests cover simple predicates on a single table. Plans with multiple competing indexes, joins or complex predicates may differ. Verify the selected keys on a disposable copy before migrating writes that use mixed numeric types.
+
 ### Numeric parameters on integer columns
 
 The [integer predicate comparison](../tests/IntegralPredicateTests.cs) covers 65 cases on tinyint, smallint, int and bigint columns. It checks indexed and unindexed reads, IN, BETWEEN, repeated point and range queries, and the affected row counts of transactional UPDATE and DELETE statements.
