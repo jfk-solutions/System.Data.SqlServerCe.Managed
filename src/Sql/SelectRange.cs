@@ -42,14 +42,14 @@ internal sealed partial class Statement
         object? Bound(string token)
         {
             if (token == "?" || token[0] == '@' && !token.StartsWith("@@", StringComparison.Ordinal))
-                return ConvertValue(QueryParameter(ReadParameter(command, token, false, ref parameter)), column);
+                return ComparisonParameter(ReadParameter(command, token, false, ref parameter), column);
             return token.AsSpan().ContainsAnyExceptInRange('0', '9') ? null : ConvertValue(token, column);
         }
         if (!connection.ProtectRead(plan.Heap.Name!)) throw new RefreshQueryException();
         var low = Bound(tokens[^5]);
-        if (low is not (int or long)) return null;
+        if (low is not (int or long) || !CanSeekComparison(column, low)) return null;
         var high = Bound(tokens[^1]);
-        if (high is not (int or long)) return null;
+        if (high is not (int or long) || !CanSeekComparison(column, high)) return null;
         var range = new KeyRange(plan.Options, [low], [high]);
         var index = db.Lookup(plan.Heap, plan.Key, range, allowRange: true);
         if (index == null || db.SelectRange(plan.Heap, index) is not { } reader) return null;

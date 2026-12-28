@@ -307,6 +307,10 @@ internal sealed partial class Statement
         }
         if (a.GetType() != b.GetType() && IsNumber(a) && IsNumber(b))
         {
+            // REAL promotes integral operands to single precision, including
+            // adjacent integers that become indistinguishable past 2^24.
+            if (b is float single && a is int or long) return Convert.ToSingle(a).CompareTo(single);
+            if (a is float first && b is int or long) return first.CompareTo(Convert.ToSingle(b));
             if (a is float or double || b is float or double)
                 return Convert.ToDouble(a).CompareTo(Convert.ToDouble(b));
             return Convert.ToDecimal(a).CompareTo(Convert.ToDecimal(b));
@@ -806,12 +810,39 @@ internal sealed partial class Statement
         {
             throw InvalidComparison(column.Code.ToString().ToLowerInvariant(), "nvarchar");
         }
-        constant?.Invoke(value);
+        if (constant != null && CanSeekComparison(column, value)) constant(value);
         return _ => value;
+    }
+
+    static bool CanSeekComparison(Column column, object value) =>
+        column.Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt) ||
+        value is DBNull || column.Type.IsInstanceOfType(value);
+
+    static object ComparisonParameter(SqlCeParameter parameter, Column column)
+    {
+        object value = QueryParameter(parameter);
+        if (!parameter.HasDeclaredType || column.Code is not (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt) ||
+            column.Type.IsInstanceOfType(value) || value is not (byte or short or int or long or decimal or float or double or SqlTypes.SqlDecimal))
+            return ConvertValue(value, column);
+
+        // A declared numeric parameter participates in SQL type promotion.
+        // Narrow it for an index only when one integer represents the exact
+        // bound and its neighbours cannot compare equal after promotion.
+        if (value is SqlTypes.SqlDecimal ||
+            value is float f && MathF.Abs(f) >= 16777216f ||
+            value is double d && Math.Abs(d) >= 9007199254740992d) return value;
+        try
+        {
+            object key = ConvertValue(value, column);
+            return Compare(key, value, column.Collation) == 0 ? key : value;
+        }
+        catch (OverflowException) { return value; }
     }
 
     object ComparisonOperand(Column column, string token)
     {
+        if (token == "?" || token[0] == '@' && !token.StartsWith("@@", StringComparison.Ordinal))
+            return ComparisonParameter(ReadParameter(Next()), column);
         if (!token.EndsWith('\'') || column.Type == typeof(string)) return Value(column);
         var text = token.AsSpan()[(token.IndexOf('\'') + 1)..^1].Trim();
         if (text.IsEmpty && column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or
