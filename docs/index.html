@@ -1459,8 +1459,8 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
 <tr><th scope="row">Automatic index statistics refresh</th>
-<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#automatic-statistics-refresh">8 matching threshold cases</a> · Integer predicates on one writable autocommit connection</td>
-<td data-provider="Microsoft SQL CE 4">Also observed on aggregate queries, updates and deletes</td>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#automatic-statistics-refresh">8 threshold and 16 query cases matched</a> · Integer indexes on one writable connection, including commit and rollback</td>
+<td data-provider="Microsoft SQL CE 4">Also observed on updates and deletes</td>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>

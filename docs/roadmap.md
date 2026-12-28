@@ -223,6 +223,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare single and paired inserts, repeated secondary keys and new first keys against CE 4.
 - [x] Compare leaf compression, root promotion and rightmost child splits for ascending integer primary keys against native plain and encrypted files.
 - [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
+- [x] Compare existing integer histogram refresh across eight change thresholds and sixteen query cases, including commit and rollback.
 - [ ] Reproduce automatic catalog statistics creation on first predicate use where CE 4 creates statistics.
 - [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
 - [x] Check the free-space directory when updates cross the 64-byte threshold or remove existing continuation slots on full pages.

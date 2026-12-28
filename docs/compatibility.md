@@ -70,7 +70,7 @@ The writer stores up to 200 steps. When compact ranges do not fit, it selects bo
 
 #### Automatic statistics refresh
 
-A successful top-level SELECT with a predicate on a single-column int index can update the SDF catalog. The managed provider checks the number of changes since the histogram was built. It refreshes when this exceeds 500 plus one fifth of the current row count. The check runs after the query, so the new histogram is available for later plans.
+A top-level SELECT can update the SDF catalog when it filters on a single-column int index or when that index covers all columns needed by an unfiltered query. The managed provider checks the number of changes since the histogram was built. It refreshes when this exceeds 500 plus one fifth of the current row count. In autocommit mode the check runs after binding the statement, before the client consumes the reader.
 
 | Rows at index creation | Inserts without refresh | Inserts triggering refresh |
 | ---: | ---: | ---: |
@@ -81,7 +81,19 @@ A successful top-level SELECT with a predicate on a single-column int index can 
 
 These eight tests use separate tables and a point lookup after reopening. Both providers stored the same change counters and row counts. The tests include descending keys and replacement of statistics stored outside the catalog row.
 
-Managed refresh requires a writable autocommit connection with no other open session. It skips competing locks and stale snapshots. Plain scans, explicit transactions and read-only connections do not trigger this maintenance. The first qualifying lookup can read all index leaves and write catalog pages. For inspection without file changes, use `Mode=Read Only` with `Temp File Directory`. Microsoft CE can also refresh on aggregates and writes. The managed provider does not yet cover every trigger or index type.
+Sixteen more cases compare the stored row count and change counter for **both** indexes on a table with 10 original rows and 700 inserts. The twelve autocommit cases include these examples.
+
+| Query on a table with indexes on Id and M | Histograms refreshed by both providers |
+| --- | --- |
+| SELECT COUNT(*) FROM T | Id and M |
+| SELECT MAX(Id) FROM T | Id |
+| SELECT COUNT(M) FROM T | M |
+| SELECT Id, M FROM T | Neither |
+| SELECT MAX(Id), MIN(M) FROM T | Neither |
+
+Four cases run COUNT(*) or a point lookup in an explicit transaction. A commit persists the refresh and a rollback leaves the original histograms intact. The managed provider also discards requests after a rolled-back savepoint.
+
+Managed refresh requires a single writable connection. It skips competing locks and stale snapshots. An explicit local transaction defers refresh until commit and skips it if the transaction also writes data. The first qualifying query can read all index leaves and write catalog pages. For inspection without file changes, use `Mode=Read Only` with `Temp File Directory`. Microsoft CE can also refresh on updates and deletes. Other plans and index types can differ.
 
 ### Numeric parameters on integer columns
 
