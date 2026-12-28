@@ -90,7 +90,11 @@ public static class NumericComparison
                 if (!r.Read()) throw new Exception(expression);
                 string type = r.GetDataTypeName(0);
                 string value;
-                if (type == "Numeric") value = r.GetSqlDecimal(0).ToString();
+                if (type == "Numeric")
+                {
+                    var number = r.GetSqlDecimal(0);
+                    value = number.Precision + ":" + number.Scale + ":" + number;
+                }
                 else if (r[0] is byte[]) value = BitConverter.ToString((byte[])r[0]);
                 else if (r[0] is double) value = BitConverter.DoubleToInt64Bits((double)r[0]).ToString();
                 else if (r[0] is float) value = BitConverter.ToInt32(BitConverter.GetBytes((float)r[0]), 0).ToString();

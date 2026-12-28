@@ -35,7 +35,8 @@ internal sealed record Column(string Name, CeType Code, int Size, int Position, 
     internal bool WideNumeric => Code == CeType.Numeric && Precision > 28;
     // DataTable's typed floating-point storage returns +0 for either sign of
     // zero. Keep the original boxed bits and expose Type through the reader.
-    internal Type ResultType => WideNumeric || Code is CeType.Real or CeType.Float ? typeof(object) : Type;
+    // Numeric expressions can carry row-specific precision in SqlDecimal.
+    internal Type ResultType => Code is CeType.Numeric or CeType.Real or CeType.Float ? typeof(object) : Type;
 
     internal static SqlDecimal ReadNumeric(ReadOnlySpan<byte> data) =>
         new(data[0], data[1], data[2] == 1, ReadInt32LittleEndian(data[3..]),

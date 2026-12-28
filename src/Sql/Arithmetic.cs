@@ -178,7 +178,7 @@ internal sealed partial class Statement
 
     // CE rounds a product once at the target scale, but truncates division.
     // SqlDecimal operators can discard digits at their own intermediate scale.
-    static object ProductOrQuotient(SqlDecimal x, SqlDecimal y, Column result, bool divide)
+    static object ProductOrQuotient(SqlDecimal x, SqlDecimal y, Column result, bool divide, bool preserveShape)
     {
         var a = Unscaled(x);
         var b = Unscaled(y);
@@ -190,16 +190,16 @@ internal sealed partial class Statement
         if (divide && BigInteger.Abs(numerator) >= BigInteger.Pow(10, 38)) throw ArithmeticError();
         var value = BigInteger.DivRem(numerator, denominator, out var remainder);
         if (!divide && BigInteger.Abs(remainder) * 2 >= denominator) value += numerator.Sign;
-        return ExactNumber(value, result.Precision, result.Scale);
+        return ExactNumber(value, result.Precision, result.Scale, preserveShape);
     }
 
-    static object ExactNumber(BigInteger value, byte precision, byte scale)
+    static object ExactNumber(BigInteger value, byte precision, byte scale, bool preserveShape = false)
     {
         var n = BigInteger.Abs(value);
         if (n >= BigInteger.Pow(10, precision)) throw new OverflowException();
         int low = (int)(uint)(n & uint.MaxValue), middle = (int)(uint)((n >> 32) & uint.MaxValue);
         int high = (int)(uint)((n >> 64) & uint.MaxValue);
-        if (scale > 28 || n >> 96 != 0)
+        if (preserveShape || scale > 28 || n >> 96 != 0)
             return new SqlDecimal(precision, scale, value.Sign >= 0, low, middle, high, (int)(uint)(n >> 96));
         return new decimal(low, middle, high, value.Sign < 0, scale);
     }
@@ -253,9 +253,13 @@ internal sealed partial class Statement
                         }
                         var firstNumber = Operand(a, left.Column, right.Column);
                         var secondNumber = Operand(b, right.Column, left.Column);
+                        // A bigint can give each row a different precision and scale.
+                        // Preserve that shape even when the value fits in CLR decimal.
+                        bool variableShape = actual.Precision != result.Precision || actual.Scale != result.Scale;
                         if (op is "*" or "/")
-                            return ProductOrQuotient(firstNumber, secondNumber, actual, op == "/");
-                        return NumericValue(op == "+" ? firstNumber + secondNumber : firstNumber - secondNumber, actual);
+                            return ProductOrQuotient(firstNumber, secondNumber, actual, op == "/", variableShape);
+                        return NumericValue(op == "+" ? firstNumber + secondNumber : firstNumber - secondNumber,
+                            actual, storage: variableShape);
                     }
                     decimal x = Convert.ToDecimal(a, culture), y = Convert.ToDecimal(b, culture);
                     decimal n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };

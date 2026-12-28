@@ -38,6 +38,16 @@ public static class TryConversionTests
                 BitConverter.DoubleToInt64Bits(reader.GetDouble(1)) != long.MinValue)
                 throw new Exception("Floating-point metadata or negative zero changed.");
         }
+        q.CommandText = "SELECT CAST(1 AS bigint)/CAST(1.23 AS numeric(12,2)) AS Ratio";
+        using (var reader = q.ExecuteReader())
+        {
+            var schema = reader.GetSchemaTable()!.Rows[0];
+            if (!reader.Read()) throw new Exception("Missing ratio");
+            var ratio = reader.GetSqlDecimal(0);
+            if ((short)schema["NumericPrecision"] != 38 || (short)schema["NumericScale"] != 16 ||
+                ratio.Precision != 9 || ratio.Scale != 6 || ratio.Value != 0.813008m || reader.GetDecimal(0) != ratio.Value)
+                throw new Exception("Mixed bigint arithmetic lost its runtime precision.");
+        }
         Expect("TRY_CAST('abc' AS uniqueidentifier)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, 'not a date', 101)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, '12/31/2024', 101)", new DateTime(2024, 12, 31));
