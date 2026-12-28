@@ -1508,6 +1508,12 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite">Named parameters</td>
 <td data-provider="System.Data.SQLite">Named parameters</td>
 </tr>
+<tr><th scope="row">Numeric parameters on integer columns</th>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#numeric-parameters-on-integer-columns">65 matching SELECT, UPDATE and DELETE cases</a></td>
+<td data-provider="Microsoft SQL CE 4">Declared and inferred parameters can match different rows</td>
+<td data-provider="Microsoft.Data.Sqlite">Not tested</td>
+<td data-provider="System.Data.SQLite">Not tested</td>
+</tr>
 <tr><th scope="row">Prepared commands with decimal and text parameters</th>
 <td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#reusing-commands-with-decimal-parameters">48 matching SELECT and INSERT cases</a></td>
 <td data-provider="Microsoft SQL CE 4">Rebinds both parameters when integral or fractional capacity grows</td>

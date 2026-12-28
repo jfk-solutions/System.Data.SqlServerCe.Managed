@@ -28,6 +28,14 @@ The same fixture checks declared query parameters on both providers. Fixed-width
 
 Reusing a command retains the original SQL parameter type and width in the tested projections, even after replacing or clearing parameters. A smaller Size limits the new input before padding. Increasing Size alone does not widen the prepared result. Unsized NChar and Binary inputs can fail on growth beyond the first value's length. Call Prepare(), reassign CommandText (even the same text), or reopen the connection to bind fresh declarations.
 
+### Numeric parameters on integer columns
+
+The [integer predicate comparison](../tests/IntegralPredicateTests.cs) covers 65 cases on tinyint, smallint, int and bigint columns. It checks indexed and unindexed reads, IN, BETWEEN, repeated point and range queries, and the affected row counts of transactional UPDATE and DELETE statements.
+
+For an int column, an explicitly declared Decimal parameter with value 1.4 does not equal 1. Using AddWithValue for the same value lets CE infer an integer binding from the column and match 1. An explicit Real parameter can match both 16,777,216 and 16,777,217 because both integers have the same single-precision representation. Float has the equivalent boundary at 2⁵³ for bigint. Use the key's integer type when an operation must target one exact key.
+
+The managed provider can use an integer index bound for an exactly representable parameter. Fractional values, values outside the column range and ambiguous floating-point keys can require a scan. These comparisons do not change the stored SDF keys.
+
 ### Reusing commands with decimal parameters
 
 The [two-parameter comparison](../tests/ParameterMetadataTests.cs) covers 48 combinations of SELECT and transactional INSERT, named and positional parameters, both SQL parameter orders and six changes to the decimal input. Each command also increases an NChar parameter from three to five characters.
