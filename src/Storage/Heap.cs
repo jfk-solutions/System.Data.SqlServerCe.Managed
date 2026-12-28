@@ -664,6 +664,8 @@ internal sealed class Heap
         Equals(original, value) ||
         original is byte[] bytes && value is byte[] other && bytes.AsSpan().SequenceEqual(other);
 
+    internal Action<object[]>? CheckRow;
+
     internal byte[] Encode(object[] values, byte[]? previous = null, object[]? original = null, bool batch = false)
     {
         // The header, null fields and padding start at zero. Packed inserts
@@ -733,6 +735,13 @@ internal sealed class Heap
         if (!hasVariable && (previous == null || previous.Length == directory))
             end = directory;
         CheckLength(end);
+        // Check the stored representation, including rounding and defaults.
+        if (CheckRow != null)
+        {
+            var record = buffer != null && end == buffer.Length ? buffer : row[..end].ToArray();
+            CheckRow(DecodeStorage(record));
+            return record;
+        }
         if (batch && packed != null && buffer == null) return packed.Prepare(row[..end]);
         return buffer != null && end == buffer.Length ? buffer : row[..end].ToArray();
     }

@@ -449,6 +449,8 @@ internal sealed partial class Sdf
         };
         heap.ExpandOlderRows();
         if (!write) return heap;
+        if (!Same(name, ObjectTable) && HasTable(ObjectTable))
+            foreach (var rule in Checks(name)) heap.CheckRow += Statement.BindCheck(this, heap, rule);
         if (repair != null)
         {
             DirectoryBitmap(root, Leaves(owner).ToList());

@@ -47,6 +47,11 @@ internal sealed partial class Sdf
 
     internal void DropConstraint(string table, string name)
     {
+        if (HasTable(ObjectTable) && Checks(table).Any(d => Same(d.Name, name)))
+        {
+            DropDefinition(name, "CHECK");
+            return;
+        }
         ValidateCatalog();
         var heap = Table(table, true);
         var constraint = catalog.SingleOrDefault(r => Short(r, 15) == 8 &&

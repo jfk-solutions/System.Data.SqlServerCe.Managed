@@ -219,6 +219,7 @@ Check(builder.ConnectionString == "" && builder.Count == 0, "Connection reset.")
 
 if (args is ["--after-native", var nativePath])
 {
+    CheckConstraintTests.AfterNative(nativePath + ".windows.sdf");
     AutoShrinkTests.Boundaries(nativePath + ".shrink-native.sdf");
     ShadowCommitTests.CheckNative(nativePath);
     RowVersionTests.Change(nativePath + ".rv-native.sdf");
@@ -547,6 +548,7 @@ try
     DateSplitTests.Run();
     MoreWindowTests.Run();
     TriggerExtensionTests.Run();
+    CheckConstraintTests.Run();
     TemporaryTableTests.Run();
     ExplainTests.Run(engine.LocalConnectionString);
     ExtendedAggregateTests.Run();

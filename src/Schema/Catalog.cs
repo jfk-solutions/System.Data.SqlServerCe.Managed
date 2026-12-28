@@ -255,6 +255,8 @@ internal sealed partial class Sdf
             Same(Name(r, 7), name) && !Same(Name(r, 0), name)))
             throw new InvalidOperationException("The table is referenced by a foreign key.");
 
+        if (!Same(name, ObjectTable) && HasTable(ObjectTable))
+            foreach (var rule in Checks(name).ToArray()) DropDefinition(rule.Name, "CHECK");
         var heap = Table(name, true);
         int rootId = Int(heap.Root!, 4) & Mask;
         var leaves = Leaves(rootId).ToList();

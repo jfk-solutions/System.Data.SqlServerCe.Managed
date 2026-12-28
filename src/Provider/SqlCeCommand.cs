@@ -492,6 +492,17 @@ internal sealed partial class Statement
         bool ifMissing = !alter && position + 1 < tokens.Count && Same(tokens[position + 1], "NOT") && Take("IF");
         if (ifMissing) { Require("NOT"); Require("EXISTS"); }
         string table = TargetIdentifier();
+        if (alter && Take("CHECK"))
+        {
+            Require("CONSTRAINT");
+            string? check = Take("ALL") ? null : Identifier();
+            Take(";");
+            if (position != tokens.Count) throw Syntax();
+            if (schemaOnly) return;
+            var source = temporaryTarget ? TemporaryDatabase(connection) : connection.Snapshot(command.EffectiveTransaction, false);
+            source.ValidateChecks(table, check);
+            return;
+        }
         if (alter && Take("RENAME"))
         {
             string? oldName = Take("COLUMN") ? Identifier() : null;
@@ -504,7 +515,11 @@ internal sealed partial class Statement
             using var write = SchemaWrite(connection, table);
             var snapshot = TargetSnapshot(connection);
             if (oldName == null) snapshot.RenameTable(table, replacement);
-            else snapshot.RenameColumn(table, oldName, replacement);
+            else
+            {
+                snapshot.GuardCheckedColumns(table, oldName);
+                snapshot.RenameColumn(table, oldName, replacement);
+            }
             ApplyTarget(connection, snapshot);
             return;
         }
@@ -541,6 +556,7 @@ internal sealed partial class Statement
                 connection.Reseed(snapshot, table, target, identity);
             else
             {
+                if (type != null) snapshot.GuardCheckedColumns(table, target);
                 snapshot.AlterColumn(table, target, type, nullable, expression);
                 ApplyTarget(connection, snapshot);
             }
@@ -556,7 +572,11 @@ internal sealed partial class Statement
             if (schemaOnly) return;
             using var drop = SchemaWrite(connection, table);
             var snapshot = TargetSnapshot(connection);
-            if (column) snapshot.DropColumn(table, target);
+            if (column)
+            {
+                snapshot.GuardCheckedColumns(table, target);
+                snapshot.DropColumn(table, target);
+            }
             else snapshot.DropConstraint(table, target);
             ApplyTarget(connection, snapshot);
             return;
@@ -564,6 +584,7 @@ internal sealed partial class Statement
         Require(alter ? "ADD" : "(");
         var columns = new List<Column>();
         var keys = new List<KeyDefinition>();
+        var checks = new List<(string? Name, string Sql)>();
         var references = new List<ForeignKeyDefinition>();
         var defaults = new List<(string? Name, string Column, string Expression)>();
         var explicitNulls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -580,6 +601,7 @@ internal sealed partial class Statement
                 continue;
             }
             position = start;
+            if (ReadCheck(checks)) continue;
             if (ForeignKey() is { } fk)
             {
                 references.Add(fk);
@@ -609,12 +631,14 @@ internal sealed partial class Statement
             }
             expression ??= ColumnDefault();
             if (identity != null || required || code == CeType.RowVersion && !explicitNulls.Contains(name)) nullable = false;
+            while (ReadCheck(checks)) { }
             if (ForeignKey(name) is { } reference) references.Add(reference);
             else if (Key(name) is { } inline)
             {
                 keys.Add(inline);
                 if (ForeignKey(name) is { } foreign) references.Add(foreign);
             }
+            while (ReadCheck(checks)) { }
             int offset;
             if (code == CeType.Bit) offset = bits++;
             else if (code is CeType.NVarChar or CeType.VarBinary or CeType.Image or CeType.NText) offset = variables++;
@@ -649,6 +673,10 @@ internal sealed partial class Statement
         // column was added by this statement to a populated table.
         foreach (var item in defaults)
             db.AlterColumn(table, item.Column, null, null, item.Expression, item.Name);
+        if (checks.Count > 0 && !temporaryTarget && !db.HasTable(Sdf.ObjectTable) &&
+            !(AppContext.TryGetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", out bool enabled) && enabled))
+            throw new NotSupportedException("Set System.Data.SqlServerCe.Managed.CreateCheckMetadata to allow CHECK to create SqlCeManagedDefinitions.");
+        foreach (var check in checks) db.AddCheck(table, check.Name, check.Sql);
         ApplyTarget(connection, db);
     }
 

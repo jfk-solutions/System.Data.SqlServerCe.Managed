@@ -93,7 +93,9 @@ try {
     $windowQuery.CommandText = 'UPDATE ScoreCopy SET Points=30 WHERE Id=2'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of SELECT INTO result failed' }
     $windowQuery.CommandText = 'SELECT COUNT(*) FROM SqlCeManagedDefinitions'
-    if ($windowQuery.ExecuteScalar() -ne 4) { throw 'Native definition table read failed' }
+    if ($windowQuery.ExecuteScalar() -ne 5) { throw 'Native definition table read failed' }
+    $windowQuery.CommandText = 'INSERT INTO Ranked VALUES (99, -1)'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert with stored CHECK failed' }
     $windowQuery.CommandText = 'INSERT INTO Changes VALUES(10,4)'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native data write failed' }
     $windowQuery.CommandText = 'SELECT V FROM Changes WHERE Id=10'

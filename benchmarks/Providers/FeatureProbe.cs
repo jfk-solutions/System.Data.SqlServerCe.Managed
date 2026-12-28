@@ -25,6 +25,24 @@ public static partial class Program
         Console.WriteLine("{0},{1},{2}", provider, name, outcome);
     }
 
+    static void CheckProbe(DbConnection db, string feature, string table)
+    {
+        Feature(feature, delegate {
+            using (var tx = db.BeginTransaction())
+            {
+                Execute(db, "CREATE TABLE " + table + " (V int, CONSTRAINT CK_Nonnegative CHECK (V >= 0))", tx);
+                Execute(db, "INSERT INTO " + table + " VALUES (NULL)", tx);
+                Execute(db, "INSERT INTO " + table + " VALUES (1)", tx);
+                bool rejected = false;
+                try { Execute(db, "UPDATE " + table + " SET V=-1 WHERE V=1", tx); }
+                catch (DbException) { rejected = true; }
+                catch (System.Data.ConstraintException) { rejected = true; }
+                Check(rejected && Convert.ToInt32(Scalar(db, "SELECT SUM(V) FROM " + table, tx)) == 1);
+                tx.Rollback();
+            }
+        });
+    }
+
     static void ChangeProbe(DbConnection db, string name, string sql, int id, int? expected, params int[] output)
     {
         Feature(name, delegate {
@@ -200,6 +218,14 @@ public static partial class Program
         Feature("DropIfPresent", delegate {
             Execute(db, "DROP TABLE IF EXISTS AbsentTable");
         });
+#if !NATIVE
+        if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", true);
+#endif
+        CheckProbe(db, "CheckRule", "CheckedValues");
+#if !NATIVE
+        if (provider == "Managed") AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateCheckMetadata", false);
+#endif
+        CheckProbe(db, "LocalCheck", "#CheckedValues");
         Feature("LocalTemp", delegate {
             Execute(db, "CREATE TABLE #Batch (Id int PRIMARY KEY)");
             Execute(db, "INSERT INTO #Batch VALUES (1)");
