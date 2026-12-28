@@ -1452,6 +1452,12 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
 <td data-provider="System.Data.SQLite">No SDF support</td>
 </tr>
+<tr><th scope="row">Integer index statistics</th>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#integer-index-statistics">64 matching histograms</a> · Up to 200 steps, excluding timestamps from comparison</td>
+<td data-provider="Microsoft SQL CE 4">Reference histograms for 32 key sets in both directions</td>
+<td data-provider="Microsoft.Data.Sqlite">No SDF support</td>
+<td data-provider="System.Data.SQLite">No SDF support</td>
+</tr>
 <tr><th scope="row">Heap page directory</th>
 <td data-provider="SQL CE Managed">Inline and up to 33 bitmap groups</td>
 <td data-provider="Microsoft SQL CE 4">Native CE layout</td>

@@ -60,6 +60,12 @@ The comparison includes 124 simple cases, 360 cases with combined conditions and
 
 For `Id = @id AND K = @p`, an unordered SELECT uses the first index in the tested layouts. Ordering by either key favors that index in either direction. UPDATE and DELETE use the last index. If the integer index has no samples at reopen, an integer literal such as `Id = 4` takes precedence in the tested cases. Microsoft CE can make a different choice before the first reopen. The managed provider uses the stored statistics. Joins, additional indexes, different data distributions and other plans may also differ.
 
+### Integer index statistics
+
+The [file exchange test](../tests/IntegerStatisticsTests.cs) builds ascending and descending indexes over 32 sets of int keys with duplicates, gaps, NULLs and both int limits. Each provider verifies and reads the other file. The [layout check](../tests/StatisticsLayout.cs) compares all 64 histogram payloads byte for byte except for their creation timestamps. It also checks catalog page ownership after rolling back and committing DROP INDEX and DROP TABLE on both files with the managed provider.
+
+The writer handles up to 200 histogram steps. It can leave statistics empty when sampling is required or when a large presorted unique index takes the streaming path with gaps or descending keys. Automatic refresh after data changes is outside this comparison.
+
 The Windows exchange test creates four databases per provider and checks them with the other provider, including enhanced verification and rolled-back changes. Test the actual UPDATE or DELETE in a rolled-back transaction on a disposable copy before migrating mixed-scale predicates.
 
 ### Numeric parameters on integer columns
