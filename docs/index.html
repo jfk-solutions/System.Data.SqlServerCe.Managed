@@ -91,18 +91,18 @@
 <h3 id="range-title">Repeated range queries on one million rows</h3>
 <p>Median milliseconds to fill a C# array with IDs and strings. Each query moves the starting key forward by 100. The connection stays open throughout the series. The main chart above measures a single range after a full scan.</p>
 <div class="probe-results"><table><thead><tr><th scope="col">Provider</th><th scope="col">10 rows</th><th scope="col">100 rows</th><th scope="col">1,000 rows</th><th scope="col">4,000 rows</th></tr></thead><tbody>
-<tr><th scope="row">Managed · default</th><td>0.349</td><td>0.406</td><td>1.190</td><td>2.704</td></tr>
-<tr><th scope="row">Managed · exclusive</th><td>0.380</td><td>0.620</td><td>0.844</td><td>2.964</td></tr>
-<tr><th scope="row">Managed · safe</th><td>0.294</td><td>0.379</td><td>0.965</td><td>2.534</td></tr>
-<tr><th scope="row">Microsoft SQL CE 4</th><td>0.303</td><td>0.617</td><td>3.451</td><td>10.963</td></tr>
-<tr><th scope="row">Microsoft.Data.Sqlite</th><td>0.058</td><td>0.108</td><td>0.826</td><td>3.130</td></tr>
-<tr><th scope="row">System.Data.SQLite</th><td>0.059</td><td>0.126</td><td>0.753</td><td>3.179</td></tr>
+<tr><th scope="row">Managed · default</th><td>0.252</td><td>0.291</td><td>0.681</td><td>1.740</td></tr>
+<tr><th scope="row">Managed · exclusive</th><td>0.226</td><td>0.257</td><td>0.628</td><td>1.662</td></tr>
+<tr><th scope="row">Managed · safe</th><td>0.213</td><td>0.255</td><td>0.607</td><td>2.347</td></tr>
+<tr><th scope="row">Microsoft SQL CE 4</th><td>0.161</td><td>0.280</td><td>1.678</td><td>5.772</td></tr>
+<tr><th scope="row">Microsoft.Data.Sqlite</th><td>0.048</td><td>0.103</td><td>0.628</td><td>2.287</td></tr>
+<tr><th scope="row">System.Data.SQLite</th><td>0.053</td><td>0.108</td><td>0.646</td><td>2.535</td></tr>
 </tbody></table></div>
 <details><summary>Calling-thread allocations per query in KiB</summary>
 <div class="probe-results"><table><thead><tr><th scope="col">Provider</th><th scope="col">10 rows</th><th scope="col">100 rows</th><th scope="col">1,000 rows</th><th scope="col">4,000 rows</th></tr></thead><tbody>
-<tr><th scope="row">Managed · default</th><td>17.27</td><td>22.19</td><td>71.55</td><td>236.04</td></tr>
-<tr><th scope="row">Managed · exclusive</th><td>17.27</td><td>22.19</td><td>71.55</td><td>236.04</td></tr>
-<tr><th scope="row">Managed · safe</th><td>17.27</td><td>22.19</td><td>71.55</td><td>236.04</td></tr>
+<tr><th scope="row">Managed · default</th><td>10.87</td><td>15.79</td><td>65.15</td><td>229.64</td></tr>
+<tr><th scope="row">Managed · exclusive</th><td>10.87</td><td>15.79</td><td>65.15</td><td>229.64</td></tr>
+<tr><th scope="row">Managed · safe</th><td>10.87</td><td>15.79</td><td>65.15</td><td>229.64</td></tr>
 <tr><th scope="row">Microsoft SQL CE 4</th><td>2.39</td><td>8.37</td><td>68.14</td><td>267.36</td></tr>
 <tr><th scope="row">Microsoft.Data.Sqlite</th><td>1.33</td><td>6.25</td><td>55.47</td><td>219.53</td></tr>
 <tr><th scope="row">System.Data.SQLite</th><td>1.61</td><td>6.54</td><td>55.75</td><td>219.82</td></tr>
@@ -112,9 +112,9 @@
 <details><summary>SQL and measurement method</summary>
 <pre><code>SELECT Id, Payload FROM Entries
 WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
-<p>This example returns 1,000 objects. Each configuration runs in a fresh process for each of three rounds on Windows ARM64 under x86 emulation. The starting provider rotates between rounds. Each width gets 15 warm-ups and 101 measured reads per round, giving 303 samples per cell. Every key and string is checked after measurement. All CE clients read the same SDF. Each SQLite provider reads its own identically populated file.</p>
+<p>This example returns 1,000 objects. Measurements on 28 December 2026 used managed revision <code>9f5b2da</code>. Each configuration runs in a fresh process for each of three rounds on Windows ARM64 under x86 emulation. The starting provider rotates between rounds. Each width gets 15 warm-ups and 101 measured reads per round, giving 303 samples per cell. Every key and string is checked after measurement. All CE clients read the same SDF. Each SQLite provider reads its own identically populated file.</p>
 </details>
-<div class="links"><a href="ranges-x86.csv?v=11d2925" download>All 7,272 samples ↓ CSV</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/11d2925/benchmarks#repeated-range-reads">Reproduce range reads ↗</a></div>
+<div class="links"><a href="ranges-x86.csv?v=9f5b2da" download>All 7,272 samples ↓ CSV</a><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/9f5b2da/benchmarks#repeated-range-reads">Reproduce range reads ↗</a></div>
 </section>
 <section id="complex-queries" aria-labelledby="query-title">
 <small>Query performance &nbsp; / &nbsp; 100,000 rows</small>
