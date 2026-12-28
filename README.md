@@ -541,6 +541,26 @@ SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
 
 `DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
 
+### Additional SQL functions
+
+The managed provider can count distinct valid numbers and build an ordered list in one query. For a team with raw values `'3'`, `'bad'`, `'3'` and labels `' A '`, `' B '`, NULL in ID order, the query returns 1 and `A, B`.
+
+```sql
+SELECT Team,
+       COUNT(DISTINCT TRY_CAST(RawValue AS int)) AS ValueCount,
+       STRING_AGG(TRIM(Label), ', ') WITHIN GROUP (ORDER BY Id) AS Labels
+FROM Jobs
+GROUP BY Team
+```
+
+- `TRY_CAST` and `TRY_CONVERT` return NULL for malformed values and overflow. An unsupported type pair or an error evaluating the input expression still raises an error.
+- `COUNT`, `COUNT_BIG`, `SUM` and `AVG` accept DISTINCT on one expression in ordinary aggregates. They ignore NULL. Integer AVG returns an integer. DISTINCT retains a set of values per group.
+- `STRING_AGG` skips NULL inputs. Use a constant or parameter as the separator. WITHIN GROUP buffers the text and sort keys per group. Include a unique tie breaker for reproducible order.
+- `NULLIF` returns NULL for equal arguments. `IIF` evaluates the selected branch. `CONCAT` treats NULL as empty text. `TRIM` removes spaces by default and supports character sets such as `TRIM('.' FROM Label)`.
+- `GETUTCDATE()` returns the same UTC datetime throughout one statement.
+
+These are managed SQL extensions. Microsoft CE 4 cannot run these expressions. They do not change the SDF format.
+
 ## Case-sensitive databases
 
 Add `Case Sensitive=True` when creating an SDF to allow values such as `abc` and `ABC` in the same unique text index. Table and column names remain case-insensitive. Reopening the file uses its stored setting. Check `GetDatabaseInfo()` to see the active value.
