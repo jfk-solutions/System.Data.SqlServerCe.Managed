@@ -10,7 +10,7 @@ internal sealed partial class Statement
 {
     sealed record Field(string Source, Column Column, int Scope = 0, Action? OnResolve = null, bool BinaryKey = false,
         Func<object>? OuterValue = null, ColumnOrigin? Origin = null, bool Deferred = false,
-        Action? OnNullTest = null, Action? OnSlice = null, bool NumericKey = false);
+        Action? OnNullTest = null, Action? OnSlice = null, NumericAccess? NumericIndex = null);
     readonly record struct Reference(string? Source, string Name);
     readonly record struct Row(object[] Values, int Index, byte[]? IndexKey = null, byte[]? Record = null);
     sealed record Source(Field[] Fields, IEnumerable<Row> Rows, Heap? Heap, bool IsSchema = false, DataTable? Derived = null,
@@ -19,7 +19,8 @@ internal sealed partial class Statement
     static Field[] Fields(string source, Column[] columns, Sdf? db = null, string? table = null) =>
         columns.Select((c, i) => new Field(source, c, BinaryKey: c.Code == CeType.VarBinary &&
             db != null && db.LeadingKey(table ?? source, columns, i),
-            NumericKey: c.Code == CeType.Numeric && db != null && db.LeadingKey(table ?? source, columns, i),
+            NumericIndex: c.Code == CeType.Numeric && db != null
+                ? NumericIndexes(db, table ?? source, columns, i) : null,
             Origin: table == null ? null : new ColumnOrigin(table, c, i))).ToArray();
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
@@ -363,9 +364,10 @@ internal sealed partial class Statement
 
     Test Expression(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
         out NullFilter? nullFilter, out bool exactRange, out KeySet? keys, out OuterKey? outerKey,
-        out bool simple, out (int Key, KeyRange Range)? companion, bool considerLaterKeys = false)
+        out bool simple, out (int Key, KeyRange Range)? companion, bool considerLaterKeys = false, int predicateStart = -1)
     {
         if (depth > 64) throw Syntax();
+        if (predicateStart < 0) predicateStart = position;
         var alternatives = new List<List<Test>>();
         int initialSlices = boundSlices;
         KeySet? sliceKeys = null;
@@ -432,7 +434,7 @@ internal sealed partial class Statement
                 if (!ScalarParentheses() && Take("("))
                 {
                     term = Expression(db, fields, depth + 1, plan, candidate, out nullFilter, out bool nestedRange,
-                        out branch, out correlated, out bool nestedSimple, out _, candidate != null && considerLaterKeys);
+                        out branch, out correlated, out bool nestedSimple, out _, candidate != null && considerLaterKeys, predicateStart);
                     simple &= nestedSimple;
                     residual |= !nestedRange;
                     if (!nestedRange && nullFilter == null && branch == null) considerLaterKeys = false;
@@ -443,7 +445,7 @@ internal sealed partial class Statement
                 else
                 {
                     if (terms.Count == 0) simpleFirst = true;
-                    term = Condition(db, fields, depth, plan, candidate, out priority, out nullFilter, deferred, out branch, out correlated);
+                    term = Condition(db, fields, depth, predicateStart, plan, candidate, out priority, out nullFilter, deferred, out branch, out correlated);
                     // Reordering rows in EXISTS is safe only when no computed
                     // expression or conversion can raise a row-dependent error.
                     simple &= captured || nullFilter != null || correlated != null;
@@ -1049,7 +1051,7 @@ internal sealed partial class Statement
         catch (FormatException) { throw InvalidComparison("numeric", "nvarchar"); }
     }
 
-    Test Condition(Sdf db, Field[] fields, int depth, GroupPlan? plan, Action<int, KeyRange>? lookup,
+    Test Condition(Sdf db, Field[] fields, int depth, int predicateStart, GroupPlan? plan, Action<int, KeyRange>? lookup,
         out int priority, out NullFilter? nullFilter, bool deferred, out KeySet? keys, out OuterKey? outerKey)
     {
         outerKey = null;
@@ -1099,7 +1101,8 @@ internal sealed partial class Statement
             read = FieldReader(fields, i);
         }
         bool binaryKey = ordinal >= 0 && fields[ordinal].BinaryKey;
-        bool numericKey = ordinal >= 0 && fields[ordinal].NumericKey;
+        bool numericKey = ordinal >= 0 && fields[ordinal].NumericIndex is { } numericIndex && command.Parameters.Count != 0 &&
+            UsesNumericKey(predicateStart, position, fields[ordinal], numericIndex);
         if (Take("IS"))
         {
             bool invert = Take("NOT");
