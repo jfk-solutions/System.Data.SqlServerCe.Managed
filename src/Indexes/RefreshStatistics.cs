@@ -91,12 +91,12 @@ public sealed partial class SqlCeConnection
 {
     sealed partial class TableLocks
     {
-        internal bool TryReserveStatistics(Session session, Sdf source)
+        internal bool TryReserveStatistics(Session session, Sdf source, int users)
         {
             if (!Monitor.TryEnter(this)) return false;
             try
             {
-                if (writers.Count != 0 || readers.Count != 0 || session.Shared.Users != 1 ||
+                if (writers.Count != 0 || readers.Count != 0 || session.Shared.Users != users ||
                     session.Shared.Version != source.Version)
                     return false;
                 exclusiveWriter = session.Number;
@@ -108,24 +108,62 @@ public sealed partial class SqlCeConnection
         }
     }
 
+    // Keep only names across commands. A materialized scan can own the whole
+    // table, and a predicate cursor can retain parameter values.
+    List<(string Table, string Index)>? requestedStatistics;
+    Sdf? statisticsSource;
+
     internal void RefreshStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates)
     {
-        if (ReadOnly || transaction != null || source != database || file is not { Writing: false } session ||
-            session.Shared.Users != 1) return;
+        if (ReadOnly || source != database || file is not { Writing: false } session) return;
+        if (transaction != null)
+        {
+            if (parent == null || session.Shared.Users != 2 || pending != null) return;
+            statisticsSource ??= source;
+            if (source != statisticsSource) return;
+            requestedStatistics ??= [];
+            foreach (var (heap, cursor) in candidates)
+            {
+                var key = (heap.Name!, cursor.Name);
+                if (!requestedStatistics.Contains(key)) requestedStatistics.Add(key);
+            }
+            return;
+        }
+        if (session.Shared.Users != 1) return;
+        var copy = PrepareStatistics(source, candidates, session, 1);
+        if (copy == null) return;
+        using var scope = new WriteScope(this);
+        Apply(copy);
+    }
+
+    void CommitStatistics()
+    {
+        if (requestedStatistics is not { Count: > 0 } requests || statisticsSource is not { } source ||
+            database != source || file is not { Writing: false } session || session.Shared.Users != 2 ||
+            session.Shared.Version != source.Version) return;
+        List<(Heap, IndexCursor)> candidates = [];
+        foreach (var (table, index) in requests)
+        {
+            var heap = source.Table(table, false, indexOnly: true);
+            candidates.Add((heap, source.OpenIndex(heap, index, null)));
+        }
+        pending = PrepareStatistics(source, candidates, session, 2);
+    }
+
+    Sdf? PrepareStatistics(Sdf source, List<(Heap Heap, IndexCursor Cursor)> candidates, Session session, int users)
+    {
         Sdf? copy;
         try
         {
             copy = source.RefreshStatistics(candidates, settings);
-            if (copy == null) return;
+            if (copy == null) return null;
             CheckSize(copy.Length);
         }
-        catch (NotSupportedException) { return; }
-        catch (SqlCeException error) when (error.NativeError == 25104) { return; }
+        catch (NotSupportedException) { return null; }
+        catch (SqlCeException error) when (error.NativeError == 25104) { return null; }
 
         // Do the expensive work against the original immutable snapshot.
         // Never wait behind a writer or publish statistics over a newer commit.
-        if (!session.Shared.Locks.TryReserveStatistics(session, source)) return;
-        using var scope = new WriteScope(this);
-        Apply(copy);
+        return session.Shared.Locks.TryReserveStatistics(session, source, users) ? copy : null;
     }
 }

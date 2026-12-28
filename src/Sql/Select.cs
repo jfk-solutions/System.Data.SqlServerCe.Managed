@@ -1387,7 +1387,7 @@ internal sealed partial class Statement
                     selected = cursor;
                     selectedRange = range;
                     if (depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
-                        command.EffectiveTransaction == null && cursor.Parts.Length == 1 &&
+                        cursor.Parts.Length == 1 &&
                         heap.Columns[ordinal].Code == CeType.Int && db.MayNeedStatistics(heap, cursor))
                         statisticsCandidates = [(heap, cursor)];
                 }
@@ -1627,7 +1627,7 @@ internal sealed partial class Statement
         // Unfiltered plans can use every index covering the bound inputs.
         // COUNT(*) has no input column, so several indexes may qualify.
         var coverage = depth == 0 && standalone && !schemaOnly && explanation == null &&
-            command.EffectiveTransaction == null && command.CommandType == CommandType.Text &&
+            collect == null && command.CommandType == CommandType.Text &&
             predicate == null && keys.Count == 0 && source.Heap is { } baseHeap && db.MayNeedStatistics(baseHeap)
             ? TrackColumns(source.Fields, localCount) : null;
         var aggregateInputs = keys.Count > 0 && aggregated && source.Heap != null

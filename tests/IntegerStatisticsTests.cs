@@ -77,10 +77,29 @@ public static class IntegerStatisticsTests
     }
 
     // Bit 0 is IXId, bit 1 is IXM. Each query starts with two stale histograms.
-    internal static readonly int[] PlanMasks = { 3, 3, 1, 2, 1, 2, 0, 0, 0, 1, 2, 3 };
-    static readonly string[] Plans = {
-        "COUNT(*)", "1", "MAX(Id)", "MIN(M)", "Id", "M", "*", "Id, M",
-        "MAX(Id), MIN(M)", "Id + 1", "COUNT(M)", "COUNT(1)"
+    internal sealed class Plan
+    {
+        internal readonly string Sql;
+        internal readonly int Mask;
+        internal readonly bool? Commit;
+
+        internal Plan(string sql, int mask, bool? commit = null)
+        {
+            Sql = sql;
+            Mask = mask;
+            Commit = commit;
+        }
+    }
+
+    internal static readonly Plan[] Plans = {
+        new Plan("COUNT(*)", 3), new Plan("1", 3),
+        new Plan("MAX(Id)", 1), new Plan("MIN(M)", 2),
+        new Plan("Id", 1), new Plan("M", 2),
+        new Plan("*", 0), new Plan("Id, M", 0),
+        new Plan("MAX(Id), MIN(M)", 0), new Plan("Id + 1", 1),
+        new Plan("COUNT(M)", 2), new Plan("COUNT(1)", 3),
+        new Plan("COUNT(*)", 3, true), new Plan("COUNT(*)", 0, false),
+        new Plan("Id FROM {0} WHERE Id=18", 1, true), new Plan("Id FROM {0} WHERE Id=18", 0, false)
     };
 
     static void QueryPlans(SqlCeConnection db)
@@ -97,9 +116,20 @@ public static class IntegerStatisticsTests
         db.Close();
         db.Open();
         for (int i = 0; i < Plans.Length; i++)
-            using (var c = new SqlCeCommand("SELECT " + Plans[i] + " FROM Metric" + i, db))
-            using (var reader = c.ExecuteReader())
-                if (!reader.Read()) throw new Exception("Missing result for " + Plans[i]);
+        {
+            var plan = Plans[i];
+            string text = plan.Sql.Contains("{0}") ? plan.Sql : plan.Sql + " FROM {0}";
+            string sql = "SELECT " + string.Format(CultureInfo.InvariantCulture, text, "Metric" + i);
+            using (var tx = plan.Commit.HasValue ? db.BeginTransaction() : null)
+            {
+                using (var c = new SqlCeCommand(sql, db, tx))
+                using (var reader = c.ExecuteReader())
+                    if (!reader.Read()) throw new Exception("Missing result for " + sql);
+                if (tx == null) continue;
+                if (plan.Commit == true) tx.Commit();
+                else tx.Rollback();
+            }
+        }
     }
 
     static void QueryThresholds(SqlCeConnection db)

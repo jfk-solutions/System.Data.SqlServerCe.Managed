@@ -55,7 +55,7 @@ internal static class StatisticsLayout
             {
                 int i = int.Parse(key.AsSpan(6, key.IndexOf('.') - 6));
                 int flag = key.Split('.')[1] switch { "IXId" => 1, "IXM" => 2, _ => throw new Exception(key) };
-                int delta = (IntegerStatisticsTests.PlanMasks[i] & flag) != 0 ? 700 : 0;
+                int delta = (IntegerStatisticsTests.Plans[i].Mask & flag) != 0 ? 700 : 0;
                 if (ReadInt32LittleEndian(payload.AsSpan(24)) != delta ||
                     ReadInt32LittleEndian(payload.AsSpan(8)) != 10 + delta)
                     throw new Exception($"Unexpected histogram for {key} in {path}, expected {10 + delta} rows.");
@@ -73,7 +73,7 @@ internal static class StatisticsLayout
             payload.AsSpan(0, 8).Clear();
             result.Add(key, payload);
         }
-        if (result.Count == 74 && plans != 2 * IntegerStatisticsTests.PlanMasks.Length)
+        if (result.Count == 74 && plans != 2 * IntegerStatisticsTests.Plans.Length)
             throw new Exception("Missing projection histograms.");
         if (result.Count == 74 && thresholds != IntegerStatisticsTests.Refreshed.Length)
             throw new Exception("Missing refresh threshold cases.");
@@ -153,6 +153,11 @@ internal static class StatisticsLayout
             using var tx = db.BeginTransaction();
             Probe(db, tx);
             tx.Rollback();
+            using var saved = db.BeginTransaction();
+            using (var save = new SqlCeCommand("SAVEPOINT initial", db, saved)) save.ExecuteNonQuery();
+            Probe(db, saved);
+            using (var undo = new SqlCeCommand("ROLLBACK TO initial", db, saved)) undo.ExecuteNonQuery();
+            saved.Commit();
             using var scan = new SqlCeCommand("SELECT K FROM Probe WHERE K+0=18", db);
             scan.ExecuteScalar();
         }

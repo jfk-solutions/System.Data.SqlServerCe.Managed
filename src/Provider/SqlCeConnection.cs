@@ -398,6 +398,7 @@ public sealed partial class SqlCeConnection : DbConnection
         if (commit && file == null) throw new InvalidOperationException("Connection is closed.");
         if (PointWriter && reserved.Count != 0)
             file!.Shared.Locks.FinishIdentities(this, commit ? TableLocks.CounterBoundary.Commit : TableLocks.CounterBoundary.Rollback);
+        if (commit && pending == null && requestedStatistics != null) CommitStatistics();
         if (commit && pending != null)
         {
             pending.FlushInserts();
@@ -422,6 +423,8 @@ public sealed partial class SqlCeConnection : DbConnection
     void ResetTransaction()
     {
         savepoints.Clear();
+        requestedStatistics = null;
+        statisticsSource = null;
         temporaryChange = null;
         edits.Clear();
         reserved.Clear();
