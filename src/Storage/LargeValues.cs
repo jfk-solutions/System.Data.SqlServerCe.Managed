@@ -177,12 +177,13 @@ internal sealed partial class Sdf
         int PayloadLength(ReadOnlySpan<byte> descriptor)
         {
             if (descriptor.Length < 8) throw new InvalidDataException("Missing large value length.");
-            // CE command parameters leave the second DWORD zero. Result-set
-            // inserts can repeat the payload length there, including for mapped values.
+            // Cursor inserts record the original byte count in the second DWORD.
+            // A subsequent SQL UPDATE can leave it unchanged across inline and
+            // mapped layouts. Only the first DWORD describes the current pages.
             int length = ReadInt32LittleEndian(descriptor);
-            int secondary = ReadInt32LittleEndian(descriptor[4..]);
+            int original = ReadInt32LittleEndian(descriptor[4..]);
             if (length < 0 || length > 0x3fffffff || length > db.Length ||
-                (secondary != 0 && secondary != length))
+                original < 0 || original > 0x3fffffff || original > db.Length)
                 throw new InvalidDataException("Invalid large value size.");
             if (length <= Inline && descriptor.Length < 8 + length)
                 throw new InvalidDataException("Truncated inline value.");

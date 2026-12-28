@@ -243,6 +243,12 @@ Write-Output 'Native Engine Default verification, modification, shrink and compa
 Add-Type -Path "$PSScriptRoot/NumericComparison.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 [NumericComparison]::Run("$Database.numeric.txt", $true)
+Add-Type -Path "$PSScriptRoot/LargeParameterTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[LargeParameterTests]::Verify($true, 0)
+[LargeParameterTests]::Verify($false, 0)
+[LargeParameterTests]::CreateCursorUpdates("$Database.cursor-updates.sdf")
+
 Add-Type -Path "$PSScriptRoot/ParameterWriteMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParameterWriteMatrix]::Verify("$PSScriptRoot/SqlCe4.parameter-writes")

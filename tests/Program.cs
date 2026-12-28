@@ -147,6 +147,8 @@ UnionTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"), extens
 CommandPreparationTests.Run(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf"));
 Contract.CheckTransactionError();
 LargeValueTests.ReadNative();
+LargeParameterTests.Verify(true, 0);
+LargeParameterTests.Verify(false, 0);
 SliceFilterTests.Run();
 ParameterTests.Run();
 BatchKeyTests.Run();
@@ -288,6 +290,7 @@ if (args is ["--after-native", var nativePath])
     TrackingTests.Compact("Data Source=" + nativePath + ".tracking-native.sdf");
     TrackingTests.VerifyChanges("Data Source=" + nativePath + ".tracking-native.sdf");
     LargeValueTests.AfterNative(nativePath);
+    LargeParameterTests.CheckCursorUpdates(nativePath + ".cursor-updates.sdf");
     using (var repaired = new SqlCeConnection("Data Source=" + nativePath + ".repair.sdf;Password=RoundTrip123"))
     {
         repaired.Open();
