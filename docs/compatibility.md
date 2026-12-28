@@ -169,6 +169,16 @@ The [AddWithValue test](../tests/ParameterWriteMatrix.cs) writes 46 values to 13
 
 Direct parameters follow different rules from SQL expressions. For an int destination, decimal parameters `1.5m` and `2.5m` both produce 2. A money destination truncates `-1.23456m` to -1.2345. Numeric text parameters pass through CLR decimal precision. Use a typed `SqlDecimal` to preserve more than 29 significant digits in managed numeric columns. This comparison does not cover every explicit parameter declaration or regional format.
 
+### Parameter widths
+
+The [width comparison](../tests/SqlCe4.width-writes) matched Microsoft SQL CE 4.0.8876.1 on 1,516 INSERT and UPDATE outcomes. The [test](../tests/ParameterWriteMatrix.cs) covers inferred parameters and explicit nchar, nvarchar, binary and varbinary parameters. Destinations include three-unit fixed and variable columns plus ntext and image. It checks padding, truncation, NULL, empty values and markers at and beyond the parameter limits.
+
+- With AddWithValue, a string or byte array longer than the short destination throws InvalidOperationException, even for excess spaces or zero bytes. The managed error omits the input text to keep parameter values out of logs.
+- With explicit types, Size can shorten the input before assignment. Fixed-width parameters pad with spaces or zero bytes. If the destination is still too short, CE discards excess padding but reports error 25920 for excess data.
+- For ntext and image destinations, an inferred parameter preserved 4,001 UTF-16 code units or 8,001 bytes. A short SQL parameter type with Size zero rejected those inputs. With an explicit positive Size, the short types capped the input at 4,000 code units or 8,000 bytes. Use an appropriate large-value binding for longer data.
+
+Explicit NText and Image parameter declarations are outside this comparison. A broader reference run ended in a native process failure before it produced a complete result.
+
 ### Explicit parameter types
 
 [All 5,808 typed writes](../tests/SqlCe4.typed-writes) matched Microsoft SQL CE 4.0.8876.1 in the local comparison. The [test](../tests/ParameterWriteMatrix.cs) covers 22 inputs, 11 explicit parameter types, 12 destination declarations and both INSERT and UPDATE. It compares stored values, CLR exceptions and SQL CE error codes including HRESULT. It uses en-US, decimal(5,2) and three-unit string and binary parameters. This leaves other sizes, cultures, dates and GUID declarations outside this matrix.

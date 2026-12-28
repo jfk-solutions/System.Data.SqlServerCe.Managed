@@ -1503,10 +1503,16 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite">Requires a codec</td>
 </tr>
 <tr><th scope="row">Parameter markers</th>
-<td data-provider="SQL CE Managed">@name and ? · <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameterized-writes">1,194 exact AddWithValue matches · 2 runtime-dependent results</a><br><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#explicit-parameter-types">5,808 of 5,808 typed writes matched CE 4</a><br><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#date-and-guid-parameter-conversions">7,400 date and GUID outcomes matched CE 4</a></td>
+<td data-provider="SQL CE Managed">@name and ?</td>
 <td data-provider="Microsoft SQL CE 4">@name and ?</td>
 <td data-provider="Microsoft.Data.Sqlite">Named parameters</td>
 <td data-provider="System.Data.SQLite">Named parameters</td>
+</tr>
+<tr><th scope="row">Parameter write comparisons</th>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameterized-writes">15,918 exact matches</a> · 2 runtime-dependent results</td>
+<td data-provider="Microsoft SQL CE 4">Reference for <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#explicit-parameter-types">5,808 typed writes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#date-and-guid-parameter-conversions">7,400 date and GUID outcomes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameter-widths">1,516 width checks</a> and 1,196 inferred writes</td>
+<td data-provider="Microsoft.Data.Sqlite">Not tested</td>
+<td data-provider="System.Data.SQLite">Not tested</td>
 </tr>
 <tr><th scope="row">SDF read and write</th>
 <td data-provider="SQL CE Managed"><a href="#features-sdf">CE 4 · see limits →</a></td>
