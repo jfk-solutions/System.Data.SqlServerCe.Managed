@@ -29,6 +29,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Reuse encoded page changes for eligible single-statement transactions. Test deferred commit allocations and retry an immediate commit after a failed file replacement.
 - [x] Load and verify adjacent extents directly from private mappings. Check checksum failures, byte parity of exclusive shadow commits and native writes after reopen.
 - [x] Skip inactive extents on read-only opens. Check the original snapshot before admitting a writer and test promotion with active readers on plain and encrypted files.
+- [x] Batch contiguous inactive extents on writable opens. Verify read counts, short reads, tail padding and retry after a partial temporary write.
 - [ ] Reduce the remaining cost of opening large files and flushing individual updates and deletes. Preserve file conflict checks, permissions and durable replacement.
 - [ ] Compare against both SQLite providers on the same workloads and improve on their results while preserving the SDF format.
 

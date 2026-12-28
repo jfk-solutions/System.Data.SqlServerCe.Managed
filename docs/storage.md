@@ -45,6 +45,12 @@ The first writable connection completes the snapshot using the original read han
 
 The [extent tests](../tests/ExtentCacheTests.cs) cover plain and encrypted files, external truncation, a same-size modification, retry, an outstanding reader and preservation of unused bytes after commit.
 
+### Writable opens
+
+After checking active pages, a writer captures the remaining bytes for conflict detection. For runs of four or more unread extents it requests up to 1 MiB per read. An all-zero extent shares a zero buffer. Consecutive nonzero extents that exceed the memory budget can share a temporary file write. Each extent still has its own checksum and cache entry. The pooled read buffer is cleared before reuse.
+
+The [read-count test](../tests/ExtentCacheTests.cs) uses a contiguous run of 35 complete extents and a final 4 KiB page. The loader makes three stream reads when each request completes in full. A second case limits each read to 37,001 bytes and checks the partial tail. The [temporary storage test](../tests/StorageFailureTests.cs) interrupts a batched write and retries the writer attachment with a reader still open. These checks cover snapshot loading. Workloads dominated by active pages can see little change.
+
 ### Cache configuration
 
 The first connection to a file sets the shared cache size and temporary directory until the last connection closes. `Max Buffer Size` accepts 256 through 262,140 KiB and defaults to 4,096 KiB. The managed cache uses whole 64 KiB extents and rounds the budget down. For example, this connection allows 32 MiB of cached encoded data.
