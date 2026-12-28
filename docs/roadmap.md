@@ -55,6 +55,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
 - [x] Verify [32 public sample files](storage.md#public-sample-databases) with full scans, managed writes and native restores.
+- [x] Check ALTER TABLE and composite index rollback, order and exact seeks with both providers on all 32 public sample copies.
+- [x] Preserve nullability when ALTER COLUMN repeats the current declaration and verify changes in width, precision and scale against CE 4.
 - [x] Keep recycled heap addresses sorted and verify managed CREATE TABLE plus native DROP TABLE on all 32 public samples, including 19, 21 and 24.
 - [ ] Expand native fixtures to multiple collations, versions, indexed schemas, large tables and encrypted files.
 - [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.

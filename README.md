@@ -743,7 +743,7 @@ The baseline was generated with `tests/ExportContract.ps1 -Provider path/to/Syst
 
 ## Public database checks
 
-The [public sample comparison](docs/storage.md#public-sample-databases) checks 32 SDF files, including Northwind, Chinook, Umbraco and eight legacy upgrades. It compares all 66,373 rows across 657 user tables with Microsoft CE 4 reference digests. Counts include different revisions and schema variants. Six files need native initialization on a disposable copy. On every copy, the Windows workflow creates and populates a table with the managed provider, restores the data and drops the table with Microsoft CE, then checks the original digest with both providers. Windows CI separately [replays randomized writes](docs/storage.md#randomized-transaction-comparison) with both providers.
+The [public sample comparison](docs/storage.md#public-sample-databases) checks 32 SDF files, including Northwind, Chinook, Umbraco and eight legacy upgrades. It compares all 66,373 rows across 657 user tables with Microsoft CE 4 reference digests. Counts include different revisions and schema variants. Six files need native initialization on a disposable copy. On every copy, both providers roll back column and index removal on a populated helper table and verify index seeks after reopen. Microsoft CE then restores the data and drops the table. Both providers check the original digest. Windows CI separately [replays randomized writes](docs/storage.md#randomized-transaction-comparison) with both providers.
 
 ## LINQ to DB compatibility
 

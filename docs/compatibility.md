@@ -150,6 +150,8 @@ ALTER TABLE DROP COLUMN removes a single column and its default. Index and forei
 
 ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP DEFAULT. The file exchange tests convert text to integers, widen text and identity columns, convert bit to int and nvarchar to ntext, and replace defaults. They check rollback, immediate commit, subsequent inserts and column removal. Existing ntext and image columns cannot change type.
 
+When the type, width, precision and scale stay the same, omitting NULL or NOT NULL preserves the previous nullability. For example, `ALTER TABLE T ALTER COLUMN Id int` keeps an existing int primary key non-nullable. Explicit NULL on that key returns 25584. Changing the width of an ordinary non-key column without a nullability clause can make it nullable. Specify NOT NULL when widening a required column.
+
 The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,416 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 838 additional cases. Both providers returned 591 matching non-null values and 190 NULLs. They rejected 629 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
 
 Six overflow cases intentionally differ. The managed provider rejects them with error 25901 before writing. The reference file records the managed error in a third field for these rows.
