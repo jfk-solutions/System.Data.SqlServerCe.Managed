@@ -85,7 +85,7 @@ public sealed partial class SqlCeConnection
 {
     // Only session numbers are retained here. An abandoned session must still
     // be collectible so its finalizer can release any outstanding locks.
-    sealed class TableLocks
+    sealed partial class TableLocks
     {
         sealed class Footprint
         {
@@ -382,14 +382,21 @@ public sealed partial class SqlCeConnection
             throw SqlCeException.FromError(error);
         }
 
+        bool OtherReservation(int session, string table, long? key, bool update, bool exclusive)
+        {
+            foreach (var (number, tables) in readers)
+                if (number != session && tables.TryGetValue(table, out var held) &&
+                    held.BlocksRead(key, update, exclusive)) return true;
+            return false;
+        }
+
         internal void Read(Session session, string table, IsolationLevel level, int timeout, bool update, bool exclusive, long? key, bool found, bool reference = false)
         {
             lock (this)
             {
                 long deadline = Environment.TickCount64 + timeout;
                 while (OtherWrite(session.Number, table, key) != null ||
-                    readers.Any(p => p.Key != session.Number && p.Value.TryGetValue(table, out var held) &&
-                        held.BlocksRead(key, update, exclusive)))
+                    OtherReservation(session.Number, table, key, update, exclusive))
                     Wait(session, deadline, table, OtherWrite(session.Number, table, key)?.Escalated == true
                         ? "is lock (x blocks)" : "s lock (x blocks)");
                 if (!found) return;

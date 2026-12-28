@@ -95,7 +95,7 @@ internal sealed partial class Statement
                     continue;
                 }
                 string hint = Next().ToUpperInvariant();
-                if (hint is not ("HOLDLOCK" or "NOLOCK" or "PAGLOCK" or "ROWLOCK" or "TABLOCK" or "UPDLOCK" or "XLOCK"))
+                if (hint is not ("HOLDLOCK" or "NOLOCK" or "PAGLOCK" or "ROWLOCK" or "TABLOCK" or "UPDLOCK" or "XLOCK" or "READPAST" or "NOWAIT"))
                     throw Syntax();
                 hints.Add(hint);
             } while (Take(","));
@@ -104,6 +104,13 @@ internal sealed partial class Statement
                 hints.Contains("UPDLOCK") && hints.Contains("XLOCK") ||
                 hints.Count(h => h is "PAGLOCK" or "ROWLOCK" or "TABLOCK") > 1)
                 throw new SqlCeException(new SqlCeError(25578, -2147467259, "Conflicting locking hints specified.", ["", "", ""]));
+        }
+        if (hints.Contains("READPAST") || hints.Contains("NOWAIT"))
+        {
+            if (index != null || hints.Any(h => h is not ("READPAST" or "NOWAIT" or "UPDLOCK" or "ROWLOCK")))
+                throw Syntax();
+            SetRowRequest(hints.Contains("UPDLOCK"), hints.Contains("NOWAIT"), hints.Contains("READPAST"));
+            return null;
         }
         var target = index == null && !hints.Contains("TABLOCK") && !hints.Contains("PAGLOCK") &&
             command.EffectiveTransaction != null ? PointPredicate(position) : null;
@@ -1161,6 +1168,7 @@ internal sealed partial class Statement
             ? From(db, depth, schemaOnly, forResultSet, standalone || readSubquery, aggregated || stream || readSubquery, query)
             : new Source([], [new Row([], 0)], null);
         int localCount = source.Fields.Length;
+        if (rowRequest != null) stream = false;
         bool[]? required = null;
         Func<object[], object[]>? expand = null;
         var lookupHeap = source.Heap;
@@ -1672,6 +1680,15 @@ internal sealed partial class Statement
         if (collect == null)
             (offset, limit) = ReadPaging(ordered, top, limit, query != null || derivedAlias != null,
                 query?.Existence == true && distinct && projection.Count == 0);
+        if (rowRequest != null)
+        {
+            if (!standalone || depth != 0 || !forwardReader || schemaOnly || distinct || plan != null ||
+                offset != 0 || windows.Count != 0 || computed.Count != 0 || source.Heap?.Name == null ||
+                position != tokens.Count && !(position == tokens.Count - 1 && tokens[position] == ";"))
+                throw Syntax();
+            if (behavior.HasFlag(CommandBehavior.SingleRow)) limit = Math.Min(1, limit);
+            rows = ClaimRows(db, source.Heap, rows, limit);
+        }
         if (source.Heap != null) result.TableName = source.Heap.Name;
         else if (source.Derived != null) result.TableName = source.Derived.TableName;
         if (behavior.HasFlag(CommandBehavior.KeyInfo)) db.DescribeKeys(result, source.Heap);

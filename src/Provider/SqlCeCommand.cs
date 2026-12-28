@@ -260,6 +260,19 @@ internal sealed partial class Statement
         this.forwardReader = forwardReader;
         this.command = command;
         tokens = command.Tokens();
+        if (command.CommandType == CommandType.Text && tokens.Count >= 4 && Same(tokens[0], "SELECT"))
+        {
+            int end = tokens.Count - (tokens[^1] == ";" ? 1 : 0);
+            int tail = Same(tokens[end - 1], "NOWAIT") ? 1 :
+                Same(tokens[end - 2], "SKIP") && Same(tokens[end - 1], "LOCKED") ? 2 : 0;
+            int start = end - tail - 2;
+            if (start > 0 && Same(tokens[start], "FOR") && Same(tokens[start + 1], "UPDATE"))
+            {
+                tokens = tokens.Take(start).ToArray();
+                if (tokens.Contains("WITH", StringComparer.OrdinalIgnoreCase)) throw Syntax();
+                SetRowRequest(true, tail == 1, tail == 2);
+            }
+        }
     }
 
     // Parameter values and timestamps always belong to the current execution.
