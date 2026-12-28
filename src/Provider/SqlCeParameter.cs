@@ -187,6 +187,31 @@ public sealed class SqlCeParameter : DbParameter, ICloneable
         }
     }
 
+    internal void ThrowTruncation(int limit, int length) =>
+        throw new InvalidOperationException(type == SqlDbType.Binary
+            ? $"{name} : Byte array truncation to a length of {limit}."
+            : $"{name} : String truncation: max={limit}, len={length}");
+
+    internal SqlCeParameter Rebind(SqlDbType originalType, int originalSize, byte originalPrecision, byte originalScale)
+    {
+        // The current input limit applies before padding to the prepared width.
+        object input = Bind(preserveDecimal: true);
+        if (size > 0 && originalType is SqlDbType.NChar or SqlDbType.NVarChar && input is not (string or DBNull))
+        {
+            string text = Convert.ToString(input, System.Globalization.CultureInfo.CurrentCulture) ?? "";
+            input = text.Length > size ? text[..size] : text;
+        }
+        if (size == 0 && originalSize > 0)
+        {
+            if (input is string text && text.Length > originalSize)
+                throw new InvalidOperationException($"{name} : String truncation: max={originalSize}, len={text.Length}");
+            if (input is byte[] bytes && bytes.Length > originalSize)
+                throw new InvalidOperationException($"{name} : Byte array truncation to a length of {originalSize}.");
+        }
+        return new SqlCeParameter(name, originalType, originalSize)
+            { precision = originalPrecision, scale = originalScale, Value = input };
+    }
+
     internal object Bind(bool preserveDecimal = false)
     {
         object value = data is SqlDecimal { IsNull: false } number && (preserveDecimal || number.Precision > 28)

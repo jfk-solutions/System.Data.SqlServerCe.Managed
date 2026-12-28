@@ -11,6 +11,7 @@ public sealed partial class SqlCeConnection : DbConnection
     SqlCeConnectionStringBuilder settings = new();
     string target = "";
     Session? file;
+    internal int OpenGeneration { get; private set; }
     Sdf? database;
     bool autocommitTracking;
     SqlCeTransaction? transaction;
@@ -136,6 +137,7 @@ public sealed partial class SqlCeConnection : DbConnection
             DatabaseIdentifier = null;
             throw;
         }
+        OpenGeneration++;
         OnStateChange(new(ConnectionState.Closed, ConnectionState.Open));
     }
 

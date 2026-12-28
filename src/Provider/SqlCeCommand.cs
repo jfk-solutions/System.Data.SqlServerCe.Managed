@@ -28,6 +28,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         set
         {
             value ??= "";
+            bindings = null;
             if (text == value) return;
             text = value;
             tokens = null;
@@ -61,6 +62,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             if (value is not (CommandType.Text or CommandType.TableDirect))
                 throw new ArgumentException($"The CommandType enumeration value, {value}, is invalid.");
             if (type == value) return;
+            bindings = null;
             type = value;
             tokens = null;
             PreparedInsert = null;
@@ -96,7 +98,77 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
             rowSource = value;
         }
     }
-    public new SqlCeConnection? Connection { get; set; }
+    SqlCeConnection? connection;
+    public new SqlCeConnection? Connection
+    {
+        get => connection;
+        set
+        {
+            if (connection != value) bindings = null;
+            connection = value;
+        }
+    }
+
+    // CE retains the SQL declaration on first execution, even if a parameter
+    // object is replaced. Never retain the caller's value or a connection session.
+    readonly record struct Binding(SqlDbType Type, int Size, byte Precision, byte Scale, int InputLimit = -1)
+    {
+        internal static Binding From(SqlCeParameter p) => p.SqlDbType == SqlDbType.Decimal
+            ? new(p.SqlDbType, p.Size, p.Precision, p.Scale)
+            : new(p.SqlDbType, p.Size, 0, 0, (p.SqlDbType, p.Size, p.Value) switch
+            {
+                (SqlDbType.NChar, 0, string text) => text.Length,
+                (SqlDbType.Binary, 0, byte[] bytes) => bytes.Length,
+                _ => -1
+            });
+
+        internal bool NeedsExpansion(Binding next)
+        {
+            if (next.Type != SqlDbType.Decimal) return false;
+            // A smaller decimal declaration continues to use the prepared scale.
+            var (precision, scale) = Type switch
+            {
+                SqlDbType.Decimal => ((int)Precision, (int)Scale),
+                SqlDbType.TinyInt => (3, 0),
+                SqlDbType.SmallInt => (5, 0),
+                SqlDbType.Int => (10, 0),
+                SqlDbType.BigInt => (19, 0),
+                SqlDbType.Money => (19, 4),
+                _ => (0, 0)
+            };
+            return next.Precision > precision || next.Scale > scale;
+        }
+    }
+    Dictionary<string, Binding>? bindings;
+    int bindingGeneration;
+
+    internal SqlCeParameter BindParameter(string token, int ordinal = -1)
+    {
+        var parameter = ordinal < 0 ? Parameters[token] : Parameters[ordinal];
+        if (!parameter.HasDeclaredType || connection == null) return parameter;
+        if (bindingGeneration != connection.OpenGeneration)
+        {
+            bindingGeneration = connection.OpenGeneration;
+            bindings = null;
+        }
+        bindings ??= new(StringComparer.OrdinalIgnoreCase);
+        string key = ordinal < 0 ? token : ordinal.ToString(CultureInfo.InvariantCulture);
+        var current = Binding.From(parameter);
+        if (!bindings.TryGetValue(key, out var initial) || initial.NeedsExpansion(current))
+        {
+            bindings[key] = current;
+            return parameter;
+        }
+        if (current == initial) return parameter;
+        // An unsized fixed-width parameter keeps the first input buffer
+        // length separately from its padded SQL result width.
+        if (initial.Type == current.Type && initial.InputLimit >= 0 && current.InputLimit >= 0)
+        {
+            if (current.InputLimit > initial.InputLimit) parameter.ThrowTruncation(initial.InputLimit, current.InputLimit);
+            return parameter;
+        }
+        return parameter.Rebind(initial.Type, initial.Size, initial.Precision, initial.Scale);
+    }
     SqlCeTransaction? transaction;
     internal readonly System.Runtime.CompilerServices.ConditionalWeakTable<SqlCeDataReader, object> Cursors = new();
     internal static InvalidOperationException PendingCursors() =>
@@ -144,6 +216,7 @@ public sealed class SqlCeCommand : DbCommand, ICloneable
         if (Connection == null) throw new InvalidOperationException("Prepare: Connection property has not been initialized.");
         if (Connection.State != ConnectionState.Open)
             throw new InvalidOperationException($"Prepare requires an open and available Connection. The connection's current state is {Connection.State}.");
+        bindings = null;
         // CE defers SQL validation, including mixed parameter styles, until execution.
     }
 
@@ -365,7 +438,7 @@ internal sealed partial class Statement
             error.NumericErrorParameters[0] = 1;
             throw new SqlCeException(error);
         }
-        return token == "?" ? command.Parameters[parameterIndex++] : command.Parameters[token];
+        return command.BindParameter(token, token == "?" ? parameterIndex++ : -1);
     }
 
     object Value(Column column)

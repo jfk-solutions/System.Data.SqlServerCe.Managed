@@ -56,6 +56,7 @@ public static class ParameterMetadataTests
             {
                 db.Open();
                 QueryBinding(db);
+                Reuse(db);
                 Project(db, 1.005m, 8, 2, 1.01m);
                 Project(db, -1.005m, 8, 2, -1.01m);
                 Project(db, 42, 8, 2, 42.00m);
@@ -73,6 +74,86 @@ public static class ParameterMetadataTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void Reuse(SqlCeConnection db)
+    {
+        foreach (string reset in new[] { "none", "prepare", "same", "change", "replace", "clear", "reopen" })
+        using (var q = new SqlCeCommand("SELECT @p", db))
+        {
+            var p = q.Parameters.Add("@p", SqlDbType.Int);
+            p.Value = 1;
+            q.Prepare();
+            if (!Equals(q.ExecuteScalar(), 1)) throw new Exception("Initial binding.");
+            if (reset == "replace") q.Parameters[0] = p = new SqlCeParameter("@p", SqlDbType.Int);
+            if (reset == "clear")
+            {
+                q.Parameters.Clear();
+                p = q.Parameters.Add("@p", SqlDbType.Int);
+            }
+            p.SqlDbType = SqlDbType.NVarChar;
+            p.Value = "123";
+            if (reset == "prepare") q.Prepare();
+            if (reset == "same") q.CommandText = "SELECT @p";
+            if (reset == "change") q.CommandText = "SELECT @p AS A";
+            if (reset == "reopen") { db.Close(); db.Open(); }
+            bool retained = reset == "none" || reset == "replace" || reset == "clear";
+            if (!Equals(q.ExecuteScalar(), retained ? (object)123 : "123") ||
+                p.SqlDbType != SqlDbType.NVarChar || !Equals(p.Value, "123"))
+                throw new Exception("Parameter declaration after " + reset);
+        }
+
+        using (var q = new SqlCeCommand("SELECT @p", db))
+        {
+            var p = q.Parameters.Add("@p", SqlDbType.Decimal);
+            p.Precision = 6;
+            p.Scale = 2;
+            p.Value = 1m;
+            q.ExecuteScalar();
+            p.Precision = 5;
+            p.Scale = 1;
+            p.Value = 1.234m;
+            if (!Equals(q.ExecuteScalar(), 1.23m)) throw new Exception("Retained decimal scale.");
+            p.Precision = 7;
+            p.Scale = 3;
+            if (!Equals(q.ExecuteScalar(), 1.234m)) throw new Exception("Expanded decimal scale.");
+        }
+
+        foreach (var type in new[] { SqlDbType.NChar, SqlDbType.Binary })
+        using (var q = new SqlCeCommand("SELECT @p", db))
+        {
+            bool binary = type == SqlDbType.Binary;
+            var p = q.Parameters.Add("@p", type);
+            p.Value = binary ? (object)new byte[] { 1, 2 } : "ab";
+            q.ExecuteScalar();
+            p.Value = binary ? (object)new byte[] { 1, 2, 3 } : "abc";
+            try { q.ExecuteScalar(); throw new Exception("Unlimited repeated input for " + type); }
+            catch (InvalidOperationException) { }
+            q.Prepare();
+            var value = q.ExecuteScalar();
+            if (binary ? !(value is byte[]) || ((byte[])value).Length != 8000 :
+                !Equals(value, "abc".PadRight(4000))) throw new Exception("Reprepared width for " + type);
+        }
+
+        foreach (var type in new[] { SqlDbType.NChar, SqlDbType.NVarChar, SqlDbType.Binary, SqlDbType.VarBinary })
+        foreach (int limit in new[] { 2, 7, 0 })
+        using (var q = new SqlCeCommand("SELECT @p", db))
+        {
+            bool binary = type == SqlDbType.Binary || type == SqlDbType.VarBinary;
+            var p = q.Parameters.Add("@p", type, 3);
+            p.Value = binary ? (object)new byte[] { 1, 2 } : "ab";
+            q.ExecuteScalar();
+            p.Size = limit;
+            p.Value = binary ? (object)new byte[] { 1, 2, 3, 4, 5 } : "abcde";
+            object result;
+            try { result = q.ExecuteScalar() ?? DBNull.Value; }
+            catch (InvalidOperationException) { if (limit == 0) continue; throw; }
+            if (limit == 0 || p.Size != limit) throw new Exception("Reused width for " + type);
+            string expected = limit == 7 ? "abc" : type == SqlDbType.NChar ? "ab " : "ab";
+            if (binary) expected = limit == 7 ? "01-02-03" : type == SqlDbType.Binary ? "01-02-00" : "01-02";
+            if (!Equals(expected, binary ? BitConverter.ToString((byte[])result) : result))
+                throw new Exception("Reused value for " + type);
+        }
     }
 
     static void QueryBinding(SqlCeConnection db)
