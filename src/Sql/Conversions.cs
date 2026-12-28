@@ -192,6 +192,7 @@ internal sealed partial class Statement
             var date = new SqlDateTime(stamp);
             value = date.DayTicks + stamp.TimeOfDay.TotalDays;
         }
+        if (target.Code == CeType.Money && value is string amount) return TextMoney(amount);
         if (value is string text && string.IsNullOrWhiteSpace(text)) value = 0;
         if (target.Code == CeType.Bit)
         {
@@ -200,8 +201,7 @@ internal sealed partial class Statement
         }
         if (target.Code == CeType.Money)
         {
-            decimal sum = value is string s ? decimal.Parse(s, NumberStyles.Currency, CultureInfo.GetCultureInfo("en-US"))
-                : Convert.ToDecimal(value, culture);
+            decimal sum = Convert.ToDecimal(value, culture);
             return decimal.FromOACurrency(decimal.ToOACurrency(Math.Round(sum, 4, MidpointRounding.AwayFromZero)));
         }
         if (target.Code == CeType.Numeric)

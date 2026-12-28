@@ -23,7 +23,7 @@ internal sealed partial class Statement
             }
             if (target.Code == CeType.TinyInt && long.TryParse(text, Globalization.NumberStyles.Integer,
                 Globalization.CultureInfo.InvariantCulture, out long integer)) value = integer;
-            if (target.Code == CeType.Money) return AlterTextMoney(text, source.Size);
+            if (target.Code == CeType.Money) return TextMoney(text, text.Length * 2 == source.Size);
             if (target.Code == CeType.Numeric && string.IsNullOrWhiteSpace(text)) throw ConversionError(25906);
         }
         if (source.Code == CeType.Numeric && target.Code == CeType.Money)
@@ -89,42 +89,6 @@ internal sealed partial class Statement
         {
             throw ArithmeticError();
         }
-    }
-
-    static decimal AlterTextMoney(ReadOnlySpan<char> text, int size)
-    {
-        bool full = text.Length * 2 == size;
-        text = text.Trim();
-        if (text.IsEmpty && full) return 0m;
-        int dot = text.IndexOf('.');
-        int places = dot < 0 ? 0 : text.Length - dot - 1;
-        bool increment = false;
-        if (places > 4)
-        {
-            var tail = text[(dot + 5)..];
-            if (tail.ContainsAnyExceptInRange('0', '9')) throw ConversionError(25906);
-            // CE increments the signed currency units even for negative text.
-            increment = tail[0] >= '5';
-            text = text[..(dot + 5)];
-            places = 4;
-        }
-        const Globalization.NumberStyles styles = Globalization.NumberStyles.Currency &
-            ~Globalization.NumberStyles.AllowParentheses;
-        if (!decimal.TryParse(text, styles, Globalization.CultureInfo.GetCultureInfo("en-US"), out var amount))
-            throw ConversionError(25906);
-        try
-        {
-            // CE checks the digits already read before checking buffer length,
-            // then appends any implicit zeroes to reach four decimal places.
-            if (!full)
-            {
-                _ = (long)(amount * (places switch { 0 => 1, 1 => 10, 2 => 100, 3 => 1000, _ => 10000 }));
-                throw ConversionError(25906);
-            }
-            long units = decimal.ToOACurrency(amount);
-            return decimal.FromOACurrency(increment ? checked(units + 1) : units);
-        }
-        catch (OverflowException) { throw ArithmeticError(); }
     }
 
     static SqlCeException TruncatedColumn() => new(new SqlCeError(25920, -2147467259,
