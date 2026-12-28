@@ -119,7 +119,17 @@ public static class IntegerStatisticsTests
         new Plan("DELETE FROM {0} WHERE M>=2124", 0, false, 2),
         new Plan("UPDATE {0} SET K=4 WHERE Id=18", 1, affected: 1, unique: true, expectedK: 4),
         new Plan("DELETE FROM {0} WHERE Id=18", 1, affected: 1, unique: true),
-        new Plan("DELETE FROM {0} WHERE Id=99999", 1, affected: 0, unique: true)
+        new Plan("DELETE FROM {0} WHERE Id=99999", 1, affected: 0, unique: true),
+        new Plan("K FROM {0} WHERE Id=18 AND M=18", 3),
+        new Plan("K FROM {0} WHERE Id=18 AND M=18", 3, unique: true),
+        new Plan("K FROM {0} WHERE Id=18 OR M=18", 0),
+        new Plan("K FROM {0} WHERE K=0 AND M=18", 2),
+        new Plan("UPDATE {0} SET K=1 WHERE Id=18 AND M=18", 3, affected: 1, expectedK: 1),
+        new Plan("UPDATE {0} SET K=1 WHERE M=18 AND Id=19", 3, affected: 0),
+        new Plan("DELETE FROM {0} WHERE Id<21 AND M>=18", 3, affected: 1),
+        new Plan("DELETE FROM {0} WHERE K=0 AND M=18", 2, affected: 1),
+        new Plan("DELETE FROM {0} WHERE Id=18 OR M=18", 0, affected: 1),
+        new Plan("UPDATE {0} SET K=1 WHERE Id=18 AND Id=18", 1, affected: 1, expectedK: 1)
     };
 
     static void QueryPlans(SqlCeConnection db)

@@ -325,9 +325,10 @@ internal sealed partial class Statement
     // Only TRUE qualifies a row. Preserve UNKNOWN through NOT and grouped expressions.
     delegate bool? Test(object[] row);
 
-    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0, Action<int, KeyRange>? lookup = null)
+    Func<object[], bool> Predicate(Sdf db, Field[] fields, int depth = 0, Action<int, KeyRange>? lookup = null,
+        bool considerLaterKeys = false)
     {
-        var test = Expression(db, fields, depth, lookup: lookup);
+        var test = Expression(db, fields, depth, null, lookup, out _, out _, out _, out _, out _, out _, considerLaterKeys);
         return row => test(row) == true;
     }
 
@@ -1379,17 +1380,18 @@ internal sealed partial class Statement
             }
             void BindIndex(int ordinal, KeyRange range)
             {
+                if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap) return;
+                bool refresh = depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
+                    heap.Columns[ordinal].Code == CeType.Int;
+                if (selected?.SingleLookup == true && (!refresh || !db.MayNeedStatistics(heap))) return;
+                if (db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
+                if (refresh && cursor.Parts.Length == 1 && db.MayNeedStatistics(heap, cursor))
+                    AddStatistics(heap, cursor);
                 if (selected?.SingleLookup == true) return;
-                if (ordinal >= localCount || lookupHeap is not { IndexOwner: not null } heap ||
-                    db.Lookup(heap, ordinal, range, allowRange: true) is not { } cursor) return;
                 if (selected == null || cursor.SingleLookup)
                 {
                     selected = cursor;
                     selectedRange = range;
-                    if (depth == 0 && !schemaOnly && query == null && !insertSource && explanation == null &&
-                        cursor.Parts.Length == 1 &&
-                        heap.Columns[ordinal].Code == CeType.Int && db.MayNeedStatistics(heap, cursor))
-                        statisticsCandidates = [(heap, cursor)];
                 }
                 else (alternatives ??= []).Add((cursor, range));
             }
@@ -1875,7 +1877,7 @@ internal sealed partial class Statement
         if (schemaOnly) return result;
         if (coverage != null && windows.Count == 0 && lookupHeap != null)
             foreach (var cursor in db.CoveringStatistics(lookupHeap, coverage))
-                (statisticsCandidates ??= []).Add((lookupHeap, cursor));
+                AddStatistics(lookupHeap, cursor);
         // A table-direct command always projects the complete base row.
         if (!forResultSet && source.Heap is { } indexed &&
             result.ExtendedProperties["Index"] is IndexCursor indexCursor)

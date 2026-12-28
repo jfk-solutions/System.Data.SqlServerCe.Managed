@@ -152,13 +152,13 @@ public sealed partial class SqlCeConnection
 
     // Build on the pre-statement image. The caller publishes this fork with
     // the row change, so failed statements discard both changes together.
-    internal Sdf? WriteStatistics(Sdf statement, Heap heap, IndexCursor cursor)
+    internal Sdf? WriteStatistics(Sdf statement, List<(Heap Heap, IndexCursor Cursor)> candidates)
     {
         if (file is not { Writing: true } session || session.Shared.Users != (parent == null ? 1 : 2) ||
             session.Shared.Version != database!.Version) return null;
         var source = pending ?? database;
-        if (!source.MayNeedStatistics(heap, cursor)) return null;
-        var copy = BuildStatistics(source, [(heap, cursor)]);
+        if (candidates.Count == 1 && !source.MayNeedStatistics(candidates[0].Heap, candidates[0].Cursor)) return null;
+        var copy = BuildStatistics(source, candidates);
         if (copy == null) return null;
         copy.WriteBsn = statement.WriteBsn;
         copy.WriteContext = statement.WriteContext;

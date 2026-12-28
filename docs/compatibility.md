@@ -81,7 +81,7 @@ A top-level SELECT can update the SDF catalog when it filters on a single-column
 
 These eight tests use separate tables and a point lookup after reopening. Both providers stored the same change counters and row counts. The tests include descending keys and replacement of statistics stored outside the catalog row.
 
-Sixteen more cases compare the stored row count and change counter for **both** indexes on a table with 10 original rows and 700 inserts. The twelve autocommit cases include these examples.
+Twenty SELECT cases compare the stored row count and change counter for **both** indexes on a table with 10 original rows and 700 inserts. The sixteen autocommit cases include these examples.
 
 | Query on a table with indexes on Id and M | Histograms refreshed by both providers |
 | --- | --- |
@@ -90,14 +90,17 @@ Sixteen more cases compare the stored row count and change counter for **both** 
 | SELECT COUNT(M) FROM T | M |
 | SELECT Id, M FROM T | Neither |
 | SELECT MAX(Id), MIN(M) FROM T | Neither |
+| SELECT K FROM T WHERE Id=18 AND M=18 | Id and M |
+| SELECT K FROM T WHERE Id=18 OR M=18 | Neither |
+| SELECT K FROM T WHERE K=0 AND M=18 | M |
 
 Four cases run COUNT(*) or a point lookup in an explicit transaction. A commit persists the refresh and a rollback leaves the original histograms intact. The managed provider also discards requests after a rolled-back savepoint.
 
-Twelve UPDATE and DELETE cases check both histograms and reopen each provider's output with the other provider to verify every surviving row. With a matching integer index, both providers sample **before** the change. Deleting two rows from a table with 710 rows leaves a histogram describing 710 rows. A lookup with no matching row can also refresh the index. The test covers unique and nonunique keys, ranges, commit, rollback, an unindexed filter and an unfiltered update.
+Eighteen UPDATE and DELETE cases check both histograms and reopen each provider's output with the other provider to verify every surviving row. With a matching integer index, both providers sample **before** the change. Deleting two rows from a table with 710 rows leaves a histogram describing 710 rows. A lookup with no matching row can also refresh the index. The test covers unique and nonunique keys, ranges, commit, rollback, an unindexed filter and an unfiltered update.
 
 The managed provider stages the refreshed histogram with the statement. A failed duplicate key update or a rollback discards the new histogram. A cold write can read all index leaves and change catalog pages, requiring a full file replacement even when later changes qualify for page commits. The managed tests check a missed primary key delete with and without rollback on both plain and encrypted files.
 
-Managed refresh requires a single writable connection. It skips competing sessions and stale snapshots. An explicit local transaction defers SELECT refresh until commit and skips those deferred requests if the transaction also writes data. Write refresh targets a single bound index on a plain table, excluding joined changes, computed targets and triggered statements. Other plans and index types can differ. For inspection without file changes, use `Mode=Read Only` with `Temp File Directory`.
+Managed refresh requires a single writable connection. It skips competing sessions and stale snapshots. An explicit local transaction defers SELECT refresh until commit and skips those deferred requests if the transaction also writes data. Simple AND terms can refresh several indexes even when just one drives a lookup. Repeated terms on the same index refresh it once. Write refresh excludes joined changes, computed targets and triggered statements. Other plans and index types can differ. For inspection without file changes, use `Mode=Read Only` with `Temp File Directory`.
 
 ### Numeric parameters on integer columns
 

@@ -799,6 +799,14 @@ internal sealed partial class Statement
 
     List<(Heap Heap, IndexCursor Cursor)>? statisticsCandidates;
 
+    void AddStatistics(Heap heap, IndexCursor cursor)
+    {
+        statisticsCandidates ??= [];
+        foreach (var existing in statisticsCandidates)
+            if (existing.Heap.StatisticsOwner == heap.StatisticsOwner && Same(existing.Cursor.Name, cursor.Name)) return;
+        statisticsCandidates.Add((heap, cursor));
+    }
+
     internal (DataTable? Result, int Affected) Run(CommandBehavior behavior = CommandBehavior.Default, bool forResultSet = false)
     {
         var connection = command.ExecutionConnection;
@@ -1152,21 +1160,28 @@ internal sealed partial class Statement
             (position, parameterIndex) = (joined.End, joined.Parameters);
         }
         Func<object[], bool> matches = _ => true;
-        IndexCursor? lookup = null, statistics = null;
+        IndexCursor? lookup = null;
+        statisticsCandidates = null;
         if (verb != "INSERT" && Take("WHERE"))
         {
             bool refresh = !schemaOnly && !temporaryTarget && !virtualTarget && change == null &&
                 triggers == null && triggerFrame == null && db.MayNeedStatistics(heap);
+            bool first = true;
             void BindChange(int ordinal, KeyRange range)
             {
                 bool integer = refresh && heap.Columns[ordinal].Code == CeType.Int;
-                if (!integer && (heap.IndexOwner == null || range.Options != DbRangeOptions.Match)) return;
+                // Later terms can refresh other indexes without changing the
+                // point plan or the lock acquired for the first predicate.
+                bool point = first && heap.IndexOwner != null && range.Options == DbRangeOptions.Match;
+                first = false;
+                if (!integer && !point) return;
                 var cursor = db.Lookup(heap, ordinal, range, allowRange: integer);
-                if (heap.IndexOwner != null && cursor?.SingleLookup == true) lookup = cursor;
-                if (integer && cursor?.Parts.Length == 1) statistics = cursor;
+                if (point && cursor?.SingleLookup == true) lookup = cursor;
+                if (integer && cursor?.Parts.Length == 1) AddStatistics(heap, cursor);
             }
             matches = Predicate(db, joined.Source?.Fields ?? ChangeFields(db),
-                lookup: !temporaryTarget && change == null && (heap.IndexOwner != null || refresh) ? BindChange : null);
+                lookup: !temporaryTarget && change == null && (heap.IndexOwner != null || refresh) ? BindChange : null,
+                considerLaterKeys: refresh);
         }
         if (!virtualTarget && connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
         if (verb != "INSERT") output ??= Returning(heap, required);
@@ -1188,7 +1203,7 @@ internal sealed partial class Statement
         else
         {
             bool refreshed = false;
-            if (statistics != null && connection.WriteStatistics(db, heap, statistics) is { } updatedCatalog)
+            if (statisticsCandidates != null && connection.WriteStatistics(db, statisticsCandidates) is { } updatedCatalog)
             {
                 db = scalarDatabase = updatedCatalog;
                 heap = db.Table(tableName, true, indexOnly: heap.IndexOwner != null);
