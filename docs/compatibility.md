@@ -402,6 +402,15 @@ The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggreg
 
 Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
 
+### Filtered and expression indexes
+
+Use a single non-unique key, optionally followed by ASC or DESC. The key can be a deterministic expression over physical columns. A WHERE clause restricts membership to rows for which the predicate is TRUE. Use `DROP INDEX Items.IX_Live` to remove the definition. Creation and removal participate in transactions. Drop dependent indexes before changing a referenced column.
+
+- **Storage.** A permanent definition uses an INDEX row in `SqlCeManagedDefinitions`. When this table is absent, creating it for an index requires `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateIndexMetadata", true)`. The default is off. Local tables store definitions privately. Ordinary unfiltered column indexes still use native CE pages.
+- **Planning.** For a single-table SQL SELECT, use the same expression on the left of `=`, `<`, `<=`, `>` or `>=`, with a literal or parameter on the right. Include the exact filter with AND, in either order. The filter alone can scan index members. Other spellings, qualified references, extra conditions and OR can fall back to a scan. Inspect `EXPLAIN QUERY PLAN` for `SEARCH` or `SCAN` with `USING MANAGED INDEX`. The provider rechecks the full predicate on candidate rows.
+- **Lifetime.** CREATE validates the expression against existing rows. The first matching read per committed snapshot builds a sorted array of keys and row pointers. Later lookups on that snapshot binary-search the array. Budget memory proportional to the indexed rows and key sizes. Frequent commits can make rebuilding more expensive than scanning. Mutable snapshots and local tables do not share cached keys.
+- **Interoperability.** Native CE sees no additional physical index. In the file exchange test, Microsoft CE changed Points from 20 to 30. After reopening, the row matched both `Points * 2 = 60` and the filtered index for `Points >= 25`. Only the managed provider evaluates expressions. Use a native index for uniqueness, composite keys, TableDirect or cursor seeks. Binary and large-object keys, volatile functions, subqueries and parameters in the definition are unsupported.
+
 ### Virtual computed columns
 
 Use `Total AS (Qty * Price)` in CREATE TABLE or `ALTER TABLE OrderLines ADD Total AS (Qty * Price)`. The provider infers the type from the expression. Drop it with `ALTER TABLE OrderLines DROP COLUMN Total`. DDL participates in transactions. Local tables store their expressions in the connection's private catalog.
@@ -452,7 +461,7 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 
 ### Stored SQL definitions
 
-The first managed view, trigger, opted-in permanent CHECK or opted-in computed column creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
+The first managed view, trigger, opted-in permanent CHECK, computed column or managed index creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
 
 ```sql
 CREATE VIEW OpenItems AS SELECT Id, Qty FROM Items WHERE Qty > 0

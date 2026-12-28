@@ -552,6 +552,25 @@ SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordina
 
 Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
+### Filtered and expression indexes
+
+For repeated searches over the same data, the provider can index a subset of rows or a calculated key. To allow the first such index to create the visible definition table, enable the following option.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateIndexMetadata", true);
+```
+
+Run each statement separately.
+
+```sql
+CREATE INDEX IX_Live ON Items (Qty) WHERE Active = 1
+CREATE INDEX IX_Label ON Items (LOWER(Label))
+EXPLAIN QUERY PLAN SELECT Id FROM Items WHERE Qty = 5 AND Active = 1
+SELECT Id FROM Items WHERE LOWER(Label) = 'blue'
+```
+
+Look for `USING MANAGED INDEX` in the plan. The first matching query builds the keys in memory. Repeated searches reuse them until the committed snapshot changes. Only the definition goes into the SDF. Microsoft SQL CE can still update the base rows. See [matching rules and limits](docs/compatibility.md#filtered-and-expression-indexes).
+
 ### Virtual computed columns
 
 Use a calculated value in SQL without storing another field in the SDF. When a permanent database has no managed definitions yet, opt in to creating the definition table.

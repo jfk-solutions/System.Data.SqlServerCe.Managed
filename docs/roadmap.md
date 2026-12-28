@@ -333,7 +333,8 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Implement [connection-local temporary tables](compatibility.md#connection-local-tables) with transactional DDL, savepoints and mixed joins.
 - [x] Enforce [managed CHECK constraints](compatibility.md#check-constraints) and detect a violation written by Microsoft CE during explicit validation.
 - [x] Recompute [virtual columns](compatibility.md#virtual-computed-columns) after native writes without storing stale values in the SDF.
-- [ ] Evaluate filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
+- [x] Verify [filtered and expression indexes](compatibility.md#filtered-and-expression-indexes) against native writes. Rebuild cached keys on a new snapshot.
+- [ ] Extend managed index planning to composite keys and additional predicate shapes. Evaluate uniqueness enforcement across external writes.
 - [x] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
 
 ## 4. Release gates
