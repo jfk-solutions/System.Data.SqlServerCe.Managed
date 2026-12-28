@@ -316,6 +316,23 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Read and persist native merge subscription metadata. Verify create, reinitialize and drop against the original provider.
 - [ ] Implement server synchronization and verify data transfer, conflicts, progress and cancellation against a compatible endpoint.
 
+### Managed SQL extensions
+
+Keep the SDF format compatible with CE 4. Test each extension independently of the native compatibility suite. Add comparison rows only after running the corresponding provider checks. Document where Microsoft CE cannot enforce a managed rule.
+
+- [x] Compare primary-key lock hints and test competing reservations, NOWAIT, READPAST and SKIP LOCKED across connections.
+- [x] Test NULLIF, CONCAT, TRIM, GETUTCDATE, IIF and STRING_AGG, including WITHIN GROUP ordering.
+- [x] Test ordinary DISTINCT aggregates, TRY_CAST and TRY_CONVERT, including overflow and operand failures.
+- [x] Verify joined UPDATE and DELETE, scalar subqueries in SET, TOP limits and OUTPUT row images. Check rollback and ambiguous source matches.
+- [ ] Implement SELECT INTO, TOP WITH TIES, CROSS JOIN with VALUES and MERGE. Verify failures leave no partial writes or tables.
+- [ ] Add JSON_VALUE, ISJSON, JSON_QUERY and JSON_MODIFY. Test invalid paths, nulls and escaping.
+- [ ] Extend stored triggers to AFTER UPDATE, AFTER DELETE and multi-statement bodies. Verify transaction rollback and native visibility of definitions.
+- [ ] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.
+- [ ] Test STRING_SPLIT, DATEFROMPARTS and EOMONTH at type and calendar boundaries.
+- [ ] Implement session-local temporary tables and EXPLAIN QUERY PLAN.
+- [ ] Evaluate CHECK constraints, computed columns, filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
+- [ ] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
+
 ## 4. Release gates
 - [x] Compare public parameter names, flags, params arrays, type modifiers, introduced interfaces and method dispatch with the live CE 4 assembly. Verify command cloning and decimal parameter dispatch.
 - [x] Publish .NET 8 and 10 clients with a transitive Microsoft.SqlServer.Compact dependency and verify a committed write from a precompiled .NET Framework library.
