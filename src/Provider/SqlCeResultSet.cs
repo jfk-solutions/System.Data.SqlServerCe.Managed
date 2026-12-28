@@ -568,7 +568,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             var before = heap.LongValues == null ? null : (object[])values.Clone();
             CopyFields(edit!, values);
             db.Stamp(heap, values, false);
-            heap.Rows[index] = heap.Encode(values, heap.Rows[index], before);
+            db.ReplaceRow(heap, index, heap.Encode(values, heap.Rows[index], before));
         }
         object[]? projected = delete ? null : Project(heap, heap.Rows[index]);
         // A table cursor keeps its original index position until navigation.

@@ -82,6 +82,27 @@ public static class IntegerStatisticsTests
                 Execute(db, create + "IXAsc ON " + table + "(K)");
                 Execute(db, create + "IXDesc ON " + table + "(K DESC)");
             }
+            Execute(db, "CREATE TABLE Counters (Id int NOT NULL, A int, B int, V int)");
+            Execute(db, "CREATE UNIQUE INDEX IXId ON Counters(Id)");
+            for (int i = 1; i <= 10; i++)
+                Execute(db, "INSERT INTO Counters VALUES (" + i + ", " + i + ", 0, 0)");
+            Execute(db, "CREATE INDEX IXA ON Counters(A)");
+            Execute(db, "CREATE INDEX IXB ON Counters(B)");
+            Execute(db, "UPDATE Counters SET V=12");
+            Execute(db, "UPDATE Counters SET A=A, B=B");
+            Execute(db, "UPDATE Counters SET A=4");
+            Execute(db, "UPDATE Counters SET A=5, B=1 WHERE Id=2");
+            using (var tx = db.BeginTransaction())
+            {
+                using (var c = new SqlCeCommand("UPDATE Counters SET A=90", db, tx)) c.ExecuteNonQuery();
+                tx.Rollback();
+            }
+            using (var tx = db.BeginTransaction())
+            {
+                using (var c = new SqlCeCommand("UPDATE Counters SET A=7, B=2 WHERE Id<=3", db, tx)) c.ExecuteNonQuery();
+                using (var c = new SqlCeCommand("UPDATE Counters SET B=4 WHERE Id=9", db, tx)) c.ExecuteNonQuery();
+                tx.Commit();
+            }
         }
     }
 
@@ -93,6 +114,8 @@ public static class IntegerStatisticsTests
         using (var db = new SqlCeConnection(cs))
         {
             db.Open();
+            using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Counters WHERE A=7 AND B=2", db))
+                if (!object.Equals(c.ExecuteScalar(), 3)) throw new Exception("Changed index keys did not survive reopen.");
             for (int i = 0; i < Cases.Length; i++)
             foreach (bool descending in new[] { false, true })
             using (var c = new SqlCeCommand("SELECT K FROM " + Table(i) + " ORDER BY K" + (descending ? " DESC" : ""), db))
@@ -142,6 +165,7 @@ public static class IntegerStatisticsTests
             db.Open();
             using (var tx = db.BeginTransaction())
             {
+                using (var c = new SqlCeCommand("DROP TABLE Counters", db, tx)) c.ExecuteNonQuery();
                 for (int i = Cases.Length - 1; i >= 0; i--)
                 {
                     using (var c = new SqlCeCommand("DROP INDEX " + Table(i) + ".IXAsc", db, tx)) c.ExecuteNonQuery();

@@ -489,6 +489,26 @@ internal sealed class Heap
 
     // Keep source ordinals for composite indexes and foreign keys. A key
     // check must use the encoded column values but need not fetch other LOBs.
+    internal bool IndexKeyChanged(byte[] before, byte[] after)
+    {
+        if (Indexes.Length == 0) return false;
+        CheckLayout(before);
+        CheckLayout(after);
+        foreach (var index in Indexes)
+        foreach (var part in index.Parts)
+        {
+            int i = part.Ordinal;
+            var old = ReadStorageColumn(before, i);
+            var current = ReadStorageColumn(after, i);
+            if (Equals(old, current)) continue;
+            // Collation, padding and storage precision can make different
+            // input values equivalent in the persisted key.
+            if (!Sdf.KeyPart(old, Columns[i]).AsSpan().SequenceEqual(Sdf.KeyPart(current, Columns[i])))
+                return true;
+        }
+        return false;
+    }
+
     internal object[] DecodeKeys(byte[] row, int[] ordinals)
     {
         if (ordinals.Length == 0) return [];

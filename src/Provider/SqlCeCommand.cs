@@ -1222,7 +1222,7 @@ internal sealed partial class Statement
                 if (virtuals != null) input = virtuals.Expand(row);
                 if (selected == null && !matches(input ?? row)) continue;
                 if (verb == "DELETE") removed.Add(i);
-                else heap.Rows[i] = Update(row, heap.Rows[i], input);
+                else db.ReplaceRow(heap, i, Update(row, heap.Rows[i], input));
                 transitions?.Add(new(row, verb == "DELETE" ? null : heap.DecodeStorage(heap.Rows[i])));
                 output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]), row);
                 affected++;

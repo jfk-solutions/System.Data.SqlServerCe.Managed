@@ -156,7 +156,7 @@ internal sealed partial class Statement
                     foreach (var (i, expression) in assignments)
                         values[i] = AssignmentValue(expression.Read(input), heap.Columns[i], source: expression.Column);
                     db.Stamp(heap, values, false);
-                    heap.Rows[match] = heap.Encode(values, heap.Rows[match], old);
+                    db.ReplaceRow(heap, match, heap.Encode(values, heap.Rows[match], old));
                     output?.Add(heap.Decode(heap.Rows[match]));
                     db.Save(heap, updating: true);
                     if (updateTriggers != null)

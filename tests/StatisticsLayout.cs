@@ -24,6 +24,15 @@ internal static class StatisticsLayout
         HashSet<int> visited = [];
         foreach (var row in catalog)
         {
+            if (row[15] == 1 && (string?)name.Invoke(null, [row, 1]) == "Counters")
+            {
+                int id = ReadInt32LittleEndian(row.AsSpan(31));
+                var table = (byte[])pages.GetType().GetProperty("Item", Instance)!.GetValue(pages, [id])!;
+                int counter = ReadInt32LittleEndian(table.AsSpan(380));
+                int previous = ReadInt32LittleEndian(table.AsSpan(384));
+                if (counter != 24 || previous != 20)
+                    throw new Exception($"Expected change counters 24/20, found {counter}/{previous}.");
+            }
             if (row[15] != 2) continue;
             string key = name.Invoke(null, [row, 0]) + "." + name.Invoke(null, [row, 1]);
             int start = 93 + (ReadUInt16LittleEndian(row.AsSpan(81)) & 32767);
@@ -31,6 +40,13 @@ internal static class StatisticsLayout
             var descriptor = row.AsSpan(start, end - start);
             read(descriptor, visited);
             var payload = read(descriptor, null);
+            if (key.StartsWith("Counters.", StringComparison.Ordinal))
+            {
+                int baseline = ReadInt32LittleEndian(payload.AsSpan(24));
+                if (baseline != (key == "Counters.IXId" ? 0 : 10))
+                    throw new Exception($"Unexpected change baseline {baseline} for {key}.");
+                continue;
+            }
             // The builds run at different times. Compare every other byte.
             payload.AsSpan(0, 8).Clear();
             result.Add(key, payload);

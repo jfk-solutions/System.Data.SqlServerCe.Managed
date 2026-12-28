@@ -105,7 +105,7 @@ internal sealed partial class Sdf
         var full = Table(heap.Name!, true, pointers);
         int ordinal = pointers.IndexOf(pointer);
         if (ordinal < 0) throw new InvalidDataException("Index points outside the table.");
-        full.Rows[ordinal] = replacement;
+        ReplaceRow(full, ordinal, replacement, keysChanged);
         Save(full, updating: true);
     }
 

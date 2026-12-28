@@ -176,7 +176,7 @@ internal sealed partial class Statement
             db.Stamp(heap, next, false);
             var record = heap.Rows[i];
             var old = heap.DecodeStorage(record);
-            heap.Rows[i] = heap.Encode(next, record, old);
+            db.ReplaceRow(heap, i, heap.Encode(next, record, old));
             changed?.Add(new(old, heap.DecodeStorage(heap.Rows[i])));
         }
         if (updates.Count != 0) db.Save(heap, updating: true);

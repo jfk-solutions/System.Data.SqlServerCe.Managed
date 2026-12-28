@@ -21,6 +21,12 @@ internal sealed partial class Sdf
         SavePreviousCounts(heap.Root!);
         WriteInt32LittleEndian(heap.Root!.AsSpan(308), heap.Indexes.Length + 1);
         heap.Indexes = [ReadIndex(catalog[descriptor], heap.Columns)];
+        if (heap.Indexes[0].Parts is [var key] && heap.Columns[key.Ordinal].Code == CeType.Int && heap.RowCount != 0)
+        {
+            var row = catalog[descriptor];
+            int offset = 93 + (Short(row, 81) & 32767);
+            WriteInt32LittleEndian(row.AsSpan(offset + 32), Int(heap.Root!, 380));
+        }
         try { RebuildIndexes(heap, new RowPointers(pointers), descriptor); }
         catch (SqlCeException error) when (definition.Constraint && error.NativeError == 25016)
         {

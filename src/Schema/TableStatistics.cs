@@ -27,6 +27,18 @@ internal sealed partial class Sdf
     internal int RowCount(Heap heap) =>
         heap.IndexOwner is int owner ? Int(pages[owner], 388) : heap.RowCount;
 
+    // Count each changed row once, even when it moves in several indexes.
+    internal void ReplaceRow(Heap heap, int ordinal, byte[] replacement, bool? keysChanged = null)
+    {
+        if (keysChanged ?? heap.IndexKeyChanged(heap.Rows[ordinal], replacement))
+        {
+            var root = heap.Root!;
+            SavePreviousCounts(root);
+            WriteInt32LittleEndian(root.AsSpan(380), unchecked(Int(root, 380) + 1));
+        }
+        heap.Rows[ordinal] = replacement;
+    }
+
     void ChangeRowCount(Heap heap, int count)
     {
         var root = heap.Root!;
