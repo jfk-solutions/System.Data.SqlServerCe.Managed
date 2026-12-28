@@ -240,6 +240,13 @@ static class WindowTests
             Execute("DROP TRIGGER RejectDuplicate");
             Execute("CREATE VIEW ActiveRows AS SELECT Id,V FROM Changes");
             Execute("CREATE TRIGGER Adjust AFTER INSERT ON Changes BEGIN UPDATE Changes SET V=NEW.V+1 WHERE Id=NEW.Id; END");
+            Execute("CREATE TABLE AuditChanges(V int)");
+            Execute("CREATE TRIGGER RecordUpdate AFTER UPDATE ON Changes BEGIN " +
+                "INSERT INTO AuditChanges VALUES (OLD.V); INSERT INTO AuditChanges VALUES (NEW.V); END");
+            Execute("CREATE TRIGGER RecordDelete AFTER DELETE ON Changes BEGIN INSERT INTO AuditChanges VALUES (OLD.V); END");
+            Execute("INSERT INTO Changes VALUES (100,70)");
+            Execute("DELETE FROM Changes WHERE Id=100");
+            Check("SELECT COUNT(*), SUM(V) FROM AuditChanges", 3, 212);
             const string order = " OVER (PARTITION BY Team ORDER BY V,Id)";
             const string peers = " OVER (PARTITION BY Team ORDER BY V)";
             Check("SELECT ROW_NUMBER()" + order + ",RANK()" + peers + ",DENSE_RANK()" + peers +

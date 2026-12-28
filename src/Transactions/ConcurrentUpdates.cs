@@ -70,7 +70,8 @@ internal sealed partial class Sdf
     {
         links = null;
         if (table.StartsWith("__", StringComparison.Ordinal) || heap.RowVersionOrdinal >= 0 ||
-            heap.Columns.Any(c => c.Long) || HasTable(TrackingTable)) return false;
+            heap.Columns.Any(c => c.Long) || HasTable(TrackingTable) ||
+            Triggers(table, delete ? "DELETE" : "UPDATE") != null) return false;
         foreach (var fk in catalog)
         {
             if (Short(fk, 15) != 8 || Int(fk, 61) != 2) continue;

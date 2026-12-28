@@ -83,11 +83,17 @@ try {
     $windowQuery.CommandText = 'UPDATE ScoreCopy SET Points=30 WHERE Id=2'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update of SELECT INTO result failed' }
     $windowQuery.CommandText = 'SELECT COUNT(*) FROM SqlCeManagedDefinitions'
-    if ($windowQuery.ExecuteScalar() -ne 2) { throw 'Native definition table read failed' }
+    if ($windowQuery.ExecuteScalar() -ne 4) { throw 'Native definition table read failed' }
     $windowQuery.CommandText = 'INSERT INTO Changes VALUES(10,4)'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native data write failed' }
     $windowQuery.CommandText = 'SELECT V FROM Changes WHERE Id=10'
     if ($windowQuery.ExecuteScalar() -ne 4) { throw 'Unexpected native trigger execution' }
+    $windowQuery.CommandText = 'UPDATE Changes SET V=20 WHERE Id=10'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native update with stored definition failed' }
+    $windowQuery.CommandText = 'DELETE FROM Changes WHERE Id=10'
+    if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native delete with stored definition failed' }
+    $windowQuery.CommandText = 'SELECT SUM(V) FROM AuditChanges'
+    if ($windowQuery.ExecuteScalar() -ne 212) { throw 'Native writes changed the managed trigger log' }
     $windowQuery.CommandText = 'INSERT INTO Renamed(K) VALUES(2)'
     if ($windowQuery.ExecuteNonQuery() -ne 1) { throw 'Native insert after rename failed' }
     $windowQuery.CommandText = 'SELECT NewAmount FROM Renamed WHERE K=2'

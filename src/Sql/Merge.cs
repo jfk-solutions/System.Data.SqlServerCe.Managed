@@ -167,23 +167,35 @@ internal sealed partial class Statement
 
         // Keep the original row order for update cascades. Each stage works on
         // the private image, with exactly one publication after all checks pass.
+        var updateTriggers = updates.Count == 0 ? null : db.Triggers(table, "UPDATE");
+        var deleteTriggers = removed.Count == 0 ? null : db.Triggers(table, "DELETE");
+        List<Transition>? changed = updateTriggers == null ? null : [];
+        List<Transition>? deleted = deleteTriggers == null ? null : [];
         foreach (var (i, next) in updates)
         {
             db.Stamp(heap, next, false);
             var record = heap.Rows[i];
-            heap.Rows[i] = heap.Encode(next, record, heap.DecodeStorage(record));
+            var old = heap.DecodeStorage(record);
+            heap.Rows[i] = heap.Encode(next, record, old);
+            changed?.Add(new(old, heap.DecodeStorage(heap.Rows[i])));
         }
         if (updates.Count != 0) db.Save(heap, updating: true);
         if (removed.Count != 0)
         {
             if (updates.Count != 0) heap = db.Table(table, true);
+            if (deleted != null)
+                foreach (int i in removed) deleted.Add(new(heap.DecodeStorage(heap.Rows[i]), null));
             db.DeleteRows(heap, removed);
             db.Save(heap, deleting: true);
         }
+        if (changed != null)
+            foreach (var row in changed) FireTriggers(db, connection, heap, updateTriggers!, row);
+        if (deleted != null)
+            foreach (var row in deleted) FireTriggers(db, connection, heap, deleteTriggers!, row);
         int affected = updates.Count + removed.Count;
         if (inserts.Count != 0)
         {
-            var triggers = db.Definitions().Where(d => d.Kind == "TRIGGER" && Same(d.Target, table)).ToArray();
+            var triggers = db.Triggers(table, "INSERT");
             return affected + InsertRows(connection, db, db.InsertTable(table), inserts, triggers, null).Affected;
         }
         if (affected != 0) connection.Apply(db);

@@ -129,6 +129,7 @@ internal sealed partial class Statement
         Take(";");
         if (position != tokens.Count) throw Syntax();
         if (schemaOnly) return (output?.Result, -1);
+        var updateTriggers = assignments == null ? null : db.Triggers(heap.Name!, "UPDATE");
         int affected = 0;
         SqlCeConnection.Reservation? last = null;
         try
@@ -158,6 +159,11 @@ internal sealed partial class Statement
                     heap.Rows[match] = heap.Encode(values, heap.Rows[match], old);
                     output?.Add(heap.Decode(heap.Rows[match]));
                     db.Save(heap, updating: true);
+                    if (updateTriggers != null)
+                    {
+                        FireTriggers(db, connection, heap, updateTriggers, new(old, heap.DecodeStorage(heap.Rows[match])));
+                        heap = db.Table(heap.Name!, true);
+                    }
                 }
                 else
                 {
@@ -174,14 +180,14 @@ internal sealed partial class Statement
                     if (triggers is { Length: > 0 })
                     {
                         db.FlushInserts();
-                        foreach (var trigger in triggers) RunTrigger(db, connection, heap, values, trigger.Sql);
+                        FireTriggers(db, connection, heap, triggers, new(null, heap.DecodeStorage(record)));
                         heap = index == null ? db.InsertTable(heap.Name!) : db.Table(heap.Name!, true);
                     }
                 }
                 affected++;
             }
             db.FlushInserts();
-            if (affected != 0 || last != null) connection.Apply(db);
+            if (triggerFrame == null && (affected != 0 || last != null)) connection.Apply(db);
             last?.Accept();
             return (output?.Result, affected);
         }

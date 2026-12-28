@@ -73,6 +73,7 @@ internal sealed partial class Statement
         using var write = connection.BeginWrite(command.EffectiveTransaction, Sdf.ObjectTable, ddl: true);
         var db = connection.Snapshot(command.EffectiveTransaction, true);
         string target = "";
+        string triggerEvent = "INSERT";
         if (!create)
         {
             Take(";");
@@ -85,10 +86,11 @@ internal sealed partial class Statement
             else
             {
                 Require("AFTER");
-                Require("INSERT");
+                triggerEvent = Next().ToUpperInvariant();
+                if (triggerEvent is not ("INSERT" or "UPDATE" or "DELETE")) throw Syntax();
                 Require("ON");
                 target = Identifier();
-                if (Same(target, Sdf.ObjectTable) || !db.HasTable(target)) throw Syntax();
+                if (Same(target, Sdf.ObjectTable) || target.StartsWith("__", StringComparison.Ordinal) || !db.HasTable(target)) throw Syntax();
                 if (Take("FOR")) { Require("EACH"); Require("ROW"); }
                 Require("BEGIN");
             }
@@ -102,7 +104,7 @@ internal sealed partial class Statement
             }
             if (position >= end) throw Syntax();
             var body = tokens.Skip(position).Take(end - position).ToArray();
-            if (body.Any(t => t[0] is '@' or '?' or ';')) throw Syntax();
+            if (body.Any(t => t[0] is '@' or '?' || kind == "VIEW" && t == ";")) throw Syntax();
             string sql = string.Join(" ", body);
             if (kind == "VIEW")
             {
@@ -110,8 +112,10 @@ internal sealed partial class Statement
             }
             else
             {
-                if (!Same(body[0], "UPDATE")) throw new NotSupportedException("Expected an UPDATE trigger action.");
-                RunTrigger(db, connection, db.Table(target, false, indexOnly: true), null, sql);
+                // Earlier definitions store the INSERT body without an event prefix.
+                if (triggerEvent != "INSERT") sql = "AFTER " + triggerEvent + " " + sql;
+                RunTrigger(db, connection, db.Table(target, false, indexOnly: true),
+                    new(name, kind, target, sql), null, null);
             }
             db.Define(new(name, kind, target, sql));
         }
@@ -137,65 +141,4 @@ internal sealed partial class Statement
         var columns = UnionColumns(data).Select((c, i) => c with { Name = data.Columns[i].ColumnName }).ToArray();
         return new(Fields(alias, columns), data.Rows.Cast<DataRow>().Select(r => new Row(r.ItemArray!, -1)), null);
     }
-
-    // Trigger bodies are restricted to one bound UPDATE. NEW fields become
-    // parameters and never contribute SQL tokens. The caller owns publication.
-    void RunTrigger(Sdf db, SqlCeConnection connection, Heap inserted, object[]? values, string sql)
-    {
-        using var action = new SqlCeCommand("", command.Connection, command.EffectiveTransaction);
-        var input = Tokenize(sql, CommandType.Text);
-        var body = new List<string>();
-        for (int i = 0; i < input.Count; i++)
-        {
-            if (Same(input[i], "NEW") && i + 2 < input.Count && input[i + 1] == ".")
-            {
-                string column = DecodeIdentifier(input[i + 2]) ?? throw Syntax();
-                int ordinal = inserted.Index(column);
-                string parameter = "@new" + i;
-                action.Parameters.AddWithValue(parameter, values == null ? DBNull.Value : values[ordinal]);
-                body.Add(parameter);
-                i += 2;
-            }
-            else body.Add(input[i]);
-        }
-        action.CommandText = string.Join(" ", body);
-        var update = new Statement(action) { scalarDatabase = db };
-        update.Require("UPDATE");
-        string target = update.Identifier();
-        if (Same(target, Sdf.ObjectTable) || target.StartsWith("__", StringComparison.Ordinal)) throw Syntax();
-        if (values != null) connection.LockTriggerTarget(target);
-        var heap = db.Table(target, true);
-        var fields = Fields(target, heap.Columns);
-        update.Require("SET");
-        var assignments = new Dictionary<int, BoundScalar>();
-        do
-        {
-            int i = heap.Index(update.Identifier());
-            if (heap.Columns[i].Identity != null || heap.Columns[i].SystemColumn || i == heap.RowVersionOrdinal)
-                throw Identity.ReadOnly(heap.Columns[i], true);
-            update.Require("=");
-            assignments.Add(i, update.BindScalar(update.ReadScalar(1), fields));
-        } while (update.Take(","));
-        var match = update.Take("WHERE") ? update.Predicate(db, fields) : null;
-        if (update.position != update.tokens.Count) throw Syntax();
-        if (values == null) return;
-        bool changed = false;
-        for (int i = 0; i < heap.Rows.Count; i++)
-        {
-            var old = heap.DecodeStorage(heap.Rows[i]);
-            if (match != null && !match(old)) continue;
-            var next = (object[])old.Clone();
-            foreach (var (ordinal, expression) in assignments)
-                next[ordinal] = AssignmentValue(expression.Read(old), heap.Columns[ordinal]);
-            db.Stamp(heap, next, false);
-            heap.Rows[i] = heap.Encode(next, heap.Rows[i], old);
-            changed = true;
-        }
-        if (changed) db.Save(heap, updating: true);
-    }
-}
-
-public sealed partial class SqlCeConnection
-{
-    internal void LockTriggerTarget(string table) => file!.Shared.Locks.Write(this, table, false, false);
 }

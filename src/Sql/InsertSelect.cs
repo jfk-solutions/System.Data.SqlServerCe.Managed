@@ -68,12 +68,12 @@ internal sealed partial class Statement
                 if (triggers is { Length: > 0 })
                 {
                     db.FlushInserts();
-                    foreach (var trigger in triggers) RunTrigger(db, connection, heap, values, trigger.Sql);
+                    FireTriggers(db, connection, heap, triggers, new(null, heap.DecodeStorage(encoded)));
                     heap = db.InsertTable(heap.Name!);
                 }
             }
             db.FlushInserts();
-            connection.Apply(db);
+            if (triggerFrame == null) connection.Apply(db);
             last?.Accept();
             return source.Rows.Count;
         }

@@ -661,7 +661,7 @@ internal sealed partial class Statement
         {
             // Validate connection state even for DDL whose targets CE resolves
             // only at execution time. Never enter transaction-control commands.
-            connection.Snapshot(command.EffectiveTransaction, false);
+            if (triggerFrame == null) connection.Snapshot(command.EffectiveTransaction, false);
             if (verb is "SAVEPOINT" or "RELEASE" or "ROLLBACK") throw new NotSupportedException();
         }
         List<string>? names = null;
@@ -813,28 +813,33 @@ internal sealed partial class Statement
         bool copy = verb == "INSERT" && StartsQuery();
         bool conflict = false;
         bool extended = verb == "INSERT" && !copy && ExtendedInsert(out conflict);
-        var writeKey = schemaOnly || tableLock || verb == "INSERT" || change != null ? null : WritePoint(verb == "DELETE");
-        using SqlCeConnection.WriteScope? write = schemaOnly ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
+        if (triggerFrame != null)
+        {
+            if (Same(tableName, Sdf.ObjectTable) || tableName.StartsWith("__", StringComparison.Ordinal)) throw Syntax();
+            if (!schemaOnly) connection.LockTriggerTarget(tableName, verb == "DELETE");
+            if (verb == "INSERT" && !copy) extended = true;
+        }
+        var writeKey = schemaOnly || triggerFrame != null || tableLock || verb == "INSERT" || change != null ? null : WritePoint(verb == "DELETE");
+        using SqlCeConnection.WriteScope? write = schemaOnly || triggerFrame != null ? null : connection.BeginWrite(command.EffectiveTransaction, tableName,
             insert: verb == "INSERT" && !conflict, delete: verb == "DELETE",
             point: writeKey, singleInsert: verb == "INSERT" && !copy && !extended);
         Sdf.Definition[]? triggers = null;
         if (!schemaOnly && verb == "INSERT")
         {
-            var current = connection.Snapshot(command.EffectiveTransaction, false);
-            if (current.HasTable(Sdf.ObjectTable))
-            {
-                triggers = current.Definitions().Where(d => d.Kind == "TRIGGER" && Same(d.Target, tableName)).ToArray();
-                if (triggers.Length != 0) extended = true;
-            }
+            var current = triggerFrame?.Database ?? connection.Snapshot(command.EffectiveTransaction, false);
+            triggers = current.Triggers(tableName, verb);
+            if (triggers != null) extended = true;
         }
         // A multi-row insert must be discardable independently of earlier transaction writes.
         bool batch = !schemaOnly && verb == "INSERT" && !copy && !extended && command.EffectiveTransaction != null;
-        var db = batch ? connection.ForInsert(command.EffectiveTransaction) : connection.Snapshot(command.EffectiveTransaction, !schemaOnly);
+        var db = triggerFrame?.Database ?? (batch ? connection.ForInsert(command.EffectiveTransaction) :
+            connection.Snapshot(command.EffectiveTransaction, !schemaOnly));
+        if (!schemaOnly && verb != "INSERT") triggers = db.Triggers(tableName, verb);
         scalarDatabase = db;
         var heap = schemaOnly ? db.Table(tableName, false, indexOnly: true) :
             batch || copy || extended && !conflict ? db.InsertTable(tableName) :
             db.Table(tableName, true, indexOnly: change == null && verb != "INSERT" && connection.PointWriter,
-                pointWrite: change == null && !conflict);
+                pointWrite: change == null && !conflict && triggers == null && triggerFrame == null);
         int valuesPosition = position;
         // A null marker requests the column default. SQL NULL is DBNull.Value.
         var changes = new Dictionary<int, object?>();
@@ -904,7 +909,7 @@ internal sealed partial class Statement
             if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers, inserted);
         }
         var joined = change == null ? default : ChangeJoin(db, heap, change);
-        bool[]? required = change == null && verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
+        bool[]? required = triggers == null && change == null && verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)
         {
             var fields = Fields(tableName, heap.Columns, source);
@@ -965,6 +970,7 @@ internal sealed partial class Statement
         if (schemaOnly) return (output?.Result, -1);
         if (changeLimit == 0) return (output?.Result, 0);
         int affected = 0;
+        List<Transition>? transitions = triggers == null ? null : [];
         if (verb == "INSERT")
         {
             var row = new object[heap.Columns.Length];
@@ -1027,6 +1033,7 @@ internal sealed partial class Statement
                 if (selected == null && !matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
                 else heap.Rows[i] = Update(row, heap.Rows[i], input);
+                transitions?.Add(new(row, verb == "DELETE" ? null : heap.DecodeStorage(heap.Rows[i])));
                 output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]), row);
                 affected++;
             }
@@ -1035,7 +1042,9 @@ internal sealed partial class Statement
         if (affected != 0)
         {
             db.Save(heap, verb == "DELETE", updating: verb == "UPDATE");
-            connection.Apply(db);
+            if (transitions != null)
+                foreach (var row in transitions) FireTriggers(db, connection, heap, triggers!, row);
+            if (triggerFrame == null) connection.Apply(db);
         }
         return (output?.Result, affected);
     }
