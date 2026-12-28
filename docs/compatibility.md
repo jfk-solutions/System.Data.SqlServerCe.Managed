@@ -402,6 +402,14 @@ The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggreg
 
 Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
 
+### Connection-local tables
+
+In SQL text, an unquoted `#name` selects a private in-memory catalog with the database's locale and case sensitivity. Use `CREATE TABLE` or `SELECT INTO` to populate it. Local tables can participate in joins and `INSERT … SELECT` with permanent tables. Closing the connection discards its local catalog. Other connections can independently use the same local names.
+
+- Quoting a name as `[#name]` or `"#name"` selects the permanent catalog, including for writes and drops. The SDF schema views list permanent objects only.
+- An explicit transaction stages local changes from its first local write. Savepoints and rollback restore local schema and data. Concurrent writers on the same connection share one version for all local tables. A stale commit raises `DBConcurrencyException` before publishing permanent changes, even when the transactions changed different local tables. Roll back and retry the transaction.
+- Local scans use memory. Keep intermediate results small. Use SQL commands for local tables. TableDirect and updatable result sets do not provide local cursors. Global `##` names, cross-catalog foreign keys and renames, local `IDENTITY_INSERT`, and stored views or triggers referencing local tables are unsupported.
+
 ### Managed query extensions
 
 The [four-provider probes](features.csv) test individual statements. SQL CE 4 applications can read the stored values, but SQL text using extensions must run in the managed engine.

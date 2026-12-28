@@ -82,6 +82,8 @@ CE4,OutputDelete,SqlCeException
 CE4,CreateIfMissing,SqlCeException
 CE4,ExplainQueryPlan,SqlCeException
 CE4,DropIfPresent,SqlCeException
+CE4,LocalTemp,SqlCeException
+CE4,TempCopy,SqlCeException
 CE4,RenameTable,SqlCeException
 CE4,InsertSelect,Passed
 CE4,MultiValues,SqlCeException
@@ -187,6 +189,8 @@ Microsoft.Data.Sqlite,OutputDelete,SqliteException
 Microsoft.Data.Sqlite,CreateIfMissing,Passed
 Microsoft.Data.Sqlite,ExplainQueryPlan,Passed
 Microsoft.Data.Sqlite,DropIfPresent,Passed
+Microsoft.Data.Sqlite,LocalTemp,SqliteException
+Microsoft.Data.Sqlite,TempCopy,SqliteException
 Microsoft.Data.Sqlite,RenameTable,Passed
 Microsoft.Data.Sqlite,InsertSelect,Passed
 Microsoft.Data.Sqlite,MultiValues,Passed
@@ -293,6 +297,8 @@ System.Data.SQLite,OutputDelete,SQLiteException
 System.Data.SQLite,CreateIfMissing,Passed
 System.Data.SQLite,ExplainQueryPlan,Passed
 System.Data.SQLite,DropIfPresent,Passed
+System.Data.SQLite,LocalTemp,SQLiteException
+System.Data.SQLite,TempCopy,SQLiteException
 System.Data.SQLite,RenameTable,Passed
 System.Data.SQLite,InsertSelect,Passed
 System.Data.SQLite,MultiValues,Passed
@@ -399,6 +405,8 @@ Managed,OutputDelete,Passed
 Managed,CreateIfMissing,Passed
 Managed,ExplainQueryPlan,Passed
 Managed,DropIfPresent,Passed
+Managed,LocalTemp,Passed
+Managed,TempCopy,Passed
 Managed,RenameTable,Passed
 Managed,InsertSelect,Passed
 Managed,MultiValues,Passed

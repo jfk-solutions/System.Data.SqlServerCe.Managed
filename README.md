@@ -552,6 +552,21 @@ SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordina
 
 Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
+### Connection-local tables
+
+Run each statement separately on the same open connection.
+
+```sql
+SELECT Id INTO #Batch FROM Scores WHERE Team = 1
+
+SELECT SUM(s.Points)
+FROM Scores AS s JOIN #Batch AS b ON s.Id = b.Id
+
+DROP TABLE #Batch
+```
+
+You can also use `CREATE TABLE #Batch (Id int PRIMARY KEY)`. The provider keeps local tables in memory until you drop them or close the connection. Transactions and savepoints include their data and schema. Use the bare name `#Batch` for local storage. **Quoted names such as `[#Batch]` refer to permanent tables in the SDF.** See [scope and concurrency limits](docs/compatibility.md#connection-local-tables).
+
 ### Inspecting a query
 
 ```sql

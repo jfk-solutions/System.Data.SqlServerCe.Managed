@@ -330,7 +330,7 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.
 - [x] Test STRING_SPLIT, DATEFROMPARTS and EOMONTH at type and calendar boundaries.
 - [x] Bind a read-only SELECT for EXPLAIN QUERY PLAN and verify point, range, scan and join plans.
-- [ ] Implement session-local temporary tables.
+- [x] Implement [connection-local temporary tables](compatibility.md#connection-local-tables) with transactional DDL, savepoints and mixed joins.
 - [ ] Evaluate CHECK constraints, computed columns, filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
 - [x] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
 
