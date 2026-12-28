@@ -177,7 +177,7 @@ The [width comparison](../tests/SqlCe4.width-writes) matched Microsoft SQL CE 4.
 - With explicit types, Size can shorten the input before assignment. Fixed-width parameters pad with spaces or zero bytes. If the destination is still too short, CE discards excess padding but reports error 25920 for excess data.
 - For ntext and image destinations, an inferred parameter preserved 4,001 UTF-16 code units or 8,001 bytes. A short SQL parameter type with Size zero rejected those inputs. With an explicit positive Size, the short types capped the input at 4,000 code units or 8,000 bytes. Use an appropriate large-value binding for longer data.
 
-Explicit NText and Image parameter declarations are outside this comparison. A broader reference run ended in a native process failure before it produced a complete result.
+[Separate tests](../tests/LargeParameterTests.cs) bind explicit NText and Image parameters with Size zero to their matching column types. Both providers preserve NULL, empty values and payloads up to 16,385 characters or bytes through INSERT, UPDATE, immediate commit, rollback and reopen. A Windows reference process terminated during a separate NText trial with Size 4,000. Positive Size behavior for these declarations remains unverified.
 
 ### Explicit parameter types
 

@@ -54,6 +54,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare enum storage, designer attributes, default members and provider deprecations against a checked-in reference on each platform and a fresh CE 4 export on Windows.
 - [ ] Inventory exported types, constructors, members, inheritance, enum values, attributes and overloads. Diff the managed assembly on every build.
 - [x] Generate the Items fixture and verify native → managed → native → managed reads and writes.
+- [x] Verify [32 public sample files](storage.md#public-sample-databases) with full scans, managed writes and native restores.
+- [ ] Resolve helper-table DDL differences on public samples 19, 21 and 24.
 - [ ] Expand native fixtures to multiple collations, versions, indexed schemas, large tables and encrypted files.
 - [ ] Resolve active page maps and validate checksums, bounds and ownership. Exercise stale pages, corrupt files and large databases.
 - [ ] Decode catalog, constraints, indexes, defaults, identities, schema changes and system tables.
@@ -99,7 +101,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare 110 datetime strings through six SQL operations. Test storage errors and successful writes against CE 4.
 - [x] Check row precision and scale separately from schema metadata in 372 mixed numeric expressions.
 - [x] Compare [1,516 parameter width outcomes](compatibility.md#parameter-widths), including padding, truncation and large-value destinations.
-- [ ] Verify explicit NText and Image parameter declarations independently of short parameter types.
+- [x] Verify explicit NText and Image parameters with Size zero through commit, rollback and reopen on both providers.
+- [ ] Compare limited-size NText and Image bindings where a reliable reference is available.
 - [x] Compare [7,400 date and GUID parameter outcomes](compatibility.md#date-and-guid-parameter-conversions), including boundary dates, binary conversions and unsupported type pairs.
 - [x] Compare [5,808 explicitly typed writes](compatibility.md#explicit-parameter-types) and exercise changes to parameter type and size on repeated inserts.
 - [x] Compare [1,196 parameterized writes](compatibility.md#parameterized-writes) across 13 column types and pin both floating-point differences.

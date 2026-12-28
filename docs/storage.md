@@ -342,14 +342,17 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 
 ## Public sample databases
 
-[PublicSamples.ps1](../tests/PublicSamples.ps1) downloads fifteen pinned SDF samples on demand, checks each file's SHA-256 before opening it and removes the temporary download afterwards. No external SDF files are bundled. Run it from the repository root in PowerShell 7.
+[PublicSamples.ps1](../tests/PublicSamples.ps1) checks 32 public SDF files, including schema variants and different revisions. The [manifest](../tests/PublicSamples.csv) records the source URL, byte length, SHA-256, preparation and Microsoft reference results for each file. The [Windows workflow](../.github/workflows/public-samples.yml) runs the full comparison on changes to the provider or tests. No external databases are bundled. Run it from the repository root in PowerShell 7.
 
 ```powershell
+# Managed scans of the 26 files that need no native initialization
 ./tests/PublicSamples.ps1
 # Optional live comparison on Windows with the x86 CE 4 runtime
 ./tests/PublicSamples.ps1 -Provider $provider
 # Exercise managed changes followed by native writes and managed reopen
 ./tests/PublicSamples.ps1 -Provider $provider -RoundTrip
+# Recheck the cursor length regression with a verified local download cache
+./tests/PublicSamples.ps1 -Provider $provider -RoundTrip -Sample 19 -CacheDirectory $cache
 ```
 
 | Upstream | Files | User tables | Rows |
@@ -361,13 +364,22 @@ pwsh -NoProfile -File tests/VerifyLargeDirectories.ps1 -Provider path/to/x86/Sys
 | [MiniSqlQuery](https://github.com/ClusterReply/minisqlquery-old/tree/127cab76c1e81c53c05a3cdf495ee793d8515a31/trunk/TestDatabases) including a second Northwind schema and sqlce-test | 2 | 10 | 4,125 |
 | [Depropanizer](https://github.com/jamestjat/sqlce/blob/c4362d519f8002d9b627f956f6b2fb60efedcbcc/data/Depropanizer.sdf) | 1 | 98 | 5,422 |
 | WebMatrix [Movies](https://github.com/kazinoup/WebMatrixTutorial_Movies/blob/4fcabad5daf581c85733dafc31bd42023a073bbb/App_Data/movies.sdf) and [Movie List](https://github.com/zzhong1/MovieList/blob/3cd0d825212c54ac83eff1ea040dbfa6780e9f4b/App_Data/Movie%20List.sdf) | 2 | 2 | 11 |
-| **Total including variants** | **15** | **204** | **44,423** |
+| Umbraco databases and starter kits (16–19, 21–23) | 7 | 410 | 18,480 |
+| Entity Framework Northwind (20) | 1 | 13 | 3,308 |
+| SQL CE Code Generator (24, 26, 27) | 3 | 16 | 90 |
+| LINQ to DB T4 models (25) | 1 | 10 | 64 |
+| Bakery, logging, CRUD and add-in samples (28–32) | 5 | 4 | 8 |
+| **Total including variants** | **32** | **657** | **66,373** |
 
-The managed scan matched Microsoft CE 4.0.8876.1 on all fifteen files. Ten files use CE 4. Both engines independently upgraded disposable copies of the five older files, including the empty store. Enhanced verification passed. Microsoft can initialize indexes on its own copy before the read-only scan. The managed test confirms the download stays byte-for-byte unchanged.
+Both providers passed enhanced verification and returned the same data across all 32 files. Eight files require CE 3.5 SP2 upgrades. Each provider upgrades a separate copy. Six CE 4 samples (16–19, 21 and 23) need a writable Microsoft open and close on a disposable copy before comparison. Those results cover the initialized copies. The script verifies the downloaded size and SHA-256 before preparation. It checks the input hash again after testing and never writes to the cached originals.
 
-The [reader](../tests/PublicSample.cs) checks COUNT(*) against each full scan and hashes table names, CLR type names and values. It includes binary payloads, floating-point bits and date ticks. For each table it sorts SHA-256 row digests and keeps duplicates. This allows different scan orders for queries without ORDER BY, as observed in Chinook and Depropanizer. The optional `-RoundTrip` test starts from a new copy of each download. The managed provider creates a helper table, updates a text column in twelve databases or a composite key in one and commits immediately. The empty store and Depropanizer exercise only the helper table. Microsoft verifies and reads the changed data, restores the original values and drops the helper table. Both providers then scan all user tables again. The fifteen final digests match the initial values. This covers selected writes and DDL. It does not imply identical physical page layouts.
+The [reader](../tests/PublicSample.cs) compares COUNT(*) with every full scan. It hashes table names, CLR types and values, including binary data, floating-point bits and date ticks. Sorting each table's row hashes preserves duplicates and ignores differences in unspecified scan order.
 
-The earlier LINQ to DB file uses US English with header value `0x60101` at offset 172. Its catalog stores the primary weights `0D19` and `0D1A` for digits 1 and 2 in column names. A CE 4 schema change regenerated those weights as `0D1A` and `0D1C`. The managed writer recognizes the older variant only when the complete column key matches. The [offline regression](../tests/CatalogWeightTests.cs) also checks rejection of an unknown weight and a mismatched header.
+With `-RoundTrip`, the managed provider changes a disposable database and commits. Microsoft CE 4.0.8876.1 must read the same changed digest before restoring the original values and committing. Both providers reopen the file and must match the initial digest. The test updates existing rows where possible, inserts and deletes a marker in selected empty tables and uses a temporary table for empty schemas. For some schemas the original value is kept in a temporary file beside the working copy. Both are removed after the test.
+
+These checks cover selected writes. They do not establish physical file identity or arbitrary DDL compatibility. Separate helper-table experiments on samples 19, 21 and 24 produced a native read mismatch or cursor error. Their verified data changes use existing tables. Sample 19 also exercises [cursor-written large values](#cursor-written-large-values).
+
+The earlier LINQ to DB file and bakery sample 28 use US English with header value `0x60101` at offset 172. Older catalogs store primary weights `0D19`, `0D1A` and `0D20` for digits 1, 2 and 8. Current weights are `0D1A`, `0D1C` and `0D28`. The managed writer requires a complete match on the older column, index or constraint key before regenerating it. The [offline regression](../tests/CatalogWeightTests.cs) also rejects an unknown weight and a mismatched header.
 
 ## Randomized transaction comparison
 
@@ -408,6 +420,8 @@ CREATE TABLE Sample (Id int IDENTITY (1,1) PRIMARY KEY, Flag bit DEFAULT 1, N nv
 ## Cursor-written large values
 
 CursorPayloads.sdf uses the Payloads schema and the native CE 4 updatable result set. It contains zero-filled IMAGE values of length 0, 1, 16, 248, 249 and 5000, inserted with CreateRecord, SetValue and Insert. Their descriptors repeat the byte length in both 32-bit words. Parameterized INSERT can leave the second word zero. Both layouts use the same eight-byte prefix before inline bytes or packed page addresses.
+
+After SQL UPDATE, the first word contains the current length and the second can retain the original length. In sample 19 these were 1,092 and 848 bytes. The [native regression](../tests/LargeParameterTests.cs) reproduces the pair and exercises growth and shrinkage across page and inline boundaries. The reader bounds both lengths, uses the current length for data access and still verifies page types, ownership, uniqueness and directory coverage.
 
 ## Catalog compression and text keys
 
