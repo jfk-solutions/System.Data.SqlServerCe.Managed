@@ -177,6 +177,14 @@ The declared type affects the value before the destination column does. For exam
 
 SQL CE rejects nvarchar parameters for varbinary columns and varbinary parameters for real or float columns, even for NULL. The native error is 25947 for both commands. INSERT returns HRESULT -2147217891 and UPDATE returns -2147467259.
 
+### Date and GUID parameter conversions
+
+The [date and GUID matrix](../tests/SqlCe4.date-guid-writes) compares 7,400 INSERT and UPDATE outcomes with Microsoft SQL CE 4.0.8876.1. All matched locally. It covers 37 inputs, 10 destination types and 10 binding choices including AddWithValue. The [test](../tests/ParameterWriteMatrix.cs) uses en-US and checks returned values, CLR exception types, native errors and HRESULTs.
+
+- A datetime parameter rounds to the SQL CE time grid before SQL converts it to text. For example, 2020-02-29 at 23:59:59.999 becomes midnight on March 1. Passing `DateTime.MaxValue` returns error 25933.
+- An explicit nvarchar parameter assigned to uniqueidentifier accepts the 36-character hyphenated GUID or its 38-character braced form. SQL CE consumes that prefix even when more text follows. It rejects the compact 32-digit form with error 26306. For strict input validation, use `Guid.TryParseExact` before binding.
+- A datetime parameter cannot be assigned directly to a varbinary column. A uniqueidentifier parameter can. Unsupported type pairs return error 25947 even for NULL.
+
 ### Text to numeric
 
 Text conversions to numeric count up to 38 digits before rounding to the destination scale. Leading integer zeroes do not count toward that limit. Fractional zeroes do. The parser accepts a leading sign, a decimal point and surrounding spaces. A grouping comma or exponent produces error 26306. Empty text produces error 25906. Use `GetSqlDecimal` to read the declared precision and scale, including values outside the CLR decimal range.
