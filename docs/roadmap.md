@@ -332,7 +332,8 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Bind a read-only SELECT for EXPLAIN QUERY PLAN and verify point, range, scan and join plans.
 - [x] Implement [connection-local temporary tables](compatibility.md#connection-local-tables) with transactional DDL, savepoints and mixed joins.
 - [x] Enforce [managed CHECK constraints](compatibility.md#check-constraints) and detect a violation written by Microsoft CE during explicit validation.
-- [ ] Evaluate computed columns, filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
+- [x] Recompute [virtual columns](compatibility.md#virtual-computed-columns) after native writes without storing stale values in the SDF.
+- [ ] Evaluate filtered indexes and expression indexes against native writes. Prevent silent divergence when another provider changes the data.
 - [x] Add CREATE TABLE IF NOT EXISTS, DROP TABLE IF EXISTS and ALTER TABLE RENAME TO. Check catalog dependencies and native reopen.
 
 ## 4. Release gates

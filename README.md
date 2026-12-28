@@ -552,6 +552,22 @@ SELECT value, ordinal FROM STRING_SPLIT('one,two,three', ',', 1) ORDER BY ordina
 
 Use `ISJSON` to validate input and `JSON_QUERY` to extract an object or array. For per-row lists, use `CROSS APPLY STRING_SPLIT(t.Tags, ',', 1) AS s`. Use OUTER APPLY to keep rows with no tokens. See [JSON and date limits](docs/compatibility.md#managed-query-extensions).
 
+### Virtual computed columns
+
+Use a calculated value in SQL without storing another field in the SDF. When a permanent database has no managed definitions yet, opt in to creating the definition table.
+
+```csharp
+AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", true);
+```
+
+```sql
+CREATE TABLE OrderLines (Qty int, Price int, Total AS (Qty * Price))
+INSERT INTO OrderLines (Qty, Price) VALUES (2, 7)
+SELECT Total FROM OrderLines
+```
+
+Run the statements separately. The query returns 14. Changing Qty to 3 makes the next query return 21, including when a native client changes Qty. Microsoft SQL CE sees only Qty and Price in OrderLines. See [computed column limits](docs/compatibility.md#virtual-computed-columns).
+
 ### CHECK constraints
 
 Use a row predicate to reject invalid writes. On a permanent table, allow the provider to create its visible definition table if the database does not already have one.

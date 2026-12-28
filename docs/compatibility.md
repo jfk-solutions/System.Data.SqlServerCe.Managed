@@ -402,6 +402,16 @@ The [tests](../tests/WindowTests.cs) cover ties, nulls, paging, grouping, aggreg
 
 Inside an explicit transaction, run `SAVEPOINT stage`, `ROLLBACK TO stage` and `RELEASE stage` as separate commands bound to that transaction. These managed SQL extensions keep the CE 4 file format. They do not change the public SqlCeTransaction API. Rollback restores the pending schema, rows, generated counters and tracking context. The named point stays active and newer points are discarded. Release discards the named point and all nested points without committing. Duplicate names resolve to the most recent matching point. Close transaction cursors before changing savepoints. Full transaction rollback still uses CE identity reservation rules.
 
+### Virtual computed columns
+
+Use `Total AS (Qty * Price)` in CREATE TABLE or `ALTER TABLE OrderLines ADD Total AS (Qty * Price)`. The provider infers the type from the expression. Drop it with `ALTER TABLE OrderLines DROP COLUMN Total`. DDL participates in transactions. Local tables store their expressions in the connection's private catalog.
+
+For permanent columns, the provider uses `SqlCeManagedDefinitions`. If it is absent, allow creation with `AppContext.SetSwitch("System.Data.SqlServerCe.Managed.CreateComputedMetadata", true)`. The switch defaults to off and controls only creation of the metadata table. Each expression is stored as a COMPUTED row. A native CE 4 test changed Points from 20 to 30. A fresh managed connection returned 60 for `Doubled AS (Points * 2)`. Native schema inspection confirmed that Doubled was absent from the physical table.
+
+- Use deterministic scalar expressions over physical columns. Computed columns cannot depend on each other. Subqueries, parameters, aggregates and volatile functions are unsupported. PERSISTED and indexes on virtual columns are unsupported.
+- SQL text exposes virtual columns after physical columns in SELECT *. Use them in projections, joins, filters, UPDATE expressions and DELETE predicates. INSERT and UPDATE can assign only physical columns. Drop dependent expressions before renaming, dropping or changing the type of a source column.
+- TableDirect, updatable result sets, physical schema views and DML output expose only stored columns. The virtual projection can scan rows and evaluate every expression even for queries selecting a subset. Use ordinary physical tables for row reservations and indexed point queries.
+
 ### CHECK constraints
 
 Use a column or table CHECK in CREATE TABLE or add one with `ALTER TABLE Prices ADD CONSTRAINT CK_Price CHECK (Price >= 0)`. Adding a rule checks all existing rows before publication. A failing predicate raises `System.Data.ConstraintException`. FALSE rejects a row. TRUE and UNKNOWN pass, so use NOT NULL when a missing value must fail. Evaluation uses the stored value after type conversion and rounding.
@@ -442,7 +452,7 @@ The [four-provider probes](features.csv) test individual statements. SQL CE 4 ap
 
 ### Stored SQL definitions
 
-The first managed view, trigger or opted-in permanent CHECK creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
+The first managed view, trigger, opted-in permanent CHECK or opted-in computed column creates `SqlCeManagedDefinitions` with the columns ObjectName, ObjectKind, TableName and DefinitionSql. Treat this visible CE table as schema metadata. Definitions participate in DDL rollback and persist across connections. Ordinary CE clients can open the same SDF, read the rows and modify base tables without invoking any managed rule.
 
 ```sql
 CREATE VIEW OpenItems AS SELECT Id, Qty FROM Items WHERE Qty > 0

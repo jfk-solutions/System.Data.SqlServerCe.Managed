@@ -84,6 +84,7 @@ CE4,ExplainQueryPlan,SqlCeException
 CE4,DropIfPresent,SqlCeException
 CE4,CheckRule,SqlCeException
 CE4,LocalCheck,SqlCeException
+CE4,ComputedColumn,SqlCeException
 CE4,LocalTemp,SqlCeException
 CE4,TempCopy,SqlCeException
 CE4,RenameTable,SqlCeException
@@ -193,6 +194,7 @@ Microsoft.Data.Sqlite,ExplainQueryPlan,Passed
 Microsoft.Data.Sqlite,DropIfPresent,Passed
 Microsoft.Data.Sqlite,CheckRule,Passed
 Microsoft.Data.Sqlite,LocalCheck,SqliteException
+Microsoft.Data.Sqlite,ComputedColumn,Passed
 Microsoft.Data.Sqlite,LocalTemp,SqliteException
 Microsoft.Data.Sqlite,TempCopy,SqliteException
 Microsoft.Data.Sqlite,RenameTable,Passed
@@ -303,6 +305,7 @@ System.Data.SQLite,ExplainQueryPlan,Passed
 System.Data.SQLite,DropIfPresent,Passed
 System.Data.SQLite,CheckRule,Passed
 System.Data.SQLite,LocalCheck,SQLiteException
+System.Data.SQLite,ComputedColumn,Passed
 System.Data.SQLite,LocalTemp,SQLiteException
 System.Data.SQLite,TempCopy,SQLiteException
 System.Data.SQLite,RenameTable,Passed
@@ -413,6 +416,7 @@ Managed,ExplainQueryPlan,Passed
 Managed,DropIfPresent,Passed
 Managed,CheckRule,Passed
 Managed,LocalCheck,Passed
+Managed,ComputedColumn,Passed
 Managed,LocalTemp,Passed
 Managed,TempCopy,Passed
 Managed,RenameTable,Passed

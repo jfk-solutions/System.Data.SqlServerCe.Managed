@@ -1027,6 +1027,13 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
+<tr data-probe="ComputedColumn"><th scope="row">Computed column · Total AS (Qty * Price)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
+<td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr class="note"><td colspan="5">The test changes Qty from 2 to 3 and checks that Total changes from 14 to 21. SQL CE Managed uses <code>CreateComputedMetadata</code> to store the expression. Native clients see only the physical columns. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#virtual-computed-columns">Computed column limits ↗</a></td></tr>
 <tr data-probe="CheckRule"><th scope="row">CHECK · reject invalid updates</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
@@ -1070,7 +1077,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
-<tr class="note"><td colspan="5">SQL CE Managed creates the visible table <code>SqlCeManagedDefinitions</code> on the first CREATE VIEW, CREATE TRIGGER or opted-in permanent CHECK. Managed SQL triggers can run multiple INSERT, UPDATE and DELETE actions per affected row. Microsoft SQL CE can read the definitions but does not execute them. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#stored-sql-definitions">View and trigger limits ↗</a><br><br>The foreign key check enables enforcement explicitly on SQLite. Changing a column type there can require rebuilding the table.<div><a href="https://sqlite.org/lang_altertable.html">SQLite ALTER TABLE ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">SQL CE Managed creates the visible table <code>SqlCeManagedDefinitions</code> on the first CREATE VIEW, CREATE TRIGGER, opted-in permanent CHECK or opted-in computed column. Managed SQL triggers can run multiple INSERT, UPDATE and DELETE actions per affected row. Microsoft SQL CE can read the definitions but does not execute them. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#stored-sql-definitions">View and trigger limits ↗</a><br><br>The foreign key check enables enforcement explicitly on SQLite. Changing a column type there can require rebuilding the table.<div><a href="https://sqlite.org/lang_altertable.html">SQLite ALTER TABLE ↗</a></div></td></tr></tbody>
 <tbody data-topic="transactions"><tr class="topic"><th scope="rowgroup" colspan="5">Transactions</th></tr>
 <tr><th scope="row">BeginTransaction()</th>
 <td data-provider="SQL CE Managed">ReadCommitted</td>
@@ -1488,9 +1495,9 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed c86392f, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed ab3dd87, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=c86392f" download>438 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=ab3dd87" download>442 probe results ↓ CSV</a></div>
 </section>
 <script>
 {
