@@ -243,6 +243,9 @@ Write-Output 'Native Engine Default verification, modification, shrink and compa
 Add-Type -Path "$PSScriptRoot/NumericComparison.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', 'System.Core.dll', (Resolve-Path $Provider).Path)
 [NumericComparison]::Run("$Database.numeric.txt", $true)
+Add-Type -Path "$PSScriptRoot/DateConversionMatrix.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[DateConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.dates")
 Add-Type -Path "$PSScriptRoot/AlterConversionMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AlterConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.alter")

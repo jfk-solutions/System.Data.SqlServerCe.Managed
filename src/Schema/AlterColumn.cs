@@ -25,16 +25,6 @@ internal sealed partial class Statement
             // CE expects the whole declared input buffer for money conversions.
             if ((target.Code == CeType.Money && text.Length * 2 != source.Size) ||
                 (target.Code == CeType.Numeric && string.IsNullOrWhiteSpace(text))) throw ConversionError(25906);
-            if (target.Code == CeType.DateTime)
-            {
-                var date = text.Trim();
-                if (date.StartsWith('+')) throw InvalidDate(25905);
-                if (date.Length > 4 && date.All(char.IsAsciiDigit))
-                {
-                    if (date.Length == 6) value = (date[0] < '5' ? "20" : "19") + date;
-                    else if (date.Length != 8) throw InvalidDate(25905);
-                }
-            }
         }
         // The int path checks the OLE Automation range before applying the
         // two-day epoch adjustment. Bigint uses SQL datetime days directly.

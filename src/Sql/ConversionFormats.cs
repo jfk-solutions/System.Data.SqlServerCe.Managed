@@ -134,19 +134,4 @@ internal sealed partial class Statement
         if (style == 126 && date.Millisecond != 0) pattern = "yyyy-MM-dd'T'HH:mm:ss.fff";
         return date.ToString(pattern, culture);
     }
-
-    static DateTime ParseDate(string text, int style)
-    {
-        if (DatePattern(style) is { } pattern)
-        {
-            const DateTimeStyles flags = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault;
-            if (DateTime.TryParseExact(text, pattern, CultureInfo.InvariantCulture, flags, out var date))
-            {
-                if (style is 8 or 14 or 24 or 108 or 114) date = date.AddYears(1899);
-                if (date.Year < 1753) throw InvalidDate();
-                return new SqlDateTime(date).Value;
-            }
-        }
-        return DateValue(text).Value;
-    }
 }

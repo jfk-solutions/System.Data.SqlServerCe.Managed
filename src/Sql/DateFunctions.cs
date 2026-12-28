@@ -1,5 +1,6 @@
 using System.Data.SqlTypes;
 using System.Globalization;
+using System.Numerics;
 
 namespace System.Data.SqlServerCe;
 
@@ -71,48 +72,42 @@ internal sealed partial class Statement
             25905 => "There was a syntax error in the date format. [ Expression =  ]",
             25925 => "An overflow might have occurred while converting numeric to datetime.",
             25933 => "An overflow occurred while converting to datetime.",
+            25943 => "The specified date format is not supported for this conversion.",
             25941 => "The specified millisecond in the time datepart is not valid. [ String =  ]",
             _ => "There was an error in a part of the date format. [ Expression (if known) =  ]"
         };
         return new(new SqlCeError(code, -2147467259, message, ["", "", ""]));
     }
 
-    static readonly string[] DateFormats =
-        (from date in new[] { "yyyy-M-d", "yyyyMMdd", "M/d/yyyy", "yyyy/M/d", "M-d-yyyy", "" }
-         from time in new[] { "", "H:mm", "H:mm:ss", "H:mm:ss.FFF" }
-         where date != "" || time != ""
-         select (date + " " + time).Trim()).Append("yyyy").ToArray();
+    static SqlDateTime NumericDate(SqlDecimal number)
+    {
+        var divisor = BigInteger.Pow(10, number.Scale);
+        var whole = BigInteger.DivRem(Unscaled(number), divisor, out var fraction);
+        if (fraction.Sign < 0)
+        {
+            whole--;
+            fraction += divisor;
+        }
+        if (whole < SqlDateTime.MinValue.DayTicks || whole > SqlDateTime.MaxValue.DayTicks)
+            throw InvalidDate(25925);
+
+        // CE checks the intermediate product before removing decimal places.
+        // Complete groups of nine digits are discarded without rounding.
+        var product = fraction * SqlDateTime.MaxValue.TimeTicks;
+        if (product >= BigInteger.Pow(10, 38)) throw ArithmeticError();
+        var ticks = BigInteger.DivRem(product, divisor, out var remainder);
+        if (number.Scale % 9 != 0 && remainder * 2 >= divisor) ticks++;
+        return new SqlDateTime((int)whole, (int)ticks);
+    }
 
     static SqlDateTime DateValue(object value)
     {
         if (value is DateTime date) return new SqlDateTime(date);
-        if (value is string text)
-        {
-            text = text.Trim().Replace('T', ' ');
-            if (text.Length == 0) return new SqlDateTime(0, 0);
-            // Style 114 uses a colon and an integer millisecond count.
-            int separator = text.LastIndexOf(':');
-            if (separator > 0 && text.AsSpan(0, separator).Count(':') == 2)
-            {
-                var milliseconds = text[(separator + 1)..];
-                if (milliseconds.Length is < 1 or > 3 || !milliseconds.All(char.IsAsciiDigit))
-                    throw InvalidDate(25941);
-                text = text[..separator] + "." + milliseconds.PadLeft(3, '0');
-            }
-            if (!DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture,
-                DateTimeStyles.NoCurrentDateDefault, out date))
-            {
-                int point = text.LastIndexOf('.');
-                if (point > text.LastIndexOf(':') && text.Contains(':') && text.Length - point > 4)
-                    throw InvalidDate(25941);
-                throw InvalidDate(text.Any(char.IsAsciiDigit) ? 25903 : 25905);
-            }
-            if (date.Year == 1 && text.IndexOf(' ') < 0 && text.Contains(':')) date = date.AddYears(1899);
-            if (date.Year < 1753) throw InvalidDate();
-            return new SqlDateTime(date);
-        }
+        if (value is string text) return ParseDateValue(text, 0);
+        if (value is SqlDecimal number) return NumericDate(number);
+        if (value is decimal precise) return NumericDate(new SqlDecimal(precise));
         double days = AsDouble(value);
-        if (value is decimal or double or float or SqlDecimal)
+        if (value is double or float)
         {
             if (!(days >= SqlDateTime.MinValue.DayTicks && days < SqlDateTime.MaxValue.DayTicks + 1))
                 throw InvalidDate(25925);

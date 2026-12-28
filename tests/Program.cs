@@ -480,6 +480,7 @@ finally
     }
 }
 
+DateConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.dates"));
 AlterConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.alter"));
 string alterPath = args.Length == 0 ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf") : args[0] + ".alter.sdf";
 try

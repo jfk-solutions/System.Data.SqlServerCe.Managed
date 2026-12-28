@@ -21,6 +21,9 @@ public static class TryConversionTests
         Expect("TRY_CAST('abc' AS uniqueidentifier)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, 'not a date', 101)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, '12/31/2024', 101)", new DateTime(2024, 12, 31));
+        Expect("TRY_CONVERT(datetime, '2024-12-31', 112)", DBNull.Value);
+        Expect("TRY_CONVERT(datetime, '20241231', 112)", new DateTime(2024, 12, 31));
+        Expect("TRY_CAST('500101' AS datetime)", new DateTime(1950, 1, 1));
         Expect("TRY_CAST(NULL AS bigint)", DBNull.Value);
         Expect("TRY_CONVERT(int, '2', NULL)", DBNull.Value);
         Expect("TRY_CAST('1000' AS numeric(3,0))", DBNull.Value);
