@@ -248,7 +248,7 @@ Add-Type -Path "$PSScriptRoot/DateConversionMatrix.cs" -ReferencedAssemblies @(
 [DateConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.dates")
 Add-Type -Path "$PSScriptRoot/AlterConversionMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
-[AlterConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.alter")
+[AlterConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.alter", $false)
 Add-Type -Path "$PSScriptRoot/AlterColumnTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [AlterColumnTests]::Verify("$Database.alter.sdf")

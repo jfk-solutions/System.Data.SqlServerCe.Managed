@@ -6,6 +6,16 @@ using System.IO;
 
 public static class AlterConversionMatrix
 {
+    static object ReadOriginal(SqlCeCommand command, string source)
+    {
+        if (!source.StartsWith("numeric(", StringComparison.Ordinal)) return command.ExecuteScalar() ?? DBNull.Value;
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) throw new Exception("Missing original row.");
+            return reader.IsDBNull(0) ? (object)DBNull.Value : reader.GetSqlDecimal(0);
+        }
+    }
+
     static string Format(object value)
     {
         if (value is byte[]) return BitConverter.ToString((byte[])value);
@@ -18,15 +28,28 @@ public static class AlterConversionMatrix
     }
 
     // The same source runs under CE 4 on .NET Framework and on all managed platforms.
-    public static void Verify(string reference)
+    public static void Verify(string reference, bool managed)
     {
         var expected = File.ReadAllLines(reference);
         var actual = Run();
         if (expected.Length != actual.Length) throw new Exception("Incomplete ALTER COLUMN reference");
+        int guards = 0;
         for (int i = 0; i < actual.Length; i++)
+        {
+            // An optional third field identifies a managed rejection of a CE
+            // conversion that produces an unreadable or wrapped value.
+            var fields = expected[i].Split('|');
+            if (fields.Length == 3)
+            {
+                if (fields[2] != "25901/-2147467259") throw new Exception("Unexpected overflow guard");
+                expected[i] = fields[0] + "|" + fields[managed ? 2 : 1];
+                guards++;
+            }
             if (actual[i] != expected[i])
                 throw new Exception("ALTER COLUMN expected " + expected[i] + ", got " + actual[i]);
-        Console.WriteLine("ALTER COLUMN matched {0} reference conversions.", actual.Length);
+        }
+        if (guards != 6) throw new Exception("Unexpected number of overflow guards.");
+        Console.WriteLine("ALTER COLUMN verified {0} cases including {1} provider differences.", actual.Length, guards);
     }
 
     public static string[] Run()
@@ -55,7 +78,7 @@ public static class AlterConversionMatrix
                     cmd.CommandText = "INSERT INTO Probe VALUES (" + literal + ")";
                     cmd.ExecuteNonQuery();
                     cmd.CommandText = "SELECT V FROM Probe";
-                    var before = cmd.ExecuteScalar() ?? DBNull.Value;
+                    var before = ReadOriginal(cmd, source);
                     foreach (var target in targets)
                     using (var tx = db.BeginTransaction())
                     using (var q = new SqlCeCommand("", db, tx))
@@ -66,12 +89,21 @@ public static class AlterConversionMatrix
                             q.CommandText = "ALTER TABLE Probe ALTER COLUMN V " + target;
                             q.ExecuteNonQuery();
                             q.CommandText = "SELECT V FROM Probe";
-                            result = Format(q.ExecuteScalar() ?? DBNull.Value);
+                            if (target.StartsWith("numeric(", StringComparison.Ordinal))
+                            {
+                                using (var reader = q.ExecuteReader())
+                                {
+                                    if (!reader.Read()) throw new Exception("ALTER lost a row.");
+                                    try { result = reader.IsDBNull(0) ? "NULL" : reader.GetSqlDecimal(0).ToString(); }
+                                    catch (OverflowException) { result = "ReadOverflow"; }
+                                }
+                            }
+                            else result = Format(q.ExecuteScalar() ?? DBNull.Value);
                         }
                         catch (SqlCeException e) { result = e.NativeError + "/" + e.HResult; }
                         results.Add(source + " " + literal + " > " + target + "|" + result);
                         tx.Rollback();
-                        var restored = cmd.ExecuteScalar() ?? DBNull.Value;
+                        var restored = ReadOriginal(cmd, source);
                         if (before.GetType() != restored.GetType() || Format(before) != Format(restored))
                             throw new Exception("ALTER rollback changed " + source + " after conversion to " + target);
                     }
@@ -95,6 +127,34 @@ public static class AlterConversionMatrix
                     probe("nvarchar(5)", "'" + text + "'", edges);
                 foreach (string source in new[] { "money", "float", "real", "datetime", "uniqueidentifier" })
                     probe(source, literals[Array.IndexOf(types, source)], new[] { "nvarchar(3)" });
+                string[] numbers = { "numeric(1,0)", "numeric(3,2)", "numeric(6,3)", "numeric(18,0)",
+                    "numeric(28,9)", "numeric(38,10)", "int", "bigint", "tinyint", "money", "nvarchar(50)" };
+                foreach (string value in new[] { "0.00001", "-0.00001", "0.005", "-0.005", "1.5", "-1.5",
+                    "9.995", "-9.995", "255.99999", "999.99999", "2147483647.5", "-2147483648.5",
+                    "922337203685477.58075", "-922337203685477.58085", "9223372036854775807.5", "-9223372036854775808.5" })
+                {
+                    probe("numeric(28,5)", value, numbers);
+                    probe("nvarchar(50)", "'" + value + "'", numbers);
+                }
+                foreach (string value in new[] { "0.00005", "-0.00005", "1.00015", "-1.00015", "1.00025", "-1.00025",
+                    "922337203685477.58074", "-922337203685477.58086", "922337203685477.5808", "-922337203685477.5809",
+                    "922337203685477", "922337203685478", "1000000000000000", "999999999999999.9", "9999999999999999" })
+                {
+                    probe("numeric(28,5)", value, new[] { "money" });
+                    probe("nvarchar(50)", "'" + value + "'", new[] { "money" });
+                    probe("nvarchar(" + value.Length + ")", "'" + value + "'", new[] { "money" });
+                }
+                foreach (string value in new[] { "0.000049999", "0.000050000", "0.000050001", "-0.000050001",
+                    "1.000250001", "-1.000250001", "0.000059999", "0.000099999" })
+                {
+                    probe("numeric(38,18)", value, new[] { "money" });
+                    probe("numeric(38,33)", value, new[] { "money" });
+                }
+                foreach (string value in new[] { "-0.12344", "-0.12345", "-0.12349", "-0.12344999", "-0.12345999",
+                    "0.12344999", "0.12345999", "922337203685477.58075", "-922337203685477.58085",
+                    "922337203685477.580700", "9223372036854775808", "92233720368547758.08", "$1.23", "1,234.56",
+                    " 1.23 ", "1.23 ", " 1.23", "(1.23)", ".25", "-.25", "+.25", "1.", "12.3.4", "1e2" })
+                    probe("nvarchar(" + value.Length + ")", "'" + value + "'", new[] { "money" });
             }
         }
         finally { File.Delete(path); }
