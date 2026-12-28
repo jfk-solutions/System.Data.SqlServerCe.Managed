@@ -541,6 +541,33 @@ SELECT COUNT_BIG(*) AS Total, COUNT_BIG(ClosedAt) AS Closed FROM Tickets
 
 `DATEDIFF_BIG` uses the SQL CE datetime range and precision. Microsecond and nanosecond units scale the resulting datetime values without adding timestamp precision. A difference outside the signed 64-bit range raises an overflow error. `COUNT_BIG` also works with GROUP BY and OVER. Applications sharing files with Microsoft SQL CE can store the results in ordinary bigint columns. The original provider cannot execute these two functions.
 
+### Creating a table from a query
+
+The managed provider can create a regular CE 4 table and fill it in one statement. The example copies the ten highest scores and every row tied at the cutoff.
+
+```sql
+SELECT TOP (10) WITH TIES Id, Points AS Amount
+INTO ScoreCopy
+FROM Scores
+ORDER BY Points DESC
+```
+
+The destination must be new. Give expressions distinct column aliases. The table stores values without copying indexes, constraints, defaults or identity generation. An empty result still creates the table. A failed copy leaves no table behind. Microsoft CE can read and modify the resulting SDF.
+
+### Merging changes
+
+Use MERGE to apply source rows to a target in a single transaction. Here each ID updates an existing score or inserts a new one.
+
+```sql
+MERGE INTO Scores AS t
+USING (VALUES (1, 25), (2, 30)) AS s(Id, Points)
+ON t.Id = s.Id
+WHEN MATCHED THEN UPDATE SET Points = s.Points
+WHEN NOT MATCHED THEN INSERT (Id, Team, Points) VALUES (s.Id, 1, s.Points)
+```
+
+A source can also be a table or a SELECT. If two source rows try to modify one target row, the statement fails. See [managed SQL extensions](docs/compatibility.md#managed-query-extensions) for supported branches and limits.
+
 ### Joined writes and OUTPUT
 
 The managed engine can apply adjustments from a second table and return both versions of each changed value.

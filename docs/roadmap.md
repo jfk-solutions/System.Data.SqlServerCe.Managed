@@ -324,7 +324,7 @@ Keep the SDF format compatible with CE 4. Test each extension independently of t
 - [x] Test NULLIF, CONCAT, TRIM, GETUTCDATE, IIF and STRING_AGG, including WITHIN GROUP ordering.
 - [x] Test ordinary DISTINCT aggregates, TRY_CAST and TRY_CONVERT, including overflow and operand failures.
 - [x] Verify joined UPDATE and DELETE, scalar subqueries in SET, TOP limits and OUTPUT row images. Check rollback and ambiguous source matches.
-- [ ] Implement SELECT INTO, TOP WITH TIES, CROSS JOIN with VALUES and MERGE. Verify failures leave no partial writes or tables.
+- [x] Implement SELECT INTO, TOP WITH TIES, CROSS JOIN with VALUES and MERGE. Verify failures leave no partial writes or tables.
 - [ ] Add JSON_VALUE, ISJSON, JSON_QUERY and JSON_MODIFY. Test invalid paths, nulls and escaping.
 - [ ] Extend stored triggers to AFTER UPDATE, AFTER DELETE and multi-statement bodies. Verify transaction rollback and native visibility of definitions.
 - [ ] Add PERCENT_RANK, CUME_DIST, NTH_VALUE, named windows and additional FOLLOWING frames.

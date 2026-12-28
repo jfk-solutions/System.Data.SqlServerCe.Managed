@@ -398,6 +398,18 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
+<tr data-probe="TopWithTies"><th scope="row">TOP (n) WITH TIES</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="CrossJoinValues"><th scope="row">CROSS JOIN (VALUES …) AS v(column)</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
 <tr data-probe="Top"><th scope="row">TOP (1)</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
@@ -532,6 +544,18 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft.Data.Sqlite"><span class="yes">Yes</span></td>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
+</tr>
+<tr data-probe="SelectInto"><th scope="row">SELECT … INTO new table</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
+</tr>
+<tr data-probe="Merge"><th scope="row">MERGE INTO · matched update and unmatched insert</th>
+<td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
+<td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
+<td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
+<td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
 <tr data-probe="InsertSelect"><th scope="row">INSERT … SELECT</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
@@ -1324,9 +1348,9 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed c5b3a12, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
+<tr class="note"><td colspan="5">The CSV probes on 28 December 2026 used SQL CE Managed cf10199, Microsoft SQL CE 4.0.8876.1, Microsoft.Data.Sqlite 10.0.16 and System.Data.SQLite 2.0.5. SQL CE Managed targets .NET 8+ on Windows, Linux and macOS. Microsoft SQL CE 4 requires Windows. Both SQLite packages here used SQLite 3.54.0. Native library availability depends on the platform.<div><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md">Managed compatibility ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/adonet-limitations">Microsoft.Data.Sqlite ↗</a><a href="https://system.data.sqlite.org/home/doc/trunk/www/index.md">System.Data.SQLite ↗</a><a href="https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/encryption">SQLite encryption ↗</a></div></td></tr></tbody>
 </table>
-<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=c5b3a12" download>330 probe results ↓ CSV</a></div>
+<div class="links"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/tree/main/benchmarks#four-provider-feature-checks">Reproduce the checks ↗</a><a href="features.csv?v=cf10199" download>346 probe results ↓ CSV</a></div>
 </section>
 <script>
 {

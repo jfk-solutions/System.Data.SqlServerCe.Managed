@@ -30,6 +30,10 @@ CE4,UnionAll,Passed
 CE4,Intersect,SqlCeException
 CE4,Except,SqlCeException
 CE4,Top,Passed
+CE4,TopWithTies,SqlCeException
+CE4,CrossJoinValues,SqlCeException
+CE4,SelectInto,SqlCeException
+CE4,Merge,SqlCeException
 CE4,Limit,SqlCeException
 CE4,OffsetFetch,Passed
 CE4,Coalesce,Passed
@@ -112,6 +116,10 @@ Microsoft.Data.Sqlite,UnionAll,Passed
 Microsoft.Data.Sqlite,Intersect,Passed
 Microsoft.Data.Sqlite,Except,Passed
 Microsoft.Data.Sqlite,Top,SqliteException
+Microsoft.Data.Sqlite,TopWithTies,SqliteException
+Microsoft.Data.Sqlite,CrossJoinValues,SqliteException
+Microsoft.Data.Sqlite,SelectInto,SqliteException
+Microsoft.Data.Sqlite,Merge,SqliteException
 Microsoft.Data.Sqlite,Limit,Passed
 Microsoft.Data.Sqlite,OffsetFetch,SqliteException
 Microsoft.Data.Sqlite,Coalesce,Passed
@@ -195,6 +203,10 @@ System.Data.SQLite,UnionAll,Passed
 System.Data.SQLite,Intersect,Passed
 System.Data.SQLite,Except,Passed
 System.Data.SQLite,Top,SQLiteException
+System.Data.SQLite,TopWithTies,SQLiteException
+System.Data.SQLite,CrossJoinValues,SQLiteException
+System.Data.SQLite,SelectInto,SQLiteException
+System.Data.SQLite,Merge,SQLiteException
 System.Data.SQLite,Limit,Passed
 System.Data.SQLite,OffsetFetch,SQLiteException
 System.Data.SQLite,Coalesce,Passed
@@ -278,6 +290,10 @@ Managed,UnionAll,Passed
 Managed,Intersect,Passed
 Managed,Except,Passed
 Managed,Top,Passed
+Managed,TopWithTies,Passed
+Managed,CrossJoinValues,Passed
+Managed,SelectInto,Passed
+Managed,Merge,Passed
 Managed,Limit,Passed
 Managed,OffsetFetch,Passed
 Managed,Coalesce,Passed
