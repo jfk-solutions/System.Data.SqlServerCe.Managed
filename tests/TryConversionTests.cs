@@ -24,6 +24,20 @@ public static class TryConversionTests
         Expect("TRY_CAST('1e2' AS int)", 100);
         Expect("TRY_CAST('1e2' AS bigint)", DBNull.Value);
         Expect("TRY_CAST('25e-1' AS smallint)", (short)2);
+        Expect("TRY_CAST('NaN' AS float)", DBNull.Value);
+        Expect("TRY_CONVERT(real, '1e39')", DBNull.Value);
+        Expect("TRY_CAST('1D-3' AS float)", 0.001d);
+        Expect("TRY_CAST('1.0000000596046448' AS real)", 1f);
+        q.CommandText = "SELECT CAST('-0' AS real) AS R, CAST('-0' AS float) AS F";
+        using (var reader = q.ExecuteReader())
+        {
+            var schema = reader.GetSchemaTable()!;
+            if (reader.GetFieldType(0) != typeof(float) || reader.GetFieldType(1) != typeof(double) ||
+                !Equals(schema.Rows[0]["DataType"], typeof(float)) || !Equals(schema.Rows[1]["DataType"], typeof(double)) ||
+                !reader.Read() || BitConverter.SingleToInt32Bits(reader.GetFloat(0)) != int.MinValue ||
+                BitConverter.DoubleToInt64Bits(reader.GetDouble(1)) != long.MinValue)
+                throw new Exception("Floating-point metadata or negative zero changed.");
+        }
         Expect("TRY_CAST('abc' AS uniqueidentifier)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, 'not a date', 101)", DBNull.Value);
         Expect("TRY_CONVERT(datetime, '12/31/2024', 101)", new DateTime(2024, 12, 31));

@@ -247,6 +247,7 @@ Add-Type -Path "$PSScriptRoot/TextConversionMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [TextConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.money", $false)
 [TextConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.integers", $true)
+[TextConversionMatrix]::VerifyFloating("$PSScriptRoot/SqlCe4.floating", $false)
 Add-Type -Path "$PSScriptRoot/DateConversionMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [DateConversionMatrix]::Verify("$PSScriptRoot/SqlCe4.dates")

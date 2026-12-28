@@ -50,9 +50,7 @@ public static class TextConversionMatrix
             "999999999999999999999999999999999999", "000000000000000000000000000000000001" }, new[] { "money" }, "nchar(50)");
     }
 
-    public static string[] Integers()
-    {
-        return RunCases(new[] {
+    static readonly string[] NumericInputs = {
             "", " ", "  0 ", "+", "-", "-0", "+0", "00", "1", "2", "-1", "+1", "+ 1", "- 1", "1-", "1+",
             " 123 ", "1 2", "1,234", ".5", "1.0", "1e2", "0x12", "$1", "abc", "True", "true ", " false", "FALSE",
             "1 ", " 1", "  ", "TRUE ", "TrUe", "0 ", "000 ", " 01", "- 0", "0-", "0.0", "1.00", "1.", ".0",
@@ -77,7 +75,72 @@ public static class TextConversionMatrix
             "18446744073709551615", "999999999999999999999999999999999999", "000000000000000000000000000001",
             "999999999999999999999999a", "256a", "-1a", "++1", "+-1", "--1",
             "\t1", "1\t", "\n1", "1\n", "\u00a01", "\uff11", "\u0661", "\u22121"
-        }, new[] { "bit", "tinyint", "smallint", "int", "bigint" }, "nvarchar(50)");
+    };
+
+    public static string[] Integers()
+    {
+        return RunCases(NumericInputs, new[] { "bit", "tinyint", "smallint", "int", "bigint" }, "nvarchar(50)");
+    }
+
+    public static void VerifyFloating(string reference, bool managed)
+    {
+        var thread = System.Threading.Thread.CurrentThread;
+        var culture = thread.CurrentCulture;
+        string[] actual;
+        try
+        {
+            if (managed) thread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            actual = Floating();
+        }
+        finally { thread.CurrentCulture = culture; }
+        var expected = File.ReadAllLines(reference);
+        if (actual.Length != expected.Length) throw new Exception("Incomplete floating-point reference");
+        int skipped = 0, differences = 0;
+        for (int i = 0; i < expected.Length; i++)
+        {
+            var fields = expected[i].Split('|');
+            string result = fields[1];
+            if (fields.Length == 3 && fields[2] == "de-DE")
+            {
+                // Native CE uses the Windows user locale for its fallback.
+                if (!managed && culture.Name != "de-DE") { skipped++; continue; }
+            }
+            else if (fields.Length == 3)
+            {
+                // The managed result preserves exact zero and CLR rounding.
+                if (managed) result = fields[2];
+                differences++;
+            }
+            if (actual[i] != fields[0] + "|" + result)
+                throw new Exception("Expected " + fields[0] + "|" + result + ", got " + actual[i]);
+        }
+        if (differences != 63) throw new Exception("Unexpected floating-point differences");
+        Console.WriteLine("Verified {0} floating-point cases including {1} differences. Skipped {2} locale cases.",
+            expected.Length - skipped, differences, skipped);
+    }
+
+    public static string[] Floating()
+    {
+        var inputs = new List<string>(NumericInputs) {
+            ".", ".e1", "1.2.3", "1.23-", "1.234,5", "1.2,3", "1,234.56", "1.5d2", "1.e2", ".1e-2",
+            "-0.0", "0e-1", "-0e-100", "-1e-500", "-Infinity", "+Infinity", "nan", "-nan", "1.#INF",
+            "1e37", "1e38", "1e39", "1e-37", "1e-38", "1e-39", "1e-44", "1e-45", "1e-46", "-1e-46",
+            "3.4028234e38", "3.4028235e38", "3.4028236e38", "1.17549435e-38", "1.40129846e-45",
+            "16777216", "16777217", "16777219", "9007199254740991", "9007199254740992", "9007199254740993",
+            "1e307", "1e308", "1e309", "-1e309", "1e-307", "1e-308", "1e-309", "1e-320", "1e-323", "1e-324",
+            "4.9406564584124654e-324", "2.2250738585072014e-308", "1.7976931348623157e308", "1.7976931348623159e308",
+            "0e128", "0e150", "0e199", "0e200", "0e240", "0e250", "0e254", "0e255", "0e256", "0e257",
+            "0e300", "0e301", "0e302", "0e303", "0e304", "0e305", "0e306", "0e307", "-0e308", "0.0e308",
+            "1e-300", "1e-301", "1e-302", "1e-303", "1e-304", "1e-305", "1e-306", "1e-310", "1e-311",
+            "1.7976931348623158e308", "1.000000059604644775390625", "-1.0000000596046448",
+            "1.234,56", "1,23.45", "1,2.3", "1.2,3.4", "1,2,3", "1.234.567", "1.234.567,89",
+            "1,234,567.89", "1 234,56", "1 234.56", "1,2,3.4", ",5", ".5,1", "1.2,", ".1.2", "1..2",
+            "\u20ac1.50", "\u20ac1,50", "1,50\u20ac", "$1.50", "$1,50", "\u00a31.50", "\u00a51.50",
+            "00e256", "0.0e256", "0.00e256", "-0e256", "1.0e-307", "10e-308", "0.1e-306", "-1e-307",
+            "2e-307", "3e-307", "4e-307", "5e-307", "6e-307", "7e-307", "8e-307", "9e-307", "1.1e-307",
+            "0.1", "0.01", "0.1234567890123456789", "3.14159265358979323846264338327950288", "1.0000000596046448"
+        };
+        return RunCases(inputs.ToArray(), new[] { "real", "float" }, "nvarchar(50)");
     }
 
     static string[] RunCases(string[] inputs, string[] targets, string source)
@@ -121,6 +184,8 @@ public static class TextConversionMatrix
                             object value = cmd.ExecuteScalar() ?? DBNull.Value;
                             if (value is DBNull) throw new Exception("Unexpected NULL for " + label);
                             result = target == "money" ? ((decimal)value).ToString("0.0000", CultureInfo.InvariantCulture)
+                                : target == "float" ? BitConverter.ToString(BitConverter.GetBytes((double)value))
+                                : target == "real" ? BitConverter.ToString(BitConverter.GetBytes((float)value))
                                 : value.GetType().Name + " " + Convert.ToString(value, CultureInfo.InvariantCulture);
                         }
                         catch (SqlCeException e) { result = e.NativeError + "/" + e.HResult; }

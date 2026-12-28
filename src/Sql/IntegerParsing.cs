@@ -37,27 +37,8 @@ internal sealed partial class Statement
         if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int simple))
             return NarrowInteger(simple, type);
         if (text.IsEmpty) return NarrowInteger(0, type);
-        if (text.Contains('.') || text.Contains("NaN", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("Infinity", StringComparison.OrdinalIgnoreCase)) throw new FormatException();
-        if (text[0] is '+' or '-' or '(' && text.Length > 1 && char.IsWhiteSpace(text[1]))
-            text = string.Concat(text[..1], text[1..].TrimStart());
-        int exponent = 0;
-        int marker = text.IndexOfAny("eEdD");
-        if (marker >= 0)
-        {
-            var power = text[(marker + 1)..];
-            int end = !power.IsEmpty && power[0] is '+' or '-' ? 1 : 0;
-            while (end < power.Length && char.IsAsciiDigit(power[end])) end++;
-            // CE accepts magnitudes through 1,073,741,819. Larger exponents
-            // fail syntax validation before the destination range check.
-            const int maxExponent = 1_073_741_819;
-            if (!int.TryParse(power[..end], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent)
-                || exponent is > maxExponent or < -maxExponent) throw new FormatException();
-            if (text[marker] is 'd' or 'D') text = string.Concat(text[..marker], "E", power);
-        }
-        const NumberStyles styles = NumberStyles.Currency | NumberStyles.AllowExponent;
-        if (!double.TryParse(text, styles, CultureInfo.GetCultureInfo("en-US"), out var parsed))
-            throw new FormatException();
+        if (text.Contains('.')) throw new FormatException();
+        double parsed = ParseNumber(text, false, out int exponent);
         double rounded = Math.Round(parsed, MidpointRounding.ToEven);
         // CE checks the exponent even for a zero significand.
         bool overflow = exponent >= (type == CeType.Int ? 10 : 20);

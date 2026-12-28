@@ -81,7 +81,8 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public void SetValue(int ordinal, object? value)
     {
         if (value is char[]) throw new ArgumentException("Use SetObjectRef for character arrays.");
-        if (value is SqlDecimal { IsNull: false } number && Table.Columns[ordinal].DataType == typeof(object))
+        if (value is SqlDecimal { IsNull: false } number &&
+            Table.Columns[ordinal].ExtendedProperties["Column"] is Column { WideNumeric: true })
         {
             fields[ordinal] = number;
             defaults[ordinal] = false;

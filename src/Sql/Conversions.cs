@@ -197,6 +197,7 @@ internal sealed partial class Statement
         {
             if (target.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt or CeType.Bit)
                 return TextInteger(text, target.Code, altering);
+            if (target.Code is CeType.Float or CeType.Real) return TextFloating(text, target.Code);
             if (string.IsNullOrWhiteSpace(text)) value = 0;
         }
         if (target.Code == CeType.Bit) return Convert.ToBoolean(value, culture);
