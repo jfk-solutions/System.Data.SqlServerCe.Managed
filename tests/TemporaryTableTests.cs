@@ -36,14 +36,11 @@ internal static class TemporaryTableTests
             Query("INSERT INTO Items VALUES (1,10),(2,20)");
             Query("CREATE TABLE [#Stage] (Id int PRIMARY KEY)");
             Query("INSERT INTO [#Stage] VALUES (99)");
-            byte[] ReadFile()
-            {
-                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                byte[] bytes = new byte[stream.Length];
-                stream.ReadExactly(bytes);
-                return bytes;
-            }
-            var original = ReadFile();
+            db.Close();
+            peer.Close();
+            var original = File.ReadAllBytes(path);
+            db.Open();
+            peer.Open();
             Query("CREATE TABLE #Stage (Id int PRIMARY KEY, V int DEFAULT 3)");
             Query("CREATE INDEX IX ON #Stage(V)");
             Query("INSERT INTO #Stage (Id) VALUES (1)");
@@ -96,7 +93,12 @@ internal static class TemporaryTableTests
             }
             Expect("SELECT V FROM #Stage WHERE Id=1", 4);
             Expect("SELECT V FROM Items WHERE Id=1", 10);
-            if (!ReadFile().SequenceEqual(original)) throw new Exception("Temporary changes reached the SDF");
+            db.Close();
+            peer.Close();
+            if (!File.ReadAllBytes(path).SequenceEqual(original)) throw new Exception("Temporary changes reached the SDF");
+            db.Open();
+            Reject("SELECT Id FROM #Stage");
+            Query("SELECT Id INTO #Stage FROM Items");
             Query("SELECT Id INTO Published FROM #Stage");
             Query("INSERT INTO Published SELECT Id FROM #Stage");
             db.Close();
