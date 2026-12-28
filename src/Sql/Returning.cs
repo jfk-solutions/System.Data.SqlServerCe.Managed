@@ -18,25 +18,65 @@ internal sealed partial class Statement
             {
                 if (token == ",") multiple = true;
                 if (Same(token, "ON")) return conflict = true;
-                if (Same(token, "RETURNING")) return true;
+                if (Same(token, "RETURNING") || Same(token, "OUTPUT")) return true;
             }
         }
         return multiple;
     }
 
-    sealed class OutputRows(Column[] columns, int[] ordinals)
+    sealed class OutputRows(Column[] columns, int[] ordinals, bool[]? previous = null, string?[]? aliases = null)
     {
         internal readonly DataTable Result = new();
         internal void Describe()
         {
-            foreach (int i in ordinals)
+            for (int n = 0; n < ordinals.Length; n++)
             {
-                var field = Result.Columns.Add(columns[i].Name, columns[i].ResultType);
+                int i = ordinals[n];
+                string name = aliases?[n] ?? columns[i].Name;
+                var field = Result.Columns.Add(Result.Columns.Contains(name) ? $"\0{n}" : name, columns[i].ResultType);
+                if (field.ColumnName != name) field.Caption = name;
                 field.ExtendedProperties["Column"] = columns[i];
             }
         }
 
-        internal void Add(object[] values) => Result.Rows.Add(ordinals.Select(i => values[i]).ToArray());
+        internal void Add(object[] values, object[]? old = null)
+        {
+            var result = new object[ordinals.Length];
+            for (int n = 0; n < result.Length; n++)
+                result[n] = (previous?[n] == true ? old ?? values : values)[ordinals[n]];
+            Result.Rows.Add(result);
+        }
+    }
+
+    OutputRows? ReadOutput(Heap heap, string verb, bool[]? required = null)
+    {
+        if (!Take("OUTPUT")) return null;
+        var columns = new List<int>();
+        var previous = new List<bool>();
+        var aliases = new List<string?>();
+        do
+        {
+            bool old = Take("DELETED");
+            if (!old) Require("INSERTED");
+            if (old && verb == "INSERT" || !old && verb == "DELETE") throw Syntax();
+            Require(".");
+            void Include(int i, string? alias)
+            {
+                if (required != null) required[i] = true;
+                columns.Add(i);
+                previous.Add(old);
+                aliases.Add(alias);
+            }
+            if (Take("*"))
+            {
+                for (int i = 0; i < heap.Columns.Length; i++)
+                    if (!heap.Columns[i].SystemColumn) Include(i, null);
+            }
+            else Include(heap.Index(Identifier()), Take("AS") ? Identifier() : null);
+        } while (Take(","));
+        var output = new OutputRows(heap.Columns, columns.ToArray(), previous.ToArray(), aliases.ToArray());
+        output.Describe();
+        return output;
     }
 
     OutputRows? Returning(Heap heap, bool[]? required = null)
@@ -53,12 +93,13 @@ internal sealed partial class Statement
     }
 
     (DataTable? Result, int Affected) InsertRows(SqlCeConnection connection, Sdf db, Heap heap,
-        List<Dictionary<int, object?>> rows, Sdf.Definition[]? triggers)
+        List<Dictionary<int, object?>> rows, Sdf.Definition[]? triggers, OutputRows? output)
     {
         TableIndex? index = null;
         Dictionary<int, BoundScalar>? assignments = null;
         if (Take("ON"))
         {
+            if (output != null) throw Syntax();
             Require("CONFLICT");
             Require("(");
             var target = Names().Select(heap.Index).ToArray();
@@ -84,7 +125,7 @@ internal sealed partial class Statement
                 } while (Take(","));
             }
         }
-        var output = Returning(heap);
+        output ??= Returning(heap);
         Take(";");
         if (position != tokens.Count) throw Syntax();
         if (schemaOnly) return (output?.Result, -1);

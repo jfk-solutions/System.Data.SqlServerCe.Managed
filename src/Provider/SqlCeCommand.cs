@@ -853,6 +853,7 @@ internal sealed partial class Statement
                 return (null, InsertFromQuery(connection, db, heap, targets, names != null, triggers));
             }
             if (Take("DEFAULT")) throw TokenError(position - 1);
+            var inserted = ReadOutput(heap, verb);
             Require("VALUES");
             List<Dictionary<int, object?>>? tuples = extended ? [] : null;
             do
@@ -891,7 +892,7 @@ internal sealed partial class Statement
                 Require(")");
                 tuples?.Add(changes);
             } while (tuples != null && Take(","));
-            if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers);
+            if (tuples != null) return InsertRows(connection, db, heap, tuples, triggers, inserted);
         }
         bool[]? required = verb != "INSERT" && heap.LongValues != null ? new bool[heap.Columns.Length] : null;
         Field[] ChangeFields(Sdf? source = null)
@@ -929,13 +930,14 @@ internal sealed partial class Statement
                 }
             } while (Take(","));
         }
+        var output = verb == "INSERT" ? null : ReadOutput(heap, verb, required);
         Func<object[], bool> matches = _ => true;
         IndexCursor? lookup = null;
         if (verb != "INSERT" && Take("WHERE"))
             matches = Predicate(db, ChangeFields(db), lookup: heap.IndexOwner == null ? null :
                 (ordinal, range) => lookup = range.Options == DbRangeOptions.Match ? db.Lookup(heap, ordinal, range) : null);
         if (connection.PointWriter && writeKey?.Encoded?.Cursor is { } primary) lookup = primary;
-        var output = verb == "INSERT" ? null : Returning(heap, required);
+        if (verb != "INSERT") output ??= Returning(heap, required);
         Take(";");
         if (position != tokens.Count) throw Syntax();
 
@@ -977,7 +979,7 @@ internal sealed partial class Statement
                 else
                 {
                     updated = Update(hit.Values, hit.Record);
-                    output?.Add(heap.Decode(updated));
+                    output?.Add(heap.Decode(updated), hit.Values);
                     connection.ProtectParents(db, heap, updated, hit.Values);
                     bool changed = db.ChangedIndexes(heap, hit.Values, updated, connection.PointWriter, out var locks);
                     if ((locks != null && connection.ReserveIndexes(tableName, locks)) || connection.ParentChanged)
@@ -1000,7 +1002,7 @@ internal sealed partial class Statement
                 if (!matches(row)) continue;
                 if (verb == "DELETE") removed.Add(i);
                 else heap.Rows[i] = Update(row, heap.Rows[i]);
-                output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]));
+                output?.Add(verb == "DELETE" ? row : heap.Decode(heap.Rows[i]), row);
                 affected++;
             }
             db.DeleteRows(heap, removed);

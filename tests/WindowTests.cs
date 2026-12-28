@@ -85,6 +85,28 @@ static class WindowTests
             Check("INSERT INTO Changes VALUES(1,9) ON CONFLICT(Id) DO NOTHING RETURNING V");
             Check("UPDATE Changes SET V=V+2 WHERE Id=2 RETURNING V", 5);
             Check("DELETE FROM Changes WHERE Id=3 RETURNING *", 3,4);
+            using (var tx = db.BeginTransaction())
+            {
+                q.Transaction = tx;
+                Check("INSERT INTO Changes(Id,V) OUTPUT INSERTED.* VALUES(4,8),(5,9)", 4,8,5,9);
+                Check("UPDATE Changes SET V=V+1 OUTPUT DELETED.V, INSERTED.V WHERE Id=4", 8,9);
+                Check("UPDATE Changes SET V=0 OUTPUT INSERTED.* WHERE Id=10");
+                q.CommandText = "UPDATE Changes SET V=NULL OUTPUT DELETED.V AS BeforeValue, INSERTED.V AS AfterValue WHERE Id=4";
+                using (var r = q.ExecuteReader())
+                    if (!r.Read() || r.GetName(0) != "BeforeValue" || r.GetName(1) != "AfterValue" ||
+                        r.GetInt32(0) != 9 || !r.IsDBNull(1) || r.Read()) throw new Exception("OUTPUT aliases or values.");
+                Check("DELETE FROM Changes OUTPUT DELETED.* WHERE Id=4", 4,DBNull.Value);
+                foreach (string invalid in new[] { "DELETE FROM Changes OUTPUT INSERTED.Id",
+                    "INSERT INTO Changes OUTPUT DELETED.Id VALUES (6,6)", "UPDATE Changes SET V=2 OUTPUT V" })
+                {
+                    try { Execute(invalid); throw new Exception("Invalid OUTPUT accepted."); }
+                    catch (NotSupportedException) { }
+                    catch (SqlCeException e) when (e.NativeError == 25501) { }
+                }
+                Check("SELECT COUNT(*) FROM Changes", 3);
+                tx.Rollback();
+                q.Transaction = null;
+            }
             try { Execute("INSERT INTO Changes VALUES(3,1),(2,1)"); throw new Exception("Duplicate accepted."); }
             catch (SqlCeException e) when (e.NativeError == 25016) { }
             Check("SELECT COUNT(*) FROM Changes", 2);
