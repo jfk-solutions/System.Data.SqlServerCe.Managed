@@ -649,6 +649,77 @@ public static class ParallelUpdateTests
             Check(Convert.ToInt32(c.ExecuteScalar()) == 2, "independent references lost");
     }
 
+    static void CompositeCascades(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Hubs(Area nvarchar(10) NOT NULL, N int NOT NULL, PRIMARY KEY(Area,N))");
+            Exec(a, null, "CREATE TABLE Spokes(Id int PRIMARY KEY, Area nvarchar(10), N int, V int, " +
+                "FOREIGN KEY(Area,N) REFERENCES Hubs(Area,N) ON UPDATE CASCADE ON DELETE CASCADE)");
+            Exec(a, null, "CREATE TABLE Logs(Id int PRIMARY KEY, V int)");
+            Exec(a, null, "INSERT Logs VALUES(1,0)");
+            Exec(a, null, "INSERT Hubs VALUES('North',1)");
+            Exec(a, null, "INSERT Hubs VALUES('North',2)");
+            Exec(a, null, "INSERT Hubs VALUES('South',1)");
+            Exec(a, null, "INSERT Spokes VALUES(1,'North',1,10)");
+            Exec(a, null, "INSERT Spokes VALUES(2,'North',2,20)");
+            Exec(a, null, "INSERT Spokes VALUES(3,'South',1,30)");
+            Exec(a, null, "INSERT Spokes VALUES(4,'North',NULL,40)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Hubs SET N=9 WHERE Area='North' AND N=1");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Spokes SET N=9 WHERE Id=4");
+                CheckIndexTimeout(b, "UPDATE Spokes SET N=2 WHERE Id=4");
+                Exec(b, null, "UPDATE Spokes SET V=21 WHERE Id=2");
+                Exec(b, null, "UPDATE Spokes SET V=31 WHERE Id=3");
+                Exec(b, null, "UPDATE Spokes SET V=41 WHERE Id=4");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Hubs SET Area='West' WHERE N=9 AND Area='North'");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=1");
+                Exec(b, y, "UPDATE Spokes SET V=22 WHERE Id=2");
+                x.Commit();
+                y.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Hubs WHERE Area='West' AND N=9");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=2");
+                Exec(b, null, "UPDATE Logs SET V=V+1 WHERE Id=1");
+                x.Rollback();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Hubs WHERE Area='South' AND N=1");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=4");
+                Exec(b, null, "UPDATE Logs SET V=V+1 WHERE Id=1");
+                x.Commit();
+            }
+            VerifyCompositeCascades(b);
+        }
+    }
+
+    static void VerifyCompositeCascades(SqlCeConnection db)
+    {
+        using (var c = new SqlCeCommand("SELECT Id,Area,N,V FROM Spokes ORDER BY Id", db))
+        using (var r = c.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1 && r.GetString(1) == "West" && r.GetInt32(2) == 9 && r.GetInt32(3) == 10, "composite cascade rollback");
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetString(1) == "North" && r.GetInt32(2) == 2 && r.GetInt32(3) == 22, "composite peer update");
+            Check(r.Read() && r.GetInt32(0) == 4 && r.GetString(1) == "North" && r.IsDBNull(2) && r.GetInt32(3) == 41, "partial NULL reference");
+            Check(!r.Read(), "extra composite child");
+        }
+        using (var c = new SqlCeCommand("SELECT V FROM Logs WHERE Id=1", db))
+            Check(Convert.ToInt32(c.ExecuteScalar()) == 2, "composite cascade lost unrelated edit");
+    }
+
     static void CascadeWrites(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -708,7 +779,7 @@ public static class ParallelUpdateTests
         }
     }
 
-    static void CascadeWait(string cs, bool oldKey)
+    static void CascadeWait(string cs, bool oldKey, bool composite = false)
     {
         using (var a = new SqlCeConnection(cs))
         using (var b = new SqlCeConnection(cs))
@@ -718,7 +789,15 @@ public static class ParallelUpdateTests
             b.Open();
             using (var x = a.BeginTransaction())
             {
-                Exec(a, x, oldKey ? "UPDATE Owners SET Id=10 WHERE Id=11" : "UPDATE Owners SET Id=11 WHERE Id=10");
+                string move = oldKey ? "UPDATE Owners SET Id=10 WHERE Id=11" : "UPDATE Owners SET Id=11 WHERE Id=10";
+                string reference = oldKey ? "UPDATE Parts SET OwnerId=11 WHERE Id=4" : "INSERT Parts VALUES(7,11,7)";
+                if (composite)
+                {
+                    move = oldKey ? "UPDATE Hubs SET N=2 WHERE Area='NORTH' AND N=8"
+                                  : "UPDATE Hubs SET N=8 WHERE Area='NORTH' AND N=2";
+                    reference = oldKey ? "UPDATE Spokes SET N=8 WHERE Id=4" : "INSERT Spokes VALUES(7,'North',8,7)";
+                }
+                Exec(a, x, move);
 #if NET
                 Exception? failure = null;
 #else
@@ -731,7 +810,7 @@ public static class ParallelUpdateTests
                         using (var y = b.BeginTransaction())
                         {
                             started.Set();
-                            Exec(b, y, oldKey ? "UPDATE Parts SET OwnerId=11 WHERE Id=4" : "INSERT Parts VALUES(7,11,7)");
+                            Exec(b, y, reference);
                             y.Commit();
                         }
                     }
@@ -747,7 +826,14 @@ public static class ParallelUpdateTests
                     Check(failure is SqlCeException && ((SqlCeException)failure).NativeError == 25026, "retired key accepted " + failure);
                 else Check(failure == null, "new key rejected " + failure);
             }
-            if (oldKey)
+            if (oldKey && composite)
+            {
+                using (var q = new SqlCeCommand("SELECT N FROM Spokes WHERE Id=7", b))
+                    Check(Convert.ToInt32(q.ExecuteScalar()) == 2, "new composite reference did not follow next cascade");
+                Exec(b, null, "DELETE FROM Spokes WHERE Id=7");
+                VerifyCompositeCascades(b);
+            }
+            else if (oldKey)
             {
                 using (var q = new SqlCeCommand("SELECT OwnerId FROM Parts WHERE Id=7", b))
                     Check(Convert.ToInt32(q.ExecuteScalar()) == 10, "new reference did not follow next cascade");
@@ -1321,6 +1407,7 @@ public static class ParallelUpdateTests
             VerifyForeignKeys(db);
             VerifyCascades(db);
             VerifyIndependentReferences(db);
+            VerifyCompositeCascades(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
             VerifyNestedCascades(db);
@@ -1375,12 +1462,15 @@ public static class ParallelUpdateTests
             ForeignKeys(cs);
             CascadeWrites(cs);
             IndependentReferences(cs);
+            CompositeCascades(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);
             NestedCascades(cs);
             string cascadeWait = new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString;
             CascadeWait(cascadeWait, false);
             CascadeWait(cascadeWait, true);
+            CascadeWait(cascadeWait, false, true);
+            CascadeWait(cascadeWait, true, true);
             CompositeAndSelfReferences(cs);
             CompositePrimary(cs);
             AlternateParentKey(cs);

@@ -5,7 +5,17 @@ namespace System.Data.SqlServerCe;
 internal readonly record struct PointLock(string Column, long Key, string? Assignment = null,
     EncodedPoint? Encoded = null)
 {
-    internal bool MovesKey => Assignment != null && Column.Equals(Assignment, StringComparison.OrdinalIgnoreCase);
+    internal bool MovesKey
+    {
+        get
+        {
+            if (Assignment == null) return false;
+            if (Encoded == null) return Column.Equals(Assignment, StringComparison.OrdinalIgnoreCase);
+            foreach (var term in Encoded.Terms)
+                if (term.Name.Equals(Assignment, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+    }
 }
 
 internal sealed class EncodedPoint((string Name, object Value)[] terms)
@@ -91,15 +101,13 @@ internal sealed partial class Statement
     {
         int where = tokens.Count - (tokens[^1] == ";" ? 5 : 4);
         if (where < position) return null;
-        if (!delete)
-            while (where >= position + 4 && Same(tokens[where], "AND")) where -= 4;
+        while (where >= position + 4 && Same(tokens[where], "AND")) where -= 4;
         if (PointPredicate(where) is not { } point) return null;
         if (delete) return where == position ? point : null;
-        // A single integer key assignment requires a separate cascade plan
+        // A primary key assignment requires a separate cascade plan
         // that protects the parent index and both ends of the change.
         if (where < position + 4 || !Same(tokens[position], "SET") || tokens[position + 2] != "=" ||
-            DecodeIdentifier(tokens[position + 1]) is not { } target ||
-            point.Encoded?.Terms.Any(t => Same(t.Name, target)) == true) return null;
+            DecodeIdentifier(tokens[position + 1]) is not { } target) return null;
         for (int i = position + 3; i < where; i++)
             if (tokens[i] is "," or "(" or ")" || Same(tokens[i], "WHERE")) return null;
         return point with { Assignment = target };

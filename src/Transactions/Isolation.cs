@@ -4,7 +4,8 @@ internal sealed partial class Sdf
 {
     // A null list reserves a whole child index. Narrow locks apply only to
     // unindexed references with an integer primary key and a known old value.
-    internal Dictionary<string, List<long>?>? CascadeLocks(string table, Heap parent, long key, bool delete, int threshold)
+    internal Dictionary<string, List<long>?>? CascadeLocks(string table, Heap parent, long key,
+        IndexCursor? encoded, bool delete, int threshold)
     {
         if (parent.IndexOwner == null || parent.RowVersionOrdinal >= 0 || parent.Columns.Any(c => c.Long) ||
             HasTable(TrackingTable) || HasTable(ObjectTable) || table.StartsWith("__", StringComparison.Ordinal))
@@ -13,7 +14,7 @@ internal sealed partial class Sdf
         if (links.Any(fk => Same(Name(fk, 0), table))) return null;
         var locks = new Dictionary<string, List<long>?>(StringComparer.OrdinalIgnoreCase);
         var pending = new Queue<(string Table, bool Delete, long? OldKey)>();
-        pending.Enqueue((table, delete, key));
+        pending.Enqueue((table, delete, encoded == null ? key : null));
         while (pending.TryDequeue(out var current))
         {
             foreach (var fk in links)
@@ -21,15 +22,25 @@ internal sealed partial class Sdf
                 if (!Same(Name(fk, 7), current.Table)) continue;
                 string child = Name(fk, 0);
                 var action = (ReferenceAction)Int(fk, current.Delete ? 65 : 69);
+                var target = ReferenceIndex(current.Table, fk);
                 if (action is not (ReferenceAction.Cascade or ReferenceAction.SetNull or ReferenceAction.SetDefault) ||
-                    Short(ReferenceIndex(current.Table, fk), 59) != 1 || batches.ContainsKey(child) ||
+                    Short(target, 59) != 1 || batches.ContainsKey(child) ||
                     !locks.TryAdd(child, null)) return null;
                 int start = 93 + (Short(fk, 89) & 32767);
-                if (start + 20 != fk.Length) return null;
-                int source = Int(fk, start) & 4095;
+                var cursor = Same(current.Table, table) ? encoded : null;
+                int width = cursor?.Parts.Length ?? 1;
+                if (start + 20 * width != fk.Length) return null;
                 var heap = Table(child, false, indexOnly: true);
-                if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
-                    heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
+                if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long)) return null;
+                var sources = new int[width];
+                for (int i = 0; i < width; i++)
+                {
+                    int source = sources[i] = Int(fk, start + 20 * i) & 4095;
+                    if (source >= heap.Columns.Length) return null;
+                    var type = heap.Columns[source].Code;
+                    if (cursor == null ? type is not (CeType.Int or CeType.BigInt)
+                        : type != parent.Columns[cursor.Parts[i].Ordinal].Code) return null;
+                }
 
                 // Changing this reference must not also move a reference
                 // to another parent. Keep overlapping paths serialized.
@@ -42,7 +53,7 @@ internal sealed partial class Sdf
                     for (int i = first; i < other.Length; i += 20)
                     {
                         int column = Int(other, i) & 4095;
-                        if (column >= heap.Columns.Length || column == source) return null;
+                        if (column >= heap.Columns.Length || sources.Contains(column)) return null;
                     }
                 }
 
@@ -57,15 +68,28 @@ internal sealed partial class Sdf
                 if (links.Any(r => Same(Name(r, 7), child)))
                 {
                     if (id < 0) return null;
-                    pending.Enqueue((child, remove, id == source ? current.OldKey : null));
+                    pending.Enqueue((child, remove, id == sources[0] ? current.OldKey : null));
                 }
-                if (remove || id < 0 || current.OldKey == null ||
-                    indexes.Any(r => ReadParts(r, heap.Columns).Any(p => p.Ordinal == source))) continue;
+                if (remove || id < 0 || (current.OldKey == null && cursor == null) ||
+                    indexes.Any(r => ReadParts(r, heap.Columns).Any(p => sources.Contains(p.Ordinal)))) continue;
+                // Match every part using the parent index collation. The lock
+                // hash alone cannot identify rows affected by a cascade.
+                var index = cursor == null ? null : ReadIndex(target, parent.Columns);
+                var values = cursor == null ? null : new object[heap.Columns.Length];
                 var rows = new List<long>();
                 using var reader = new HeapReader(this, heap, [], int.MaxValue);
                 while (reader.ReadRecord() is { IsEmpty: false } row)
                 {
-                    if (heap.NullableIntegerKey(row, source) != current.OldKey) continue;
+                    if (cursor == null)
+                    {
+                        if (heap.NullableIntegerKey(row, sources[0]) != current.OldKey) continue;
+                    }
+                    else
+                    {
+                        heap.DecodeKeys(row, sources, values!);
+                        if (HasNullPart(values!, sources) ||
+                            !IndexBytes(index!, heap.Columns, values!, sources).AsSpan().SequenceEqual(cursor.MatchKey)) continue;
+                    }
                     rows.Add(heap.IntegerKey(row, id));
                     if (rows.Count >= threshold) break;
                 }
@@ -73,6 +97,13 @@ internal sealed partial class Sdf
             }
         }
         return locks.Count == 0 ? null : locks;
+    }
+
+    static bool HasNullPart(object[] values, int[] sources)
+    {
+        foreach (int i in sources)
+            if (values[i] is DBNull) return true;
+        return false;
     }
 
     // SET NULL and SET DEFAULT turn a delete into an update downstream.
@@ -452,8 +483,8 @@ public sealed partial class SqlCeConnection
                         ? current.CanMergeInsert(table, out links)
                         : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Assignment, delete, out links));
                     var cascade = !share && exclusiveWriter == 0 && (delete || movesKey) &&
-                        key != null && point?.Encoded == null
-                        ? current.CascadeLocks(table, targetHeap!, key.Value, delete, session.Shared.LockEscalation) : null;
+                        key != null
+                        ? current.CascadeLocks(table, targetHeap!, key.Value, point?.Encoded?.Cursor, delete, session.Shared.LockEscalation) : null;
                     if (cascade != null)
                     {
                         share = true;

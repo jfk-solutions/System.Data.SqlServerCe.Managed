@@ -134,6 +134,10 @@ internal sealed partial class Sdf
     byte[] ReferenceIndex(string table, byte[] fk) => catalog.Single(r =>
         Short(r, 15) == 2 && Same(Name(r, 0), table) && Same(Name(r, 1), Name(fk, 6)));
 
+    internal static long ParentLockKey(ParentLink link, Heap child, object[] row) =>
+        link.PrimaryName != null ? Convert.ToInt64(row[link.Sources[0]]) :
+        EncodedLockId(IndexBytes(link.Index, child.Columns, row, link.Sources));
+
     // A reference through an alternate index must protect the same primary
     // key as a direct parent update, even after the physical row moves.
     internal long? ParentKey(ParentLink link, Heap child, object[] row, bool inserting)
@@ -216,13 +220,13 @@ public sealed partial class SqlCeConnection
                 if (!changed && !after[i].Equals(before![i])) changed = true;
             }
             if (!changed) continue;
-            // A direct integer cascade may be creating the requested key.
+            // A direct cascade may be creating the requested key.
             // Wait before probing the index, including for a key absent from
             // the old snapshot. NULL references never reach this point.
-            if (session.MovingParent && link.Index.Primary && link.PrimaryName != null)
+            if (session.MovingParent && link.Index.Primary)
             {
                 session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
-                    settings.DefaultLockTimeout, false, false, Convert.ToInt64(after[link.Sources[0]]), true, reference: true);
+                    settings.DefaultLockTimeout, false, false, Sdf.ParentLockKey(link, heap, after), true, reference: true);
                 var latest = ParentChanged ? Sdf.OpenSession(session.Shared.Version, settings) : db;
                 latest.ParentKey(link, heap, after, before == null);
                 continue;
