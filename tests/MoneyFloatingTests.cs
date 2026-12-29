@@ -54,6 +54,14 @@ public static class MoneyFloatingTests
         Verify(q, "SELECT CAST(V AS real),CAST(V AS float) FROM MoneySource", expected, "CAST", units);
         Verify(q, "SELECT V+CAST(0 AS real),V+CAST(0 AS float) FROM MoneySource", expected, "money + floating", units);
         Verify(q, "SELECT CAST(0 AS real)+V,CAST(0 AS float)+V FROM MoneySource", expected, "floating + money", units);
+        foreach (string predicate in new[] {
+            "V=CAST(V AS real)", "V=CAST(V AS float)", "CAST(V AS float)=V", "CAST(V AS real)=V",
+            "V BETWEEN CAST(V AS real) AND CAST(V AS real)", "V IN (CAST(V AS real),CAST(V AS real))" })
+        {
+            q.CommandText = "SELECT COUNT(*) FROM MoneySource WHERE " + predicate;
+            if (Convert.ToInt32(q.ExecuteScalar()) != 1)
+                Differences.Add(predicate + " failed for money units " + units);
+        }
         Execute(q, "INSERT INTO MoneyDest SELECT V,V FROM MoneySource");
         Verify(q, "SELECT R,F FROM MoneyDest", expected, "INSERT SELECT", units);
         Execute(q, "UPDATE MoneySource SET R=V,F=V");

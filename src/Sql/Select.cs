@@ -270,8 +270,10 @@ internal sealed partial class Statement
 
     // Scan predicates compare byte strings as though the shorter value
     // were zero-padded. A varbinary index distinguishes trailing zeroes.
-    static int ComparePredicate(object a, object b, TextSort collation, bool binaryKey)
+    static int ComparePredicate(object a, object b, TextSort collation, bool binaryKey, CeType? leftType = null)
     {
+        if (leftType == CeType.Money && a is decimal amount && b is float or double)
+            return MoneyNumber(amount, b is float).CompareTo(AsDouble(b));
         if (!binaryKey && a is byte[] x && b is byte[] y)
             return x.AsSpan().TrimEnd((byte)0).SequenceCompareTo(y.AsSpan().TrimEnd((byte)0));
         if (a is DateTime && b is string) b = DateValue(b).Value;
@@ -774,7 +776,7 @@ internal sealed partial class Statement
                 foreach (object choice in Choices)
                 {
                     if (value is DBNull || choice is DBNull) result = null;
-                    else if (ComparePredicate(value, choice, collation, binaryKey) == 0) return !negate;
+                    else if (ComparePredicate(value, choice, collation, binaryKey, column?.Code) == 0) return !negate;
                 }
                 return result;
             };
@@ -800,13 +802,16 @@ internal sealed partial class Statement
         if (position == tokens.Count) throw Syntax();
         string token = tokens[position];
         if (HasArithmetic || Same(token, "CASE") || token is "(" or "+" or "-" || position + 1 < tokens.Count && tokens[position + 1] == "(" && IsScalar)
-            return BindScalar(ReadScalar(), fields, plan).Read;
+        {
+            var scalar = BindScalar(ReadScalar(), fields, plan);
+            return PromoteMoney(scalar.Column, scalar.Read);
+        }
         if (token[0] is '[' or '"' or '_' || char.IsLetter(token[0]) && !token.EndsWith('\'') &&
             !Same(token, "NULL") && !Same(token, "GETDATE") && !Same(token, "NEWID"))
         {
             int index = plan == null ? Resolve(fields, ReadReference()) : plan.Key(ReadReference());
             reference = index;
-            return FieldReader(fields, index);
+            return PromoteMoney(fields[index].Column, FieldReader(fields, index));
         }
         object value;
         bool seek;
@@ -817,6 +822,16 @@ internal sealed partial class Statement
         }
         if (seek) constant?.Invoke(value);
         return _ => value;
+
+        Func<object[], object> PromoteMoney(Column source, Func<object[], object> read)
+        {
+            if (source.Code != CeType.Money || column.Code is not (CeType.Real or CeType.Float)) return read;
+            return row =>
+            {
+                object result = read(row);
+                return result is decimal amount ? MoneyNumber(amount, column.Code == CeType.Real) : result;
+            };
+        }
     }
 
     static bool CanSeekComparison(Column column, object value) =>
@@ -1126,8 +1141,8 @@ internal sealed partial class Statement
                 object value = read(row);
                 if (value is DBNull) return null;
                 object low = lower(row), high = upper(row);
-                bool? above = low is DBNull ? null : ComparePredicate(value, low, column.Collation, binaryKey) >= 0;
-                bool? below = high is DBNull ? null : ComparePredicate(value, high, column.Collation, binaryKey) <= 0;
+                bool? above = low is DBNull ? null : ComparePredicate(value, low, column.Collation, binaryKey, column.Code) >= 0;
+                bool? below = high is DBNull ? null : ComparePredicate(value, high, column.Collation, binaryKey, column.Code) <= 0;
                 return (above & below) ^ negate;
             };
         }
@@ -1171,7 +1186,7 @@ internal sealed partial class Statement
                     {
                         object item = choice(row);
                         if (item is DBNull) result = null;
-                        else if (ComparePredicate(value, item, db.Collation, binaryKey) == 0) return !negate;
+                        else if (ComparePredicate(value, item, db.Collation, binaryKey, column.Code) == 0) return !negate;
                     }
                     return result;
                 };
@@ -1244,7 +1259,7 @@ internal sealed partial class Statement
             // digits before the hyphen in these out-of-domain text bounds.
             int cmp = numericText
                 ? ((string)value).AsSpan().TrimStart('-').SequenceCompareTo(((string)right).AsSpan().TrimStart('-'))
-                : ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"));
+                : ComparePredicate(value, right, column.Collation, binaryKey && op is not ("!=" or "<>"), column.Code);
             if (numericText && cmp == 0) cmp = ((string)value).Length.CompareTo(((string)right).Length);
             return op switch
             {

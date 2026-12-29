@@ -284,6 +284,8 @@ The [money column tests](../tests/MoneyColumnWriteTests.cs) compare 276 INSERT S
 
 The [floating-point comparisons](../tests/MoneyFloatingTests.cs) check 288 results bit for bit across CAST, INSERT SELECT, UPDATE, declared money parameters and addition with a floating-point zero on either side. The CE 4 x64 engine converts the stored integer to double before dividing by 10,000 and narrows the result for real. The x86 engine on x64 Windows matches division with a 64-bit significand followed by rounding to the destination precision. This can change the last bit for large amounts. The managed provider uses this extended calculation for Windows x86 processes except under ARM64 emulation, where the x86 reference matched the x64 results. Other platforms follow the x64 model.
 
+Another 144 predicates check equality in both directions against real and float casts, plus BETWEEN and IN with real operands. CE promotes the money value to the floating-point type for these comparisons. For example, a row with money value 0.0001 satisfies `V = CAST(V AS real)` even though single precision cannot represent that decimal exactly.
+
 A fixed-width nchar field right-aligns the formatted amount. A small negative amount such as -0.0001 formats as -0.00 with the default style. A scalar cast to a text field too short to hold the formatted amount returns an empty string. A column write fails instead. Converting money to datetime uses days relative to January 1, 1900. Out-of-range amounts raise 25926.
 
 ### Parameterized writes
