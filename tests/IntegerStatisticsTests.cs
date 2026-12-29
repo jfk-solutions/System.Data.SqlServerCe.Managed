@@ -20,6 +20,7 @@ public static class IntegerStatisticsTests
         "BigInt:NULL,-9223372036854775808,-1,0,0,1,9223372036854775807",
         "BigInt:-9223372036854775808,-4294967296,-2147483649,0,3,7,2147483648,4294967296,9223372036854775807",
         "BigInt:ordered-asc", "BigInt:ordered-desc",
+        "BigInt:low-201", "BigInt:high-202", "BigInt:high-285", "BigInt:low-397",
         "BigInt:4503599627370497,4503599627370498,4503599627370499,4503599627370500,4503599627370501,4503599627370502",
         "BigInt:9007199254740993,9007199254740994,9007199254740995,9007199254740996,9007199254740997,9007199254740998",
         "Bit:NULL,NULL", "Bit:NULL,0,0,1", "Bit:1,1",
@@ -77,6 +78,13 @@ public static class IntegerStatisticsTests
                 for (int k = 0; k < (j == 177 ? 100 : 1 + j % 4); k++)
                     groups.Add((j * 5).ToString(CultureInfo.InvariantCulture));
             return groups.ToArray();
+        }
+        if (Cases[i].StartsWith("BigInt:low-") || Cases[i].StartsWith("BigInt:high-"))
+        {
+            var keys = new string[int.Parse(Cases[i].Split('-')[1], CultureInfo.InvariantCulture)];
+            long first = Cases[i].StartsWith("BigInt:low-") ? long.MinValue : long.MaxValue - (keys.Length - 1);
+            for (int j = 0; j < keys.Length; j++) keys[j] = (first + j).ToString(CultureInfo.InvariantCulture);
+            return keys;
         }
         if (Cases[i].Contains("ordered-"))
         {

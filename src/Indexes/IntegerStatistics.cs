@@ -151,6 +151,10 @@ internal sealed partial class Sdf
                 do { target++; }
                 while (target < MaxHistogramSteps && BoundaryRank(target, count) < j - nulls);
             }
+            if (type == CeType.BigInt && nulls == 0 && distinct == count && count < 2 * MaxHistogramSteps - 2 &&
+                (double)output[0].Key == (double)output[used - 1].Key &&
+                output[used - 1].Key - output[0].Key == count - 1)
+                CompactTiedPairs(output, count, descending);
             if (uniform) used = CompactUniformRange(output, count, stride, descending);
         }
 
@@ -187,6 +191,48 @@ internal sealed partial class Sdf
             DenseInterval(Key(0), Key(entries.Count - 1), distinct - 1))
             WriteIntegerStatistics(descriptor, Key(0), distinct, true);
         else StoreFixedStatistics(descriptor, entries.Count, nulls, distinct, steps[..used], entries);
+    }
+
+    // When every consecutive bigint converts to the same double, all
+    // adjacent pairs have equal cost. In the first compaction pass CE
+    // alternates old pairs in binary heap order with newly appended pairs.
+    // Once pairs have to merge again, the rank sampler remains the fallback.
+    static void CompactTiedPairs(Span<HistogramStep> steps, int count, bool descending)
+    {
+        const int last = MaxHistogramSteps - 2;
+        Span<bool> removed = stackalloc bool[2 * MaxHistogramSteps];
+        removed.Clear();
+        removed[1] = true;
+        int remaining = (count - MaxHistogramSteps) / 2;
+
+        // After the root is removed the final heap entry sinks down the
+        // leftmost branch. Only disjoint pairs participate in this pass.
+        void Visit(int rank, Span<bool> marks, bool leftmost)
+        {
+            if (remaining == 0 || rank >= last) return;
+            marks[rank] = true;
+            remaining--;
+            if (leftmost && rank * 2 >= last && remaining > 0)
+            {
+                marks[last] = true;
+                remaining--;
+            }
+            Visit(rank * 2, marks, leftmost);
+            Visit(rank * 2 + 2, marks, false);
+        }
+        Visit(4, removed, true);
+        Visit(6, removed, false);
+        for (int i = MaxHistogramSteps; i <= count - 3; i += 2) removed[i] = true;
+
+        long first = steps[0].Key;
+        int used = 1, previous = 0;
+        for (int i = 1; i < count; i++)
+        {
+            if (i < count - 1 && removed[descending ? count - 2 - i : i]) continue;
+            int interior = i - previous - 1;
+            steps[used++] = new(first + i, 1, interior, interior);
+            previous = i;
+        }
     }
 
     static int CompactUniformRange(Span<HistogramStep> steps, int count, long stride, bool descending)

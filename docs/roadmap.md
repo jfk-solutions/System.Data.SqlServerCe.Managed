@@ -226,7 +226,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Verify simultaneous primary and secondary index splits with new and repeated keys and check point deletes with existing statistics.
 - [x] Compare fixed-width histogram refresh across 28 threshold cases and twenty query cases, including commit and rollback.
 - [x] Verify pre-write integer statistics in eighteen UPDATE and DELETE cases. Exchange files and check surviving rows, missed keys, commit and rollback.
-- [x] Compare 136 histograms for eleven fixed-width types in both directions. Check range frequencies and parameterized reads for the ten cases with different boundaries.
+- [x] Compare 144 histograms for eleven fixed-width types in both directions. Check range frequencies and parameterized reads for the ten cases with different boundaries.
 - [x] Verify UPDATE and DELETE on bit, money, datetime, real, float, numeric and uniqueidentifier indexes with cross-provider reads and pre-write histogram comparisons.
 - [ ] Match the remaining sampled boundaries and check for additional cases of first-use statistics creation beyond refresh of an existing header.
 - [x] Compare updates to existing two-page and three-page rows and deletion of a two-page row, including recovery of the previous generation.
