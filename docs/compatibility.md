@@ -280,6 +280,10 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 
 ### Parameterized writes
 
+The [floating-point parameter tests](../tests/FloatingMoneyParameterTests.cs) compare 224 writes to money. Declared Real and Float parameters round the stored binary value to four decimal places, with exact ties rounded to even. For example, 0.00005 becomes zero through Real and 0.0001 through Float. With AddWithValue, the CLR value converts to decimal first and truncates to four places. A declared Float containing 0.09375 stores 0.0938, while an inferred Double stores 0.0937.
+
+The [floating-point column tests](../tests/FloatingMoneyWriteTests.cs) compare another 340 outcomes across CAST, CONVERT, INSERT SELECT, UPDATE and ALTER COLUMN. The same binary rounding applies to all five. At the upper boundary, a float of 922337203685477.5 fits, while 922337203685477.625 raises error 25901. Both inputs produce the same smaller real value because real has fewer significant bits.
+
 The [SqlDecimal reference](../tests/SqlCe4.wide-writes) records 676 INSERT and UPDATE outcomes across 13 target types, 13 values and two binding modes. Declaring a decimal parameter with precision 38 preserves its SQL scale. For example, writing -0.99999 to money gives -1 with a declared decimal parameter and -0.9999 with AddWithValue. An inferred SqlDecimal with scale 30 can throw OverflowException where the declared parameter succeeds.
 
 The [column write tests](../tests/WideWriteTests.cs) compare 162 INSERT SELECT and UPDATE outcomes for money, int and bigint. Numeric-to-money conversion first reduces the magnitude to 96 bits and the scale to at most 28. When reduction is needed, CE discards up to nine fractional digits together, then individual digits until the value fits. The final rounding to four decimal places uses ties to even. For example, at scale 30, 0.000050000000000000001 becomes 0.0001 but 0.0000500000000000000001 becomes zero.

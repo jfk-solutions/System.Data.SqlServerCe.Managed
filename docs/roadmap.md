@@ -110,6 +110,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Compare limited-size NText and Image bindings where a reliable reference is available.
 - [x] Compare [7,400 date and GUID parameter outcomes](compatibility.md#date-and-guid-parameter-conversions), including boundary dates, binary conversions and unsupported type pairs.
 - [x] Compare [5,808 explicitly typed writes](compatibility.md#explicit-parameter-types) and exercise changes to parameter type and size on repeated inserts.
+- [x] Verify [224 parameter writes and 340 column conversions](compatibility.md#parameterized-writes) from real and float to money, including binary midpoints, overflow and inferred parameters.
 - [x] Compare [676 SqlDecimal writes and 162 column assignments](compatibility.md#parameterized-writes) with CE 4, including numeric-to-money rounding at the 96-bit and scale 28 boundaries.
 - [x] Compare [1,196 parameterized writes](compatibility.md#parameterized-writes) across 13 column types and pin both floating-point differences.
 - [x] Compare [4,644 text-to-numeric conversions](compatibility.md#text-to-numeric) across six SQL operations. Verify precision, scale, values, native errors and early rejection of unreadable rounding results.
