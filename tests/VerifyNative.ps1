@@ -984,6 +984,9 @@ Add-Type -Path "$PSScriptRoot/PagingTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/ScalarTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ScalarTests]::Run("Data Source=$Database")
+Add-Type -Path "$PSScriptRoot/WideNumericArgumentTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[WideNumericArgumentTests]::Run("Data Source=$Database", "$PSScriptRoot/SqlCe4.numeric-float")
 Add-Type -Path "$PSScriptRoot/ArithmeticTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ArithmeticTests]::Run("Data Source=$Database")

@@ -56,6 +56,9 @@ public static class TryConversionTests
         Expect("TRY_CAST('500101' AS datetime)", new DateTime(1950, 1, 1));
         Expect("TRY_CAST(NULL AS bigint)", DBNull.Value);
         Expect("TRY_CONVERT(int, '2', NULL)", DBNull.Value);
+        Expect("TRY_CONVERT(nvarchar(50), 23, 'bad')", DBNull.Value);
+        Expect("TRY_CONVERT(datetime, '29/02/2024', CAST(103.9 AS numeric(38,30)))", new DateTime(2024, 2, 29));
+        Expect("TRY_CONVERT(nvarchar(50), 23, CAST(2147483648 AS numeric(38,0)))", DBNull.Value);
         Expect("TRY_CAST('1000' AS numeric(3,0))", DBNull.Value);
         Expect("TRY_CAST('9.995' AS numeric(3,2))", DBNull.Value);
         Expect("TRY_CAST('1.2349999999999999999999999999999999999' AS numeric(3,2))", 1.23m);

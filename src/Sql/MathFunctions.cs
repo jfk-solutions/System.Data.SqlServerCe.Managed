@@ -106,16 +106,6 @@ internal sealed partial class Statement
 
     BoundScalar BindMath(string op, string spelling, BoundScalar[] args)
     {
-        static int IntegerArgument(object value) => value is SqlDecimal number
-            ? checked((int)SqlDecimal.AdjustScale(number, -number.Scale, false).Value)
-            : checked((int)Convert.ToDecimal(value, CultureInfo.InvariantCulture));
-
-        // SqlDecimal.ToDouble can lose one ulp even for integers with a large
-        // declared scale (for example 3.000... at scale 30).
-        static double MathArgument(object value) => value is SqlDecimal number
-            ? double.Parse(number.ToString(), CultureInfo.InvariantCulture)
-            : AsDouble(value);
-
         for (int i = 0; i < args.Length; i++)
         {
             var c = args[i].Column;
@@ -170,9 +160,9 @@ internal sealed partial class Statement
                     if (result.Code == CeType.Money) return decimal.FromOACurrency(decimal.ToOACurrency(value));
                     return Convert.ChangeType(value, result.Type, culture);
                 }
-                double x = MathArgument(a);
+                double x = AsDouble(a);
                 double number = op == "ROUND" ? RoundFloat(x, places, mode)
-                    : FloatingMath(op, x, MathArgument(b));
+                    : FloatingMath(op, x, AsDouble(b));
                 if (!double.IsFinite(number)) throw ArithmeticError();
                 if (result.Code == CeType.Float) return number;
                 if (result.Code == CeType.Money) return decimal.FromOACurrency(checked((long)(number * 10000)));

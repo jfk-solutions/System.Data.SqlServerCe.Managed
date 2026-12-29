@@ -48,6 +48,16 @@ public static class DateConversionMatrix
                 yield return "CONVERT(datetime,'" + value + "'," + style + ")";
             yield return "CONVERT(nvarchar(50),CAST('2049-02-03 14:05:06.007' AS datetime)," + style + ")";
         }
+        foreach (var style in new[] {
+            "103.9", "103.9E0", "CAST(103.9 AS numeric(38,30))", "CAST(103 AS numeric(38,0))",
+            "CAST(103.9 AS money)", "CAST(102.5 AS money)", "CAST(103 AS binary(4))", "0x67",
+            "'103'", "'103.0'", "'x'", "CAST(2147483648 AS bigint)", "CAST(-2147483649 AS numeric(38,0))",
+            "CAST(NULL AS numeric(38,0))", "CAST('20240229' AS datetime)", "CAST('103' AS ntext)",
+            "CAST('11223344-5566-7788-9900-aabbccddeeff' AS uniqueidentifier)" })
+        {
+            yield return "CONVERT(nvarchar(50),CAST('20240229' AS datetime)," + style + ")";
+            yield return "CONVERT(datetime,'29/02/2024'," + style + ")";
+        }
     }
 
     // The same source runs under CE 4 on .NET Framework and on all managed platforms.

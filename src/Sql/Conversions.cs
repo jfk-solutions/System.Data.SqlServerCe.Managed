@@ -69,6 +69,9 @@ internal sealed partial class Statement
 
     static BoundScalar BindConversion(Column target, BoundScalar[] operands, bool altering = false, bool tryConvert = false)
     {
+        if (operands.Length > 1 && !operands[1].Parameter && !operands[1].NullLiteral &&
+            operands[1].Column.Code is CeType.DateTime or CeType.UniqueIdentifier or CeType.Image or CeType.NText)
+            throw InvalidArgument("convert", 4);
         var input = operands[0];
         var source = input.Column;
         bool text = source.Code is CeType.NChar or CeType.NVarChar;
@@ -111,8 +114,29 @@ internal sealed partial class Statement
             try
             {
                 if (altering) return AlterValue(value, source, target);
-                return CastValue(value, source, target,
-                    style is DBNull ? 0 : Convert.ToInt32(style, CultureInfo.InvariantCulture), altering);
+                int format;
+                try
+                {
+                    format = style switch
+                    {
+                        DBNull => 0,
+                        int n => n,
+                        byte[] bytes => (int)FromBytes(bytes, new("", CeType.Int, 4, 0, true)),
+                        decimal when operands[1].Column.Code == CeType.Money => Convert.ToInt32(style, CultureInfo.InvariantCulture),
+                        SqlDecimal or decimal => IntegerArgument(style),
+                        float f => checked((int)f),
+                        double d => checked((int)d),
+                        _ => Convert.ToInt32(style, CultureInfo.InvariantCulture)
+                    };
+                }
+                // Failed style coercion produces an empty text result in CE.
+                // Keep failures in the source expression or its conversion separate.
+                catch (Exception e) when (!tryConvert && target.Code is CeType.NVarChar or CeType.NChar &&
+                    e is FormatException or ArithmeticException or SqlTypeException)
+                {
+                    return "";
+                }
+                return CastValue(value, source, target, format, altering);
             }
             // Only recover from bad data in this conversion. Binding errors and
             // exceptions from evaluating either operand must still propagate.
@@ -172,8 +196,8 @@ internal sealed partial class Statement
             if (target.Code == CeType.Money)
                 return new SqlMoney(SqlDecimal.ConvertToPrecScale(number, 19, 4).Value).Value;
             if (target.Code == CeType.DateTime) return DateValue(number).Value;
-            if (target.Code == CeType.Float) return number.ToDouble();
-            if (target.Code == CeType.Real) return (float)number.ToDouble();
+            if (target.Code == CeType.Float) return AsDouble(number);
+            if (target.Code == CeType.Real) return (float)AsDouble(number);
             if (target.Code == CeType.Bit) return (number != new SqlDecimal(0)).Value;
             if (target.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt)
                 number = SqlDecimal.AdjustScale(number, -number.Scale, false);

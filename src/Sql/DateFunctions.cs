@@ -10,10 +10,6 @@ internal sealed partial class Statement
 
     static BoundScalar BindCalendar(string name, BoundScalar[] operands)
     {
-        static int NumberPart(object value) => value is SqlDecimal number
-            ? checked((int)SqlDecimal.AdjustScale(number, -number.Scale, false).Value)
-            : checked((int)Convert.ToDecimal(value, CultureInfo.InvariantCulture));
-
         object Evaluate(object[] row)
         {
             object first = operands[0].Read(row);
@@ -24,11 +20,11 @@ internal sealed partial class Statement
             {
                 if (name == "DATEFROMPARTS")
                 {
-                    int year = NumberPart(first);
+                    int year = IntegerArgument(first);
                     if (year < 1753) throw InvalidDate();
-                    return new DateTime(year, NumberPart(second), NumberPart(third));
+                    return new DateTime(year, IntegerArgument(second), IntegerArgument(third));
                 }
-                var date = DateValue(first).Value.AddMonths(NumberPart(second));
+                var date = DateValue(first).Value.AddMonths(IntegerArgument(second));
                 if (date.Year < 1753) throw InvalidDate();
                 return new DateTime(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
             }
@@ -228,7 +224,7 @@ internal sealed partial class Statement
             try
             {
                 var date = DateValue(last);
-                if (op == "DATEADD") return AddDate(unit, checked((int)Convert.ToDecimal(first, CultureInfo.InvariantCulture)), date);
+                if (op == "DATEADD") return AddDate(unit, IntegerArgument(first), date);
                 if (op == "DATEDIFF_BIG") return Difference(unit, DateValue(first), date);
                 if (op == "DATEDIFF") return checked((int)Difference(unit, DateValue(first), date));
                 if (op == "DATEPART") return Part(unit, date.Value);

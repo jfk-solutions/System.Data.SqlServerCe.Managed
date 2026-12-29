@@ -13,8 +13,14 @@ internal sealed partial class Statement
         ? number : value is string text ? SqlDecimal.Parse(text)
         : new SqlDecimal(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
 
+    static int IntegerArgument(object value) => value is SqlDecimal number
+        ? checked((int)SqlDecimal.AdjustScale(number, -number.Scale, false).Value)
+        : checked((int)Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+
+    // SqlDecimal.ToDouble can lose one ulp even for integers with a large
+    // declared scale (for example 3.000... at scale 30).
     static double AsDouble(object value) => value is SqlDecimal number
-        ? number.ToDouble() : Convert.ToDouble(value, CultureInfo.InvariantCulture);
+        ? double.Parse(number.ToString(), CultureInfo.InvariantCulture) : Convert.ToDouble(value, CultureInfo.InvariantCulture);
 
     static object NumericValue(SqlDecimal number, Column target, bool storage = false)
     {
