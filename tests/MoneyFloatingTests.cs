@@ -10,6 +10,8 @@ public static class MoneyFloatingTests
         q.ExecuteNonQuery();
     }
 
+    static readonly System.Collections.Generic.List<string> Differences = new System.Collections.Generic.List<string>();
+
     static void Verify(SqlCeCommand q, string sql, string expected, string operation, long units)
     {
         q.CommandText = sql;
@@ -19,12 +21,16 @@ public static class MoneyFloatingTests
             string bits = BitConverter.ToInt32(BitConverter.GetBytes(r.GetFloat(0)), 0).ToString("X8") + " " +
                 BitConverter.DoubleToInt64Bits(r.GetDouble(1)).ToString("X16");
             if (bits != expected || r.Read())
-                throw new Exception(operation + " for money units " + units + " expected " + expected + ", got " + bits);
+                Differences.Add(operation + " for money units " + units + " expected " + expected + ", got " + bits);
         }
     }
 
-    static void Check(SqlCeCommand q, long units, string expected)
+    static void Check(SqlCeCommand q, long units, string expected, string extended = "")
     {
+        // The CE x86 engine uses extended intermediates except under ARM64 emulation.
+        if (extended.Length != 0 && IntPtr.Size == 4 &&
+            !string.Equals(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432"), "ARM64", StringComparison.OrdinalIgnoreCase))
+            expected = extended;
         decimal amount = decimal.FromOACurrency(units);
         Execute(q, "DELETE FROM MoneySource");
         Execute(q, "DELETE FROM MoneyDest");
@@ -45,6 +51,7 @@ public static class MoneyFloatingTests
 
     public static void Run(string cs)
     {
+        Differences.Clear();
         using (var db = new SqlCeConnection(cs))
         {
             db.Open();
@@ -67,19 +74,21 @@ public static class MoneyFloatingTests
                 Check(q, long.MinValue, "D851B717 C30A36E2EB1C432D");
                 Check(q, 5368709440001L, "4E000001 41C0000010000347");
                 Check(q, 1374389616640001L, "52000001 4240000010000003");
-                Check(q, 175921870929920001L, "55800000 42B0000010000000");
-                Check(q, 175921870929920100L, "55800001 42B0000010000002");
-                Check(q, 175921870929921000L, "55800001 42B0000010000019");
-                Check(q, 2814749934878720001L, "57800000 42F0000010000000");
-                Check(q, 5629499869757440001L, "58000000 4300000010000000");
+                Check(q, 175921870929920001L, "55800000 42B0000010000000", "55800001 42B0000010000000");
+                Check(q, 175921870929920100L, "55800001 42B0000010000002", "55800001 42B0000010000003");
+                Check(q, 175921870929921000L, "55800001 42B0000010000019", "55800001 42B000001000001A");
+                Check(q, 2814749934878720001L, "57800000 42F0000010000000", "57800001 42F0000010000000");
+                Check(q, 5629499869757440001L, "58000000 4300000010000000", "58000001 4300000010000000");
                 Check(q, 5311485561258278490L, "57F189D5 42FE313A902C683E");
                 Check(q, -5311485561258278490L, "D7F189D5 C2FE313A902C683E");
                 Check(q, 8969238402035181540L, "584BEFD7 43097DFAD71657F1");
-                Check(q, 5483195995978826080L, "57F958CD 42FF2B19AF5193A9");
+                Check(q, 5483195995978826080L, "57F958CD 42FF2B19AF5193A9", "57F958CD 42FF2B19AF5193AA");
                 Check(q, 5534683692285535060L, "57FBB033 42FF760658AD3098");
-                Check(q, 1234567890123450000L, "56E0910C 42DC12218377DE41");
-                Check(q, 1234567890123456100L, "56E0910C 42DC12218377DE66");
+                Check(q, 1234567890123450000L, "56E0910C 42DC12218377DE41", "56E0910C 42DC12218377DE40");
+                Check(q, 1234567890123456100L, "56E0910C 42DC12218377DE66", "56E0910C 42DC12218377DE67");
                 tx.Rollback();
+                if (Differences.Count != 0)
+                    throw new Exception(string.Join(Environment.NewLine, Differences));
             }
         }
     }
