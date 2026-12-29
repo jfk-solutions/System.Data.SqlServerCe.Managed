@@ -66,12 +66,15 @@ internal sealed partial class Sdf
 
     // The ordinary point path requires stable parent keys. Cascades use
     // separate locks and replay the full relationship writer.
-    internal bool CanMergeRows(string table, Heap heap, string? assignment, bool delete, out List<ParentLink>? links)
+    internal bool CanMergeRows(string table, Heap heap, WriteTargets? targets, bool delete, out List<ParentLink>? links)
     {
         links = null;
         if (table.StartsWith("__", StringComparison.Ordinal) || heap.RowVersionOrdinal >= 0 ||
             heap.Columns.Any(c => c.Long) || HasTable(TrackingTable) ||
             Triggers(table, delete ? "DELETE" : "UPDATE") != null) return false;
+        // Virtual projections use the general statement writer, which
+        // does not produce an encoded row edit for transaction replay.
+        if ((delete || targets != null) && HasDefinitionTable && ComputedColumns(table).Any()) return false;
         foreach (var fk in catalog)
         {
             if (Short(fk, 15) != 8 || Int(fk, 61) != 2) continue;
@@ -86,10 +89,10 @@ internal sealed partial class Sdf
             }
             if (referenced)
             {
-                if (assignment == null && !child) return false;
+                if (targets == null && !child) return false;
                 var target = ReferenceIndex(parent, fk);
-                if (assignment != null && ReadParts(target, heap.Columns)
-                    .Any(p => Same(heap.Columns[p.Ordinal].Name, assignment))) return false;
+                if (targets is { } updated && ReadParts(target, heap.Columns)
+                    .Any(p => updated.Contains(heap.Columns[p.Ordinal].Name))) return false;
                 if (!child) continue;
             }
 
@@ -101,7 +104,7 @@ internal sealed partial class Sdf
                 sources[i] = Int(fk, start + 20 * i) & 4095;
                 if (sources[i] >= heap.Columns.Length) return false;
             }
-            if (assignment != null && !sources.Any(i => Same(heap.Columns[i].Name, assignment))) continue;
+            if (targets is { } assigned && !sources.Any(i => assigned.Contains(heap.Columns[i].Name))) continue;
 
             var columns = referenced ? heap.Columns : Table(parent, false, indexOnly: true).Columns;
             var index = ReadIndex(ReferenceIndex(parent, fk), columns);
@@ -125,7 +128,7 @@ internal sealed partial class Sdf
                         Array.ConvertAll(parts, p => p.Ordinal));
             }
             // A self insert can refer to an unflushed row in the same batch.
-            if (referenced && assignment == null && !index.Primary) return false;
+            if (referenced && targets == null && !index.Primary) return false;
             (links ??= []).Add(new(sources, index, primary, primary < 0 ? null : columns[primary].Name, Name(fk, 1), encodedParent));
         }
         return true;

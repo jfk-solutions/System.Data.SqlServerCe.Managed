@@ -54,6 +54,17 @@ internal static class ComputedColumnTests
             Expect("SELECT Total FROM Lines WHERE Id=1", 14);
             Expect("SELECT Total FROM Lines WHERE Id=2", DBNull.Value);
             Expect("SELECT SUM(l.Total) FROM Lines AS l", 14);
+            using (var tx = db.BeginTransaction())
+            {
+                Execute("UPDATE Lines SET Qty=Price, Price=Qty+1 WHERE Id=1", tx);
+                Expect("SELECT Total FROM Lines WHERE Id=1", 21, tx);
+                Execute("UPDATE Lines SET Qty=Total WHERE Id=1", tx);
+                Expect("SELECT Total FROM Lines WHERE Id=1", 63, tx);
+                Execute("DELETE FROM Lines WHERE Id=1", tx);
+                Expect("SELECT COUNT(*) FROM Lines", 1, tx);
+                tx.Rollback();
+            }
+            Expect("SELECT Total FROM Lines WHERE Id=1", 14);
             Expect("SELECT COUNT(*) FROM Lines WHERE Total>10", 1);
             Execute("UPDATE Lines SET Qty=Total WHERE Total=14");
             Expect("SELECT Total FROM Lines WHERE Id=1", 98);

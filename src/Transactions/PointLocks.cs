@@ -2,17 +2,26 @@ using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
-internal readonly record struct PointLock(string Column, long Key, string? Assignment = null,
+// Single-column updates need no collection. Keep every additional target
+// so parent and child checks see the same set of assignments.
+internal readonly record struct WriteTargets(string First, List<string>? Others)
+{
+    internal bool Contains(string column) =>
+        column.Equals(First, StringComparison.OrdinalIgnoreCase) ||
+        (Others != null && Others.Contains(column, StringComparer.OrdinalIgnoreCase));
+}
+
+internal readonly record struct PointLock(string Column, long Key, WriteTargets? Targets = null,
     EncodedPoint? Encoded = null)
 {
     internal bool MovesKey
     {
         get
         {
-            if (Assignment == null) return false;
-            if (Encoded == null) return Column.Equals(Assignment, StringComparison.OrdinalIgnoreCase);
+            if (Targets is not { } targets) return false;
+            if (Encoded == null) return targets.Contains(Column);
             foreach (var term in Encoded.Terms)
-                if (term.Name.Equals(Assignment, StringComparison.OrdinalIgnoreCase)) return true;
+                if (targets.Contains(term.Name)) return true;
             return false;
         }
     }
@@ -108,9 +117,21 @@ internal sealed partial class Statement
         // that protects the parent index and both ends of the change.
         if (where < position + 4 || !Same(tokens[position], "SET") || tokens[position + 2] != "=" ||
             DecodeIdentifier(tokens[position + 1]) is not { } target) return null;
-        for (int i = position + 3; i < where; i++)
-            if (tokens[i] is "," or "(" or ")" || Same(tokens[i], "WHERE")) return null;
-        return point with { Assignment = target };
+        List<string>? others = null;
+        int value = position + 3;
+        for (int i = value; i < where; i++)
+        {
+            // Nested expressions may contain commas unrelated to SET.
+            // Leave them to the general writer until the binder resolves them.
+            if (tokens[i] is "(" or ")" || Same(tokens[i], "WHERE")) return null;
+            if (tokens[i] != ",") continue;
+            if (i == value || i + 3 >= where || tokens[i + 2] != "=" ||
+                DecodeIdentifier(tokens[i + 1]) is not { } next) return null;
+            (others ??= []).Add(next);
+            value = i + 3;
+            i += 2;
+        }
+        return point with { Targets = new WriteTargets(target, others) };
     }
 }
 

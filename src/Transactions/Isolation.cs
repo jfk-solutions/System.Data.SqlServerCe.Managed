@@ -481,7 +481,7 @@ public sealed partial class SqlCeConnection
                     bool movesKey = point is { MovesKey: true };
                     bool share = exclusiveWriter == 0 && !upgrading && !movesKey && (singleInsert
                         ? current.CanMergeInsert(table, out links)
-                        : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Assignment, delete, out links));
+                        : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Targets, delete, out links));
                     var cascade = !share && exclusiveWriter == 0 && (delete || movesKey) &&
                         key != null
                         ? current.CascadeLocks(table, targetHeap!, key.Value, point?.Encoded?.Cursor, delete, session.Shared.LockEscalation) : null;

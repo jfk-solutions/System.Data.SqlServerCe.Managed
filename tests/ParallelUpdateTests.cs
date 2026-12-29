@@ -609,13 +609,13 @@ public static class ParallelUpdateTests
         {
             a.Open();
             b.Open();
-            Exec(a, null, "CREATE TABLE Teams(Id int PRIMARY KEY)");
-            Exec(a, null, "CREATE TABLE WorkSites(Id int PRIMARY KEY)");
+            Exec(a, null, "CREATE TABLE Teams(Id int PRIMARY KEY, V int)");
+            Exec(a, null, "CREATE TABLE WorkSites(Id int PRIMARY KEY, V int)");
             Exec(a, null, "CREATE TABLE Assignments(Id int PRIMARY KEY, TeamId int REFERENCES Teams(Id) ON UPDATE CASCADE ON DELETE SET NULL, SiteId int REFERENCES WorkSites(Id), V int)");
-            Exec(a, null, "INSERT Teams VALUES(1)");
-            Exec(a, null, "INSERT Teams VALUES(2)");
-            Exec(a, null, "INSERT WorkSites VALUES(3)");
-            Exec(a, null, "INSERT WorkSites VALUES(4)");
+            Exec(a, null, "INSERT Teams(Id) VALUES(1)");
+            Exec(a, null, "INSERT Teams(Id) VALUES(2)");
+            Exec(a, null, "INSERT WorkSites(Id) VALUES(3)");
+            Exec(a, null, "INSERT WorkSites(Id) VALUES(4)");
             Exec(a, null, "INSERT Assignments VALUES(1,1,3,10)");
             Exec(a, null, "INSERT Assignments VALUES(2,2,3,20)");
             using (var x = a.BeginTransaction())
@@ -639,6 +639,16 @@ public static class ParallelUpdateTests
                 Exec(b, null, "UPDATE Assignments SET V=11 WHERE Id=1");
                 x.Rollback();
             }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Assignments SET V=12, TeamId=2, SiteId=4 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Teams SET V=99 WHERE Id=2");
+                CheckIndexTimeout(b, "UPDATE WorkSites SET V=99 WHERE Id=4");
+                Exec(b, null, "UPDATE WorkSites SET V=1 WHERE Id=3");
+                x.Rollback();
+            }
+            using (var c = new SqlCeCommand("SELECT V FROM WorkSites WHERE Id=3", b))
+                Check(Convert.ToInt32(c.ExecuteScalar()) == 1, "original site update lost");
             VerifyIndependentReferences(b);
         }
     }
@@ -697,6 +707,32 @@ public static class ParallelUpdateTests
             }
             using (var x = a.BeginTransaction())
             {
+                Exec(a, x, "UPDATE Hubs SET Area='East', N=3 WHERE Area='West' AND N=9");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99, Area='East', N=3 WHERE Id=2");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=1");
+                Exec(b, null, "UPDATE Spokes SET V=V+1 WHERE Id=2");
+                x.Rollback();
+            }
+            using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Hubs h INNER JOIN Spokes s ON h.Area=s.Area AND h.N=s.N " +
+                "WHERE s.Id=1 AND h.Area='West' AND h.N=9", b))
+                Check(Convert.ToInt32(c.ExecuteScalar()) == 1, "two-column cascade rollback");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Hubs SET N=3, Area='East' WHERE N=9 AND Area='West'");
+                CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=1");
+                Exec(b, y, "UPDATE Spokes SET V=V+1 WHERE Id=2");
+                y.Commit();
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Spokes SET V=V+1, Area='East', N=3 WHERE Id=2");
+                Exec(b, null, "UPDATE Spokes SET V=V+1 WHERE Id=4");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
                 Exec(a, x, "DELETE FROM Hubs WHERE Area='South' AND N=1");
                 CheckIndexTimeout(b, "UPDATE Spokes SET V=99 WHERE Id=4");
                 Exec(b, null, "UPDATE Logs SET V=V+1 WHERE Id=1");
@@ -711,9 +747,9 @@ public static class ParallelUpdateTests
         using (var c = new SqlCeCommand("SELECT Id,Area,N,V FROM Spokes ORDER BY Id", db))
         using (var r = c.ExecuteReader())
         {
-            Check(r.Read() && r.GetInt32(0) == 1 && r.GetString(1) == "West" && r.GetInt32(2) == 9 && r.GetInt32(3) == 10, "composite cascade rollback");
-            Check(r.Read() && r.GetInt32(0) == 2 && r.GetString(1) == "North" && r.GetInt32(2) == 2 && r.GetInt32(3) == 22, "composite peer update");
-            Check(r.Read() && r.GetInt32(0) == 4 && r.GetString(1) == "North" && r.IsDBNull(2) && r.GetInt32(3) == 41, "partial NULL reference");
+            Check(r.Read() && r.GetInt32(0) == 1 && r.GetString(1) == "East" && r.GetInt32(2) == 3 && r.GetInt32(3) == 10, "two-column cascade commit");
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetString(1) == "East" && r.GetInt32(2) == 3 && r.GetInt32(3) == 25, "composite peer update");
+            Check(r.Read() && r.GetInt32(0) == 4 && r.GetString(1) == "North" && r.IsDBNull(2) && r.GetInt32(3) == 42, "partial NULL reference");
             Check(!r.Read(), "extra composite child");
         }
         using (var c = new SqlCeCommand("SELECT V FROM Logs WHERE Id=1", db))
