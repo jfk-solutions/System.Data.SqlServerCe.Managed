@@ -149,10 +149,10 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare indexed child references with and without matching children. Verify old and new keys after reopening.
 - [x] Compare direct cascade updates across distant index leaves and verify all 4,200 child rows and affected index seeks.
 - [x] Compare 48 unchanged alternate key assignments with peer writes and check a simultaneous change to another index.
-- [ ] Verify duplicate keys across cascade leaf boundaries and narrow reservations for indirect cascades, SET DEFAULT and SET NULL.
+- [x] Compare 1,601 identical foreign keys across leaves and narrow reservations for indirect integer cascades, literal integer SET DEFAULT and SET NULL.
 - [x] Compare concurrent SET NULL and SET DEFAULT for direct integer foreign keys during parent updates and deletes.
 - [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
-- [ ] Compare index page conflicts for duplicate keys across multiple leaves and page splits. Check identity allocation under other lock types and concurrent reseeding.
+- [ ] Compare smaller duplicate groups near leaf boundaries and index page splits. Check identity allocation under other lock types and concurrent reseeding.
 - [x] Compare both orders of inserts and deletes against active secondary index updates, including unique key reuse after waiting for a commit.
 - [x] Reserve source and destination leaf ranges during secondary index updates. Compare concurrent writes, rollback and both commit orders with CE 4 on a 4,096-row unique index.
 - [x] Persist managed views and AFTER INSERT updates on demand. Verify that native CE reads their definitions and writes independently.
