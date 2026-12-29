@@ -703,7 +703,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">A separate comparison with Microsoft SQL CE 4 covers 1,356 datetime conversions across 40 style codes and numeric scales 0–38. Both providers returned the same 746 values and rejected the same 610 inputs with matching error codes. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#datetime-conversions">Date formats and precision ↗</a></td></tr>
+<tr class="note"><td colspan="5">All 702 floating-point results for numeric(38,s) matched Microsoft SQL CE 4 bit for bit. A separate comparison covers 1,390 datetime conversions across 40 style codes and numeric scales 0–38. Both providers returned the same 768 values and rejected the same 622 inputs with matching error codes. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#datetime-conversions">Date formats and precision ↗</a></td></tr>
 <tr><th scope="row">GETDATE, DATEPART and DATENAME</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>

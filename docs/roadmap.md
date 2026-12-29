@@ -260,7 +260,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Keep immutable encoded page replacements for eligible autocommit writes and test allocation cost, peer visibility and durability after final close.
 - [x] Measure SQL point queries, direct seeks and write modes with the same compiled client. Use unique integer and GUID indexes for eligible equality filters and limit per-query allocations.
 - [x] Check exact binary and varbinary conversion bytes at widths 1 through 24 on both providers and decode independently supplied bytes.
-- [x] Compare [1,356 datetime conversions](compatibility.md#datetime-conversions) with CE 4 across 40 style codes and numeric scales 0 through 38.
+- [x] Verify 702 numeric-to-floating-point results bit for bit and compare wide DATEADD arguments and CONVERT style coercions.
+- [x] Compare [1,390 datetime conversions](compatibility.md#datetime-conversions) with CE 4 across 40 style codes and numeric scales 0 through 38.
 - [x] Compare CAST and CONVERT in projections, filters, grouping and writes, including target metadata, typed parameters, date styles, binary layout and errors.
 - [x] Compare 22 mathematical functions with CE 4, including numeric result types, rounding, seeded RAND sequences and error codes.
 - [x] Compare exponent literals, decimal points, numeric assignments, predicate conversions and constant ORDER BY errors against CE 4.

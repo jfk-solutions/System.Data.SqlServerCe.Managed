@@ -8,6 +8,10 @@ The tests compare SDF headers after creation and compact, including explicit LCI
 
 The [case-sensitive database tests](../tests/CaseSensitiveTests.cs) use both providers to create and reopen CE 4 files. They cover enhanced verification, unique indexes, equality, IN, LIKE, CHARINDEX, grouping, ordering, direct seeks, prefix ranges, case-only updates and duplicate detection during compact. The managed tests also exercise a password-protected file.
 
+The [string argument tests](../tests/ScalarTests.cs) distinguish inferred and declared parameter types. With a decimal value of 2.99, `REPLICATE('x', @p)` returns two characters for a declared numeric(38,10) parameter and three for AddWithValue. SUBSTRING rejects the declared numeric position with error 25922. Use integer parameters for portable positions and lengths.
+
+The [wide numeric test](../tests/WideNumericArgumentTests.cs) compares 702 floating-point results bit for bit with [CE 4 reference values](../tests/SqlCe4.numeric-float). For each scale from 0 through 38 it casts six numeric(38,s) values to float and real and adds a floating-point zero. It also checks DATEADD counts at the int boundaries and fractional counts such as -1.9, which CE truncates to -1.
+
 The [mixed numeric suite](../tests/NumericComparison.cs) runs 372 expressions on CE 4 and the managed provider. It compares values, result types, schema precision and scale for successful queries and native error numbers for rejected expressions. Inputs include numeric(38,30), numeric(38,4), integer types, bit, money, real, float and Unicode text. The suite also compares binary casts, datetime ticks and floating-point bit patterns. A numeric cast to varbinary(19) can lose the most significant magnitude byte. This conversion is distinct from SDF row storage.
 
 For mixed bigint expressions the scale reported in the schema can differ from the returned scale. Adding a bigint value of 2 to numeric(38,30) reports scale 18 and returns 30 fractional digits in the tested case. Multiplication rounds at the result scale. Division truncates and can raise 25901 when the scaled numerator overflows.
@@ -538,7 +542,9 @@ Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date
 
 The [text write test](../tests/TextConversionMatrix.cs) also checks 110 date strings across six operations, including ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. All 384 returned dates and 276 errors matched. Its CAST cases overlap the following comparison.
 
-The [datetime test](../tests/DateConversionMatrix.cs) runs 1,356 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 746 values and rejected the same 610 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
+The [datetime test](../tests/DateConversionMatrix.cs) runs 1,390 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 768 values and rejected the same 622 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
+
+The style argument also has a type. For example, numeric 103.9 selects style 103, while money 103.9 selects style 104. An invalid style string gives an empty string when the target is nvarchar and error 26306 when it is datetime. The managed TRY_CONVERT extension returns NULL for failed style conversions.
 
 The numeric cases cover scales 0 through 38. Both providers convert `0.5` to noon and `0.500000000` to 11:59:59.997 on January 1, 1900. At scale 9, CE discards the fractional tick. At higher scales the intermediate product can overflow even if the date fits. Use an explicit datetime parameter when the scale of a numeric expression is uncertain. Other languages, calendar settings and untested input combinations may differ.
 
