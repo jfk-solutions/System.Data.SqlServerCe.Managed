@@ -106,6 +106,16 @@ internal sealed partial class Statement
 
     BoundScalar BindMath(string op, string spelling, BoundScalar[] args)
     {
+        static int IntegerArgument(object value) => value is SqlDecimal number
+            ? checked((int)SqlDecimal.AdjustScale(number, -number.Scale, false).Value)
+            : checked((int)Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+
+        // SqlDecimal.ToDouble can lose one ulp even for integers with a large
+        // declared scale (for example 3.000... at scale 30).
+        static double MathArgument(object value) => value is SqlDecimal number
+            ? double.Parse(number.ToString(), CultureInfo.InvariantCulture)
+            : AsDouble(value);
+
         for (int i = 0; i < args.Length; i++)
         {
             var c = args[i].Column;
@@ -131,9 +141,9 @@ internal sealed partial class Statement
             var culture = CultureInfo.InvariantCulture;
             try
             {
-                if (op == "RAND") return NextRandom(checked((int)Convert.ToDecimal(a, culture)));
-                int places = op == "ROUND" ? checked((int)Convert.ToDecimal(b, culture)) : 0;
-                var mode = (int)Convert.ToDecimal(c, culture) == 0 ? MidpointRounding.AwayFromZero : MidpointRounding.ToZero;
+                if (op == "RAND") return NextRandom(IntegerArgument(a));
+                int places = op == "ROUND" ? IntegerArgument(b) : 0;
+                var mode = IntegerArgument(c) == 0 ? MidpointRounding.AwayFromZero : MidpointRounding.ToZero;
                 // Keep bigints and fixed point operands exact for non-transcendental functions.
                 if (result.Code != CeType.Float && op is "ABS" or "SIGN" or "CEILING" or "FLOOR" or "ROUND")
                 {
@@ -160,14 +170,14 @@ internal sealed partial class Statement
                     if (result.Code == CeType.Money) return decimal.FromOACurrency(decimal.ToOACurrency(value));
                     return Convert.ChangeType(value, result.Type, culture);
                 }
-                double x = AsDouble(a);
+                double x = MathArgument(a);
                 double number = op == "ROUND" ? RoundFloat(x, places, mode)
-                    : FloatingMath(op, x, AsDouble(b));
+                    : FloatingMath(op, x, MathArgument(b));
                 if (!double.IsFinite(number)) throw ArithmeticError();
                 if (result.Code == CeType.Float) return number;
                 if (result.Code == CeType.Money) return decimal.FromOACurrency(checked((long)(number * 10000)));
                 if (result.Code == CeType.Numeric)
-                    return Math.Round((decimal)number, Math.Min(28, (int)result.Scale), MidpointRounding.AwayFromZero);
+                    return NumericValue(new SqlDecimal(number), result);
                 return Convert.ChangeType(Math.Truncate(number), result.Type, culture);
             }
             catch (Exception e) when (e is ArithmeticException or SqlTypeException) { throw ArithmeticError(); }

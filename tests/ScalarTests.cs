@@ -225,6 +225,17 @@ public static class ScalarTests
             9, -1m, 2m, -2m, 3d, 0, 0.3m);
         Row(q, "SELECT ROUND(-1.25,1),ROUND(-1.25,1,1),ROUND(125,-1),ROUND(-15,-1),ROUND(1.25e0,1,2)," +
             "ROUND(123.4,-50),ROUND(123.456,1.9),ROUND(999,-3)", -1.3m, -1.2m, 130, -20, 1.2d, 0m, 123.5m, 1000);
+        Row(q, "SELECT ROUND(123.456,CAST(1.9 AS numeric(38,30)))," +
+            "ROUND(123.456,2,CAST(1 AS numeric(38,0))),ROUND(123.456,2,CAST(0.9 AS numeric(38,30)))",
+            123.5m, 123.45m, 123.46m);
+        q.CommandText = "SELECT RAND(CAST(1.9 AS numeric(38,30))),POWER(CAST(2 AS numeric(38,0)),100)," +
+            "POWER(CAST(3 AS numeric(38,30)),-1)";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && Math.Abs(r.GetDouble(0) - 0.71359199321292352) < 1e-13, "Wide RAND seed");
+            Check(r.GetSqlDecimal(1).ToString() == "1267650600228229400000000000000", "Wide POWER magnitude");
+            Check(r.GetSqlDecimal(2).ToString() == "0.333333333333333310000000000000", "Wide POWER scale");
+        }
         Row(q, "SELECT EXP(0),LOG(1),LOG10(100),DEGREES(1),RADIANS(180),SIN(0),COS(0),TAN(0),ABS('-2')",
             1d, 0d, 2d, 57, 3, 0d, 1d, 0d, 2d);
         q.CommandText = "SELECT PI(),ATN2(1,0),ACOS(0),ASIN(1),ATAN(1),COT(1),RADIANS(180E0),DEGREES(PI())," +
@@ -272,7 +283,8 @@ public static class ScalarTests
             ScalarError(q, expr, 25948, -2147467259, "", 0);
         foreach (var expr in new[] { "COT(0)", "ATN2(0,0)", "POWER(0,-1)" })
             ScalarError(q, expr, 25935, -2147467259, "", 0);
-        foreach (var expr in new[] { "POWER(-2,0.5)", "POWER(2,31)", "EXP(1000)" })
+        foreach (var expr in new[] { "POWER(-2,0.5)", "POWER(2,31)", "EXP(1000)",
+            "POWER(CAST(2 AS numeric(38,0)),127)", "ROUND(123.456,CAST(123456789012345678901234567890 AS numeric(38,0)))" })
             ScalarError(q, expr, 25901, -2147467259, "", 0);
         ScalarError(q, "abs(NULL)", 25922, -2147217900, "abs", 1);
         ScalarError(q, "ROUND(1,'2')", 25922, -2147217900, "ROUND", 2);
