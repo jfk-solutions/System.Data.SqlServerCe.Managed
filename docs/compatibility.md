@@ -261,7 +261,9 @@ ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP
 
 When the type, width, precision and scale stay the same, omitting NULL or NOT NULL preserves the previous nullability. For example, `ALTER TABLE T ALTER COLUMN Id int` keeps an existing int primary key non-nullable. Explicit NULL on that key returns 25584. Changing the width of an ordinary non-key column without a nullability clause can make it nullable. Specify NOT NULL when widening a required column.
 
-The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,416 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 838 additional cases. Both providers returned 591 matching non-null values and 190 NULLs. They rejected 629 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
+The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,517 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 939 additional cases. Both providers returned 652 matching non-null values and 190 NULLs. They rejected 669 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
+
+The 101 additional date cases include month names next to digits (`1Jan2020`), omitted days (`Jan 2020` becomes January 1), time before date and rounding across midnight. A missing minute in `12:` returns 25939. A missing second in `12:30:` returns 25940.
 
 Six overflow cases intentionally differ. The managed provider rejects them with error 25901 before writing. The reference file records the managed error in a third field for these rows.
 
@@ -343,9 +345,11 @@ Use ASCII digits for portable imports. For example, both providers convert the f
 
 Use a typed money parameter for monetary amounts. SQL CE interprets `'1,5'` as 15, even on a system where the decimal separator is a comma. A period separates the fractional part. A leading symbol such as `€`, `£` or `¥` is accepted without converting currencies. A trailing symbol, a trailing sign or parentheses around a negative amount produce error 25906. Text with more than four decimal places follows the signed rounding rule described [above](#alter-column-conversions).
 
-The [money test](../tests/TextConversionMatrix.cs) compares 204 strings through CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. With nchar(50) as the source column, both providers returned 690 matching amounts and rejected 534 inputs with matching native errors and HRESULTs. The [reference](../tests/SqlCe4.money) uses U+ labels for non-ASCII and control characters.
+The [money test](../tests/TextConversionMatrix.cs) compares 244 strings through CAST, CONVERT, ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. With nchar(50) as the source column, both providers returned 864 matching amounts and rejected 600 inputs with matching native errors and HRESULTs. The [reference](../tests/SqlCe4.money) uses U+ labels for non-ASCII and control characters.
 
-The second pass uses nvarchar(50) and updates from a column. Each sample is shorter than the declared width. For example, `INSERT INTO Prices SELECT V FROM Samples` can fail with error 25906 where inserting the same text as a literal succeeds. Both providers returned 230 matching amounts and 994 matching errors. The two passes share the CAST and INSERT literal cases. Direct parameter coercion and other database locales are outside this comparison.
+Whitespace handling depends on position. Before the amount only ASCII spaces are skipped. After the amount CE accepts tabs and nonbreaking spaces, including U+180E in its whitespace set while excluding U+0085 and U+200B.
+
+The second pass uses nvarchar(50) and updates from a column. Each sample is shorter than the declared width. For example, `INSERT INTO Prices SELECT V FROM Samples` can fail with error 25906 where inserting the same text as a literal succeeds. Both providers returned 288 matching amounts and 1,176 matching errors. The two passes share the CAST and INSERT literal cases. Direct parameter coercion and other database locales are outside this comparison.
 
 ### Other DDL and query forms
 

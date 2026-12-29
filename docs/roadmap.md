@@ -102,7 +102,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare 372 mixed numeric arithmetic and conversion expressions with CE 4, including result metadata and error numbers.
 - [x] Test exact sliding decimal sums and averages, peer groups, NULL, overflow and native reads of persisted window results.
 - [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
-- [x] Compare [1,416 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
+- [x] Compare [1,517 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, named months, time-first dates, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
 - [x] Compare 110 datetime strings through six SQL operations. Test storage errors and successful writes against CE 4.
 - [x] Check row precision and scale separately from schema metadata in 372 mixed numeric expressions.
 - [x] Compare [1,516 parameter width outcomes](compatibility.md#parameter-widths), including padding, truncation and large-value destinations.
@@ -116,7 +116,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare complete Windows x64 and ARM64 reference runs with the x86 provider. Check en-US and de-DE managed results on every platform.
 - [ ] Isolate the cause of the 162 host-dependent extreme exponent differences and verify additional Windows locales.
 - [x] Compare [6,150 text-to-integer conversions](compatibility.md#text-to-integers) across five targets, including signs, whitespace, exponents, bit values, Unicode digits and overflow.
-- [x] Compare [2,448 text-to-money comparisons](compatibility.md#text-to-money) using six operations on fixed and variable text, including currency symbols, grouping, signs, rounding and range checks.
+- [x] Compare [2,928 text-to-money comparisons](compatibility.md#text-to-money) using six operations on fixed and variable text, including leading and trailing whitespace, currency symbols, grouping, signs, rounding and range checks.
+- [x] Compare wide numeric ROUND arguments, RAND seeds and POWER results with CE 4, including overflow and scale 30.
 - [ ] Extend ALTER COLUMN coverage to other text formats and collations. Compare additional wide numeric windows and mixed expressions.
 - [x] Compare foreign key type, text and binary length, numeric precision and scale restrictions for CREATE and ALTER with CE 4.
 - [x] Add inline primary and unique keys with new columns. Compare identity backfill, overflow, nullable declarations, defaults, rollback, compact and subsequent inserts in both providers.
