@@ -118,7 +118,7 @@ internal sealed partial class Statement
             // exceptions from evaluating either operand must still propagate.
             catch (Exception e) when (tryConvert && e is ArithmeticException or SqlTypeException or
                 ArgumentOutOfRangeException or InvalidCastException or FormatException or
-                SqlCeException { NativeError: 25901 or 25903 or 25905 or 25906 or 25925 or 25933 or 25941 or 25943 or 25953 or 26306 })
+                SqlCeException { NativeError: 25901 or 25903 or 25905 or 25906 or 25925 or 25933 or 25939 or 25940 or 25941 or 25943 or 25953 or 26306 })
             {
                 return DBNull.Value;
             }

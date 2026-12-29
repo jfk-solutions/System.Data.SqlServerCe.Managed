@@ -1414,3 +1414,104 @@ nvarchar(4) '+.25' > money|0.25
 nvarchar(2) '1.' > money|1
 nvarchar(6) '12.3.4' > money|25906/-2147467259
 nvarchar(3) '1e2' > money|25906/-2147467259
+nvarchar(50) '2020 01 02' > datetime|25903/-2147467259
+nvarchar(50) '2020-1-2' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) '01-02-2020' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) '2020/2/29' > datetime|2020-02-29T00:00:00.0000000
+nvarchar(50) '2020-01-02T03:04:05.67' > datetime|2020-01-02T03:04:05.6700000
+nvarchar(50) '2020-01-02t03:04:05' > datetime|25905/-2147467259
+nvarchar(50) '20200102T03:04:05' > datetime|25903/-2147467259
+nvarchar(50) '20200102 03:04:05' > datetime|2020-01-02T03:04:05.0000000
+nvarchar(50) '2020-01-01 1 PM' > datetime|2020-01-01T13:00:00.0000000
+nvarchar(50) '2020-01-01 13:01 PM' > datetime|2020-01-01T13:01:00.0000000
+nvarchar(50) 'Jan 2020' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) 'January 1 2020' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '2020 Jan 1' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '1 Jan 2020' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) 'January 2020 1' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '2020 January' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '1 JAN 20' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '21-Feb-2020' > datetime|2020-02-21T00:00:00.0000000
+nvarchar(50) 'May 5,2020' > datetime|2020-05-05T00:00:00.0000000
+nvarchar(50) 'September 1, 2001' > datetime|2001-09-01T00:00:00.0000000
+nvarchar(50) 'Sept 1 2001' > datetime|25905/-2147467259
+nvarchar(50) '31 Dec 99 11:59PM' > datetime|1999-12-31T23:59:00.0000000
+nvarchar(50) 'Dec 31, 1999 23:59:59' > datetime|1999-12-31T23:59:59.0000000
+nvarchar(50) '2020-01-01Z' > datetime|25905/-2147467259
+nvarchar(50) '12:30:59.999' > datetime|1900-01-01T12:31:00.0000000
+nvarchar(50) '23:59:59.999' > datetime|1900-01-02T00:00:00.0000000
+nvarchar(50) '0001-01-01' > datetime|25903/-2147467259
+nvarchar(50) '1/1/010' > datetime|2010-01-01T00:00:00.0000000
+nvarchar(50) '1/1/001' > datetime|2001-01-01T00:00:00.0000000
+nvarchar(50) '2020.01.01' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) 'Jan-2020-15' > datetime|25903/-2147467259
+nvarchar(50) '2020-15-Jan' > datetime|25903/-2147467259
+nvarchar(50) 'Jan2020' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '1Jan2020' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '2020Jan1' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) 'Apr 30 49' > datetime|2049-04-30T00:00:00.0000000
+nvarchar(50) 'Apr 30 50' > datetime|1950-04-30T00:00:00.0000000
+nvarchar(50) '1.2.3' > datetime|2003-01-02T00:00:00.0000000
+nvarchar(50) '01-02/2020' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) '2020-02-29 12:45:00:005' > datetime|2020-02-29T12:45:00.0070000
+nvarchar(50) '02/29/2020 0:00 AM' > datetime|2020-02-29T00:00:00.0000000
+nvarchar(50) ' 2020-01-01 ' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '01 02 2020' > datetime|25903/-2147467259
+nvarchar(50) '1999' > datetime|1999-01-01T00:00:00.0000000
+nvarchar(50) '99' > datetime|25903/-2147467259
+nvarchar(50) '4:5' > datetime|1900-01-01T04:05:00.0000000
+nvarchar(50) '2020-01' > datetime|25903/-2147467259
+nvarchar(50) '2020/01' > datetime|25903/-2147467259
+nvarchar(50) '2020 01' > datetime|25903/-2147467259
+nvarchar(50) '2000-01-01 12:34:56.1234' > datetime|25941/-2147467259
+nvarchar(50) '2020-01-01 00:00:00.0000000' > datetime|25905/-2147467259
+nvarchar(50) 'Jan 2' > datetime|25903/-2147467259
+nvarchar(50) '29 Feb' > datetime|25903/-2147467259
+nvarchar(50) '2020-Jan' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) 'Jan-2020' > datetime|25903/-2147467259
+nvarchar(50) '2020 Jan 15' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) 'Jan 15 2020' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) '15 Jan 2020' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) '15 2020 Jan' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) '15 20 Jan' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) '20 15 Jan' > datetime|2015-01-20T00:00:00.0000000
+nvarchar(50) 'Jan 20 15' > datetime|2015-01-20T00:00:00.0000000
+nvarchar(50) '2020-Jan-15' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) 'Jan-15-2020' > datetime|25903/-2147467259
+nvarchar(50) 'Jan-2-2024' > datetime|25903/-2147467259
+nvarchar(50) 'JAN-2-2024' > datetime|25903/-2147467259
+nvarchar(50) '2-Jan-2024' > datetime|2024-01-02T00:00:00.0000000
+nvarchar(50) 'Feb. 29,2024' > datetime|25903/-2147467259
+nvarchar(50) '2024 Feb. 29' > datetime|25903/-2147467259
+nvarchar(50) 'jan 00' > datetime|25903/-2147467259
+nvarchar(50) 'jan 50' > datetime|25903/-2147467259
+nvarchar(50) 'jan 99' > datetime|25903/-2147467259
+nvarchar(50) '50 jan' > datetime|25903/-2147467259
+nvarchar(50) 'jan-1-20' > datetime|25903/-2147467259
+nvarchar(50) '15/Jan/2020' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) '15.Jan.2020' > datetime|2020-01-15T00:00:00.0000000
+nvarchar(50) 'Dec 1, 2020' > datetime|2020-12-01T00:00:00.0000000
+nvarchar(50) '2020, Jan 1' > datetime|25903/-2147467259
+nvarchar(50) 'jan0201' > datetime|25903/-2147467259
+nvarchar(50) '2020Jan' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '02jan20' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) 'jan2 2020' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) '2January2020' > datetime|2020-01-02T00:00:00.0000000
+nvarchar(50) 'Jan' > datetime|25903/-2147467259
+nvarchar(50) 'May' > datetime|25903/-2147467259
+nvarchar(50) 'February 29' > datetime|25903/-2147467259
+nvarchar(50) 'XYZ 2020' > datetime|25905/-2147467259
+nvarchar(50) '12:30 PM 2024-01-01' > datetime|2024-01-01T12:30:00.0000000
+nvarchar(50) '1:00 Jan 1 2024' > datetime|2024-01-01T01:00:00.0000000
+nvarchar(50) '12:00PM 1/2/2024' > datetime|2024-01-02T12:00:00.0000000
+nvarchar(50) '10:20:30 20240101' > datetime|2024-01-01T10:20:30.0000000
+nvarchar(50) '12:00 am 2020 Jan' > datetime|2020-01-01T00:00:00.0000000
+nvarchar(50) '12:00 2020' > datetime|2020-01-01T12:00:00.0000000
+nvarchar(50) '23:59:59.999 2020-02-29' > datetime|2020-03-01T00:00:00.0000000
+nvarchar(50) '1 PM 2020-01-01' > datetime|2020-01-01T13:00:00.0000000
+nvarchar(50) '2024-01-02 03:04:' > datetime|25940/-2147467259
+nvarchar(50) '12:30:' > datetime|25940/-2147467259
+nvarchar(50) '12:' > datetime|25939/-2147467259
+nvarchar(50) '12:30:45.' > datetime|25941/-2147467259
+nvarchar(50) '12:30:45:' > datetime|25941/-2147467259
+nvarchar(50) '12:30:45 2020-01-01 PM' > datetime|25903/-2147467259

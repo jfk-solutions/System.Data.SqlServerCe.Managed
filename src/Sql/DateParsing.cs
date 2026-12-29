@@ -41,17 +41,7 @@ internal sealed partial class Statement
         Span<Range> parts = stackalloc Range[4];
         if (text.ContainsAnyInRange('A', 'Z') || text.ContainsAnyInRange('a', 'z'))
         {
-            if (text.SplitAny(parts, " ,-/.", StringSplitOptions.RemoveEmptyEntries) != 3) throw InvalidDate(25905);
-            var first = text[parts[0]];
-            var second = text[parts[1]];
-            var last = text[parts[2]];
-            bool monthFirst = char.IsAsciiLetter(first[0]);
-            var month = monthFirst ? first : second;
-            if (!DateTime.TryParseExact(month, month.Length == 3 ? "MMM" : "MMMM",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) throw InvalidDate(25905);
-            if (!monthFirst && first.Length == 4)
-                return new DateTime(DateYear(first), parsed.Month, DateDigits(last));
-            return new DateTime(DateYear(last), parsed.Month, DateDigits(monthFirst ? second : first));
+            return NamedMonthDate(text);
         }
 
         // Output styles and accepted input styles differ. The numeric style
@@ -73,6 +63,49 @@ internal sealed partial class Statement
         return new DateTime(DateYear(year), dayFirst ? right : left, dayFirst ? left : right);
     }
 
+    static DateTime NamedMonthDate(ReadOnlySpan<char> text)
+    {
+        // A month name separates adjacent numbers even without whitespace.
+        Span<Range> numbers = stackalloc Range[2];
+        int count = 0, month = 0, position = -1;
+        for (int i = 0; i < text.Length;)
+        {
+            int start = i;
+            if (char.IsAsciiDigit(text[i]))
+            {
+                while (i < text.Length && char.IsAsciiDigit(text[i])) i++;
+                if (count == 2) throw InvalidDate(month == 0 ? 25905 : 25903);
+                numbers[count++] = start..i;
+            }
+            else if (char.IsAsciiLetter(text[i]))
+            {
+                while (i < text.Length && char.IsAsciiLetter(text[i])) i++;
+                var name = text[start..i];
+                if (month != 0 || !DateTime.TryParseExact(name, name.Length == 3 ? "MMM" : "MMMM",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) throw InvalidDate(25905);
+                month = parsed.Month;
+                position = count;
+                if (i < text.Length && text[i] is '-' or '.' or '/' &&
+                    (count != 1 || text[start - 1] != text[i])) throw InvalidDate();
+            }
+            else if (text[i++] is not (' ' or ',' or '-' or '/' or '.')) throw InvalidDate(25905);
+        }
+        if (count == 0 || month == 0) throw InvalidDate();
+        var first = text[numbers[0]];
+        if (count == 1)
+        {
+            if (first.Length != 4) throw InvalidDate();
+            return new DateTime(DateYear(first), month, 1);
+        }
+        var second = text[numbers[1]];
+        if (first.Length == 4)
+        {
+            if (position == 2 || text[numbers[0].End.Value] == ',') throw InvalidDate();
+            return new DateTime(DateYear(first), month, DateDigits(second));
+        }
+        return new DateTime(DateYear(second), month, DateDigits(first));
+    }
+
     static SqlDateTime ParseDateValue(ReadOnlySpan<char> text, int style)
     {
         text = text.Trim();
@@ -82,13 +115,42 @@ internal sealed partial class Statement
         int colon = text.IndexOf(':');
         try
         {
-            if (colon < 0 && !meridiem) return new SqlDateTime(CalendarDate(text, style, false));
+            if (colon < 0 && !meridiem)
+            {
+                int space = text.IndexOf(' ');
+                if (space is not (1 or 2) || !(text[(space + 1)..].StartsWith("AM ", StringComparison.OrdinalIgnoreCase) ||
+                    text[(space + 1)..].StartsWith("PM ", StringComparison.OrdinalIgnoreCase)))
+                    return new SqlDateTime(CalendarDate(text, style, false));
+                colon = space;
+            }
             int start = colon < 0 ? text.Length : colon;
             while (start > 0 && char.IsAsciiDigit(text[start - 1])) start--;
             bool iso = start > 0 && text[start - 1] == 'T';
             if (!iso && start > 0 && !char.IsWhiteSpace(text[start - 1])) throw InvalidDate(25905);
-            var day = CalendarDate(text[..(iso ? start - 1 : start)].TrimEnd(), style, iso);
+            var calendar = text[..(iso ? start - 1 : start)].TrimEnd();
             var clock = text[start..];
+            int split = start == 0 ? clock.IndexOf(' ') : -1;
+            if (split > 0)
+            {
+                if (meridiem) throw InvalidDate();
+                calendar = clock[(split + 1)..].TrimStart();
+                clock = clock[..split];
+                if (calendar.StartsWith("AM ", StringComparison.OrdinalIgnoreCase) ||
+                    calendar.StartsWith("PM ", StringComparison.OrdinalIgnoreCase))
+                {
+                    meridiem = true;
+                    pm = calendar[0] is 'p' or 'P';
+                    calendar = calendar[3..].TrimStart();
+                }
+                else if (clock.EndsWith("PM", StringComparison.OrdinalIgnoreCase) ||
+                    clock.EndsWith("AM", StringComparison.OrdinalIgnoreCase))
+                {
+                    meridiem = true;
+                    pm = clock[^2] is 'p' or 'P';
+                    clock = clock[..^2];
+                }
+            }
+            var day = CalendarDate(calendar, style, iso);
             if (clock.ContainsAnyInRange('A', 'Z') || clock.ContainsAnyInRange('a', 'z') || clock.ContainsAny('+', '-'))
                 throw InvalidDate(25905);
             Span<Range> parts = stackalloc Range[5];
@@ -96,6 +158,7 @@ internal sealed partial class Statement
             if (iso && (meridiem || clock.Length < 8 || clock[2] != ':' || clock[5] != ':' ||
                 clock.Length > 8 && clock[8] != '.')) throw InvalidDate(25943);
             if (count > 4) throw InvalidDate();
+            if (count is 2 or 3 && clock[^1] == ':') throw InvalidDate(count == 2 ? 25939 : 25940);
             int hour = DateDigits(clock[parts[0]]);
             int minute = count >= 2 ? DateDigits(clock[parts[1]]) : 0;
             bool hasSeconds = count >= 3 && clock[parts[2].Start.Value - 1] == ':';

@@ -73,6 +73,8 @@ internal sealed partial class Statement
             25925 => "An overflow might have occurred while converting numeric to datetime.",
             25933 => "An overflow occurred while converting to datetime.",
             25943 => "The specified date format is not supported for this conversion.",
+            25939 => "The specified minute in the time datepart is not valid. [ String =  ]",
+            25940 => "The specified second in the time datepart is not valid. [ String =  ]",
             25941 => "The specified millisecond in the time datepart is not valid. [ String =  ]",
             _ => "There was an error in a part of the date format. [ Expression (if known) =  ]"
         };
