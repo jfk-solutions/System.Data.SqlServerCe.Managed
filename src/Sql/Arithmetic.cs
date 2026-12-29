@@ -430,7 +430,9 @@ internal sealed partial class Statement
                 if (result.Code == CeType.NVarChar) return (string)a + (string)b;
                 if (result.Code is CeType.Real or CeType.Float)
                 {
-                    double x = AsDouble(a), y = AsDouble(b);
+                    bool single = result.Code == CeType.Real;
+                    double x = left.Column.Code == CeType.Money && a is decimal m ? MoneyNumber(m, single) : AsDouble(a);
+                    double y = right.Column.Code == CeType.Money && b is decimal k ? MoneyNumber(k, single) : AsDouble(b);
                     double n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };
                     if (!double.IsFinite(n) || result.Code == CeType.Real && !float.IsFinite((float)n))
                         throw ArithmeticError();

@@ -25,8 +25,22 @@ public static class MoneyFloatingTests
         }
     }
 
+#if NET8_0_OR_GREATER
+    // Exercise the x86 conversion even on 64-bit test hosts.
+    static readonly Func<long, bool, double> ExtendedMoney = typeof(SqlCeConnection).Assembly
+        .GetType("System.Data.SqlServerCe.Statement", true)!
+        .GetMethod("ExtendedMoney", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        .CreateDelegate<Func<long, bool, double>>();
+#endif
+
     static void Check(SqlCeCommand q, long units, string expected, string extended = "")
     {
+#if NET8_0_OR_GREATER
+        string reference = extended.Length == 0 ? expected : extended;
+        string actual = BitConverter.SingleToInt32Bits((float)ExtendedMoney(units, true)).ToString("X8") + " " +
+            BitConverter.DoubleToInt64Bits(ExtendedMoney(units, false)).ToString("X16");
+        if (actual != reference) throw new Exception("Extended conversion mismatch for " + units + ": " + actual);
+#endif
         // The CE x86 engine uses extended intermediates except under ARM64 emulation.
         if (extended.Length != 0 && IntPtr.Size == 4 &&
             !string.Equals(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432"), "ARM64", StringComparison.OrdinalIgnoreCase))
@@ -38,6 +52,8 @@ public static class MoneyFloatingTests
         Execute(q, "INSERT INTO MoneySource(V) VALUES(@p)");
         q.Parameters.Clear();
         Verify(q, "SELECT CAST(V AS real),CAST(V AS float) FROM MoneySource", expected, "CAST", units);
+        Verify(q, "SELECT V+CAST(0 AS real),V+CAST(0 AS float) FROM MoneySource", expected, "money + floating", units);
+        Verify(q, "SELECT CAST(0 AS real)+V,CAST(0 AS float)+V FROM MoneySource", expected, "floating + money", units);
         Execute(q, "INSERT INTO MoneyDest SELECT V,V FROM MoneySource");
         Verify(q, "SELECT R,F FROM MoneyDest", expected, "INSERT SELECT", units);
         Execute(q, "UPDATE MoneySource SET R=V,F=V");

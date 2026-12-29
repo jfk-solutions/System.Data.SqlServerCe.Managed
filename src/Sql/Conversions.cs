@@ -1,10 +1,52 @@
 using System.Data.SqlTypes;
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace System.Data.SqlServerCe;
 
 internal sealed partial class Statement
 {
+    static readonly bool ExtendedCurrencyPrecision = OperatingSystem.IsWindows()
+        && RuntimeInformation.ProcessArchitecture == Architecture.X86
+        && RuntimeInformation.OSArchitecture != Architecture.Arm64;
+
+    static double MoneyNumber(decimal amount, bool single)
+    {
+        long units = decimal.ToOACurrency(amount);
+        if (ExtendedCurrencyPrecision) return ExtendedMoney(units, single);
+        double value = units / 10000d;
+        return single ? (float)value : value;
+    }
+
+    // Model x87 division with a 64-bit significand before rounding to the column width.
+    // The full range of scaled money values is normal in both destination formats.
+    static double ExtendedMoney(long units, bool single)
+    {
+        if (units == 0) return 0;
+        ulong magnitude = units < 0 ? unchecked((ulong)-units) : (ulong)units;
+        // 2^13 < 10000 < 2^14. Normalize the quotient to [2^63, 2^64).
+        int shift = 63 + 13 - BitOperations.Log2(magnitude);
+        UInt128 numerator = (UInt128)magnitude << shift;
+        if (numerator < ((UInt128)10000 << 63))
+        {
+            numerator <<= 1;
+            shift++;
+        }
+        var (significand, remainder) = UInt128.DivRem(numerator, 10000);
+        if (remainder > 5000 || (remainder == 5000 && (significand & 1) != 0))
+            significand++;
+
+        int drop = single ? 64 - 24 : 64 - 53;
+        UInt128 rounded = significand >> drop;
+        ulong tail = (ulong)(significand - (rounded << drop));
+        ulong halfway = 1UL << (drop - 1);
+        if (tail > halfway || (tail == halfway && (rounded & 1) != 0))
+            rounded++;
+        double result = Math.ScaleB((double)(ulong)rounded, drop - shift);
+        return units < 0 ? -result : result;
+    }
+
     static SqlCeException ConversionError(int code = 26306) => new(new SqlCeError(code, -2147467259, code switch
     {
         25922 => "The specified argument value for the function is not valid. [ Argument # = 0,Name of function(if known) =  ]",
@@ -284,7 +326,7 @@ internal sealed partial class Statement
             // scale. A decimal with trailing zeros can otherwise lose one ulp.
             if (source.Code == CeType.Money && value is decimal amountValue)
             {
-                double d = decimal.ToOACurrency(amountValue) / 10000d;
+                double d = MoneyNumber(amountValue, target.Code == CeType.Real);
                 return target.Code == CeType.Real ? (object)(float)d : d;
             }
             object result = Convert.ChangeType(value, target.Type, culture);
