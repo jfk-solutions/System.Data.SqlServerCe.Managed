@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Data.SqlTypes;
 using System.Data.Common;
 
@@ -121,7 +122,7 @@ public class SqlCeDataReader : DbDataReader
     }
 
     public override object this[int index] => GetValue(index);
-    public override object this[string name] => streamed == null ? ClrValue(Current[name]) : GetValue(GetOrdinal(name));
+    public override object this[string name] => GetValue(GetOrdinal(name));
     int pendingSeek = -1;
     public bool Seek(DbSeekOptions dbSeekOptions, params object[] index)
     {
@@ -390,9 +391,28 @@ public class SqlCeDataReader : DbDataReader
     public override int GetOrdinal(string name)
     {
         CheckMetadata();
+        return FindOrdinal(table.Columns, name);
+    }
+
+    internal static int FindOrdinal(DataColumnCollection columns, string name)
+    {
         ArgumentNullException.ThrowIfNull(name);
-        int index = table.Columns.IndexOf(name);
-        return index >= 0 ? index : throw new IndexOutOfRangeException(name);
+        // Repeated labels have synthetic DataTable keys. Resolve the visible
+        // captions in CE order, retaining the indexed path for exact names.
+        int index = columns.IndexOf(name);
+        if (index >= 0 && columns[index].Caption == name) return index;
+        int insensitive = -1, folded = -1;
+        var comparer = CultureInfo.InvariantCulture.CompareInfo;
+        const CompareOptions relaxed = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreKanaType;
+        for (int i = 0; i < columns.Count; i++)
+        {
+            string label = columns[i].Caption;
+            if (label == name) return i;
+            if (insensitive < 0 && comparer.Compare(label, name, CompareOptions.IgnoreCase) == 0) insensitive = i;
+            if (folded < 0 && comparer.Compare(label, name, relaxed) == 0) folded = i;
+        }
+        if (insensitive >= 0) return insensitive;
+        return folded >= 0 ? folded : throw new IndexOutOfRangeException(name);
     }
     public override int GetValues(object[] values)
     {

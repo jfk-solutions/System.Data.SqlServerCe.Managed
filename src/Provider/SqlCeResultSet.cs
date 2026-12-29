@@ -112,16 +112,12 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     }
 
     public bool IsDBNull(int ordinal) => fields[ordinal] is null or DBNull or INullable { IsNull: true };
-    public string GetName(int ordinal) => Table.Columns[ordinal].ColumnName;
+    public string GetName(int ordinal) => ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Name;
     public Type GetFieldType(int ordinal) => Table.Columns[ordinal].DataType == typeof(object)
         ? ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Type : Table.Columns[ordinal].DataType;
     public string GetDataTypeName(int ordinal) =>
         ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Code.ToString();
-    public int GetOrdinal(string name)
-    {
-        int i = Table.Columns.IndexOf(name);
-        return i < 0 ? throw new IndexOutOfRangeException(name) : i;
-    }
+    public int GetOrdinal(string name) => SqlCeDataReader.FindOrdinal(Table.Columns, name);
 
     public IDataReader GetData(int ordinal) => throw new NotSupportedException();
     public long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)

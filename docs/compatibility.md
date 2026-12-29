@@ -147,6 +147,10 @@ The projection retains base column and table names across aliases, joins, groupi
 
 [Reader state tests](../tests/ReaderStateTests.cs) compare forward SQL, scrollable and table-direct cursors with CE 4. A forward SQL reader throws `InvalidOperationException` on `HasRows`, even for empty results. Scrollable and table-direct cursors rewind when asked for `HasRows`. `NextResult()` returns false without discarding the current or remaining rows. A `SingleRow` reader retains the first record after subsequent calls to `Read()` return false.
 
+Column lookup prefers an exact label, then ignores case, then also ignores character width and kana type. The first matching column wins within each step. For example, in `SELECT V, C AS v FROM T`, `reader["v"]` reads C. If a join projects two fields named Id, use ordinals to read both. Unnamed expressions count up from Column1 independently of explicit labels.
+
+On a `SqlCeUpdatableRecord`, `GetName` returns the base column name. Use the projected name for `GetOrdinal` and the string indexer. Both the record and the result set expose the projected name through `GetSqlMetaData`.
+
 For a SQL NULL, call `IsDBNull` before using a typed CLR getter. All eleven scalar getters from `GetBoolean` through `GetString` tested on a null integer throw `SqlNullValueException`, even if the requested type differs from the column. This includes unset fields on a new `SqlCeUpdatableRecord` and pending null edits on a result set. A reader returns `DBNull.Value` from `GetValue`, while `GetSqlInt32` returns `SqlInt32.Null`.
 
 CE 4 rejects `GetChar` and `SetChar` with `NotSupportedException`, even for `nchar(1)`. Use `GetString` and `SetString` for single-character text. An updatable record also accepts a boxed character through `SetValue`.

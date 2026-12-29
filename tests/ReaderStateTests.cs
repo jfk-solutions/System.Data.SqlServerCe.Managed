@@ -177,6 +177,60 @@ public static class ReaderStateTests
         }
     }
 
+    static void CheckNames(SqlCeCommand q)
+    {
+        foreach (string order in new[] { "", " ORDER BY C" })
+        {
+            q.CommandText = "SELECT V, C AS v FROM NullableValues" + order;
+            using (var r = q.ExecuteReader())
+            {
+                Check(r.GetOrdinal("V") == 0 && r.GetOrdinal("v") == 1, "Exact name before case folding.");
+                Check(r.GetOrdinal("Ｖ") == 0, "Width fallback.");
+                Throws<IndexOutOfRangeException>(() => r.GetOrdinal("C"));
+                Throws<IndexOutOfRangeException>(() => r.GetOrdinal("\0" + "1"));
+                Check(r.Read() && r["V"] == DBNull.Value && (string)r["v"] == "X", "Named access.");
+            }
+        }
+        q.CommandText = "SELECT A.Id, B.Id FROM Entries A JOIN Entries B ON A.Id < B.Id";
+        using (var r = q.ExecuteReader())
+        {
+            Throws<IndexOutOfRangeException>(() => r["A.Id"]);
+            Check(r.GetName(0) == "Id" && r.GetName(1) == "Id" && r.Read() &&
+                (int)r["Id"] == 1 && r.GetInt32(1) == 2, "Repeated join column.");
+        }
+        q.CommandText = "SELECT C AS [さ] FROM NullableValues";
+        using (var r = q.ExecuteReader())
+            Check(r.GetOrdinal("サ") == 0 && r.GetOrdinal("ｻ") == 0, "Kana and width fallback.");
+        q.CommandText = "SELECT C AS [Ｖ], V FROM NullableValues";
+        using (var r = q.ExecuteReader())
+            Check(r.GetOrdinal("Ｖ") == 0 && r.GetOrdinal("v") == 1, "Case folding before width folding.");
+        q.CommandText = "SELECT C AS V, V FROM NullableValues";
+        using (var r = q.ExecuteReader())
+            Check(r.GetOrdinal("V") == 0 && r.GetOrdinal("v") == 0 && r.Read() && (string)r["V"] == "X",
+                "First duplicate field.");
+        q.CommandText = "SELECT C AS Column1, 5, 6 FROM NullableValues";
+        using (var r = q.ExecuteReader())
+            Check(r.GetName(0) == "Column1" && r.GetName(1) == "Column1" && r.GetName(2) == "Column2" &&
+                r.GetOrdinal("Column1") == 0 && r.Read() && r.GetInt32(1) == 5, "Generated names.");
+        q.CommandText = "SELECT V, C AS v FROM NullableValues";
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Updatable))
+        {
+            var record = rs.CreateRecord();
+            Check(record.GetName(1) == "C" && record.GetOrdinal("v") == 1 && record.GetOrdinal("V") == 0,
+                "Record base name and alias lookup.");
+            Check(record.GetSqlMetaData(1).Name == "v" && rs.GetSqlMetaData(1).Name == "v", "Metadata labels.");
+            Throws<IndexOutOfRangeException>(() => record.GetOrdinal("C"));
+            record["v"] = "Y";
+            Check(record.IsDBNull(0) && record.GetString(1) == "Y", "Named assignment.");
+        }
+        foreach (string alias in new[] { "v", "Ｖ", "V " })
+        {
+            q.CommandText = "SELECT V AS V, C AS [" + alias + "] FROM NullableValues";
+            try { q.ExecuteReader().Dispose(); throw new Exception("Duplicate alias accepted."); }
+            catch (SqlCeException e) { if (e.NativeError != 25523) throw; }
+        }
+    }
+
     public static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -197,6 +251,7 @@ public static class ReaderStateTests
                 }
                 CheckSchemaOnly(db);
                 CheckTypedAccess(q);
+                CheckNames(q);
                 foreach (string text in new[] { "SELECT Id FROM Entries", "SELECT Id FROM Entries ORDER BY Id",
                     "SELECT Id FROM Entries WHERE Id<0", "Entries" })
                 {

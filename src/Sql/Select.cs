@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
@@ -22,6 +23,9 @@ internal sealed partial class Statement
             NumericIndex: c.Code == CeType.Numeric && db != null
                 ? NumericIndexes(db, table ?? source, columns, i) : null,
             Origin: table == null ? null : new ColumnOrigin(table, c, i))).ToArray();
+
+    static readonly StringComparer AliasComparer = CultureInfo.InvariantCulture.CompareInfo.GetStringComparer(
+        CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreKanaType);
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
@@ -1599,7 +1603,8 @@ internal sealed partial class Statement
         var computed = new Dictionary<int, Func<object[], object>>();
         Func<object[], object> Reader(int index) => index < 0 ? computed[index] : row => row[index];
         GroupPlan? plan = null;
-        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int unnamed = 0;
+        var aliases = new HashSet<string>(AliasComparer);
         void Add(int index, Column c, string? alias)
         {
             string label = alias ?? c.Name;
@@ -1619,14 +1624,15 @@ internal sealed partial class Statement
                         [label, derivedAlias, ""]));
                 }
             }
-            if (alias != null && !aliases.Add(alias))
+            if (alias != null && !aliases.Add(alias.TrimEnd(' ')))
                 throw new SqlCeException(new SqlCeError(25523, -2147217900,
                     $"The column aliases must be unique. [ Name of duplicate alias = {label} ]", [label, "", ""]));
             // DataTable requires unique keys. CE returns repeated field names
             // by ordinal and resolves a name to its first occurrence.
-            bool repeated = result.Columns.Contains(label);
-            var column = result.Columns.Add(repeated ? $"\0{indices.Count}" : label, c.ResultType);
-            if (repeated) column.Caption = label;
+            string display = label.Length == 0 ? "Column" + (++unnamed).ToString(CultureInfo.InvariantCulture) : label;
+            bool repeated = result.Columns.Contains(display);
+            var column = result.Columns.Add(repeated ? $"\0{indices.Count}" : display, c.ResultType);
+            if (repeated) column.Caption = display;
             if (source.Derived != null && plan == null && index >= 0 && index < localCount)
             {
                 var origin = source.Derived.Columns[index].ExtendedProperties;

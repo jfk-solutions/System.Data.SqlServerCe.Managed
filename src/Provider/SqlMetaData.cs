@@ -115,7 +115,7 @@ public sealed class SqlMetaData
         var c = (Column)field.ExtendedProperties["Column"]!;
         var type = new SqlCeType(c.Code).SqlDbType;
         long length = c.Long ? Max : c.Code is CeType.NChar or CeType.NVarChar ? c.Size / 2 : c.Size;
-        return new(field.ColumnName, type, length, c.Precision, c.Scale, 0, SqlCompareOptions.None, null);
+        return new(field.Caption, type, length, c.Precision, c.Scale, 0, SqlCompareOptions.None, null);
     }
 
     static T Require<T>(T value, bool valid) => valid ? value : throw new ArgumentException("Invalid type.");
