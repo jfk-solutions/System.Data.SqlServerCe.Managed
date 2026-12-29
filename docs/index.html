@@ -1364,7 +1364,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite">No SQL CE API</td>
 <td data-provider="System.Data.SQLite">No SQL CE API</td>
 </tr>
-<tr class="note"><td colspan="5"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#typed-record-writes">Typed record writes</a> cover 864 setter and column combinations and 36 insert positioning cases. To position a SQL cursor on the newly inserted row, request a scrollable result set. TableDirect also supports this on forward-only cursors.</td></tr>
+<tr class="note"><td colspan="5"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#typed-record-writes">Typed record writes</a> cover 864 setter and column combinations and 36 insert positioning cases. To position a SQL cursor on the newly inserted row, request a scrollable result set. TableDirect also supports this on forward-only cursors. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#text-and-binary-buffers">Writing buffers</a> requires care. Passing SqlBytes or SqlChars directly to SetValue stores SQL NULL.</td></tr>
 <tr><th scope="row">Seek · position a reader by index key</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="yes">Yes</span></td>

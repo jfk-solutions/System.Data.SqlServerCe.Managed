@@ -384,6 +384,99 @@ public static class ReaderStateTests
         }
     }
 
+    static void CheckBuffers(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE BufferRows (Id int, S nvarchar(10) DEFAULT 'abc', B varbinary(10), L ntext, X image)";
+        q.ExecuteNonQuery();
+        q.CommandText = "SELECT * FROM BufferRows";
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+        {
+            var record = rs.CreateRecord();
+            record.SetInt32(0, 1);
+            foreach (int i in new[] { 1, 3 })
+            {
+                var chars = "abc".ToCharArray();
+                record.SetObjectRef(i, chars);
+                chars[0] = 'Z';
+                Check(ReferenceEquals(chars, record.GetValue(i)) && record.GetString(i) == "Zbc", "Character reference.");
+                Throws<InvalidCastException>(() => { record.SetChars(i, 1, new[] { 'x' }, 0, 1); return 0; });
+                Check(ReferenceEquals(chars, record.GetValue(i)) && chars[1] == 'b', "Rejected character patch.");
+            }
+            foreach (int i in new[] { 2, 4 })
+            {
+                var bytes = new byte[] { 1, 2, 3 };
+                record.SetObjectRef(i, bytes);
+                record.SetBytes(i, 1, new byte[] { 9 }, 0, 1);
+                Check(ReferenceEquals(bytes, record.GetValue(i)) && bytes[1] == 9, "In-place byte patch.");
+                record.SetBytes(i, 4, new byte[] { 8 }, 0, 1);
+                Check(!ReferenceEquals(bytes, record.GetValue(i)) && bytes.Length == 3 &&
+                    BitConverter.ToString((byte[])record.GetValue(i)) == "01-09-03-00-08", "Buffer growth.");
+            }
+            rs.Insert(record, DbInsertOptions.PositionOnInsertedRow);
+            var original = (byte[])rs.GetValue(2);
+            Check(ReferenceEquals(original, rs.GetValue(2)), "Inline binary cache.");
+            Check(!ReferenceEquals(rs.GetValue(4), rs.GetValue(4)), "Image read isolation.");
+            rs.SetBytes(2, 0, new byte[] { 4 }, 0, 1);
+            Check(original[0] == 4 && ReferenceEquals(original, rs.GetValue(2)), "Pending binary patch.");
+            Check(rs.ReadFirst() && ((byte[])rs.GetValue(2))[0] == 1, "Discarded edit leaked into row.");
+            ((byte[])rs.GetValue(2))[0] = 77;
+            rs.SetInt32(0, 2);
+            rs.Update();
+            Check(((byte[])rs.GetValue(2))[0] == 1, "Unassigned bytes written.");
+            foreach (int i in new[] { 1, 3 })
+            {
+                var chars = "xyz".ToCharArray();
+                rs.SetObjectRef(i, chars);
+                chars[0] = 'Y';
+            }
+            foreach (int i in new[] { 2, 4 })
+            {
+                var bytes = new byte[] { 3, 4 };
+                rs.SetObjectRef(i, bytes);
+                rs.SetBytes(i, 1, new byte[] { 7 }, 0, 1);
+                Check(bytes[1] == 7, "Pending reference.");
+            }
+            rs.Update();
+            var boxed = rs.CreateRecord();
+            boxed.SetInt32(0, 3);
+            boxed.SetValue(1, new SqlChars("abc".ToCharArray()));
+            boxed.SetValue(2, new SqlBytes(new byte[] { 1 }));
+            Check(boxed.IsDBNull(1) && boxed.IsDBNull(2) && boxed.GetValue(1) == null && boxed.GetValue(2) == null,
+                "Boxed SQL buffers.");
+            rs.Insert(boxed, DbInsertOptions.PositionOnInsertedRow);
+            Check(rs.IsDBNull(1) && rs.IsDBNull(2), "Boxed SQL buffers must not select defaults.");
+#if NET8_0_OR_GREATER
+            var large = rs.CreateRecord();
+            large.SetInt32(0, 4);
+            var payload = new byte[131072];
+            payload[65536] = 123;
+            large.SetValue(4, payload);
+            rs.Insert(large, DbInsertOptions.PositionOnInsertedRow);
+            var slice = new byte[8];
+            rs.GetBytes(4, 65536, slice, 0, slice.Length);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 128; i++)
+                Check(rs.GetBytes(4, 65536, slice, 0, slice.Length) == 8 && slice[0] == 123, "Result set image slice.");
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Console.WriteLine("Result set image slices allocated {0} bytes.", allocated);
+            Check(allocated < payload.Length, "Partial reads copied the entire image.");
+            rs.Delete();
+#endif
+        }
+    }
+
+    static void VerifyBuffers(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT * FROM BufferRows ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetString(1) == "Yyz" && r.GetString(3) == "Yyz" &&
+                BitConverter.ToString((byte[])r.GetValue(2)) == "03-07" &&
+                BitConverter.ToString((byte[])r.GetValue(4)) == "03-07", "Reopened buffers.");
+            Check(r.Read() && r.GetInt32(0) == 3 && r.IsDBNull(1) && r.IsDBNull(2) && !r.Read(), "Reopened NULLs.");
+        }
+    }
+
     public static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -407,6 +500,7 @@ public static class ReaderStateTests
                 CheckNames(q);
                 CheckSetters(q);
                 CheckInsertPosition(q);
+                CheckBuffers(q);
                 foreach (string text in new[] { "SELECT Id FROM Entries", "SELECT Id FROM Entries ORDER BY Id",
                     "SELECT Id FROM Entries WHERE Id<0", "Entries" })
                 {
@@ -426,6 +520,11 @@ public static class ReaderStateTests
                         Inspect(q.ExecuteResultSet(ResultSetOptions.None), direct, empty, false);
                     }
                 }
+            }
+            using (var reopened = new SqlCeConnection(cs))
+            {
+                reopened.Open();
+                VerifyBuffers(reopened);
             }
         }
         finally { File.Delete(path); }

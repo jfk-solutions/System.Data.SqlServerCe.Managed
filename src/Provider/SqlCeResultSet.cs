@@ -48,14 +48,21 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     readonly object?[] fields;
     readonly bool[] defaults;
 
-    internal SqlCeUpdatableRecord(DataTable table)
+    // A pending edit stores only assigned fields. A null assignment and
+    // an untouched field have different meanings when Update is called.
+    static readonly object Unchanged = new();
+    static readonly object NullBuffer = new();
+    internal bool Changed(int ordinal) => defaults[ordinal] || fields[ordinal] != Unchanged;
+
+    internal SqlCeUpdatableRecord(DataTable table, bool pending = false)
     {
         Table = table;
         fields = new object?[table.Columns.Count];
+        if (pending) Array.Fill(fields, Unchanged);
         defaults = new bool[fields.Length];
     }
 
-    internal object Stored(int ordinal) => defaults[ordinal] ? DBNull.Value :
+    internal object Stored(int ordinal) => defaults[ordinal] || fields[ordinal] == NullBuffer ? DBNull.Value :
         fields[ordinal] is SqlDecimal number ? number : RecordValues.Unwrap(fields[ordinal]) ?? DBNull.Value;
 
     public void SetDefault(int ordinal) => defaults[ordinal] = true;
@@ -63,6 +70,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
 
     public void SetObjectRef(int ordinal, object value)
     {
+        if (value == null) throw new NullReferenceException();
         if (value is not (byte[] or char[])) throw new ArgumentException("Expected a byte or character array.");
         fields[ordinal] = value;
         defaults[ordinal] = false;
@@ -76,7 +84,12 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public int HiddenFieldCount => 0;
     public object this[int ordinal] { get => GetValue(ordinal); set => SetValue(ordinal, value); }
     public object this[string name] { get => GetValue(GetOrdinal(name)); set => SetValue(GetOrdinal(name), value); }
-    public object GetValue(int ordinal) => fields[ordinal] is SqlDecimal number ? number.Value : fields[ordinal]!;
+    public object GetValue(int ordinal) => fields[ordinal] switch
+    {
+        SqlDecimal number => number.Value,
+        var item when item == NullBuffer => null!,
+        _ => fields[ordinal]!
+    };
     internal bool Unset(int ordinal) => fields[ordinal] == null;
     void SetTyped(int ordinal, object value, CeType expected)
     {
@@ -117,7 +130,9 @@ public partial class SqlCeUpdatableRecord : IDataRecord
             defaults[ordinal] = false;
             return;
         }
-        object? converted = value is SqlChars or SqlBytes ? value : RecordValues.Unwrap(value);
+        // Boxed SQL buffers represent an explicit null in CE, distinct from an unset field.
+        object? converted = value is SqlChars { IsNull: false } or SqlBytes { IsNull: false }
+            ? NullBuffer : RecordValues.Unwrap(value);
         Type type = GetFieldType(ordinal);
         if (value is not INullable && converted is not (null or DBNull) && !type.IsInstanceOfType(converted))
         {
@@ -149,7 +164,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
         return n;
     }
 
-    public bool IsDBNull(int ordinal) => fields[ordinal] is null or DBNull or INullable { IsNull: true };
+    public bool IsDBNull(int ordinal) => fields[ordinal] == NullBuffer || fields[ordinal] is null or DBNull or INullable { IsNull: true };
     public string GetName(int ordinal) => ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Name;
     public Type GetFieldType(int ordinal) => Table.Columns[ordinal].DataType == typeof(object)
         ? ((Column)Table.Columns[ordinal].ExtendedProperties["Column"]!).Type : Table.Columns[ordinal].DataType;
@@ -366,12 +381,14 @@ public partial class SqlCeResultSet : SqlCeDataReader
     private protected override void OnReset()
     {
         position = -1;
+        binaryReads = null;
         deletedKey = null;
     }
     private protected override void BeforeMove()
     {
         if (batchOwner != null) connection.FlushDeferred(batchOwner);
         edit = null;
+        binaryReads = null;
     }
     private protected override void AfterRead(bool found) => position = found ? position + 1 : table.Rows.Count;
 
@@ -380,7 +397,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
     internal SqlCeUpdatableRecord SnapshotRecord()
     {
         var record = new SqlCeUpdatableRecord(table);
-        for (int i = 0; i < FieldCount; i++) record.SetValue(i, RawValue(i));
+        for (int i = 0; i < FieldCount; i++)
+        {
+            object value = RawValue(i);
+            record.SetValue(i, value is byte[] bytes ? bytes.Clone() : value);
+        }
         return record;
     }
 
@@ -457,7 +478,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         EnsureWritable();
         if (invalidAbsolute || position < 0 || position >= table.Rows.Count) throw new InvalidOperationException("No current row.");
-        return edit ??= SnapshotRecord();
+        return edit ??= new SqlCeUpdatableRecord(table, pending: true);
     }
 
     public void SetValue(int ordinal, object? value) => Edit().SetValue(ordinal, value);
@@ -558,6 +579,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     {
         for (int i = 0; i < FieldCount; i++)
         {
+            if (!row.Changed(i)) continue;
             int ordinal = binding.Ordinals[i];
             if (ordinal < 0)
             {
@@ -601,7 +623,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
             for (int i = 0; i < FieldCount; i++)
             {
                 int ordinal = binding.Ordinals[i];
-                if (ordinal < 0) continue;
+                if (ordinal < 0 || !edit!.Changed(i)) continue;
                 if ((heap.Columns[ordinal].Identity != null || ordinal == heap.RowVersionOrdinal || heap.Columns[ordinal].SystemColumn) &&
                     !Collections.StructuralComparisons.StructuralEqualityComparer.Equals(edit!.Stored(i), values[ordinal]))
                     throw Identity.ReadOnly(heap.Columns[ordinal], true);
@@ -633,6 +655,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         {
             var saved = edit!;
             edit = null;
+            binaryReads = null;
             table.Rows[position].ItemArray = projected!;
             for (int i = 0; i < FieldCount; i++)
                 if (saved.IsSetAsDefault(i)) Edit().SetDefault(i);

@@ -199,6 +199,19 @@ For numeric(8,2), both `SetDecimal` and `SetSqlDecimal` round 1.245 to 1.25. Onl
 
 Use `ResultSetOptions.Updatable | ResultSetOptions.Scrollable` for a SQL cursor that needs `DbInsertOptions.PositionOnInsertedRow`. A forward-only SQL cursor returns error 25593 before inserting. A table-direct cursor supports positioning without the scrollable flag. The tests verify cursor position and stored row counts for 36 combinations of command type, scrolling and insert flags.
 
+### Text and binary buffers
+
+**Use `SetString`, `SetBytes` or `SetObjectRef` to store buffer contents.** Passing a boxed `SqlChars` or `SqlBytes` to `SetValue` stores SQL NULL in CE 4, even when the wrapper contains data and the column has a default. The managed provider follows that behavior. If you have a wrapper, pass its contents explicitly.
+
+```csharp
+record.SetString(textOrdinal, new string(sqlChars.Value));
+record.SetValue(binaryOrdinal, sqlBytes.Value);
+```
+
+`SetObjectRef` keeps a reference to a `char[]` or `byte[]` until the write. Changes made to that array before Insert or Update are visible to the database. A SetBytes patch within the existing array changes that array in place. Extending it allocates a new array. SetChars on a referenced character array throws InvalidCastException. Edit the array directly or assign a string first.
+
+For a result set, repeated GetValue calls on an inline binary field share a buffer for the current row. An image field returns a separate copy on each call. Use GetBytes for slices. Mutating a returned buffer alone does not mark the field for update. Moving to another row discards pending edits. The [buffer tests](../tests/ReaderStateTests.cs) check the stored values after closing and reopening the database.
+
 On an updatable record, GetChars reads a slice of a stored string or referenced character array without copying the whole field. SetChars and SetBytes use the available part of the source buffer when the requested length exceeds it. A write beyond the current end fills the gap with zeros. Passing a null source sets the field to SQL NULL.
 
 For example, `SELECT TOP (1) Picture FROM Parts ORDER BY Flag DESC` can find the first result in one pass, keeping the first row when keys tie. This applies to simple forward reads outside transactions with one direct sort key. Specify a unique tie breaker for deterministic results. For a single int or bigint sort key, a forward snapshot can reuse the incoming order or reverse a strictly opposite sequence. Mixed input uses a stable sort. General sorts buffer candidates but can retain references to external values for direct column projections, including queries with multiple sort keys, filters and paging. A direct `ORDER BY DATALENGTH(Picture)` uses the stored byte length. Other expressions that inspect the contents can load the entire field.

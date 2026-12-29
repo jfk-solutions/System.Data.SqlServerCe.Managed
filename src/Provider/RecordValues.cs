@@ -69,8 +69,8 @@ internal static class RecordValues
     internal static byte[] Patch(byte[]? original, long offset, byte[] buffer, int index, int length)
     {
         int size = PatchSize(original?.Length ?? 0, offset, buffer.Length, index, ref length);
-        var result = new byte[size];
-        original?.CopyTo(result, 0);
+        var result = original != null && size == original.Length ? original : new byte[size];
+        if (result != original) original?.CopyTo(result, 0);
         buffer.AsSpan(index, length).CopyTo(result.AsSpan((int)offset));
         return result;
     }
@@ -103,7 +103,7 @@ public partial class SqlCeUpdatableRecord
     public void SetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
     {
         if (buffer == null) { SetValue(ordinal, DBNull.Value); return; }
-        var original = IsDBNull(ordinal) ? null : GetString(ordinal);
+        var original = IsDBNull(ordinal) ? null : (string)GetValue(ordinal);
         SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
     }
 
@@ -145,30 +145,65 @@ public partial class SqlCeResultSet
     SqlCeUpdatableRecord? Pending(int ordinal)
     {
         if (IsSetAsDefault(ordinal)) throw new InvalidOperationException("Cannot fetch a pending default value.");
-        return edit;
+        return edit != null && edit.Changed(ordinal) ? edit : null;
     }
 
     public override object this[int index] => GetValue(index);
     public override object this[string name] => GetValue(GetOrdinal(name));
-    public override object GetValue(int ordinal) => Pending(ordinal) is { } row ? row.GetValue(ordinal) : base.GetValue(ordinal);
+    // Keep exposed buffers separate from the materialized row so moving
+    // the cursor can discard a partial edit. Image reads return a fresh copy.
+    byte[]?[]? binaryReads;
+    public override object GetValue(int ordinal)
+    {
+        if (Pending(ordinal) is { } row) return row.GetValue(ordinal);
+        var value = base.GetValue(ordinal);
+        if (value is not byte[] bytes) return value;
+        if (((Column)table.Columns[ordinal].ExtendedProperties["Column"]!).Code == CeType.Image)
+            return bytes.Clone();
+        binaryReads ??= new byte[FieldCount][];
+        return binaryReads[ordinal] ??= (byte[])bytes.Clone();
+    }
     public override bool IsDBNull(int ordinal) => Pending(ordinal)?.IsDBNull(ordinal) ?? base.IsDBNull(ordinal);
     public override int GetValues(object[] values)
     {
-        if (edit == null) return base.GetValues(values);
         ArgumentNullException.ThrowIfNull(values);
         int count = Math.Min(values.Length, FieldCount);
         for (int i = 0; i < count; i++) values[i] = GetValue(i);
         return count;
     }
 
-    public override long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
-        Pending(ordinal)?.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
+    public override long GetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
+    {
+        if (Pending(ordinal) is { } row) return row.GetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
+        // A slice never hands out the backing array. Use the exposed inline
+        // buffer if present, otherwise read directly from the materialized row.
+        var value = binaryReads?[ordinal] ?? base.GetValue(ordinal);
+        if (value is DBNull) throw new SqlNullValueException();
+        return CopyField((byte[])value, dataIndex, buffer, bufferIndex, length);
+    }
     public override long GetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
         Pending(ordinal)?.GetChars(ordinal, dataIndex, buffer, bufferIndex, length) ?? base.GetChars(ordinal, dataIndex, buffer, bufferIndex, length);
-    public void SetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length) =>
-        Edit().SetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
-    public void SetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length) =>
-        Edit().SetChars(ordinal, dataIndex, buffer, bufferIndex, length);
+    public void SetBytes(int ordinal, long dataIndex, byte[]? buffer, int bufferIndex, int length)
+    {
+        var row = Edit();
+        if (buffer == null || row.Changed(ordinal)) row.SetBytes(ordinal, dataIndex, buffer, bufferIndex, length);
+        else
+        {
+            var original = IsDBNull(ordinal) ? null : (byte[])GetValue(ordinal);
+            row.SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
+        }
+    }
+
+    public void SetChars(int ordinal, long dataIndex, char[]? buffer, int bufferIndex, int length)
+    {
+        var row = Edit();
+        if (buffer == null || row.Changed(ordinal)) row.SetChars(ordinal, dataIndex, buffer, bufferIndex, length);
+        else
+        {
+            var original = IsDBNull(ordinal) ? null : GetString(ordinal);
+            row.SetValue(ordinal, RecordValues.Patch(original, dataIndex, buffer, bufferIndex, length));
+        }
+    }
 
     public override byte GetByte(int ordinal) => Pending(ordinal)?.GetByte(ordinal) ?? base.GetByte(ordinal);
     public override short GetInt16(int ordinal) => Pending(ordinal)?.GetInt16(ordinal) ?? base.GetInt16(ordinal);
