@@ -160,7 +160,7 @@ Add-Type -Path @(
     "$PSScriptRoot/AlternateReferenceTests.cs", "$PSScriptRoot/PartialReferenceTests.cs",
     "$PSScriptRoot/AlternateOriginTests.cs", "$PSScriptRoot/MultiplePathTests.cs",
     "$PSScriptRoot/IndexedCascadeTests.cs",
-    "$PSScriptRoot/UnchangedKeyTests.cs", "$PSScriptRoot/CascadeLeafTests.cs"
+    "$PSScriptRoot/UnchangedKeyTests.cs", "$PSScriptRoot/CascadeLeafTests.cs", "$PSScriptRoot/DefaultLeafTests.cs", "$PSScriptRoot/IndirectLeafTests.cs", "$PSScriptRoot/DuplicateLeafTests.cs"
 ) -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParallelUpdateTests]::Run()

@@ -1500,6 +1500,9 @@ public static class ParallelUpdateTests
             IndexedCascadeTests.Verify(db);
             UnchangedKeyTests.Verify(db);
             CascadeLeafTests.Verify(db);
+            DefaultLeafTests.Verify(db);
+            IndirectLeafTests.Verify(db);
+            DuplicateLeafTests.Verify(db);
             VerifyCompositeCascades(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
@@ -1564,6 +1567,9 @@ public static class ParallelUpdateTests
             IndexedCascadeTests.Run(cs);
             UnchangedKeyTests.Run(cs);
             CascadeLeafTests.Run(cs);
+            DefaultLeafTests.Run(cs);
+            IndirectLeafTests.Run(cs);
+            DuplicateLeafTests.Run(cs);
             CompositeCascades(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);

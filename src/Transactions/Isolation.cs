@@ -16,10 +16,10 @@ internal sealed partial class Sdf
         var links = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2).ToArray();
         if (links.Any(fk => Same(Name(fk, 0), table))) return null;
         var locks = new Dictionary<string, CascadeLock>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Queue<(string Table, bool Delete, long? OldKey)>();
+        var pending = new Queue<(string Table, bool Delete, long? OldKey, object? NewKey)>();
         var encoded = point.Encoded?.Cursor;
         object[]? original = null;
-        pending.Enqueue((table, delete, encoded == null ? key : null));
+        pending.Enqueue((table, delete, encoded == null ? key : null, null));
         while (pending.TryDequeue(out var current))
         {
             foreach (var fk in links)
@@ -99,10 +99,36 @@ internal sealed partial class Sdf
                 var primary = indexes.FirstOrDefault(r => Short(r, 59) == 1);
                 int id = primary != null && ReadParts(primary, heap.Columns) is [var part] &&
                     heap.Columns[part.Ordinal].Code is CeType.Int or CeType.BigInt ? part.Ordinal : -1;
+                object[]? Destination()
+                {
+                    if (remove) return null;
+                    if (action == ReferenceAction.Cascade)
+                    {
+                        if (!direct) return current.NewKey == null ? null : [current.NewKey];
+                        if (replacement == null) return null;
+                        return ReadParts(target, parent.Columns).Select(p => replacement[p.Ordinal]).ToArray();
+                    }
+                    var result = new object[width];
+                    for (int i = 0; i < width; i++)
+                    {
+                        var column = heap.Columns[sources[i]];
+                        result[i] = DBNull.Value;
+                        if (action == ReferenceAction.SetNull) continue;
+                        // Never evaluate a generated default while planning locks.
+                        if (column.Default == null && !column.RowGuid) continue;
+                        if (column.Code is not (CeType.Int or CeType.BigInt) ||
+                            !long.TryParse(column.Default?.Trim('(', ')'), System.Globalization.NumberStyles.Integer,
+                                System.Globalization.CultureInfo.InvariantCulture, out long value) ||
+                            column.Code == CeType.Int && value is < int.MinValue or > int.MaxValue) return null;
+                        result[i] = Statement.DefaultValue(column);
+                    }
+                    return result;
+                }
                 if (links.Any(r => Same(Name(r, 7), child)))
                 {
                     if (id < 0) return null;
-                    pending.Enqueue((child, remove, id == sources[0] ? oldKey : null));
+                    bool propagate = width == 1 && id == sources[0];
+                    pending.Enqueue((child, remove, propagate ? oldKey : null, propagate ? Destination()?[0] : null));
                 }
                 if (shared && (current.Delete || action != ReferenceAction.Cascade || !Same(current.Table, table)))
                     return null;
@@ -118,13 +144,13 @@ internal sealed partial class Sdf
                 if (remove && affectedIndexes == null) continue;
                 List<IndexLock>? ranges = null;
                 int[]? projection = null;
-                IndexPart[]? origin = null;
+                object[]? destination = null;
                 if (affectedIndexes != null && !remove)
                 {
                     ranges = [];
-                    if (direct && replacement != null && action == ReferenceAction.Cascade)
+                    destination = Destination();
+                    if (destination != null)
                     {
-                        origin = ReadParts(target, parent.Columns);
                         projection = affectedIndexes.SelectMany(ix => ix.Parts).Select(p => p.Ordinal).Distinct().ToArray();
                     }
                     else foreach (var ix in affectedIndexes) ranges.Add(new(ix.Name, null, null));
@@ -132,6 +158,7 @@ internal sealed partial class Sdf
                 // Match every part using the parent index collation. The lock
                 // hash alone cannot identify rows affected by a cascade.
                 var values = index == null && projection == null ? null : new object[heap.Columns.Length];
+                bool fixedKey = projection != null && index == null && projection.All(sources.Contains);
                 var rows = new List<long>();
                 using var reader = new HeapReader(this, heap, [], int.MaxValue);
                 while (reader.ReadRecord() is { IsEmpty: false } row)
@@ -146,7 +173,7 @@ internal sealed partial class Sdf
                         if (HasNullPart(values!, sources) ||
                             !IndexBytes(index, heap.Columns, values!, sources).AsSpan().SequenceEqual(match)) continue;
                     }
-                    if (projection != null)
+                    if (projection != null && (!fixedKey || rows.Count == 0))
                     {
                         // A key can cross several leaves. Protect its two
                         // endpoints without locking intervening keys.
@@ -154,13 +181,17 @@ internal sealed partial class Sdf
                         foreach (var ix in affectedIndexes!)
                             ranges!.Add(LeafLock(ix.Name, pages[ix.Page], IndexBytes(ix, heap.Columns, values!)));
                         for (int i = 0; i < sources.Length; i++)
-                            values![sources[i]] = replacement![origin![i].Ordinal];
+                            values![sources[i]] = destination![i];
                         foreach (var ix in affectedIndexes)
                             ranges!.Add(LeafLock(ix.Name, pages[ix.Page], IndexBytes(ix, heap.Columns, values!)));
                     }
                     rows.Add(heap.IntegerKey(row, id));
                     if (remove || rows.Count >= threshold) break;
                 }
+                // More than 677 equal entries cannot fit on one CE leaf.
+                // Keep independent data edits possible even for a wide index lock.
+                if (fixedKey && rows.Count > 677 && rows.Count < threshold)
+                    ranges = affectedIndexes!.Select(ix => new IndexLock(ix.Name, null, null)).ToList();
                 if (rows.Count == 0) locks[child] = new(rows, null);
                 else if (!remove && rows.Count < threshold) locks[child] = new(rows, ranges);
                 if (shared && rows.Count != 0 &&
@@ -270,6 +301,8 @@ public sealed partial class SqlCeConnection
             }
             internal bool Serializable { get; private set; }
             internal bool IndexChanged;
+            internal bool SingleDelete;
+            internal List<Sdf.IndexLock>? DeleteRanges;
             internal bool MovingKey;
             internal Sequence? Identity;
             internal List<Sdf.IndexLock>? Secondary;
@@ -421,8 +454,16 @@ public sealed partial class SqlCeConnection
 
         bool CascadeBlocked(int session, Dictionary<string, Sdf.CascadeLock> cascade)
         {
-            foreach (string child in cascade.Keys)
-                if (OtherWrite(session, child, null) != null) return true;
+            foreach (var (child, request) in cascade)
+                foreach (var (number, tables) in writers)
+                {
+                    if (number == session || !tables.TryGetValue(child, out var peer)) continue;
+                    // A completed point delete exposes its actual leaf ranges.
+                    // Until then, or for mixed writes, retain the broad lock.
+                    if (!peer.SingleDelete || peer.DeleteRanges == null || request.Rows == null ||
+                        request.Indexes == null || request.Rows.Any(id => peer.Overlaps(id)) ||
+                        peer.DeleteRanges.Any(held => request.Indexes.Any(held.Overlaps))) return true;
+                }
             return false;
         }
 
@@ -476,6 +517,7 @@ public sealed partial class SqlCeConnection
                     peer.Conflicts(indexes)))
                     Wait(session, deadline, table, "u lock (x blocks)");
                 var changes = writers[session.Number][table];
+                if (changes.SingleDelete) changes.DeleteRanges = indexes;
                 // An insert or delete already owns the index for later writers.
                 if (changes.IndexChanged) return;
                 foreach (var next in indexes) changes.Reserve(next);
@@ -647,7 +689,14 @@ public sealed partial class SqlCeConnection
                             tableConflict |= footprint.Escalated;
                         }
                         else if (affected != null) blocked = affected.FirstOrDefault(pair.Value.ContainsKey);
-                        else if (cascade != null) blocked = cascade.Keys.FirstOrDefault(pair.Value.ContainsKey);
+                        else if (cascade != null)
+                            foreach (var (child, request) in cascade)
+                                if (pair.Value.TryGetValue(child, out var held) &&
+                                    (request.Indexes == null || request.Rows == null || request.Rows.Any(id => held.Overlaps(id))))
+                                {
+                                    blocked = child;
+                                    break;
+                                }
                         if (blocked != null) break;
                     }
                     if (blocked != null)
@@ -674,7 +723,11 @@ public sealed partial class SqlCeConnection
                     session.Writing = true;
                     if (found)
                     {
+                        bool firstDelete = delete && share && cascade == null && owner.transaction != null &&
+                            !written.ContainsKey(table);
                         var writes = For(written, table);
+                        writes.SingleDelete = firstDelete;
+                        session.CheckSecondary |= firstDelete;
                         // INSERT and DELETE still block subsequent point writers.
                         writes.IndexChanged |= delete || insert || movesKey;
                         writes.MovingKey |= cascade != null;
@@ -687,6 +740,7 @@ public sealed partial class SqlCeConnection
                             {
                                 var (rows, indexes) = reservation;
                                 var dependent = For(written, child);
+                                dependent.SingleDelete = false;
                                 if (indexes != null)
                                     foreach (var range in indexes) dependent.Reserve(range);
                                 if (rows == null)

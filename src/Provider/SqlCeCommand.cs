@@ -1238,7 +1238,8 @@ internal sealed partial class Statement
                 if (verb == "DELETE")
                 {
                     output?.Add(hit.Values);
-                    if (connection.CheckSecondary && connection.ReserveIndexes(tableName, db.SecondaryLocks(heap, hit.Values)))
+                    if (connection.CheckSecondary && heap.Indexes.Length > 1 &&
+                        connection.ReserveIndexes(tableName, db.SecondaryLocks(heap, hit.Values)))
                     {
                         db = connection.Snapshot(command.EffectiveTransaction, true);
                         db.Replay(new PointEdit(tableName, writeKey!.Value, hit.Record, null));
