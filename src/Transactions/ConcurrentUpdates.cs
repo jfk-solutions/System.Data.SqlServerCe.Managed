@@ -184,8 +184,8 @@ internal sealed partial class Sdf
         var cursor = new IndexCursor(index.Name, index.Parts, heap.Columns,
             new KeyRange(DbRangeOptions.Match, values, null)) { SingleLookup = true };
         var expected = IndexBytes(index, child.Columns, row, link.Sources);
-        // Insert batches can cache an unchanged parent heap. Its physical
-        // index is still authoritative because parent key edits are exclusive.
+        // Resolve through the physical index, even if an insert batch
+        // cached the parent heap before another transaction moved its key.
         int owner = heap.IndexOwner ?? (Int(heap.Root!, 4) & Mask);
         foreach (var leaf in IndexLeaves(IndexRoot(heap, cursor), range: cursor))
         foreach (var entry in PointEntries(leaf, cursor))
@@ -266,6 +266,11 @@ public sealed partial class SqlCeConnection
             var latest = ParentChanged ? Sdf.OpenSession(session.Shared.Version, settings) : db;
             latest.ParentKey(link, source, values, inserting);
             return;
+        }
+        if (session.MovingParent)
+        {
+            session.Shared.Locks.WaitForParent(session, link.Index.Table, settings.DefaultLockTimeout);
+            if (ParentChanged) db = Sdf.OpenSession(session.Shared.Version, settings);
         }
         long? key = db.ParentKey(link, source, values, inserting);
         session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,

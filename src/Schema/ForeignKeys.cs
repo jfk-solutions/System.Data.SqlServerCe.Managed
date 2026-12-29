@@ -158,7 +158,12 @@ internal sealed partial class Sdf
                 bool moved = replacements != null && replacements.TryGetValue(key, out replacement);
                 if (!moved && valid.Contains(key)) continue;
                 if (!parentChanged || action == ReferenceAction.NoAction || (!deleting && !moved))
-                    throw ReferenceError(Name(fk, 1), parentChanged && (deleting || child != parent));
+                {
+                    // A second reference to the same parent can veto a
+                    // cascade while its child is being saved recursively.
+                    bool blocked = parentChanged ? deleting || child != parent : path.Contains(parentName);
+                    throw ReferenceError(Name(fk, 1), blocked);
+                }
                 if (deleting && action == ReferenceAction.Cascade)
                 {
                     removed.Add(i);
