@@ -118,19 +118,27 @@ internal sealed partial class Statement
         if (where < position + 4 || !Same(tokens[position], "SET") || tokens[position + 2] != "=" ||
             DecodeIdentifier(tokens[position + 1]) is not { } target) return null;
         List<string>? others = null;
-        int value = position + 3;
+        int value = position + 3, depth = 0;
         for (int i = value; i < where; i++)
         {
-            // Nested expressions may contain commas unrelated to SET.
-            // Leave them to the general writer until the binder resolves them.
-            if (tokens[i] is "(" or ")" || Same(tokens[i], "WHERE")) return null;
-            if (tokens[i] != ",") continue;
+            // Only top-level commas start another assignment. Subqueries
+            // can read other tables and still need the general writer.
+            string token = tokens[i];
+            if (token == "(") { depth++; continue; }
+            if (token == ")")
+            {
+                if (--depth < 0) return null;
+                continue;
+            }
+            if (Same(token, "SELECT") || Same(token, "WHERE")) return null;
+            if (depth != 0 || token != ",") continue;
             if (i == value || i + 3 >= where || tokens[i + 2] != "=" ||
                 DecodeIdentifier(tokens[i + 1]) is not { } next) return null;
             (others ??= []).Add(next);
             value = i + 3;
             i += 2;
         }
+        if (depth != 0) return null;
         return point with { Targets = new WriteTargets(target, others) };
     }
 }

@@ -62,6 +62,54 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void ScalarAssignments(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE ExprRows(Id int PRIMARY KEY, V int, Label nvarchar(20))");
+            Exec(a, null, "INSERT ExprRows VALUES(1,10,'abcdef')");
+            Exec(a, null, "INSERT ExprRows VALUES(2,20,'uvwxyz')");
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                using (var c = new SqlCeCommand(
+                    "UPDATE ExprRows SET Label=UPPER(SUBSTRING(Label,2,3)), V=(V+?)*2 WHERE Id=?", a, x))
+                {
+                    c.Parameters.AddWithValue("delta", 3);
+                    c.Parameters.AddWithValue("key", 1);
+                    Check(c.ExecuteNonQuery() == 1, "scalar positional update");
+                }
+                Exec(b, y, "UPDATE ExprRows SET V=(V-1)*2, Label=UPPER(SUBSTRING(Label,3,2)) WHERE Id=2");
+                try { Exec(b, y, "UPDATE ExprRows SET V=99 WHERE Id=1"); throw new Exception("Scalar update conflict."); }
+                catch (SqlCeLockTimeoutException ex) { Check(ex.NativeError == 25090, "scalar update timeout"); }
+                y.Commit();
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE ExprRows SET V=(V+1)*2, Label=LOWER(SUBSTRING(Label,2,1)) WHERE Id=2");
+                CheckIndexTimeout(b, "UPDATE ExprRows SET V=99 WHERE Id=2");
+                Exec(b, null, "UPDATE ExprRows SET V=V+1 WHERE Id=1");
+                x.Rollback();
+            }
+            VerifyScalarAssignments(b);
+        }
+    }
+
+    static void VerifyScalarAssignments(SqlCeConnection db)
+    {
+        using (var q = new SqlCeCommand("SELECT Id,V,Label FROM ExprRows ORDER BY Id", db))
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetInt32(0) == 1 && r.GetInt32(1) == 27 && r.GetString(2) == "BCD", "scalar commit");
+            Check(r.Read() && r.GetInt32(0) == 2 && r.GetInt32(1) == 38 && r.GetString(2) == "WX", "scalar rollback");
+            Check(!r.Read(), "extra scalar row");
+        }
+    }
+
     static void DeleteAfterUpdate(string cs, bool deleteFirst)
     {
         using (var a = new SqlCeConnection(cs))
@@ -1440,6 +1488,7 @@ public static class ParallelUpdateTests
         {
             db.Open();
             VerifyIdentityRows(db);
+            VerifyScalarAssignments(db);
             VerifyForeignKeys(db);
             VerifyCascades(db);
             VerifyIndependentReferences(db);
@@ -1494,6 +1543,7 @@ public static class ParallelUpdateTests
                 Exec(db,null,"INSERT T VALUES (2,0)");
             }
             ParallelIdentity(cs);
+            ScalarAssignments(cs);
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             ForeignKeys(cs);
             CascadeWrites(cs);
