@@ -22,6 +22,32 @@ internal sealed partial class Statement
     static double AsDouble(object value) => value is SqlDecimal number
         ? double.Parse(number.ToString(), CultureInfo.InvariantCulture) : Convert.ToDouble(value, CultureInfo.InvariantCulture);
 
+    static decimal NumericMoney(object value)
+    {
+        if (value is SqlDecimal number)
+        {
+            // CE first fits the magnitude into 96 bits at scale <= 28.
+            // If necessary, discard a group of nine digits, then individual
+            // digits until it fits. Only the final currency conversion rounds.
+            int scale = number.Scale;
+            var units = Unscaled(number);
+            if (scale > 28 || BigInteger.Abs(units) >> 96 != 0)
+            {
+                int drop = Math.Min(9, scale);
+                units /= BigInteger.Pow(10, drop);
+                scale -= drop;
+                while (scale > 28 || BigInteger.Abs(units) >> 96 != 0)
+                {
+                    if (scale == 0) throw new OverflowException();
+                    units /= 10;
+                    scale--;
+                }
+            }
+            value = ExactNumber(units, 29, (byte)scale);
+        }
+        return decimal.FromOACurrency(decimal.ToOACurrency((decimal)value));
+    }
+
     static object NumericValue(SqlDecimal number, Column target, bool storage = false)
     {
         if (target.Precision == 0) return number;
@@ -189,6 +215,8 @@ internal sealed partial class Statement
         }
         try
         {
+            if (column.Code == CeType.Money && source?.Code == CeType.Numeric && value is decimal or SqlDecimal)
+                return NumericMoney(value);
             if (value is SqlDecimal number && column.Code != CeType.Numeric)
                 return CastValue(number, new("", CeType.Numeric, 19, 0, false, number.Precision, number.Scale), column, 0);
             if (column.WideNumeric && value is not (DBNull or byte[]))

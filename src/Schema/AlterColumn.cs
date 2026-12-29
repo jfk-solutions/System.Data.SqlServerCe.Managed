@@ -1,4 +1,3 @@
-using System.Numerics;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace System.Data.SqlServerCe;
@@ -12,23 +11,7 @@ internal sealed partial class Statement
     static object AlterValue(object value, Column source, Column target)
     {
         if (source.Code == CeType.Numeric && target.Code == CeType.Money)
-        {
-            // ALTER rounds numeric midpoints to even. Preserve all 38 digits
-            // until the final rounding step, including near the money limits.
-            var number = value is SqlTypes.SqlDecimal sql ? sql : new SqlTypes.SqlDecimal((decimal)value);
-            if (number.Scale <= 28 && number.Precision <= 28)
-                return decimal.FromOACurrency(decimal.ToOACurrency(number.Value));
-            var units = Unscaled(number);
-            if (number.Scale > 4)
-            {
-                var divisor = BigInteger.Pow(10, number.Scale - 4);
-                units = BigInteger.DivRem(units, divisor, out var remainder);
-                int comparison = (BigInteger.Abs(remainder) * 2).CompareTo(divisor);
-                if (comparison > 0 || comparison == 0 && !units.IsEven) units += remainder.Sign;
-            }
-            else units *= BigInteger.Pow(10, 4 - number.Scale);
-            return decimal.FromOACurrency((long)units);
-        }
+            return NumericMoney(value);
         // The int path checks the OLE Automation range before applying the
         // two-day epoch adjustment. Bigint uses SQL datetime days directly.
         if (target.Code == CeType.DateTime && value is int dateDays &&

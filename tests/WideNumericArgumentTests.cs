@@ -11,16 +11,46 @@ public static class WideNumericArgumentTests
             throw new Exception(expression + " returned " + actual + ", expected " + expected);
     }
 
-    static void Overflow(SqlCeCommand command, string expression)
+    static void Overflow(SqlCeCommand command, string expression, int expected = 25901)
     {
         command.CommandText = "SELECT " + expression;
         try { command.ExecuteScalar(); }
         catch (SqlCeException error)
         {
-            if (error.NativeError != 25901) throw;
+            if (error.NativeError != expected) throw;
             return;
         }
-        throw new Exception("Expected overflow for " + expression);
+        throw new Exception("Expected error " + expected + " for " + expression);
+    }
+
+    static void NumericCasts(SqlCeCommand q)
+    {
+        foreach (bool convert in new[] { false, true })
+        {
+            Func<string, int, string, string> sql = (value, scale, type) =>
+            {
+                string source = "CAST('" + value + "' AS numeric(38," + scale + "))";
+                return convert ? "CONVERT(" + type + "," + source + ")" : "CAST(" + source + " AS " + type + ")";
+            };
+            foreach (string sign in new[] { "", "-" })
+            {
+                decimal unit = sign == "" ? 0.0001m : -0.0001m;
+                Expect(q, sql(sign + "0.00005", 30, "money"), 0m);
+                Expect(q, sql(sign + "0.00015", 30, "money"), 2 * unit);
+                Expect(q, sql(sign + "0.00025", 30, "money"), 2 * unit);
+                Expect(q, sql(sign + "0.000050000000000000001", 30, "money"), unit);
+                Expect(q, sql(sign + "0.0000500000000000000001", 30, "money"), 0m);
+                Expect(q, sql(sign + "0.00000000000000000000000000000000000001", 38, "bit"), true);
+            }
+            Expect(q, sql("-922337203685477.58085", 23, "money"), -922337203685477.5808m);
+            Overflow(q, sql("922337203685477.58075", 23, "money"));
+            Expect(q, sql("-9223372036854775808.9", 19, "bigint"), long.MinValue);
+            Expect(q, sql("-2147483648.9", 28, "int"), int.MinValue);
+            Expect(q, sql("-32768.9999", 30, "smallint"), short.MinValue);
+            Expect(q, sql("255.99999", 30, "tinyint"), byte.MaxValue);
+            Overflow(q, sql("-79228162514264337593543950335", 0, "tinyint"), 25953);
+            Overflow(q, sql("-79228162514264337593543950336", 0, "tinyint"));
+        }
     }
 
     public static void Run(string cs, string reference)
@@ -29,6 +59,7 @@ public static class WideNumericArgumentTests
         using (var q = db.CreateCommand())
         {
             db.Open();
+            NumericCasts(q);
             var cases = System.IO.File.ReadAllLines(reference);
             if (cases.Length != 234) throw new Exception("Incomplete numeric reference.");
             foreach (var test in cases)

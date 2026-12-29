@@ -182,6 +182,11 @@ internal sealed partial class Statement
         var culture = CultureInfo.InvariantCulture;
         if (target.Type == typeof(byte[])) return CastBytes(value, source, target, altering);
         if (value is byte[] bytes) value = FromBytes(bytes, target);
+        if (target.Code == CeType.Money && value is decimal && source.Code == CeType.Numeric)
+            return NumericMoney(value);
+        // CE checks the integral magnitude before reporting a sign mismatch.
+        if (target.Code == CeType.TinyInt && value is SqlDecimal { IsPositive: false } negative)
+            _ = SqlDecimal.AdjustScale(negative, -negative.Scale, false).Value;
         if (target.Code == CeType.TinyInt && value switch
         {
             SqlDecimal sql => !sql.IsPositive,
@@ -194,7 +199,7 @@ internal sealed partial class Statement
             if (target.Code == CeType.Numeric)
                 return NumericValue(number, target, altering);
             if (target.Code == CeType.Money)
-                return new SqlMoney(SqlDecimal.ConvertToPrecScale(number, 19, 4).Value).Value;
+                return NumericMoney(number);
             if (target.Code == CeType.DateTime) return DateValue(number).Value;
             if (target.Code == CeType.Float) return AsDouble(number);
             if (target.Code == CeType.Real) return (float)AsDouble(number);
