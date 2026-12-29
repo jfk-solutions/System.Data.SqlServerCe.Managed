@@ -294,6 +294,55 @@ public static class ScalarTests
         ScalarError(q, "SQUARE(1)", 25921, -2147217900, "SQUARE", 0);
     }
 
+    static void StringArguments(SqlCeCommand q)
+    {
+        const string wide = "CAST(2.99 AS numeric(38,30))";
+        const string negative = "CAST(-1.9 AS numeric(38,30))";
+        const string large = "CAST(99999999999999999999999999999999999999 AS numeric(38,0))";
+        const string fraction = "CAST(0.9 AS numeric(38,30))";
+        Row(q, "SELECT SPACE(" + wide + "), REPLICATE('xy'," + wide + "), STUFF('abc'," + wide + ",1,'Y')," +
+            "STUFF('abc',2," + wide + ",'Y')", "  ", "xyxy", "aYc", "aY");
+        Row(q, "SELECT SPACE(" + negative + "), REPLICATE('x'," + negative + "), STUFF('abc',1," + negative + ",'Y')",
+            DBNull.Value, DBNull.Value, DBNull.Value);
+        Row(q, "SELECT SPACE(" + large + "), REPLICATE('x'," + large + "), STUFF('abc'," + large + ",1,'Y')", "", "", "");
+        Row(q, "SELECT LEN(" + fraction + "), CHARINDEX('.'," + fraction + "), REPLICATE(" + fraction + ",1)," +
+            "STUFF('abc',2,1," + fraction + ")", 31, 1, ".9" + new string('0', 29), "a.9" + new string('0', 29) + "c");
+        Row(q, "SELECT REPLICATE('a',2.99), REPLICATE('a',2.9e0), REPLICATE('a',0x02), REPLICATE('a','xyz')," +
+            "SPACE(CAST(2.5 AS money)), SPACE(CAST(3.5 AS money)), REPLICATE(CAST(2 AS money),1)," +
+            "REPLICATE(CAST(1 AS bit),1)", "aa", "aa", "aa", "", "  ", "    ", "2.00", "1");
+        Row(q, "SELECT CHARINDEX('b','abbc',CAST(NULL AS int)), CHARINDEX('b','abbc',CAST(3 AS bigint))", 2, 3);
+        Row(q, "SELECT SPACE('1e1'), REPLICATE('x','1,2'), STUFF('abc','2+',1,'Y'), STUFF('abc','1.0',1,'Y')",
+            new string(' ', 10), new string('x', 12), "aYc", "");
+        ScalarError(q, "CHARINDEX('b','abbc',CAST(2147483648 AS bigint))", 25901, -2147467259, "", 0);
+        ScalarError(q, "CHARINDEX(" + wide + ",'abc')", 25922, -2147217900, "CHARINDEX", 1);
+        ScalarError(q, "CHARINDEX('b','abbc'," + wide + ")", 25922, -2147217900, "CHARINDEX", 3);
+        ScalarError(q, "CHARINDEX('b','abbc',NULL)", 25922, -2147217900, "CHARINDEX", 3);
+        ScalarError(q, "SUBSTRING('abc'," + wide + ",1)", 25922, -2147217900, "SUBSTRING", 2);
+        ScalarError(q, "SUBSTRING('abc',1," + wide + ")", 25922, -2147217900, "SUBSTRING", 3);
+        ScalarError(q, "LEFT('abc'," + wide + ")", 25501, -2147217900, "LEFT", 1);
+        ScalarError(q, "RIGHT('abc'," + wide + ")", 25501, -2147217900, "RIGHT", 1);
+        ScalarError(q, "LEN(CAST(2 AS money))", 25922, -2147217900, "LEN", 1);
+        ScalarError(q, "SPACE(CAST('2020-01-01' AS datetime))", 25922, -2147217900, "SPACE", 1);
+        ScalarError(q, "REPLICATE('a',NEWID())", 25922, -2147217900, "REPLICATE", 2);
+        ScalarError(q, "STUFF('abc',1,CAST('1' AS ntext),'y')", 25922, -2147217900, "STUFF", 3);
+
+        var p = q.Parameters.Add("@p", System.Data.SqlDbType.Decimal);
+        p.Precision = 38;
+        p.Scale = 10;
+        p.Value = 2.99m;
+        Row(q, "SELECT CHARINDEX('b','abbc',@p), REPLICATE('x',@p), SPACE(@p), STUFF('abc',@p,1,'X')",
+            2, "xx", "  ", "aXc");
+        ScalarError(q, "SUBSTRING('abc',@p,1)", 25922, -2147217900, "SUBSTRING", 2);
+        q.Parameters.Clear();
+        q.Parameters.Add("@p", System.Data.SqlDbType.NVarChar, 3).Value = "abc";
+        ScalarError(q, "CHARINDEX('b','abbc',@p)", 26306, -2147467259, "", 0);
+        q.Parameters.Clear();
+        q.Parameters.AddWithValue("@p", 2.99m);
+        Row(q, "SELECT CHARINDEX('b','abbc',@p), REPLICATE('x',@p), SPACE(@p), STUFF('abc',@p,1,'X')",
+            3, "xxx", "   ", "abX");
+        q.Parameters.Clear();
+    }
+
     static void Numbers(SqlCeCommand q)
     {
         Row(q, "SELECT 1e2,1.25e-3,-2E+2,1.5E0+1,1E-400,.5e2,3.e2,1e,1e+,1e-,.25,-.5,2.",
@@ -444,6 +493,7 @@ public static class ScalarTests
                 BinaryLiterals(q);
                 BinaryConversions(q);
                 Conversions(q);
+                StringArguments(q);
                 Mathematics(q);
                 Numbers(q);
                 Dates(q);

@@ -204,6 +204,7 @@ internal sealed partial class Statement
         bool aggregate = IsAggregate || Same(tokens[position], "STRING_AGG");
         string spelling = Next();
         string name = spelling.ToUpperInvariant();
+        if (name is "LEFT" or "RIGHT") throw TokenError(position - 1);
         Require("(");
         if (name == "IIF")
         {
@@ -370,14 +371,30 @@ internal sealed partial class Statement
             return BindConversion(target, operands, tryConvert: expression.Op == "TRY_CONVERT");
         if (expression.Unit is { } unit) return BindDate(op, expression.Spelling!, unit, operands);
         if (MathArity(op) != null) return BindMath(op, expression.Spelling!, operands);
-        if (op == "LEN" && operands[0].Column.Long) throw InvalidArgument(expression.Spelling!, 1);
+        if (op == "LEN" && (operands[0].Column.Long || operands[0].Column.Code == CeType.Money))
+            throw InvalidArgument(expression.Spelling!, 1);
+        static bool Integer(CeType code) => code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt;
+        if (op == "CHARINDEX")
+        {
+            if (!args[0].Parameter && operands[0].Column.Code is not
+                (CeType.NChar or CeType.NVarChar or CeType.Binary or CeType.VarBinary))
+                throw InvalidArgument(expression.Spelling!, 1);
+            if (args.Length == 3 && !args[2].Parameter && !Integer(operands[2].Column.Code))
+                throw InvalidArgument(expression.Spelling!, 3);
+        }
+        if (op is "SPACE" or "REPLICATE" or "STUFF")
+        {
+            for (int i = op == "SPACE" ? 0 : 1; i < (op == "STUFF" ? 3 : args.Length); i++)
+                if (!args[i].Parameter && operands[i].Column.Code is CeType.DateTime or CeType.UniqueIdentifier or CeType.Image or CeType.NText)
+                    throw InvalidArgument(expression.Spelling!, i + 1);
+        }
         if (op == "SUBSTRING")
         {
             if (operands[0].Column.Type != typeof(string) && operands[0].Column.Type != typeof(byte[]))
                 throw InvalidArgument(expression.Spelling!, 1);
             for (int i = 1; i < 3; i++)
-                if (!args[i].Parameter && operands[i].Column.Code is not
-                    (CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt))
+                // SUBSTRING validates declared parameter types as well as expressions.
+                if (!operands[i].Parameter && !Integer(operands[i].Column.Code))
                     throw InvalidArgument(expression.Spelling!, i + 1);
         }
         string? sliceName = op == "SUBSTRING" && operands[0].Ordinal is int slot && slot >= 0 &&
@@ -386,21 +403,27 @@ internal sealed partial class Statement
         return BindFunction(op, operands, sliceName);
     }
 
-    // Failed conversions yield an empty result. A negative argument yields SQL NULL.
-    static int? TextOffset(object value)
+    // CHARINDEX surfaces conversion errors. SPACE, REPLICATE and STUFF
+    // return an empty string on conversion failure.
+    static int? TextOffset(object value, BoundScalar operand, bool strict = false)
     {
         try
         {
             return value switch
             {
-                string { Length: 0 } => 0,
-                string text => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : null,
+                int n => n,
+                string text => (int)TextInteger(text, CeType.Int, false),
                 byte[] bytes => (int)BinaryValue(bytes, new("", CeType.Int, 4, 0, true)),
-                _ => (int)Convert.ToDecimal(value, CultureInfo.InvariantCulture)
+                _ when operand.Parameter || operand.Column.Code == CeType.Money =>
+                    Convert.ToInt32(value, CultureInfo.InvariantCulture),
+                _ => IntegerArgument(value)
             };
         }
-        catch (OverflowException) { return null; }
-        catch (InvalidCastException) { return null; }
+        catch (OverflowException) { return strict ? throw ArithmeticError() : null; }
+        catch (Exception e) when (e is FormatException or InvalidCastException)
+        {
+            return strict ? throw ConversionError() : null;
+        }
     }
 
     static object Slice(object value, object position, object requested, string? sliceName)
@@ -496,7 +519,7 @@ internal sealed partial class Statement
             if (first is DBNull) return DBNull.Value;
             if (name == "SPACE")
             {
-                if (TextOffset(first) is not int count) return "";
+                if (TextOffset(first, operands[0]) is not int count) return "";
                 return count < 0 ? DBNull.Value : new string(' ', Math.Min(4000, count));
             }
             if (name == "DATALENGTH") return first switch
@@ -511,9 +534,11 @@ internal sealed partial class Statement
                 if (offset is DBNull || count is DBNull) return DBNull.Value;
                 return Slice(first, offset, count, sliceName);
             }
-            string text = first is byte[] binary
-                ? (string)FromBytes(binary, new("", CeType.NVarChar, 8000, 0, true))
-                : Convert.ToString(first, CultureInfo.InvariantCulture)!;
+            string Text(object value, int i) => value is byte[] || operands[i].Column.Code is CeType.Money or CeType.Bit ||
+                operands[i].Column.Code == CeType.Numeric && !operands[i].Parameter
+                ? (string)CastValue(value, operands[i].Column, new("", CeType.NVarChar, 8000, 0, true), 0)
+                : Convert.ToString(value, CultureInfo.InvariantCulture)!;
+            string text = Text(first, 0);
             switch (name)
             {
                 case "LEN": return text.TrimEnd(' ').Length;
@@ -524,16 +549,15 @@ internal sealed partial class Statement
             }
             object second = operands[1].Read(row);
             object third = operands.Length > 2 ? operands[2].Read(row) : 1;
+            if (name == "CHARINDEX" && third is DBNull) third = 1;
             if (second is DBNull || third is DBNull) return DBNull.Value;
             if (name == "STUFF")
             {
-                if (TextOffset(second) is not int start || TextOffset(third) is not int length) return "";
+                if (TextOffset(second, operands[1]) is not int start || TextOffset(third, operands[2]) is not int length) return "";
                 if (start < 1 || start > text.Length || length < 0) return DBNull.Value;
                 object fourth = operands[3].Read(row);
                 if (fourth is DBNull) return DBNull.Value;
-                string insert = fourth is byte[] bytes
-                    ? (string)FromBytes(bytes, new("", CeType.NVarChar, 8000, 0, true))
-                    : Convert.ToString(fourth, CultureInfo.InvariantCulture)!;
+                string insert = Text(fourth, 3);
                 int index = start - 1;
                 int end = index + Math.Min(length, text.Length - index);
                 if (text.Length - (end - index) + insert.Length > 4000) return "";
@@ -541,21 +565,20 @@ internal sealed partial class Statement
             }
             if (name == "REPLICATE")
             {
-                int count = Convert.ToInt32(second, CultureInfo.InvariantCulture);
+                if (TextOffset(second, operands[1]) is not int count) return "";
                 if (count < 0) return DBNull.Value;
                 if (text.Length == 0) return "";
                 return string.Concat(Enumerable.Repeat(text, Math.Min(count, 4000 / text.Length)));
             }
-            string other = second is byte[] buffer
-                ? (string)FromBytes(buffer, new("", CeType.NVarChar, 8000, 0, true))
-                : Convert.ToString(second, CultureInfo.InvariantCulture)!;
+            string other = Text(second, 1);
             if (name == "CHARINDEX")
             {
-                int start = Math.Max(1, Convert.ToInt32(third, CultureInfo.InvariantCulture)) - 1;
+                int offset = operands.Length == 2 ? 1 : TextOffset(third, operands[2], strict: true)!.Value;
+                int start = Math.Max(1, offset) - 1;
                 return text.Length == 0 || start > other.Length ? 0 : other.IndexOf(text, start, search) + 1;
             }
             if (other.Length == 0) return text;
-            string replacement = Convert.ToString(third, CultureInfo.InvariantCulture)!;
+            string replacement = Text(third, 2);
             var output = new System.Text.StringBuilder();
             int from = 0, match;
             while ((match = text.IndexOf(other, from, StringComparison.Ordinal)) >= 0)
