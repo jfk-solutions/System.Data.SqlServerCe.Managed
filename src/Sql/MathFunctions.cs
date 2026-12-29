@@ -160,12 +160,12 @@ internal sealed partial class Statement
                     if (result.Code == CeType.Money) return decimal.FromOACurrency(decimal.ToOACurrency(value));
                     return Convert.ChangeType(value, result.Type, culture);
                 }
-                double x = AsDouble(a);
+                double x = FloatingOperand(a, args[0].Column);
                 double number = op == "ROUND" ? RoundFloat(x, places, mode)
-                    : FloatingMath(op, x, AsDouble(b));
+                    : FloatingMath(op, x, args.Length > 1 ? FloatingOperand(b, args[1].Column) : 0);
                 if (!double.IsFinite(number)) throw ArithmeticError();
                 if (result.Code == CeType.Float) return number;
-                if (result.Code == CeType.Money) return decimal.FromOACurrency(checked((long)(number * 10000)));
+                if (result.Code == CeType.Money) return FloatingMoney(number);
                 if (result.Code == CeType.Numeric)
                     return NumericValue(new SqlDecimal(number), result);
                 return Convert.ChangeType(Math.Truncate(number), result.Type, culture);

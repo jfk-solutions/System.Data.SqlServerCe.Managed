@@ -22,6 +22,9 @@ internal sealed partial class Statement
     static double AsDouble(object value) => value is SqlDecimal number
         ? double.Parse(number.ToString(), CultureInfo.InvariantCulture) : Convert.ToDouble(value, CultureInfo.InvariantCulture);
 
+    static double FloatingOperand(object value, Column source, bool single = false) =>
+        source.Code == CeType.Money && value is decimal amount ? MoneyNumber(amount, single) : AsDouble(value);
+
     static decimal FloatingMoney(double value)
     {
         // Scale the binary significand exactly. Multiplying the double by
@@ -431,8 +434,8 @@ internal sealed partial class Statement
                 if (result.Code is CeType.Real or CeType.Float)
                 {
                     bool single = result.Code == CeType.Real;
-                    double x = left.Column.Code == CeType.Money && a is decimal m ? MoneyNumber(m, single) : AsDouble(a);
-                    double y = right.Column.Code == CeType.Money && b is decimal k ? MoneyNumber(k, single) : AsDouble(b);
+                    double x = FloatingOperand(a, left.Column, single);
+                    double y = FloatingOperand(b, right.Column, single);
                     double n = op switch { "+" => x + y, "-" => x - y, "*" => x * y, _ => x / y };
                     if (!double.IsFinite(n) || result.Code == CeType.Real && !float.IsFinite((float)n))
                         throw ArithmeticError();

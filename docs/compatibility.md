@@ -548,6 +548,10 @@ The binary conversion suite checks 816 exact byte sequences against the same vec
 
 Coverage does not extend to every source and target pair. In particular, long values, malformed binary input, culture-dependent parsing, two-digit year cutoffs, non-Gregorian styles, extreme numeric precision and provider-specific parameter types need further comparisons. Unknown datetime output styles currently produce an empty string. Implicit conversions outside CAST and CONVERT follow the rules of the enclosing expression.
 
+The [money tests](../tests/MoneyFloatingTests.cs) compare 231 results from SQRT, SIN, COS, ATN2 (both argument positions), LOG, LOG10, TAN, ATAN and COT with the same expressions after an explicit cast to float. The tests compare the bits on the same host because math libraries can differ across platforms.
+
+Another 72 checks cover POWER with exponent one, RADIANS and DEGREES. These functions return money for a money input. The tests compare the result in units of 0.0001 or check overflow 25901 against an explicit conversion back to money. For example, DEGREES applied to 0.1000 radians returns 5.7296.
+
 The shared math suite checks 22 functions in projections, filters, aggregate arguments and updates. It compares CLR result types, numeric precision and scale, nullable inputs, bigint values beyond exact double precision, integer and decimal powers, rounding and truncation. It also checks conversion, domain, division by zero, overflow and binding errors. SQL CE 4 rejects SQUARE, CEIL and ATAN2. Use POWER, CEILING and ATN2.
 
 Seeded RAND tests compare reference sequences, including zero and negative seeds, with a tolerance of 1e-13. Unseeded RAND uses a managed initial seed and caches each occurrence for the statement. Sequence equality across separate statements, evaluation order in complex queries and bitwise agreement for transcendental functions are unverified. Extreme floating-point rounding lengths and conversions near money and bigint limits need further comparisons.

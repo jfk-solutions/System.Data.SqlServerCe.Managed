@@ -33,6 +33,22 @@ public static class MoneyFloatingTests
         .CreateDelegate<Func<long, bool, double>>();
 #endif
 
+    static long? MoneyResult(SqlCeCommand q, string expression)
+    {
+        q.CommandText = "SELECT " + expression + " FROM MoneySource";
+        try
+        {
+            var value = q.ExecuteScalar();
+            if (!(value is decimal)) throw new Exception("Expected a money result for " + expression);
+            return decimal.ToOACurrency((decimal)value);
+        }
+        catch (SqlCeException e)
+        {
+            if (e.NativeError != 25901) throw;
+            return null;
+        }
+    }
+
     static void Check(SqlCeCommand q, long units, string expected, string extended = "")
     {
 #if NET8_0_OR_GREATER
@@ -61,6 +77,30 @@ public static class MoneyFloatingTests
             q.CommandText = "SELECT COUNT(*) FROM MoneySource WHERE " + predicate;
             if (Convert.ToInt32(q.ExecuteScalar()) != 1)
                 Differences.Add(predicate + " failed for money units " + units);
+        }
+        foreach (string expression in new[] {
+            "SQRT(V)", "SIN(V)", "COS(V)", "ATN2(V,1)", "ATN2(1,V)",
+            "LOG(V)", "LOG10(V)", "TAN(V)", "ATAN(V)", "COT(V)" })
+        {
+            if (units < 0 && expression == "SQRT(V)" || units == 0 && expression == "COT(V)" ||
+                units <= 0 && (expression == "LOG(V)" || expression == "LOG10(V)")) continue;
+            // Compare the two inputs on the same host so differences between math libraries do not affect this test.
+            q.CommandText = "SELECT " + expression + "," + expression.Replace("V", "CAST(V AS float)") + " FROM MoneySource";
+            using (var r = q.ExecuteReader())
+            {
+                if (!r.Read() || BitConverter.DoubleToInt64Bits(r.GetDouble(0)) != BitConverter.DoubleToInt64Bits(r.GetDouble(1)))
+                    Differences.Add(expression + " differed from explicit float conversion for money units " + units);
+            }
+        }
+        foreach (string expression in new[] { "POWER(V,1)", "RADIANS(V)", "DEGREES(V)" })
+        {
+            string converted = "CAST(" + expression.Replace("V", "CAST(V AS float)") + " AS money)";
+            long? result = MoneyResult(q, expression);
+            long? referenceResult = MoneyResult(q, converted);
+            if (result != referenceResult)
+                Differences.Add(expression + " for money units " + units + " expected " + referenceResult + ", got " + result);
+            if (units == 1000 && expression == "DEGREES(V)" && result != 57296)
+                throw new Exception("DEGREES must round 0.1000 radians to 5.7296 degrees.");
         }
         Execute(q, "INSERT INTO MoneyDest SELECT V,V FROM MoneySource");
         Verify(q, "SELECT R,F FROM MoneyDest", expected, "INSERT SELECT", units);
