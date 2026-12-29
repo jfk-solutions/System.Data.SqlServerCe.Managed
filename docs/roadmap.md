@@ -139,7 +139,8 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare concurrent direct integer ON UPDATE CASCADE and ON DELETE CASCADE operations with CE 4, including waiting child references to new and retired parent keys.
 - [x] Compare overlapping writes through a shared integer key with nested CASCADE and SET DEFAULT actions against CE 4.
 - [x] Compare concurrent cascades on children with independent foreign keys to different parents, including both commit orders and rollback.
-- [ ] Extend overlapping writes to composite parent key changes and overlapping foreign key columns.
+- [x] Compare cascades on composite parent keys with an unindexed child reference, including waiting inserts, retired keys, delete rollback and independent writes.
+- [ ] Extend overlapping writes to simultaneous assignments of several key parts and overlapping foreign key columns.
 - [x] Compare concurrent SET NULL and SET DEFAULT for direct integer foreign keys during parent updates and deletes.
 - [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
 - [ ] Compare index page conflicts for duplicate keys across multiple leaves and page splits. Check identity allocation under other lock types and concurrent reseeding.
