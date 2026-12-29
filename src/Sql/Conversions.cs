@@ -182,6 +182,8 @@ internal sealed partial class Statement
         var culture = CultureInfo.InvariantCulture;
         if (target.Type == typeof(byte[])) return CastBytes(value, source, target, altering);
         if (value is byte[] bytes) value = FromBytes(bytes, target);
+        if (target.Code == CeType.Money && value is float or double)
+            return FloatingMoney(AsDouble(value));
         if (target.Code == CeType.Money && value is decimal && source.Code == CeType.Numeric)
             return NumericMoney(value);
         // CE checks the integral magnitude before reporting a sign mismatch.

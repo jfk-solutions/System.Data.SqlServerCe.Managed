@@ -22,6 +22,31 @@ internal sealed partial class Statement
     static double AsDouble(object value) => value is SqlDecimal number
         ? double.Parse(number.ToString(), CultureInfo.InvariantCulture) : Convert.ToDouble(value, CultureInfo.InvariantCulture);
 
+    static decimal FloatingMoney(double value)
+    {
+        // Scale the binary significand exactly. Multiplying the double by
+        // 10000 first can turn a value just above or below a tie into a tie.
+        // 10000 = 625 * 2^4, and 53 significand bits times 625 fit in 63 bits.
+        ulong bits = BitConverter.DoubleToUInt64Bits(value);
+        int exponent = (int)(bits >> 52) & 2047;
+        int shift = 1023 + 52 - 4 - exponent;
+        if (shift >= 64) return 0m;
+        if (shift < -1) throw new OverflowException();
+        const ulong implicitBit = 1UL << 52;
+        ulong scaled = ((bits & (implicitBit - 1)) | implicitBit) * 625;
+        ulong units;
+        if (shift <= 0) units = scaled << -shift;
+        else
+        {
+            units = scaled >> shift;
+            ulong remainder = scaled - (units << shift);
+            ulong half = 1UL << (shift - 1);
+            if (remainder > half || remainder == half && (units & 1) != 0) units++;
+        }
+        long magnitude = checked((long)units);
+        return decimal.FromOACurrency(value < 0 ? -magnitude : magnitude);
+    }
+
     static decimal NumericMoney(object value)
     {
         if (value is SqlDecimal number)
@@ -143,7 +168,6 @@ internal sealed partial class Statement
             target.Code is CeType.Int or CeType.SmallInt or CeType.TinyInt &&
             (target.Code != CeType.TinyInt || amount >= 0))
             value = decimal.Round(amount, MidpointRounding.ToEven);
-        if (value is float single && target.Code == CeType.Money) value = (double)single;
         if (value is float real && target.Code == CeType.BigInt) value = (decimal)real;
         if (value is float or double && target.Code == CeType.TinyInt) value = Math.Truncate(AsDouble(value));
         try { return CastValue(value, source, target, 0); }
@@ -215,6 +239,8 @@ internal sealed partial class Statement
         }
         try
         {
+            if (column.Code == CeType.Money && value is double or float)
+                return FloatingMoney(AsDouble(value));
             if (column.Code == CeType.Money && source?.Code == CeType.Numeric && value is decimal or SqlDecimal)
                 return NumericMoney(value);
             if (value is SqlDecimal number && column.Code != CeType.Numeric)
