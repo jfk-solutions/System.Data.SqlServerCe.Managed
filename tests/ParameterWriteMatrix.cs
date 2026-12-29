@@ -45,8 +45,8 @@ public static class ParameterWriteMatrix
                     var parameter = cmd.Parameters.Add("@p", type.Value);
                     if (type == SqlDbType.Decimal)
                     {
-                        parameter.Precision = 5;
-                        parameter.Scale = 2;
+                        parameter.Precision = input is SqlDecimal ? (byte)38 : (byte)5;
+                        parameter.Scale = input is SqlDecimal ? ((SqlDecimal)input).Scale : (byte)2;
                     }
                     if (type == SqlDbType.NVarChar || type == SqlDbType.VarBinary ||
                         type == SqlDbType.Binary || type == SqlDbType.NChar) parameter.Size = size;
@@ -203,7 +203,18 @@ public static class ParameterWriteMatrix
         Console.WriteLine("Parameterized writes matched {0} of {1} reference outcomes.", actual.Length * 2 - differences, actual.Length * 2);
     }
 
-    static string[] Run(bool typed = false, bool temporal = false)
+    public static void VerifyWide(string path)
+    {
+        var reference = File.ReadAllLines(path);
+        var actual = Run(wide: true);
+        if (reference.Length != 338 || actual.Length != reference.Length)
+            throw new Exception("Wide parameter case count changed.");
+        for (int i = 0; i < reference.Length; i++)
+            if (actual[i] != reference[i]) throw new Exception("Expected " + reference[i] + ", got " + actual[i]);
+        Console.WriteLine("SqlDecimal writes matched {0} reference outcomes.", actual.Length * 2);
+    }
+
+    static string[] Run(bool typed = false, bool temporal = false, bool wide = false)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
         var previous = Thread.CurrentThread.CurrentCulture;
@@ -230,7 +241,21 @@ public static class ParameterWriteMatrix
                 {
                     cmd.CommandText = "CREATE TABLE Dest (V " + target + ")";
                     cmd.ExecuteNonQuery();
-                    if (temporal)
+                    if (wide)
+                    {
+                        foreach (var literal in new[] {
+                            "0", "1.235", "0.00005", "-0.00005", "1.00025", "-1.00025", "-0.99999",
+                            "1.234567890123456789012345678901", "0.000000000000000000000000000001",
+                            "99999999.999999999999999999999999999999", "922337203685477.58075",
+                            "12345678901234567890.123456789012345678", "99999999999999999999999999999999999999" })
+                        foreach (var type in new SqlDbType?[] { null, SqlDbType.Decimal })
+                        {
+                            var value = SqlDecimal.Parse(literal);
+                            string key = target + " " + (type.HasValue ? "declared " : "inferred ") + literal;
+                            rows.Add(key + "|" + Probe(db, value, false, type) + "|" + Probe(db, value, true, type) + "|");
+                        }
+                    }
+                    else if (temporal)
                     {
                         var id = new Guid("12345678-9abc-4ef0-1234-56789abcdef0");
                         foreach (var type in new SqlDbType?[] { null, SqlDbType.UniqueIdentifier, SqlDbType.DateTime,

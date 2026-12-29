@@ -489,6 +489,7 @@ finally
 
 ParameterWriteMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.parameter-writes"));
 ParameterWriteMatrix.VerifyWidths(Path.Combine(AppContext.BaseDirectory, "SqlCe4.width-writes"));
+ParameterWriteMatrix.VerifyWide(Path.Combine(AppContext.BaseDirectory, "SqlCe4.wide-writes"));
 ParameterWriteMatrix.VerifyTyped(Path.Combine(AppContext.BaseDirectory, "SqlCe4.typed-writes"), false);
 ParameterWriteMatrix.VerifyTyped(Path.Combine(AppContext.BaseDirectory, "SqlCe4.date-guid-writes"), true);
 TextConversionMatrix.Verify(Path.Combine(AppContext.BaseDirectory, "SqlCe4.money"), false);
@@ -581,6 +582,7 @@ try
     AggregateTests.Run(engine.LocalConnectionString);
     PagingTests.Run(engine.LocalConnectionString);
     ScalarTests.Run(engine.LocalConnectionString);
+    WideWriteTests.Run(engine.LocalConnectionString);
     WideNumericArgumentTests.Run(engine.LocalConnectionString, Path.Combine(AppContext.BaseDirectory, "SqlCe4.numeric-float"));
     ExtendedScalarTests.Run();
     ValuesSourceTests.Run();

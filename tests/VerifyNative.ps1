@@ -274,6 +274,7 @@ Add-Type -Path "$PSScriptRoot/ParameterWriteMatrix.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParameterWriteMatrix]::Verify("$PSScriptRoot/SqlCe4.parameter-writes")
 [ParameterWriteMatrix]::VerifyWidths("$PSScriptRoot/SqlCe4.width-writes")
+[ParameterWriteMatrix]::VerifyWide("$PSScriptRoot/SqlCe4.wide-writes")
 [ParameterWriteMatrix]::VerifyTyped("$PSScriptRoot/SqlCe4.typed-writes", $false)
 [ParameterWriteMatrix]::VerifyTyped("$PSScriptRoot/SqlCe4.date-guid-writes", $true)
 
@@ -984,6 +985,9 @@ Add-Type -Path "$PSScriptRoot/PagingTests.cs" -ReferencedAssemblies @(
 Add-Type -Path "$PSScriptRoot/ScalarTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ScalarTests]::Run("Data Source=$Database")
+Add-Type -Path "$PSScriptRoot/WideWriteTests.cs" -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[WideWriteTests]::Run("Data Source=$Database")
 Add-Type -Path "$PSScriptRoot/WideNumericArgumentTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [WideNumericArgumentTests]::Run("Data Source=$Database", "$PSScriptRoot/SqlCe4.numeric-float")
