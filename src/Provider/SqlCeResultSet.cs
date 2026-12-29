@@ -229,6 +229,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     // Once the cursor opens its edit buffer, Update continues to issue a
     // write even after navigation has cleared all assigned fields.
     bool editInitialized;
+    bool afterDelete;
 
     // Derived cursors can be constructed before ExecuteResultSet binds them.
     protected SqlCeResultSet() : base(new DataTable(), 0, null)
@@ -387,6 +388,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
         position = -1;
         binaryReads = null;
         deletedKey = null;
+        afterDelete = false;
     }
     private protected override void BeforeMove()
     {
@@ -394,7 +396,11 @@ public partial class SqlCeResultSet : SqlCeDataReader
         edit = null;
         binaryReads = null;
     }
-    private protected override void AfterRead(bool found) => position = found ? position + 1 : table.Rows.Count;
+    private protected override void AfterRead(bool found)
+    {
+        afterDelete = false;
+        position = found ? position + 1 : table.Rows.Count;
+    }
 
     public override IEnumerator GetEnumerator() => new ResultSetEnumerator(this);
 
@@ -449,11 +455,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public bool ReadRelative(int position)
     {
         if (!Scrollable) throw new InvalidOperationException();
-        if (position == 0 && Index != null && !IsClosed)
+        if (position == 0 && (afterDelete || Index != null) && !IsClosed)
         {
             BeforeMove();
-            return this.position >= 0 && this.position < table.Rows.Count;
+            return !afterDelete && this.position >= 0 && this.position < table.Rows.Count;
         }
+        int adjustment = position < 0 ? BackwardAdjustment : 0;
         try { RefreshRows(position); }
         catch (SqlCeException) when (unionRows != null)
         {
@@ -461,15 +468,20 @@ public partial class SqlCeResultSet : SqlCeDataReader
             invalidAbsolute = true;
             throw;
         }
-        bool found = Move((int)Math.Clamp((long)this.position + position, -1, table.Rows.Count), notify: false);
+        bool found = Move((int)Math.Clamp((long)this.position + position + adjustment, -1, table.Rows.Count), notify: false);
         if (position != 0) OnMove();
         return found;
     }
+    // A direct scan backs up from the gap. A SQL keyset backs up from
+    // the predecessor. Indexed scans already resume by their saved key.
+    int BackwardAdjustment => afterDelete && dynamicScan && Index == null ? 1 : 0;
+
     public bool ReadPrevious()
     {
         if (!Scrollable) throw new InvalidOperationException();
+        int adjustment = BackwardAdjustment;
         RefreshRows(-1);
-        return Move(position - 1);
+        return Move(position - 1 + adjustment);
     }
 
     public SqlCeUpdatableRecord CreateRecord()
@@ -481,7 +493,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     SqlCeUpdatableRecord Edit()
     {
         EnsureWritable();
-        if (invalidAbsolute || position < 0 || position >= table.Rows.Count) throw new InvalidOperationException("No current row.");
+        if (!afterDelete && (invalidAbsolute || position < 0 || position >= table.Rows.Count)) throw new InvalidOperationException("No current row.");
         editInitialized = true;
         return edit ??= new SqlCeUpdatableRecord(table, pending: true);
     }
@@ -665,12 +677,15 @@ public partial class SqlCeResultSet : SqlCeDataReader
             BeforeMove();
             binding.Rows.RemoveAt(position);
             table.Rows.RemoveAt(position);
-            if (original == null) Move(position - 1);
+            if (original == null) Move(position - 1, notify: false);
             else
             {
                 ResetReader();
                 deletedKey = (original, source.Id);
             }
+            // The navigation bookmark must never become a write target.
+            afterDelete = invalidAbsolute = true;
+            onRow = false;
         }
         else
         {

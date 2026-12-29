@@ -74,6 +74,40 @@ public static class CursorRefreshTests
         }
     }
 
+    static void CheckDeletedPosition(SqlCeConnection db)
+    {
+        foreach (bool direct in new[] { false, true })
+        foreach (int id in new[] { 1, 3, 5 })
+        foreach (int offset in new[] { -2, -1, 1, 2 })
+        using (var tx = db.BeginTransaction())
+        using (var q = new SqlCeCommand(direct ? "Steps" : "SELECT * FROM Steps", db, tx))
+        {
+            if (direct) q.CommandType = CommandType.TableDirect;
+            using (var r = q.ExecuteResultSet(ResultSetOptions.Scrollable | ResultSetOptions.Updatable))
+            {
+                Check(r.ReadAbsolute(id - 1) && r.GetInt32(0) == id, "Unexpected delete target.");
+                r.Delete();
+                try { r.GetInt32(0); throw new Exception("Delete exposed an adjacent row."); }
+                catch (InvalidOperationException) { }
+                try { r.Delete(); throw new Exception("Deleted a second row without moving."); }
+                catch (InvalidOperationException) { }
+                r.SetInt32(1, 99);
+                Check(r.GetInt32(1) == 99, "Lost buffered value after delete.");
+                try { r.Update(); throw new Exception("Updated a row without moving."); }
+                catch (InvalidOperationException) { }
+                Check(!r.ReadRelative(0), "Deleted row remained current.");
+                bool found = offset == 1 ? r.Read() : offset == -1 ? r.ReadPrevious() : r.ReadRelative(offset);
+                int expected = id + offset - (offset < 0 && !direct ? 1 : 0);
+                Check(found == (expected >= 1 && expected <= 5) &&
+                    (!found || (r.GetInt32(0) == expected && r.GetInt32(1) == expected * 10)),
+                    "Incorrect navigation after delete.");
+            }
+            using (var verify = new SqlCeCommand("SELECT SUM(K) FROM Steps", db, tx))
+                Check(Convert.ToInt32(verify.ExecuteScalar()) == 150 - id * 10, "Adjacent data changed.");
+            tx.Rollback();
+        }
+    }
+
     static void CheckCompetingWrites(SqlCeConnection a, SqlCeConnection b)
     {
         using (var read = a.CreateCommand())
@@ -339,6 +373,7 @@ public static class CursorRefreshTests
             {
                 a.Open();
                 CheckMovement(a);
+                CheckDeletedPosition(a);
                 b.Open();
                 CheckGeneratedWrites(a);
                 CheckRepeatedUpdate(a, b);

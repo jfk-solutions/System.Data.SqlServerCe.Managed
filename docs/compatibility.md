@@ -211,6 +211,8 @@ The tests compare 12 sequences of updates against CE 4. A cursor that has only r
 
 A direct `SqlCeResultSet.Update()` applies the fields assigned through the cursor to the latest version of the bookmarked row. An edit to a different column by another connection survives. If both cursors assign the same column, the last successful update wins. A delete can remove a row changed by a second cursor. To detect competing edits, use an explicit rowversion predicate and check the affected row count. Bound row views keep their optimistic concurrency checks.
 
+After a successful `Delete()`, the cursor has no current row. A second `Delete()` or `Update()` throws `InvalidOperationException` until navigation succeeds. Setters can still buffer values, which navigation discards. The tests cover 24 combinations of first, middle and last row deletion, direction and distance across scrollable SQL and unindexed table-direct cursors.
+
 The [cursor tests](../tests/CursorRefreshTests.cs) compare 20 two-connection cases across SQL and table-direct cursors with and without scrolling. Two more cases check that a 9,000-character ntext update survives commit and rollback of a separate ReadCommitted transaction.
 
 Updating or deleting a removed row raises `SqlCeException` with native error 0 and HRESULT 0x80040E23. **One deliberate difference remains.** When a deletion was followed by an insert, CE 4 could apply an old cursor edit to the new row, even with a different primary key. Managed keeps insertion identities separate and rejects that edit.
