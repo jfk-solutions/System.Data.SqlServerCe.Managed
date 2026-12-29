@@ -131,7 +131,13 @@ internal sealed partial class Sdf
         Dictionary<string, Dictionary<string, int>>? changes = null)
     {
         if (!path.Add(changed)) throw new NotSupportedException("Cyclic cascading foreign keys.");
-        foreach (var fk in catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2))
+        var references = catalog.Where(r => Short(r, 15) == 8 && Int(r, 61) == 2);
+        // Check a parent's NO ACTION constraints before recursively saving
+        // children. A veto is a parent error (25025), while an invalid new
+        // child key such as a missing SET DEFAULT target is still 25026.
+        if (changes is { Count: > 0 })
+            references = references.OrderByDescending(r => Int(r, 69) == 0 && Same(Name(r, 7), changed));
+        foreach (var fk in references)
         {
             string childName = Name(fk, 0), parentName = Name(fk, 7);
             bool parentChanged = Same(changed, parentName);
@@ -158,12 +164,7 @@ internal sealed partial class Sdf
                 bool moved = replacements != null && replacements.TryGetValue(key, out replacement);
                 if (!moved && valid.Contains(key)) continue;
                 if (!parentChanged || action == ReferenceAction.NoAction || (!deleting && !moved))
-                {
-                    // A second reference to the same parent can veto a
-                    // cascade while its child is being saved recursively.
-                    bool blocked = parentChanged ? deleting || child != parent : path.Contains(parentName);
-                    throw ReferenceError(Name(fk, 1), blocked);
-                }
+                    throw ReferenceError(Name(fk, 1), parentChanged && (deleting || child != parent));
                 if (deleting && action == ReferenceAction.Cascade)
                 {
                     removed.Add(i);
