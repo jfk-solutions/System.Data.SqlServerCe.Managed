@@ -67,6 +67,7 @@ internal sealed partial class Statement
         {
             25905 => "There was a syntax error in the date format. [ Expression =  ]",
             25925 => "An overflow might have occurred while converting numeric to datetime.",
+            25926 => "An overflow might have occurred while converting money to datetime.",
             25933 => "An overflow occurred while converting to datetime.",
             25943 => "The specified date format is not supported for this conversion.",
             25939 => "The specified minute in the time datepart is not valid. [ String =  ]",

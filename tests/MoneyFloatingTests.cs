@@ -1,0 +1,86 @@
+using System;
+using System.Data;
+using System.Data.SqlServerCe;
+
+public static class MoneyFloatingTests
+{
+    static void Execute(SqlCeCommand q, string sql)
+    {
+        q.CommandText = sql;
+        q.ExecuteNonQuery();
+    }
+
+    static void Verify(SqlCeCommand q, string sql, string expected, string operation, long units)
+    {
+        q.CommandText = sql;
+        using (var r = q.ExecuteReader())
+        {
+            if (!r.Read()) throw new Exception("Missing " + operation + " result.");
+            string bits = BitConverter.ToInt32(BitConverter.GetBytes(r.GetFloat(0)), 0).ToString("X8") + " " +
+                BitConverter.DoubleToInt64Bits(r.GetDouble(1)).ToString("X16");
+            if (bits != expected || r.Read())
+                throw new Exception(operation + " for money units " + units + " expected " + expected + ", got " + bits);
+        }
+    }
+
+    static void Check(SqlCeCommand q, long units, string expected)
+    {
+        decimal amount = decimal.FromOACurrency(units);
+        Execute(q, "DELETE FROM MoneySource");
+        Execute(q, "DELETE FROM MoneyDest");
+        q.Parameters.Add("@p", SqlDbType.Money).Value = amount;
+        Execute(q, "INSERT INTO MoneySource(V) VALUES(@p)");
+        q.Parameters.Clear();
+        Verify(q, "SELECT CAST(V AS real),CAST(V AS float) FROM MoneySource", expected, "CAST", units);
+        Execute(q, "INSERT INTO MoneyDest SELECT V,V FROM MoneySource");
+        Verify(q, "SELECT R,F FROM MoneyDest", expected, "INSERT SELECT", units);
+        Execute(q, "UPDATE MoneySource SET R=V,F=V");
+        Verify(q, "SELECT R,F FROM MoneySource", expected, "UPDATE", units);
+        q.Parameters.Add("@r", SqlDbType.Money).Value = amount;
+        q.Parameters.Add("@f", SqlDbType.Money).Value = amount;
+        Execute(q, "UPDATE MoneyDest SET R=@r,F=@f");
+        q.Parameters.Clear();
+        Verify(q, "SELECT R,F FROM MoneyDest", expected, "Money parameters", units);
+    }
+
+    public static void Run(string cs)
+    {
+        using (var db = new SqlCeConnection(cs))
+        {
+            db.Open();
+            using (var tx = db.BeginTransaction())
+            using (var q = db.CreateCommand())
+            {
+                q.Transaction = tx;
+                Execute(q, "CREATE TABLE MoneySource (V money,R real,F float)");
+                Execute(q, "CREATE TABLE MoneyDest (R real,F float)");
+                // Raw units of 0.0001, followed by the CE 4 real and float bit patterns.
+                Check(q, 0L, "00000000 0000000000000000");
+                Check(q, 1L, "38D1B717 3F1A36E2EB1C432D");
+                Check(q, 7L, "3A378034 3F46F0068DB8BAC7");
+                Check(q, 1000L, "3DCCCCCD 3FB999999999999A");
+                Check(q, 123450L, "4145851F 4028B0A3D70A3D71");
+                Check(q, 1234567L, "42F6E9D5 405EDD3A92A30553");
+                Check(q, 9007199254740993L, "5351B717 426A36E2EB1C432D");
+                Check(q, 1234567890123456789L, "56E0910C 42DC12218377DE6B");
+                Check(q, 9223372036854775807L, "5851B717 430A36E2EB1C432D");
+                Check(q, long.MinValue, "D851B717 C30A36E2EB1C432D");
+                Check(q, 5368709440001L, "4E000001 41C0000010000347");
+                Check(q, 1374389616640001L, "52000001 4240000010000003");
+                Check(q, 175921870929920001L, "55800000 42B0000010000000");
+                Check(q, 175921870929920100L, "55800001 42B0000010000002");
+                Check(q, 175921870929921000L, "55800001 42B0000010000019");
+                Check(q, 2814749934878720001L, "57800000 42F0000010000000");
+                Check(q, 5629499869757440001L, "58000000 4300000010000000");
+                Check(q, 5311485561258278490L, "57F189D5 42FE313A902C683E");
+                Check(q, -5311485561258278490L, "D7F189D5 C2FE313A902C683E");
+                Check(q, 8969238402035181540L, "584BEFD7 43097DFAD71657F1");
+                Check(q, 5483195995978826080L, "57F958CD 42FF2B19AF5193A9");
+                Check(q, 5534683692285535060L, "57FBB033 42FF760658AD3098");
+                Check(q, 1234567890123450000L, "56E0910C 42DC12218377DE41");
+                Check(q, 1234567890123456100L, "56E0910C 42DC12218377DE66");
+                tx.Rollback();
+            }
+        }
+    }
+}

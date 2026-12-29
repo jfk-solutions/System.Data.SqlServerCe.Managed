@@ -55,6 +55,7 @@ public static class TryConversionTests
         Expect("TRY_CONVERT(datetime, '20241231', 112)", new DateTime(2024, 12, 31));
         Expect("TRY_CAST('500101' AS datetime)", new DateTime(1950, 1, 1));
         Expect("TRY_CAST(NULL AS bigint)", DBNull.Value);
+        Expect("TRY_CONVERT(datetime, CAST(2958464 AS money))", DBNull.Value);
         Expect("TRY_CONVERT(int, '2', NULL)", DBNull.Value);
         Expect("TRY_CONVERT(nvarchar(50), 23, 'bad')", DBNull.Value);
         Expect("TRY_CONVERT(datetime, '29/02/2024', CAST(103.9 AS numeric(38,30)))", new DateTime(2024, 2, 29));

@@ -991,6 +991,10 @@ Add-Type -Path "$PSScriptRoot/WideWriteTests.cs" -ReferencedAssemblies @(
 Add-Type -Path @("$PSScriptRoot/FloatingMoneyWriteTests.cs", "$PSScriptRoot/FloatingMoneyParameterTests.cs") -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [FloatingMoneyWriteTests]::Run("Data Source=$Database")
+Add-Type -Path @("$PSScriptRoot/MoneyColumnWriteTests.cs", "$PSScriptRoot/MoneyFloatingTests.cs") -ReferencedAssemblies @(
+    'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
+[MoneyColumnWriteTests]::Run("Data Source=$Database")
+[MoneyFloatingTests]::Run("Data Source=$Database")
 [FloatingMoneyParameterTests]::Run("Data Source=$Database")
 Add-Type -Path "$PSScriptRoot/WideNumericArgumentTests.cs" -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)

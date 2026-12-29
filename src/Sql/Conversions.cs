@@ -142,7 +142,7 @@ internal sealed partial class Statement
             // exceptions from evaluating either operand must still propagate.
             catch (Exception e) when (tryConvert && e is ArithmeticException or SqlTypeException or
                 ArgumentOutOfRangeException or InvalidCastException or FormatException or
-                SqlCeException { NativeError: 25901 or 25903 or 25905 or 25906 or 25925 or 25933 or 25939 or 25940 or 25941 or 25943 or 25953 or 26306 })
+                SqlCeException { NativeError: 25901 or 25903 or 25905 or 25906 or 25925 or 25926 or 25933 or 25939 or 25940 or 25941 or 25943 or 25953 or 26306 })
             {
                 return DBNull.Value;
             }
@@ -217,6 +217,7 @@ internal sealed partial class Statement
                 DateTime date => FormatDate(date, style),
                 Guid id => !altering && target.Size < 72 ? "" : id.ToString("D").ToUpperInvariant(),
                 bool bit => bit ? "1" : "0",
+                decimal n when source.Code == CeType.Money && style != 2 && n is < 0 and > -0.005m => "-0.00",
                 decimal n when source.Code == CeType.Money =>
                     n.ToString(style switch { 0 => "F2", 2 => "F4", _ => "N2" }, culture),
                 decimal n => n.ToString("F" + source.Scale, culture),
@@ -233,10 +234,18 @@ internal sealed partial class Statement
             int length = target.Size / 2;
             if (altering && output.Length > length && output.AsSpan(length).ContainsAnyExcept(' '))
                 throw TruncatedColumn();
+            if (source.Code == CeType.Money)
+            {
+                if (output.Length > length) return "";
+                return target.Code == CeType.NChar ? output.PadLeft(length) : output;
+            }
             if (output.Length > length) return output[..length];
             return target.Code == CeType.NChar ? output.PadRight(length) : output;
         }
         if (target.Code == CeType.UniqueIdentifier) return value is Guid ? value : Guid.Parse((string)value);
+        if (target.Code == CeType.DateTime && source.Code == CeType.Money && value is decimal days &&
+            (days < SqlDateTime.MinValue.DayTicks || days >= SqlDateTime.MaxValue.DayTicks + 1))
+            throw InvalidDate(25926);
         if (target.Code == CeType.DateTime)
             return value is string dateText ? ParseDateValue(dateText, style).Value : DateValue(value).Value;
         if (value is DateTime stamp)
@@ -271,13 +280,21 @@ internal sealed partial class Statement
         }
         if (target.Code is CeType.Float or CeType.Real)
         {
+            // CE converts the stored integer before dividing by the currency
+            // scale. A decimal with trailing zeros can otherwise lose one ulp.
+            if (source.Code == CeType.Money && value is decimal amountValue)
+            {
+                double d = decimal.ToOACurrency(amountValue) / 10000d;
+                return target.Code == CeType.Real ? (object)(float)d : d;
+            }
             object result = Convert.ChangeType(value, target.Type, culture);
             if (!double.IsFinite(Convert.ToDouble(result, culture))) throw ArithmeticError();
             return result;
         }
         value = value switch
         {
-            decimal n when source.Code == CeType.Money => Math.Round(n, MidpointRounding.AwayFromZero),
+            decimal n when source.Code == CeType.Money => Math.Round(n,
+                target.Code == CeType.BigInt ? MidpointRounding.AwayFromZero : MidpointRounding.ToEven),
             decimal n => decimal.Truncate(n), double n => Math.Truncate(n), float n => MathF.Truncate(n),
             _ => value
         };

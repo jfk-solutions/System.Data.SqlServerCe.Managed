@@ -25,9 +25,11 @@ internal sealed partial class Statement
             throw InsertCount(named, targets.Count, source.Columns.Count);
         // CE binds the source expression before inspecting the row values.
         // An untyped SELECT NULL has type varbinary, even when assigned to NTEXT.
+        var inputs = new Column[targets.Count];
         for (int i = 0; i < targets.Count; i++)
         {
-            var input = (Column)source.Columns[i].ExtendedProperties["Column"]!;
+            var input = inputs[i] = (Column)source.Columns[i].ExtendedProperties["Column"]!;
+            ValidateMoneyAssignment(input, heap.Columns[targets[i]], false);
             if (heap.Columns[targets[i]].Code == CeType.NText && input.Code == CeType.VarBinary)
                 throw new SqlCeException(new SqlCeError(25947, -2147467259,
                     "The conversion is not supported. [ Type to convert from (if known) = varbinary, Type to convert to (if known) = ntext ]",
@@ -47,9 +49,9 @@ internal sealed partial class Statement
                     int target = targets[i];
                     var column = heap.Columns[target];
                     values[target] = column.Code is CeType.Binary or CeType.VarBinary && input[i] is not (DBNull or byte[])
-                        ? CastBytes(input[i], (Column)source.Columns[i].ExtendedProperties["Column"]!, column, false)
-                        : AssignmentValue(input[i], column, source: column.Code == CeType.Money
-                            ? (Column)source.Columns[i].ExtendedProperties["Column"]! : null);
+                        ? CastBytes(input[i], inputs[i], column, false)
+                        : AssignmentValue(input[i], column, source: column.Code == CeType.Money || inputs[i].Code == CeType.Money
+                            ? inputs[i] : null);
                 }
                 for (int i = 0; i < values.Length; i++)
                     values[i] ??= DefaultValue(heap.Columns[i]);

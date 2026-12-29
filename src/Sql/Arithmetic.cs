@@ -80,6 +80,23 @@ internal sealed partial class Statement
         return storage || target.WideNumeric ? converted : (object)converted.Value;
     }
 
+    static void ValidateMoneyAssignment(Column source, Column target, bool update)
+    {
+        if (source.Code != CeType.Money || target.Code is not (CeType.NText or CeType.Image or CeType.UniqueIdentifier)) return;
+        string to = target.Code.ToString().ToLowerInvariant();
+        throw new SqlCeException(new SqlCeError(25947, update ? -2147467259 : -2147217891,
+            $"The conversion is not supported. [ Type to convert from (if known) = money, Type to convert to (if known) = {to} ]",
+            ["money", to, ""]));
+    }
+
+    // Column and declared parameter writes share CE's storage conversion
+    // rules, including rejection of an undersized string destination.
+    static object MoneyAssignment(object value, Column source, Column target)
+    {
+        try { return AlterValue(value, source, target); }
+        catch (Exception e) when (e is OverflowException or SqlTypeException) { throw ArithmeticError(-2147217900); }
+    }
+
     static object ParameterAssignment(SqlCeParameter parameter, Column target, bool update = false)
     {
         object value = parameter.Bind(preserveDecimal: true);
@@ -98,6 +115,7 @@ internal sealed partial class Statement
         // A declared parameter is first bound to its own type. The engine
         // then converts that SQL value to the destination column.
         var source = DeclaredColumn(parameter, value, target);
+        ValidateMoneyAssignment(source, target, update);
         bool allowed = source.Code switch
         {
             CeType.DateTime => target.Code == CeType.DateTime || target.Type == typeof(string),
@@ -162,12 +180,7 @@ internal sealed partial class Statement
             try { return AssignmentValue(value, target, source: source); }
             catch (SqlCeException e) when (value is byte[] && e.NativeError == 26306) { throw InvalidColumnValue(); }
         }
-        // CE rounds money ties to even for the smaller integer types, but
-        // away from zero for bigint. Floating inputs truncate before sign checks.
-        if (value is decimal amount && source.Code == CeType.Money &&
-            target.Code is CeType.Int or CeType.SmallInt or CeType.TinyInt &&
-            (target.Code != CeType.TinyInt || amount >= 0))
-            value = decimal.Round(amount, MidpointRounding.ToEven);
+        if (source.Code == CeType.Money) return MoneyAssignment(value, source, target);
         if (value is float real && target.Code == CeType.BigInt) value = (decimal)real;
         if (value is float or double && target.Code == CeType.TinyInt) value = Math.Truncate(AsDouble(value));
         try { return CastValue(value, source, target, 0); }
@@ -226,6 +239,8 @@ internal sealed partial class Statement
                     "The data was truncated while converting from one data type to another. [ Name of function(if known) =  ]",
                     ["", "", ""]));
         }
+        if (source?.Code == CeType.Money && value is decimal && column.Code != CeType.Money)
+            return MoneyAssignment(value, source, column);
         // CE truncates integral assignments toward zero. Convert.ChangeType rounds.
         if (column.Code is CeType.TinyInt or CeType.SmallInt or CeType.Int or CeType.BigInt)
         {

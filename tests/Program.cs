@@ -584,6 +584,8 @@ try
     ScalarTests.Run(engine.LocalConnectionString);
     WideWriteTests.Run(engine.LocalConnectionString);
     FloatingMoneyWriteTests.Run(engine.LocalConnectionString);
+    MoneyColumnWriteTests.Run(engine.LocalConnectionString);
+    MoneyFloatingTests.Run(engine.LocalConnectionString);
     FloatingMoneyParameterTests.Run(engine.LocalConnectionString);
     WideNumericArgumentTests.Run(engine.LocalConnectionString, Path.Combine(AppContext.BaseDirectory, "SqlCe4.numeric-float"));
     ExtendedScalarTests.Run();

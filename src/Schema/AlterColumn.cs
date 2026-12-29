@@ -28,7 +28,7 @@ internal sealed partial class Statement
         {
             return CastValue(value, source, target, 0, altering: source.Code != CeType.DateTime);
         }
-        catch (SqlCeException e) when (e.NativeError == 25953)
+        catch (SqlCeException e) when (e.NativeError is 25953 or 25926)
         {
             throw new SqlCeException(new SqlCeError(e.NativeError, -2147217900, e.Message, ["", "", ""]));
         }

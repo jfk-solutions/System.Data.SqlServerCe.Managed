@@ -1091,6 +1091,7 @@ internal sealed partial class Statement
                     else
                     {
                         var expression = BindScalar(ReadScalar(1), []);
+                        ValidateMoneyAssignment(expression.Column, heap.Columns[i], false);
                         changes.Add(i, AssignmentValue(expression.Read([]), heap.Columns[i], source: expression.Column));
                     }
                 }
@@ -1156,6 +1157,7 @@ internal sealed partial class Statement
                     try { assignment = ReadScalar(1); }
                     finally { readingAssignment = false; }
                     var expression = BindScalar(assignment, fields);
+                    ValidateMoneyAssignment(expression.Column, column, true);
                     assignments.Add(i, row => AssignmentValue(expression.Read(row), column, expression.Parameter, expression.Column));
                 }
             } while (Take(","));
