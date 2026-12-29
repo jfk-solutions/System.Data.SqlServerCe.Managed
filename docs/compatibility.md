@@ -199,6 +199,14 @@ For numeric(8,2), both `SetDecimal` and `SetSqlDecimal` round 1.245 to 1.25. Onl
 
 Use `ResultSetOptions.Updatable | ResultSetOptions.Scrollable` for a SQL cursor that needs `DbInsertOptions.PositionOnInsertedRow`. A forward-only SQL cursor returns error 25593 before inserting. A table-direct cursor supports positioning without the scrollable flag. The tests verify cursor position and stored row counts for 36 combinations of command type, scrolling and insert flags.
 
+### Generated fields and repeated updates
+
+Leave identity and rowversion fields unset on editable cursors. The [generated field tests](../tests/CursorRefreshTests.cs) cover 40 insert and update combinations. Explicit assignments, including the original value or SetDefault, fail on write. SQL cursors report error 25588 with the projected name. TableDirect reports 25004 with the column name. An initial CLR null leaves the field unset. DBNull.Value is an explicit assignment, although TableDirect accepts it for rowversion.
+
+A successful `Update()` retains assigned values until navigation. Calling it again reapplies those fields, even if another connection has changed them. For example, a boxed decimal 1.235 remains visible in the cursor after updating numeric(8,2). Reading the row again returns the stored 1.24.
+
+The tests compare 12 sequences of updates against CE 4. A cursor that has only read data leaves rowversion alone on Update. Calling a setter, even one that throws, or inspecting `IsSetAsDefault` opens the edit buffer. Subsequent Update calls can advance rowversion even after navigation clears the assigned values. Avoid calling Update after a rejected assignment unless a write is intended.
+
 ### Concurrent cursor writes
 
 A direct `SqlCeResultSet.Update()` applies the fields assigned through the cursor to the latest version of the bookmarked row. An edit to a different column by another connection survives. If both cursors assign the same column, the last successful update wins. A delete can remove a row changed by a second cursor. To detect competing edits, use an explicit rowversion predicate and check the affected row count. Bound row views keep their optimistic concurrency checks.

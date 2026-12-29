@@ -144,7 +144,7 @@ public partial class SqlCeResultSet
     // A pending default is a write instruction. Its value is only available after refetch.
     SqlCeUpdatableRecord? Pending(int ordinal)
     {
-        if (IsSetAsDefault(ordinal)) throw new InvalidOperationException("Cannot fetch a pending default value.");
+        if (edit?.IsSetAsDefault(ordinal) == true) throw new InvalidOperationException("Cannot fetch a pending default value.");
         return edit != null && edit.Changed(ordinal) ? edit : null;
     }
 
