@@ -199,6 +199,14 @@ For numeric(8,2), both `SetDecimal` and `SetSqlDecimal` round 1.245 to 1.25. Onl
 
 Use `ResultSetOptions.Updatable | ResultSetOptions.Scrollable` for a SQL cursor that needs `DbInsertOptions.PositionOnInsertedRow`. A forward-only SQL cursor returns error 25593 before inserting. A table-direct cursor supports positioning without the scrollable flag. The tests verify cursor position and stored row counts for 36 combinations of command type, scrolling and insert flags.
 
+### Concurrent cursor writes
+
+A direct `SqlCeResultSet.Update()` applies the fields assigned through the cursor to the latest version of the bookmarked row. An edit to a different column by another connection survives. If both cursors assign the same column, the last successful update wins. A delete can remove a row changed by a second cursor. To detect competing edits, use an explicit rowversion predicate and check the affected row count. Bound row views keep their optimistic concurrency checks.
+
+The [cursor tests](../tests/CursorRefreshTests.cs) compare 20 two-connection cases across SQL and table-direct cursors with and without scrolling. Two more cases check that a 9,000-character ntext update survives commit and rollback of a separate ReadCommitted transaction.
+
+Updating or deleting a removed row raises `SqlCeException` with native error 0 and HRESULT 0x80040E23. **One deliberate difference remains.** When a deletion was followed by an insert, CE 4 could apply an old cursor edit to the new row, even with a different primary key. Managed keeps insertion identities separate and rejects that edit.
+
 ### Text and binary buffers
 
 **Use `SetString`, `SetBytes` or `SetObjectRef` to store buffer contents.** Passing a boxed `SqlChars` or `SqlBytes` to `SetValue` stores SQL NULL in CE 4, even when the wrapper contains data and the column has a default. The managed provider follows that behavior. If you have a wrapper, pass its contents explicitly.

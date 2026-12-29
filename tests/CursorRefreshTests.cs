@@ -74,6 +74,120 @@ public static class CursorRefreshTests
         }
     }
 
+    static void CheckCompetingWrites(SqlCeConnection a, SqlCeConnection b)
+    {
+        using (var read = a.CreateCommand())
+        using (var write = b.CreateCommand())
+        {
+            write.CommandText = "CREATE TABLE Edits (Id int PRIMARY KEY,A int,B int,R rowversion)";
+            write.ExecuteNonQuery();
+            foreach (bool direct in new[] { false, true })
+            foreach (bool scroll in new[] { false, true })
+            foreach (int kind in new[] { 0, 1, 2, 3, 4 })
+            {
+                write.CommandText = "DELETE FROM Edits";
+                write.ExecuteNonQuery();
+                write.CommandText = "INSERT INTO Edits (Id,A,B) VALUES (1,10,20)";
+                write.ExecuteNonQuery();
+                read.CommandType = direct ? CommandType.TableDirect : CommandType.Text;
+                read.CommandText = direct ? "Edits" : "SELECT * FROM Edits";
+                var options = ResultSetOptions.Updatable | (scroll ? ResultSetOptions.Scrollable : ResultSetOptions.None);
+                bool deleted = kind == 2 || kind == 4;
+                bool delete = kind >= 3;
+                using (var first = read.ExecuteResultSet(options))
+                {
+                    Check(first.Read() && first.GetInt32(1) == 10, "Missing first edit row.");
+                    first.SetInt32(2, 30);
+                    write.CommandText = "SELECT * FROM Edits";
+                    using (var second = write.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+                    {
+                        Check(second.Read(), "Missing second edit row.");
+                        if (deleted) second.Delete();
+                        else
+                        {
+                            second.SetInt32(kind == 1 ? 2 : 1, kind == 1 ? 40 : 50);
+                            second.Update();
+                        }
+                    }
+                    Check(first.GetInt32(1) == 10 && first.GetInt32(2) == 30, "Pending values changed.");
+                    try
+                    {
+                        if (delete) first.Delete();
+                        else first.Update();
+                        Check(!deleted, "Stale cursor wrote a deleted row.");
+                    }
+                    catch (SqlCeException error)
+                    {
+                        if (!deleted || error.NativeError != 0 || error.Errors[0].HResult != -2147217885) throw;
+                    }
+                    if (!delete)
+                        Check(first.GetInt32(1) == (kind == 0 ? 50 : 10) && first.GetInt32(2) == 30,
+                            "Incorrect cursor values after competing edit.");
+                }
+                write.CommandText = "SELECT A*100+B FROM Edits";
+                var result = write.ExecuteScalar();
+                Check(delete || deleted ? result == null : Convert.ToInt32(result) == (kind == 0 ? 5030 : 1030),
+                    "Competing cursor write " + direct + "/" + scroll + "/" + kind);
+            }
+#if NET8_0_OR_GREATER
+            // A deleted bookmark must never be redirected to a later insert.
+            write.CommandText = "INSERT INTO Edits (Id,A,B) VALUES (1,10,20)";
+            write.ExecuteNonQuery();
+            read.CommandType = CommandType.Text;
+            read.CommandText = "SELECT * FROM Edits";
+            using (var old = read.ExecuteResultSet(ResultSetOptions.Updatable))
+            {
+                Check(old.Read(), "Missing bookmarked row.");
+                old.SetInt32(2, 30);
+                write.CommandText = "DELETE FROM Edits";
+                write.ExecuteNonQuery();
+                write.CommandText = "INSERT INTO Edits (Id,A,B) VALUES (2,70,80)";
+                write.ExecuteNonQuery();
+                try { old.Update(); throw new Exception("Retargeted deleted bookmark."); }
+                catch (SqlCeException error) when (error.Errors[0].HResult == -2147217885) { }
+                write.CommandText = "SELECT B FROM Edits WHERE Id=2";
+                Check(Convert.ToInt32(write.ExecuteScalar()) == 80, "Changed replacement row.");
+            }
+#endif
+        }
+    }
+
+    static void CheckMergedPayload(SqlCeConnection a, SqlCeConnection b)
+    {
+        using (var write = b.CreateCommand())
+        {
+            write.CommandText = "CREATE TABLE PayloadEdit (Id int PRIMARY KEY, V int, Notes ntext)";
+            write.ExecuteNonQuery();
+            write.CommandText = "INSERT INTO PayloadEdit VALUES(1,10,'initial')";
+            write.ExecuteNonQuery();
+            foreach (bool commit in new[] { false, true })
+            {
+                string payload = new string(commit ? 'C' : 'R', 9000);
+                using (var tx = a.BeginTransaction(IsolationLevel.ReadCommitted))
+                using (var q = new SqlCeCommand("SELECT * FROM PayloadEdit", a, tx))
+                {
+                    using (var row = q.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+                    {
+                        Check(row.Read(), "Missing long value row.");
+                        row.SetInt32(1, 25);
+                        write.CommandText = "UPDATE PayloadEdit SET Notes=@text WHERE Id=1";
+                        write.Parameters.Add("@text", SqlDbType.NText).Value = payload;
+                        write.ExecuteNonQuery();
+                        write.Parameters.Clear();
+                        row.Update();
+                        Check(row.GetInt32(1) == 25 && row.GetString(2) == payload, "Stale long value after update.");
+                    }
+                    if (commit) tx.Commit();
+                    else tx.Rollback();
+                }
+                write.CommandText = "SELECT V,Notes FROM PayloadEdit";
+                using (var r = write.ExecuteReader())
+                    Check(r.Read() && r.GetInt32(0) == (commit ? 25 : 10) && r.GetString(1) == payload,
+                        "Transaction overwrote another connection's long value.");
+            }
+        }
+    }
+
     public static void Run(string path)
     {
         string cs = "Data Source=" + path;
@@ -86,6 +200,8 @@ public static class CursorRefreshTests
                 a.Open();
                 CheckMovement(a);
                 b.Open();
+                CheckCompetingWrites(a, b);
+                CheckMergedPayload(a, b);
                 using (var w = b.CreateCommand())
                 using (var q = a.CreateCommand())
                 {

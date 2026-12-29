@@ -26,7 +26,7 @@ static class SharedFileTests
         }
         stale.SetInt32(0, 9);
         try { stale.Update(); throw new Exception("Stale cursor changed an identical row."); }
-        catch (System.Data.DBConcurrencyException) { }
+        catch (SqlCeException e) when (e.NativeError == 0 && e.Errors[0].HResult == -2147217885) { }
         survivor.SetInt32(0, 8);
         survivor.Update();
         Check(q.ExecuteScalar() is 8, "Cursor lost a surviving row after deletion.");
@@ -35,7 +35,7 @@ static class SharedFileTests
         q.CommandText = "INSERT INTO Copies VALUES(8)";
         q.ExecuteNonQuery();
         try { survivor.Delete(); throw new Exception("Deleted a replacement row."); }
-        catch (System.Data.DBConcurrencyException) { }
+        catch (SqlCeException e) when (e.NativeError == 0 && e.Errors[0].HResult == -2147217885) { }
 
         // A cursor keeps insertion identities while peers create, merge and
         // extend gaps, including a deletion at the old end of the table.
@@ -71,7 +71,7 @@ static class SharedFileTests
                 else
                 {
                     try { cursor.Update(); throw new Exception("Stale bookmark accepted."); }
-                    catch (System.Data.DBConcurrencyException) { }
+                    catch (SqlCeException e) when (e.NativeError == 0 && e.Errors[0].HResult == -2147217885) { }
                 }
             }
         }

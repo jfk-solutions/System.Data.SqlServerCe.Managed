@@ -330,6 +330,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Reuse result sets across projections and check the overload from a precompiled Framework client.
 - [x] Bind scrollable result sets through IListSource, IBindingList and ITypedList. Exercise row edits, cancellation, insertion, deletion and stale view rejection.
 - [x] Compare 80 cursor option cases across aggregates, schema views and DISTINCT projections. Update a composite key through a forward-only DISTINCT cursor.
+- [x] Compare 20 competing cursor writes and two transaction outcomes with a concurrent ntext update. Preserve optimistic checks on bound rows.
 - [x] Keep cursor bookmarks stable across committed deletes and reject stale edits on identical replacement rows.
 - [x] Compare refresh of sensitive scrollable queries, insensitive snapshots, filtered forward scans and table-direct cursors across local sessions. Verify updates, insert visibility and deletion.
 - [ ] Match plan-dependent refresh for ordered forward scans, joins, reused record slots and subquery inputs. Compare key movement in indexed cursors.

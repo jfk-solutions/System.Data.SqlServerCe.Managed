@@ -110,12 +110,15 @@ public class SqlCeDataReader : DbDataReader
     public override bool IsClosed => reader.IsClosed;
     object[]? streamed;
     private protected bool onRow, invalidAbsolute;
+    private protected static SqlCeException DeletedRow() =>
+        new(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]));
+
     DataTableReader Current
     {
         get
         {
             if (stream?.Deleted == true)
-                throw new SqlCeException(new SqlCeError(0, -2147217885, "The current row was deleted.", ["", "", ""]));
+                throw DeletedRow();
             if (!onRow || invalidAbsolute) throw new InvalidOperationException("No data exists for the row/column.");
             return reader;
         }

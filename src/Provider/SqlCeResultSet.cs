@@ -599,12 +599,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public void Update() => SaveRow(false);
     public void Delete() => SaveRow(true);
 
-    void SaveRow(bool delete)
+    void SaveRow(bool delete, bool checkOriginal = false)
     {
-        lock (connection.TransactionGate) SaveCurrentRow(delete);
+        lock (connection.TransactionGate) SaveCurrentRow(delete, checkOriginal);
     }
 
-    void SaveCurrentRow(bool delete)
+    void SaveCurrentRow(bool delete, bool checkOriginal)
     {
         EnsureWritable();
         if (invalidAbsolute || position < 0 || position >= binding.Rows.Count) throw new InvalidOperationException("No current row.");
@@ -614,12 +614,15 @@ public partial class SqlCeResultSet : SqlCeDataReader
         var db = connection.Snapshot(transaction, true);
         var heap = Target(db);
         int index = db.Bookmarks(table.TableName).Find(source.Id, heap.Rows.Count);
-        if (index < 0 || !source.Bytes.AsSpan().SequenceEqual(heap.Rows[index]))
+        // Bound views submit a complete snapshot and require optimistic
+        // concurrency. A live result set submits only explicitly edited fields.
+        if (checkOriginal && (index < 0 || !source.Bytes.AsSpan().SequenceEqual(heap.Rows[index])))
             throw new DBConcurrencyException("The selected record changed.");
+        if (index < 0) throw DeletedRow();
         if (delete) db.DeleteRows(heap, [index]);
         else
         {
-            var values = heap.Decode(source.Bytes);
+            var values = heap.Decode(heap.Rows[index]);
             for (int i = 0; i < FieldCount; i++)
             {
                 int ordinal = binding.Ordinals[i];

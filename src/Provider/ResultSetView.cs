@@ -25,6 +25,8 @@ public partial class SqlCeResultSet : IListSource
         if (IsClosed || source != table) throw new InvalidOperationException("The view no longer has an active cursor.");
     }
 
+    internal void DeleteViewRow() => SaveRow(delete: true, checkOriginal: true);
+
     internal DataRow? SaveViewRow(DataRow? row, SqlCeUpdatableRecord record)
     {
         if (row == null) Insert(record, DbInsertOptions.PositionOnInsertedRow);
@@ -34,7 +36,7 @@ public partial class SqlCeResultSet : IListSource
             if (index < 0 || !Move(index)) throw new DBConcurrencyException();
             int count = table.Rows.Count;
             edit = record;
-            try { Update(); }
+            try { SaveRow(delete: false, checkOriginal: true); }
             finally { edit = null; }
             // An updated key can leave the active index range.
             if (table.Rows.Count < count) return null;
@@ -149,7 +151,7 @@ public sealed class ResultSetView : ITypedList, IBindingList, IDisposable
         if (pending == item) { Cancel(item); return; }
         int position = table.Rows.IndexOf(item.Row!);
         if (position < 0 || !cursor.Move(position)) throw new DBConcurrencyException();
-        cursor.Delete();
+        cursor.DeleteViewRow();
         rows.RemoveAt(index);
         Notify(ListChangedType.ItemDeleted, index);
     }
