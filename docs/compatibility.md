@@ -468,7 +468,11 @@ The [shared foreign key tests](../tests/SharedForeignKeyTests.cs) cover two refe
 
 The concurrent point writer requires equality predicates on every primary key column. Nested scalar assignments such as `SET Label=UPPER(SUBSTRING(Label,2,3)), V=(V+?)*2 WHERE Id=?` can run alongside changes to another row. Subqueries in assignments still use the general writer.
 
-Concurrent cascades across shared columns require a direct ON UPDATE CASCADE, an unindexed child reference and a second primary key fully determined by the changed tuple. Partial overlaps that need additional child values, multiple paths from the same parent and schemas with tracking, computed columns, rowversion or large values can still require exclusive writes.
+The [partial overlap test](../tests/PartialReferenceTests.cs) updates a team ID referenced by both Team and (Team, Site). The provider combines the new team ID with each affected child's site. It protects the two matching destination pairs while a third site remains writable. A NULL site skips the pair lookup, but the child row still receives the new team ID. If one destination pair is missing, the entire statement fails with error 25026. The managed provider scans the protected children again after evaluating the assignment, reusing a single row buffer.
+
+The [alternate key test](../tests/AlternateReferenceTests.cs) references a second parent by a UNIQUE column. A reference to RefNo 9 protects the row with primary key 104, which owns that value. A peer can still update the row with primary key 9. Both providers check the conflict in either order, rollback, commit and release.
+
+Concurrent cascades across shared columns require a direct ON UPDATE CASCADE and an unindexed child reference. Multiple paths from the same parent, cascades originating at alternate keys and schemas with tracking, computed columns, rowversion or large values can still require exclusive writes.
 
 The provider uses one writer per file for other statements and for tables with large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 

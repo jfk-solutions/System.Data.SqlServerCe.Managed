@@ -1219,7 +1219,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite"><span class="yes">Yes</span></td>
 </tr>
 <tr><th scope="row">Concurrent writes</th>
-<td data-provider="SQL CE Managed">Updates on distinct integer keys, including nested scalar assignments · child writes protect composite keys and self-references · <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#concurrent-cascades">concurrent cascades with composite keys and shared or independent foreign key columns</a> · changed indexes stay locked</td>
+<td data-provider="SQL CE Managed">Updates on distinct integer keys, including nested scalar assignments · child writes protect composite keys and self-references · <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#concurrent-cascades">concurrent cascades with composite keys, overlapping foreign keys and alternate unique targets</a> · changed indexes stay locked</td>
 <td data-provider="Microsoft SQL CE 4">Native SQL CE locking</td>
 <td data-provider="Microsoft.Data.Sqlite">One writer per database</td>
 <td data-provider="System.Data.SQLite">One writer per database</td>
