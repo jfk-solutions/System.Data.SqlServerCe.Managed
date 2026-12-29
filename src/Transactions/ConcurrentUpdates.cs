@@ -34,7 +34,31 @@ internal sealed record CounterEdit(Dictionary<long, IdentityCounter> Counters) :
 internal sealed partial class Sdf
 {
     internal sealed record ParentLink(int[] Sources, TableIndex Index, int Primary, string? PrimaryName, string Constraint,
-        (IndexCursor Encoder, int[] Ordinals)? EncodedParent);
+        (IndexCursor Encoder, int[] Ordinals)? EncodedParent, PartialReference? Partial = null);
+
+    internal sealed record PartialReference(string Child, TableIndex Origin, int[] Sources, ParentLink Target);
+
+    // Revisit the protected children once the SET expressions have been
+    // evaluated. Stream keys instead of retaining a row per affected child.
+    internal void VisitPartialReferences(PartialReference reference, Heap parent, object[] before,
+        object[] after, Action<Sdf, ParentLink, Heap, object[], bool> protect)
+    {
+        var child = Table(reference.Child, false, indexOnly: true);
+        var origin = reference.Origin;
+        var previous = IndexBytes(origin, parent.Columns, before);
+        var values = new object[child.Columns.Length];
+        using var reader = new HeapReader(this, child, [], int.MaxValue);
+        while (reader.ReadRecord() is { IsEmpty: false } row)
+        {
+            child.DecodeKeys(row, reference.Sources, values);
+            if (HasNullPart(values, reference.Sources) ||
+                !IndexBytes(origin, child.Columns, values, reference.Sources).AsSpan().SequenceEqual(previous)) continue;
+            child.DecodeKeys(row, reference.Target.Sources, values);
+            for (int i = 0; i < reference.Sources.Length; i++)
+                values[reference.Sources[i]] = after[origin.Parts[i].Ordinal];
+            if (!HasNullPart(values, reference.Target.Sources)) protect(this, reference.Target, child, values, false);
+        }
+    }
 
     internal bool CanMergeInsert(string table, out List<ParentLink>? links)
     {
@@ -223,21 +247,29 @@ public sealed partial class SqlCeConnection
                 if (!changed && !after[i].Equals(before![i])) changed = true;
             }
             if (!changed) continue;
-            // A direct cascade may be creating the requested key.
-            // Wait before probing the index, including for a key absent from
-            // the old snapshot. NULL references never reach this point.
-            if (session.MovingParent && link.Index.Primary)
-            {
-                session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
-                    settings.DefaultLockTimeout, false, false, Sdf.ParentLockKey(link, heap, after), true, reference: true);
-                var latest = ParentChanged ? Sdf.OpenSession(session.Shared.Version, settings) : db;
-                latest.ParentKey(link, heap, after, before == null);
-                continue;
-            }
-            long? key = db.ParentKey(link, heap, after, before == null);
-            session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
-                settings.DefaultLockTimeout, false, false, key, true, reference: true);
+            if (link.Partial is { } partial)
+                db.VisitPartialReferences(partial, heap, before!, after, ProtectParent);
+            else ProtectParent(db, link, heap, after, before == null);
         }
+    }
+
+    void ProtectParent(Sdf db, Sdf.ParentLink link, Heap source, object[] values, bool inserting)
+    {
+        var session = file!;
+        // A direct cascade may be creating the requested key.
+        // Wait before probing the index, including for a key absent from
+        // the old snapshot. NULL references never reach this point.
+        if (session.MovingParent && link.Index.Primary)
+        {
+            session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
+                settings.DefaultLockTimeout, false, false, Sdf.ParentLockKey(link, source, values), true, reference: true);
+            var latest = ParentChanged ? Sdf.OpenSession(session.Shared.Version, settings) : db;
+            latest.ParentKey(link, source, values, inserting);
+            return;
+        }
+        long? key = db.ParentKey(link, source, values, inserting);
+        session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
+            settings.DefaultLockTimeout, false, false, key, true, reference: true);
     }
 
     internal bool ReserveIndexes(string table, List<Sdf.IndexLock> indexes)

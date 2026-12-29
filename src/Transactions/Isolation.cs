@@ -104,16 +104,16 @@ internal sealed partial class Sdf
                 }
                 if (rows.Count < threshold) locks[child] = rows;
                 if (shared && rows.Count != 0 &&
-                    !MapCascadeReferences(table, ReadParts(target, parent.Columns), child, heap, sources, ref inherited))
+                    !MapCascadeReferences(table, ReadIndex(target, parent.Columns), child, heap, sources, ref inherited))
                     return null;
             }
         }
         return locks.Count == 0 ? null : locks;
     }
 
-    // Every matching child receives the same tuple. Express the other FK in
-    // terms of the updated parent so ProtectParents locks the final values.
-    bool MapCascadeReferences(string table, IndexPart[] parts, string child, Heap heap,
+    // Map the shared columns to the incoming parent tuple. For partial
+    // overlaps, the remaining key values come from each affected child.
+    bool MapCascadeReferences(string table, TableIndex origin, string child, Heap heap,
         int[] sources, ref List<ParentLink>? inherited)
     {
         var targets = new WriteTargets(heap.Columns[sources[0]].Name,
@@ -123,15 +123,15 @@ internal sealed partial class Sdf
         foreach (var link in references)
         {
             if (Same(link.Index.Table, table)) continue;
-            if (!link.Index.Primary) return false;
-            var mapped = new int[link.Sources.Length];
-            for (int i = 0; i < mapped.Length; i++)
+            var mapped = new List<int>(link.Sources.Length);
+            foreach (int column in link.Sources)
             {
-                int position = Array.IndexOf(sources, link.Sources[i]);
-                if (position < 0) return false; // Remaining values vary per child.
-                mapped[i] = parts[position].Ordinal;
+                int position = Array.IndexOf(sources, column);
+                if (position >= 0) mapped.Add(origin.Parts[position].Ordinal);
             }
-            (inherited ??= []).Add(link with { Sources = mapped });
+            var projection = mapped.Count == link.Sources.Length ? null :
+                new PartialReference(child, origin, sources, link);
+            (inherited ??= []).Add(link with { Sources = mapped.ToArray(), Partial = projection });
         }
         return true;
     }

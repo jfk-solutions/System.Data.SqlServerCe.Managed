@@ -1493,6 +1493,8 @@ public static class ParallelUpdateTests
             VerifyCascades(db);
             VerifyIndependentReferences(db);
             SharedForeignKeyTests.Verify(db);
+            AlternateReferenceTests.Verify(db);
+            PartialReferenceTests.Verify(db);
             VerifyCompositeCascades(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
@@ -1550,6 +1552,8 @@ public static class ParallelUpdateTests
             CascadeWrites(cs);
             IndependentReferences(cs);
             SharedForeignKeyTests.Run(cs);
+            AlternateReferenceTests.Run(cs);
+            PartialReferenceTests.Run(cs);
             CompositeCascades(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);
