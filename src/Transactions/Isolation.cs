@@ -23,13 +23,28 @@ internal sealed partial class Sdf
                 var action = (ReferenceAction)Int(fk, current.Delete ? 65 : 69);
                 if (action is not (ReferenceAction.Cascade or ReferenceAction.SetNull or ReferenceAction.SetDefault) ||
                     Short(ReferenceIndex(current.Table, fk), 59) != 1 || batches.ContainsKey(child) ||
-                    !locks.TryAdd(child, null) || links.Any(r => r != fk && Same(Name(r, 0), child))) return null;
+                    !locks.TryAdd(child, null)) return null;
                 int start = 93 + (Short(fk, 89) & 32767);
                 if (start + 20 != fk.Length) return null;
                 int source = Int(fk, start) & 4095;
                 var heap = Table(child, false, indexOnly: true);
                 if (heap.RowVersionOrdinal >= 0 || heap.Columns.Any(c => c.Long) || source >= heap.Columns.Length ||
                     heap.Columns[source].Code is not (CeType.Int or CeType.BigInt)) return null;
+
+                // Changing this reference must not also move a reference
+                // to another parent. Keep overlapping paths serialized.
+                foreach (var other in links)
+                {
+                    if (other == fk || !Same(Name(other, 0), child)) continue;
+                    if (Same(Name(other, 7), current.Table) || Same(Name(other, 7), child)) return null;
+                    int first = 93 + (Short(other, 89) & 32767);
+                    if (first >= other.Length || (other.Length - first) % 20 != 0) return null;
+                    for (int i = first; i < other.Length; i += 20)
+                    {
+                        int column = Int(other, i) & 4095;
+                        if (column >= heap.Columns.Length || column == source) return null;
+                    }
+                }
 
                 // SET NULL and SET DEFAULT propagate as updates. If the FK
                 // is also the primary key, descendants reference the same old

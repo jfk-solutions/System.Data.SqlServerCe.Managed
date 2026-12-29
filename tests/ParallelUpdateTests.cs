@@ -602,6 +602,53 @@ public static class ParallelUpdateTests
         }
     }
 
+    static void IndependentReferences(string cs)
+    {
+        using (var a = new SqlCeConnection(cs))
+        using (var b = new SqlCeConnection(cs))
+        {
+            a.Open();
+            b.Open();
+            Exec(a, null, "CREATE TABLE Teams(Id int PRIMARY KEY)");
+            Exec(a, null, "CREATE TABLE WorkSites(Id int PRIMARY KEY)");
+            Exec(a, null, "CREATE TABLE Assignments(Id int PRIMARY KEY, TeamId int REFERENCES Teams(Id) ON UPDATE CASCADE ON DELETE SET NULL, SiteId int REFERENCES WorkSites(Id), V int)");
+            Exec(a, null, "INSERT Teams VALUES(1)");
+            Exec(a, null, "INSERT Teams VALUES(2)");
+            Exec(a, null, "INSERT WorkSites VALUES(3)");
+            Exec(a, null, "INSERT WorkSites VALUES(4)");
+            Exec(a, null, "INSERT Assignments VALUES(1,1,3,10)");
+            Exec(a, null, "INSERT Assignments VALUES(2,2,3,20)");
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Teams SET Id=9 WHERE Id=1");
+                CheckIndexTimeout(b, "UPDATE Assignments SET SiteId=4 WHERE Id=1");
+                Exec(b, null, "UPDATE Assignments SET SiteId=4 WHERE Id=2");
+                x.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            using (var y = b.BeginTransaction())
+            {
+                Exec(a, x, "DELETE FROM Teams WHERE Id=9");
+                Exec(b, y, "UPDATE Assignments SET V=21 WHERE Id=2");
+                x.Commit();
+                y.Commit();
+            }
+            using (var x = a.BeginTransaction())
+            {
+                Exec(a, x, "UPDATE Teams SET Id=8 WHERE Id=2");
+                Exec(b, null, "UPDATE Assignments SET V=11 WHERE Id=1");
+                x.Rollback();
+            }
+            VerifyIndependentReferences(b);
+        }
+    }
+
+    static void VerifyIndependentReferences(SqlCeConnection db)
+    {
+        using (var c = new SqlCeCommand("SELECT COUNT(*) FROM Assignments WHERE (Id=1 AND TeamId IS NULL AND SiteId=3 AND V=11) OR (Id=2 AND TeamId=2 AND SiteId=4 AND V=21)", db))
+            Check(Convert.ToInt32(c.ExecuteScalar()) == 2, "independent references lost");
+    }
+
     static void CascadeWrites(string cs)
     {
         using (var a = new SqlCeConnection(cs))
@@ -1273,6 +1320,7 @@ public static class ParallelUpdateTests
             VerifyIdentityRows(db);
             VerifyForeignKeys(db);
             VerifyCascades(db);
+            VerifyIndependentReferences(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
             VerifyNestedCascades(db);
@@ -1326,6 +1374,7 @@ public static class ParallelUpdateTests
             WaitingIdentity(new SqlCeConnectionStringBuilder(cs) { DefaultLockTimeout = 5000 }.ConnectionString);
             ForeignKeys(cs);
             CascadeWrites(cs);
+            IndependentReferences(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);
             NestedCascades(cs);
