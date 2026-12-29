@@ -10,8 +10,11 @@ internal sealed partial class Statement
     static decimal TextMoney(ReadOnlySpan<char> text, Column? source)
     {
         bool fullBuffer = source == null || text.Length * 2 == source.Size;
-        if (text.IsWhiteSpace() && fullBuffer) return 0m;
-        text = text.Trim(' ');
+        // CE skips only ASCII spaces before a value. Its trailing whitespace
+        // set includes U+180E and excludes U+0085, unlike char.IsWhiteSpace.
+        while (!text.IsEmpty && (text[^1] == '\u180e' || text[^1] != '\u0085' && char.IsWhiteSpace(text[^1])))
+            text = text[..^1];
+        text = text.TrimStart(' ');
         bool signed = false, negative = false, currency = false;
         while (!text.IsEmpty)
         {
