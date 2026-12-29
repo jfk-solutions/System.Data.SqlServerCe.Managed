@@ -138,18 +138,20 @@ public partial class SqlCeUpdatableRecord : IDataRecord
         return SqlCeDataReader.CopyField(source, dataIndex, buffer, bufferIndex, length);
     }
 
-    public bool GetBoolean(int ordinal) => (bool)GetValue(ordinal);
-    public byte GetByte(int ordinal) => (byte)GetValue(ordinal);
-    public short GetInt16(int ordinal) => (short)GetValue(ordinal);
-    public int GetInt32(int ordinal) => (int)GetValue(ordinal);
-    public long GetInt64(int ordinal) => (long)GetValue(ordinal);
-    public float GetFloat(int ordinal) => (float)GetValue(ordinal);
-    public double GetDouble(int ordinal) => (double)GetValue(ordinal);
-    public decimal GetDecimal(int ordinal) => (decimal)GetValue(ordinal);
-    public DateTime GetDateTime(int ordinal) => (DateTime)GetValue(ordinal);
-    public Guid GetGuid(int ordinal) => (Guid)GetValue(ordinal);
-    public string GetString(int ordinal) => (string)RecordValues.Unwrap(GetValue(ordinal))!;
-    public char GetChar(int ordinal) => (char)GetValue(ordinal);
+    object RequiredValue(int ordinal) => IsDBNull(ordinal) ? throw new SqlNullValueException() : GetValue(ordinal);
+
+    public bool GetBoolean(int ordinal) => (bool)RequiredValue(ordinal);
+    public byte GetByte(int ordinal) => (byte)RequiredValue(ordinal);
+    public short GetInt16(int ordinal) => (short)RequiredValue(ordinal);
+    public int GetInt32(int ordinal) => (int)RequiredValue(ordinal);
+    public long GetInt64(int ordinal) => (long)RequiredValue(ordinal);
+    public float GetFloat(int ordinal) => (float)RequiredValue(ordinal);
+    public double GetDouble(int ordinal) => (double)RequiredValue(ordinal);
+    public decimal GetDecimal(int ordinal) => (decimal)RequiredValue(ordinal);
+    public DateTime GetDateTime(int ordinal) => (DateTime)RequiredValue(ordinal);
+    public Guid GetGuid(int ordinal) => (Guid)RequiredValue(ordinal);
+    public string GetString(int ordinal) => (string)RecordValues.Unwrap(RequiredValue(ordinal))!;
+    public char GetChar(int ordinal) => throw new NotSupportedException();
 
     public void SetBoolean(int ordinal, bool value) => SetValue(ordinal, value);
     public void SetByte(int ordinal, byte value) => SetValue(ordinal, value);
@@ -162,7 +164,7 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public void SetDateTime(int ordinal, DateTime value) => SetValue(ordinal, value);
     public void SetGuid(int ordinal, Guid value) => SetValue(ordinal, value);
     public void SetString(int ordinal, string value) => SetValue(ordinal, value);
-    public void SetChar(int ordinal, char value) => SetValue(ordinal, value);
+    public void SetChar(int ordinal, char value) => throw new NotSupportedException();
 }
 
 public partial class SqlCeResultSet : SqlCeDataReader
@@ -447,7 +449,7 @@ public partial class SqlCeResultSet : SqlCeDataReader
     public void SetDateTime(int ordinal, DateTime value) => SetValue(ordinal, value);
     public void SetGuid(int ordinal, Guid value) => SetValue(ordinal, value);
     public void SetString(int ordinal, string value) => SetValue(ordinal, value);
-    public void SetChar(int ordinal, char c) => SetValue(ordinal, c);
+    public void SetChar(int ordinal, char c) => throw new NotSupportedException();
 
     public void Insert(SqlCeUpdatableRecord record) => Insert(record, DbInsertOptions.KeepCurrentPosition);
 

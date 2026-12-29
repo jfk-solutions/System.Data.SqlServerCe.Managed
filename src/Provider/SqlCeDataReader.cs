@@ -488,21 +488,28 @@ public class SqlCeDataReader : DbDataReader
         return type == typeof(object) ? Metadata(ordinal).Type : type;
     }
     public override string GetDataTypeName(int index) => Metadata(index).Code.ToString();
-    public override bool GetBoolean(int ordinal) => streamed == null ? Current.GetBoolean(ordinal) : (bool)StreamValue(ordinal);
-    public override byte GetByte(int ordinal) => streamed == null ? Current.GetByte(ordinal) : (byte)StreamValue(ordinal);
-    public override char GetChar(int ordinal) => streamed == null ? Current.GetChar(ordinal) : (char)StreamValue(ordinal);
-    public override DateTime GetDateTime(int ordinal) => streamed == null ? Current.GetDateTime(ordinal) : (DateTime)StreamValue(ordinal);
-    public override decimal GetDecimal(int ordinal) => (decimal)GetValue(ordinal);
-    public override double GetDouble(int ordinal) => streamed == null ? Current.GetDouble(ordinal) : (double)StreamValue(ordinal);
-    public override float GetFloat(int ordinal) => streamed == null ? Current.GetFloat(ordinal) : (float)StreamValue(ordinal);
-    public override Guid GetGuid(int ordinal) => streamed == null ? Current.GetGuid(ordinal) : (Guid)StreamValue(ordinal);
-    public override short GetInt16(int ordinal) => streamed == null ? Current.GetInt16(ordinal) : (short)StreamValue(ordinal);
+
+    // Check SQL NULL before casting, even when the requested type differs from the column.
+    object RequiredValue(int ordinal)
+    {
+        object value = streamed == null ? Current.GetValue(ordinal) : StreamValue(ordinal);
+        return value is DBNull ? throw new SqlNullValueException() : value;
+    }
+
+    public override bool GetBoolean(int ordinal) => (bool)RequiredValue(ordinal);
+    public override byte GetByte(int ordinal) => (byte)RequiredValue(ordinal);
+    public override char GetChar(int ordinal) => throw new NotSupportedException();
+    public override DateTime GetDateTime(int ordinal) => (DateTime)RequiredValue(ordinal);
+    public override decimal GetDecimal(int ordinal) => (decimal)ClrValue(RequiredValue(ordinal));
+    public override double GetDouble(int ordinal) => (double)RequiredValue(ordinal);
+    public override float GetFloat(int ordinal) => (float)RequiredValue(ordinal);
+    public override Guid GetGuid(int ordinal) => (Guid)RequiredValue(ordinal);
+    public override short GetInt16(int ordinal) => (short)RequiredValue(ordinal);
     public override int GetInt32(int ordinal)
     {
-        if (streamed == null) return Current.GetInt32(ordinal);
-        var value = StreamValue(ordinal);
+        var value = RequiredValue(ordinal);
         return value is int[] integers ? integers[ordinal] : (int)value;
     }
-    public override long GetInt64(int ordinal) => streamed == null ? Current.GetInt64(ordinal) : (long)StreamValue(ordinal);
-    public override string GetString(int ordinal) => streamed == null ? Current.GetString(ordinal) : (string)StreamValue(ordinal);
+    public override long GetInt64(int ordinal) => (long)RequiredValue(ordinal);
+    public override string GetString(int ordinal) => (string)RequiredValue(ordinal);
 }

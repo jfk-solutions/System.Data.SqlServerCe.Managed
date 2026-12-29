@@ -2,6 +2,7 @@ using System;
 using System.Data;
 using System.Data.SqlServerCe;
 using System.IO;
+using System.Data.SqlTypes;
 
 // Shared between the Windows CE reference and the managed provider.
 public static class ReaderStateTests
@@ -110,6 +111,72 @@ public static class ReaderStateTests
         }
     }
 
+    static void CheckNull(IDataRecord row)
+    {
+        Check(row.IsDBNull(0), "Expected a null field.");
+        Throws<SqlNullValueException>(() => row.GetBoolean(0));
+        Throws<SqlNullValueException>(() => row.GetByte(0));
+        Throws<SqlNullValueException>(() => row.GetDateTime(0));
+        Throws<SqlNullValueException>(() => row.GetDecimal(0));
+        Throws<SqlNullValueException>(() => row.GetDouble(0));
+        Throws<SqlNullValueException>(() => row.GetFloat(0));
+        Throws<SqlNullValueException>(() => row.GetGuid(0));
+        Throws<SqlNullValueException>(() => row.GetInt16(0));
+        Throws<SqlNullValueException>(() => row.GetInt32(0));
+        Throws<SqlNullValueException>(() => row.GetInt64(0));
+        Throws<SqlNullValueException>(() => row.GetString(0));
+        Throws<NotSupportedException>(() => row.GetChar(0));
+    }
+
+    static void CheckTypedAccess(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE NullableValues (V int, C nchar(1))";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO NullableValues VALUES (NULL, 'X')";
+        q.ExecuteNonQuery();
+        foreach (string text in new[] { "SELECT * FROM NullableValues", "SELECT * FROM NullableValues ORDER BY C", "NullableValues" })
+        {
+            q.CommandType = text == "NullableValues" ? CommandType.TableDirect : CommandType.Text;
+            q.CommandText = text;
+            using (var r = q.ExecuteReader())
+            {
+                Throws<NotSupportedException>(() => r.GetChar(-1));
+                Throws<InvalidOperationException>(() => r.GetInt32(0));
+                Check(r.Read(), "Missing nullable row.");
+                CheckNull(r);
+                Check(r.GetValue(0) == DBNull.Value && r.GetSqlInt32(0).IsNull && r.GetSqlString(0).IsNull, "SQL NULL accessors.");
+                Throws<InvalidCastException>(() => r.GetInt32(1));
+                Throws<NotSupportedException>(() => r.GetChar(1));
+                Check(r.GetString(1) == "X", "Single character string.");
+                r.Close();
+                Throws<NotSupportedException>(() => r.GetChar(1));
+            }
+        }
+        q.CommandType = CommandType.Text;
+        q.CommandText = "SELECT * FROM NullableValues";
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Updatable))
+        {
+            var record = rs.CreateRecord();
+            CheckNull(record);
+            Check(record.GetValue(0) == null, "Unset field.");
+            record.SetValue(0, DBNull.Value);
+            CheckNull(record);
+            Throws<NotSupportedException>(() => { record.SetChar(1, 'Y'); return 0; });
+            record.SetValue(1, 'Y');
+            Check(record.GetString(1) == "Y", "Boxed character conversion.");
+            Throws<NotSupportedException>(() => record.GetChar(1));
+            Throws<NotSupportedException>(() => { rs.SetChar(1, 'Y'); return 0; });
+            Check(rs.Read(), "Missing editable row.");
+            CheckNull(rs);
+            Throws<NotSupportedException>(() => { rs.SetChar(1, 'Y'); return 0; });
+            Check(rs.GetString(1) == "X", "SetChar changed the field.");
+            rs.SetInt32(0, 42);
+            Check(rs.GetInt32(0) == 42, "Pending integer.");
+            rs.SetValue(0, DBNull.Value);
+            CheckNull(rs);
+        }
+    }
+
     public static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -129,6 +196,7 @@ public static class ReaderStateTests
                     q.ExecuteNonQuery();
                 }
                 CheckSchemaOnly(db);
+                CheckTypedAccess(q);
                 foreach (string text in new[] { "SELECT Id FROM Entries", "SELECT Id FROM Entries ORDER BY Id",
                     "SELECT Id FROM Entries WHERE Id<0", "Entries" })
                 {

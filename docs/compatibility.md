@@ -147,6 +147,10 @@ The projection retains base column and table names across aliases, joins, groupi
 
 [Reader state tests](../tests/ReaderStateTests.cs) compare forward SQL, scrollable and table-direct cursors with CE 4. A forward SQL reader throws `InvalidOperationException` on `HasRows`, even for empty results. Scrollable and table-direct cursors rewind when asked for `HasRows`. `NextResult()` returns false without discarding the current or remaining rows. A `SingleRow` reader retains the first record after subsequent calls to `Read()` return false.
 
+For a SQL NULL, call `IsDBNull` before using a typed CLR getter. All eleven scalar getters from `GetBoolean` through `GetString` tested on a null integer throw `SqlNullValueException`, even if the requested type differs from the column. This includes unset fields on a new `SqlCeUpdatableRecord` and pending null edits on a result set. A reader returns `DBNull.Value` from `GetValue`, while `GetSqlInt32` returns `SqlInt32.Null`.
+
+CE 4 rejects `GetChar` and `SetChar` with `NotSupportedException`, even for `nchar(1)`. Use `GetString` and `SetString` for single-character text. An updatable record also accepts a boxed character through `SetValue`.
+
 The connection string builder now exposes an expandable type converter and descriptions for its 18 settings. Its complete constructor descriptor captures the connection string at conversion time, including any password. Keep serialized descriptors out of logs. The managed descriptions are in English. `SqlCeParameter.SqlDbType` carries the provider-specific type marker used by component tooling.
 
 Explicit salvage can rebuild plaintext files with an [erased header](storage.md#erased-header) when two consecutive generations validate. Shared tests compare all three repair policies and verify recovered rows, error codes and unchanged input bytes with a separate destination.
