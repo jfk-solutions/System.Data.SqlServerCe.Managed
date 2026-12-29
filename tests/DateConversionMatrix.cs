@@ -58,6 +58,8 @@ public static class DateConversionMatrix
             yield return "CONVERT(nvarchar(50),CAST('20240229' AS datetime)," + style + ")";
             yield return "CONVERT(datetime,'29/02/2024'," + style + ")";
         }
+        foreach (var value in new[] { "0.0001","0.1","0.1234","0.5","0.9999","1.5","-0.0001","-1.0001","-0.1","-0.5","-0.9999","-53690","-53689","-53689.0001","2958463","2958463.9999","2958464","922337203685477.5807","-922337203685477.5808"})
+            yield return "CAST(CAST('" + value + "' AS money) AS datetime)";
     }
 
     // The same source runs under CE 4 on .NET Framework and on all managed platforms.

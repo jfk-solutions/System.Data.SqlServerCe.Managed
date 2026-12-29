@@ -189,6 +189,13 @@ public static class AlterConversionMatrix
                 foreach (string value in new[] { "111111111111111.00005000000001", "111111111111111.000050000000001",
                     "922337203685477.5806500000001", "922337203685477.58065000000001", "-922337203685477.58085" })
                     probe("numeric(38,23)", "'" + value + "'", new[] { "money" });
+                foreach (string value in new[] { "0.0001", "0.005", "0.5", "1.5", "2.5", "254.5", "255.5",
+                    "32767.5", "32768.5", "2147483647.5", "2147483648.5", "922337203685477.5807" })
+                foreach (string sign in new[] { "", "-" })
+                    probe("money", "'" + sign + value + "'", new[] { "bit", "tinyint", "smallint", "int", "bigint",
+                        "numeric(12,2)", "real", "float", "nvarchar(40)" });
+                foreach (string value in new[] { "0", "-0.0001", "0.5", "1.5", "99999999.995", "-922337203685477.5808" })
+                    probe("money", "'" + value + "'", new[] { "datetime", "nvarchar(3)", "nchar(6)", "varbinary(8)", "binary(4)" });
             }
         }
         finally { File.Delete(path); }
