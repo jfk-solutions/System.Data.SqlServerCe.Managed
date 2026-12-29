@@ -122,19 +122,19 @@ public partial class SqlCeUpdatableRecord
     public SqlString GetSqlString(int ordinal) => IsDBNull(ordinal) ? SqlString.Null : new SqlString(GetString(ordinal));
     public SqlBinary GetSqlBinary(int ordinal) => IsDBNull(ordinal) ? SqlBinary.Null : new SqlBinary((byte[])RecordValues.Unwrap(GetValue(ordinal))!);
 
-    public void SetSqlByte(int ordinal, SqlByte value) => SetValue(ordinal, value);
-    public void SetSqlInt16(int ordinal, SqlInt16 value) => SetValue(ordinal, value);
-    public void SetSqlInt32(int ordinal, SqlInt32 value) => SetValue(ordinal, value);
-    public void SetSqlInt64(int ordinal, SqlInt64 value) => SetValue(ordinal, value);
-    public void SetSqlSingle(int ordinal, SqlSingle value) => SetValue(ordinal, value);
-    public void SetSqlDouble(int ordinal, SqlDouble value) => SetValue(ordinal, value);
-    public void SetSqlMoney(int ordinal, SqlMoney value) => SetValue(ordinal, value);
-    public void SetSqlDecimal(int ordinal, SqlDecimal value) => SetValue(ordinal, value);
-    public void SetSqlDateTime(int ordinal, SqlDateTime value) => SetValue(ordinal, value);
-    public void SetSqlBoolean(int ordinal, SqlBoolean value) => SetValue(ordinal, value);
-    public void SetSqlGuid(int ordinal, SqlGuid value) => SetValue(ordinal, value);
-    public void SetSqlString(int ordinal, SqlString value) => SetValue(ordinal, value);
-    public void SetSqlBinary(int ordinal, SqlBinary value) => SetValue(ordinal, value);
+    public void SetSqlByte(int ordinal, SqlByte value) => SetTyped(ordinal, value, CeType.TinyInt);
+    public void SetSqlInt16(int ordinal, SqlInt16 value) => SetTyped(ordinal, value, CeType.SmallInt);
+    public void SetSqlInt32(int ordinal, SqlInt32 value) => SetTyped(ordinal, value, CeType.Int);
+    public void SetSqlInt64(int ordinal, SqlInt64 value) => SetTyped(ordinal, value, CeType.BigInt);
+    public void SetSqlSingle(int ordinal, SqlSingle value) => SetTyped(ordinal, value, CeType.Real);
+    public void SetSqlDouble(int ordinal, SqlDouble value) => SetTyped(ordinal, value, CeType.Float);
+    public void SetSqlMoney(int ordinal, SqlMoney value) => SetTyped(ordinal, value, CeType.Money);
+    public void SetSqlDecimal(int ordinal, SqlDecimal value) => SetTyped(ordinal, value, CeType.Numeric);
+    public void SetSqlDateTime(int ordinal, SqlDateTime value) => SetTyped(ordinal, value, CeType.DateTime);
+    public void SetSqlBoolean(int ordinal, SqlBoolean value) => SetTyped(ordinal, value, CeType.Bit);
+    public void SetSqlGuid(int ordinal, SqlGuid value) => SetTyped(ordinal, value, CeType.UniqueIdentifier);
+    public void SetSqlString(int ordinal, SqlString value) => SetTyped(ordinal, value, CeType.NVarChar);
+    public void SetSqlBinary(int ordinal, SqlBinary value) => SetTyped(ordinal, value, CeType.VarBinary);
 }
 
 public partial class SqlCeResultSet
@@ -155,6 +155,7 @@ public partial class SqlCeResultSet
     public override int GetValues(object[] values)
     {
         if (edit == null) return base.GetValues(values);
+        ArgumentNullException.ThrowIfNull(values);
         int count = Math.Min(values.Length, FieldCount);
         for (int i = 0; i < count; i++) values[i] = GetValue(i);
         return count;
@@ -195,17 +196,17 @@ public partial class SqlCeResultSet
     public override SqlString GetSqlString(int ordinal) => base.GetSqlString(ordinal);
     public override SqlBinary GetSqlBinary(int ordinal) => base.GetSqlBinary(ordinal);
 
-    public void SetSqlByte(int ordinal, SqlByte value) => SetValue(ordinal, value);
-    public void SetSqlInt16(int ordinal, SqlInt16 value) => SetValue(ordinal, value);
-    public void SetSqlInt32(int ordinal, SqlInt32 value) => SetValue(ordinal, value);
-    public void SetSqlInt64(int ordinal, SqlInt64 value) => SetValue(ordinal, value);
-    public void SetSqlSingle(int ordinal, SqlSingle value) => SetValue(ordinal, value);
-    public void SetSqlDouble(int ordinal, SqlDouble value) => SetValue(ordinal, value);
-    public void SetSqlMoney(int ordinal, SqlMoney value) => SetValue(ordinal, value);
-    public void SetSqlDecimal(int ordinal, SqlDecimal value) => SetValue(ordinal, value);
-    public void SetSqlDateTime(int ordinal, SqlDateTime value) => SetValue(ordinal, value);
-    public void SetSqlBoolean(int ordinal, SqlBoolean value) => SetValue(ordinal, value);
-    public void SetSqlGuid(int ordinal, SqlGuid value) => SetValue(ordinal, value);
-    public void SetSqlString(int ordinal, SqlString value) => SetValue(ordinal, value);
-    public void SetSqlBinary(int ordinal, SqlBinary value) => SetValue(ordinal, value);
+    public void SetSqlByte(int ordinal, SqlByte value) => Edit().SetSqlByte(ordinal, value);
+    public void SetSqlInt16(int ordinal, SqlInt16 value) => Edit().SetSqlInt16(ordinal, value);
+    public void SetSqlInt32(int ordinal, SqlInt32 value) => Edit().SetSqlInt32(ordinal, value);
+    public void SetSqlInt64(int ordinal, SqlInt64 value) => Edit().SetSqlInt64(ordinal, value);
+    public void SetSqlSingle(int ordinal, SqlSingle value) => Edit().SetSqlSingle(ordinal, value);
+    public void SetSqlDouble(int ordinal, SqlDouble value) => Edit().SetSqlDouble(ordinal, value);
+    public void SetSqlMoney(int ordinal, SqlMoney value) => Edit().SetSqlMoney(ordinal, value);
+    public void SetSqlDecimal(int ordinal, SqlDecimal value) => Edit().SetSqlDecimal(ordinal, value);
+    public void SetSqlDateTime(int ordinal, SqlDateTime value) => Edit().SetSqlDateTime(ordinal, value);
+    public void SetSqlBoolean(int ordinal, SqlBoolean value) => Edit().SetSqlBoolean(ordinal, value);
+    public void SetSqlGuid(int ordinal, SqlGuid value) => Edit().SetSqlGuid(ordinal, value);
+    public void SetSqlString(int ordinal, SqlString value) => Edit().SetSqlString(ordinal, value);
+    public void SetSqlBinary(int ordinal, SqlBinary value) => Edit().SetSqlBinary(ordinal, value);
 }

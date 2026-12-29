@@ -196,6 +196,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Implement connection options, state transitions, pooling, events, metadata, exceptions and diagnostics.
 - [x] Read numeric(38,30) through GetSqlDecimal on forward heap and table-direct index scans. Check partial text and binary reads after a decimal overflow, including nulls and buffer limits.
 - [x] Match reader and record label lookup for repeated join fields, aliases, unnamed expressions, case, width and kana variants.
+- [x] Compare 864 typed setter and column combinations on records and result sets. Check decimal precision, rejected edits, array assignments and 36 insert positioning cases.
 - [x] Check SQL NULL handling on eleven typed CLR getters, pending edits and unset records, and match CE 4 GetChar and SetChar exceptions.
 - [x] Test all 13 GetSql accessors on Mixed.sdf and compare selected schema metadata against the reference provider.
 - [x] Compare GetSqlMetaData sizes for 15 fields on cursors and records. Test decimal rounding, type checking, padding and truncation.

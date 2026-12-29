@@ -78,6 +78,35 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public object this[string name] { get => GetValue(GetOrdinal(name)); set => SetValue(GetOrdinal(name), value); }
     public object GetValue(int ordinal) => fields[ordinal] is SqlDecimal number ? number.Value : fields[ordinal]!;
     internal bool Unset(int ordinal) => fields[ordinal] == null;
+    void SetTyped(int ordinal, object value, CeType expected)
+    {
+        if (value == null) throw new NullReferenceException();
+        var column = (Column)Table.Columns[ordinal].ExtendedProperties["Column"]!;
+        if (column.Code != expected && !(expected switch
+            {
+                CeType.NVarChar => column.Code is CeType.NChar or CeType.NText,
+                CeType.VarBinary => column.Code is CeType.Binary or CeType.Image,
+                CeType.Numeric => column.Code == CeType.Money && value is decimal,
+                _ => false
+            }))
+            throw new ArgumentException("The setter does not match the column type.");
+
+        // Validate before touching the previous value or its DEFAULT marker.
+        if (column.Code == CeType.Numeric && value is not SqlDecimal { IsNull: true })
+        {
+            var number = value is SqlDecimal sql ? sql : new SqlDecimal((decimal)value);
+            var adjusted = SqlDecimal.ConvertToPrecScale(number, column.Precision, column.Scale);
+            value = value is decimal ? (object)adjusted.Value : adjusted;
+        }
+        else if (column.Code == CeType.Money && value is decimal amount)
+        {
+            // Validate the currency range but keep the caller's scale until the write.
+            _ = decimal.ToOACurrency(amount);
+        }
+        fields[ordinal] = value is SqlDecimal { IsNull: false } ? value : RecordValues.Unwrap(value);
+        defaults[ordinal] = false;
+    }
+
     public void SetValue(int ordinal, object? value)
     {
         if (value is char[]) throw new ArgumentException("Use SetObjectRef for character arrays.");
@@ -90,15 +119,23 @@ public partial class SqlCeUpdatableRecord : IDataRecord
         }
         object? converted = value is SqlChars or SqlBytes ? value : RecordValues.Unwrap(value);
         Type type = GetFieldType(ordinal);
-        if (converted is not (null or DBNull or SqlChars or SqlBytes) && !type.IsInstanceOfType(converted))
-            converted = type == typeof(Guid) && converted is string text
-                ? Guid.Parse(text) : Convert.ChangeType(converted, type, Globalization.CultureInfo.InvariantCulture);
+        if (value is not INullable && converted is not (null or DBNull) && !type.IsInstanceOfType(converted))
+        {
+            if (converted is Guid id && type == typeof(string)) converted = id.ToString();
+            else if (type == typeof(Guid) && converted is string text) converted = Guid.Parse(text);
+            else
+            {
+                try { converted = Convert.ChangeType(converted, type, Globalization.CultureInfo.CurrentCulture); }
+                catch (InvalidCastException e) { throw new ArgumentException("Invalid field value.", e); }
+            }
+        }
         fields[ordinal] = converted;
         defaults[ordinal] = false;
     }
 
     public int GetValues(object[] values)
     {
+        ArgumentNullException.ThrowIfNull(values);
         int n = Math.Min(values.Length, FieldCount);
         for (int i = 0; i < n; i++) values[i] = GetValue(i);
         return n;
@@ -106,7 +143,8 @@ public partial class SqlCeUpdatableRecord : IDataRecord
 
     public int SetValues(object[] values)
     {
-        int n = Math.Min(values.Length, FieldCount);
+        int n = values.Length;
+        if (n > FieldCount) throw new IndexOutOfRangeException();
         for (int i = 0; i < n; i++) SetValue(i, values[i]);
         return n;
     }
@@ -149,17 +187,17 @@ public partial class SqlCeUpdatableRecord : IDataRecord
     public string GetString(int ordinal) => (string)RecordValues.Unwrap(RequiredValue(ordinal))!;
     public char GetChar(int ordinal) => throw new NotSupportedException();
 
-    public void SetBoolean(int ordinal, bool value) => SetValue(ordinal, value);
-    public void SetByte(int ordinal, byte value) => SetValue(ordinal, value);
-    public void SetInt16(int ordinal, short value) => SetValue(ordinal, value);
-    public void SetInt32(int ordinal, int value) => SetValue(ordinal, value);
-    public void SetInt64(int ordinal, long value) => SetValue(ordinal, value);
-    public void SetFloat(int ordinal, float value) => SetValue(ordinal, value);
-    public void SetDouble(int ordinal, double value) => SetValue(ordinal, value);
-    public void SetDecimal(int ordinal, decimal value) => SetValue(ordinal, value);
-    public void SetDateTime(int ordinal, DateTime value) => SetValue(ordinal, value);
-    public void SetGuid(int ordinal, Guid value) => SetValue(ordinal, value);
-    public void SetString(int ordinal, string value) => SetValue(ordinal, value);
+    public void SetBoolean(int ordinal, bool value) => SetTyped(ordinal, value, CeType.Bit);
+    public void SetByte(int ordinal, byte value) => SetTyped(ordinal, value, CeType.TinyInt);
+    public void SetInt16(int ordinal, short value) => SetTyped(ordinal, value, CeType.SmallInt);
+    public void SetInt32(int ordinal, int value) => SetTyped(ordinal, value, CeType.Int);
+    public void SetInt64(int ordinal, long value) => SetTyped(ordinal, value, CeType.BigInt);
+    public void SetFloat(int ordinal, float value) => SetTyped(ordinal, value, CeType.Real);
+    public void SetDouble(int ordinal, double value) => SetTyped(ordinal, value, CeType.Float);
+    public void SetDecimal(int ordinal, decimal value) => SetTyped(ordinal, value, CeType.Numeric);
+    public void SetDateTime(int ordinal, DateTime value) => SetTyped(ordinal, value, CeType.DateTime);
+    public void SetGuid(int ordinal, Guid value) => SetTyped(ordinal, value, CeType.UniqueIdentifier);
+    public void SetString(int ordinal, string value) => SetTyped(ordinal, value, CeType.NVarChar);
     public void SetChar(int ordinal, char value) => throw new NotSupportedException();
 }
 
@@ -429,22 +467,23 @@ public partial class SqlCeResultSet : SqlCeDataReader
 
     public int SetValues(object[] values)
     {
-        int n = Math.Min(values.Length, FieldCount);
+        int n = values.Length;
+        if (n > FieldCount) throw new IndexOutOfRangeException();
         for (int i = 0; i < n; i++) SetValue(i, values[i]);
         return n;
     }
 
-    public void SetBoolean(int ordinal, bool value) => SetValue(ordinal, value);
-    public void SetByte(int ordinal, byte value) => SetValue(ordinal, value);
-    public void SetInt16(int ordinal, short value) => SetValue(ordinal, value);
-    public void SetInt32(int ordinal, int value) => SetValue(ordinal, value);
-    public void SetInt64(int ordinal, long value) => SetValue(ordinal, value);
-    public void SetFloat(int ordinal, float value) => SetValue(ordinal, value);
-    public void SetDouble(int ordinal, double value) => SetValue(ordinal, value);
-    public void SetDecimal(int ordinal, decimal value) => SetValue(ordinal, value);
-    public void SetDateTime(int ordinal, DateTime value) => SetValue(ordinal, value);
-    public void SetGuid(int ordinal, Guid value) => SetValue(ordinal, value);
-    public void SetString(int ordinal, string value) => SetValue(ordinal, value);
+    public void SetBoolean(int ordinal, bool value) => Edit().SetBoolean(ordinal, value);
+    public void SetByte(int ordinal, byte value) => Edit().SetByte(ordinal, value);
+    public void SetInt16(int ordinal, short value) => Edit().SetInt16(ordinal, value);
+    public void SetInt32(int ordinal, int value) => Edit().SetInt32(ordinal, value);
+    public void SetInt64(int ordinal, long value) => Edit().SetInt64(ordinal, value);
+    public void SetFloat(int ordinal, float value) => Edit().SetFloat(ordinal, value);
+    public void SetDouble(int ordinal, double value) => Edit().SetDouble(ordinal, value);
+    public void SetDecimal(int ordinal, decimal value) => Edit().SetDecimal(ordinal, value);
+    public void SetDateTime(int ordinal, DateTime value) => Edit().SetDateTime(ordinal, value);
+    public void SetGuid(int ordinal, Guid value) => Edit().SetGuid(ordinal, value);
+    public void SetString(int ordinal, string value) => Edit().SetString(ordinal, value);
     public void SetChar(int ordinal, char c) => throw new NotSupportedException();
 
     public void Insert(SqlCeUpdatableRecord record) => Insert(record, DbInsertOptions.KeepCurrentPosition);
@@ -457,8 +496,12 @@ public partial class SqlCeResultSet : SqlCeDataReader
     void InsertRow(SqlCeUpdatableRecord record, DbInsertOptions options)
     {
         EnsureWritable();
-        if (record.Table != table || options is not (DbInsertOptions.KeepCurrentPosition or DbInsertOptions.PositionOnInsertedRow))
+        const DbInsertOptions both = DbInsertOptions.KeepCurrentPosition | DbInsertOptions.PositionOnInsertedRow;
+        if (record.Table != table || (options & both) == both)
             throw new ArgumentException("Invalid insert record or option.");
+        if (options == DbInsertOptions.PositionOnInsertedRow && !Scrollable && !tableDirect)
+            throw new SqlCeException(new SqlCeError(25593, -2147467259,
+                "Bookmark is not supported for this cursor.", ["", "", ""]));
         using var write = connection.BeginWrite(transaction, table.TableName, batchOwner, insert: true);
         var db = connection.ForInsert(transaction, batchOwner);
         bool batch = transaction != null || batchOwner != null;

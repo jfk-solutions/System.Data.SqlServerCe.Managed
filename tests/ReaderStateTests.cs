@@ -231,6 +231,159 @@ public static class ReaderStateTests
         }
     }
 
+    static void CheckSetter(IDataRecord row, string method, object value, params int[] allowed)
+    {
+        var setter = row.GetType().GetMethod(method, new[] { typeof(int), value.GetType() });
+        if (setter == null) throw new Exception("Missing " + method);
+        for (int i = 0; i < row.FieldCount; i++)
+        {
+            bool valid = Array.IndexOf(allowed, i) >= 0;
+            object previous = row.GetValue(i);
+            try
+            {
+                setter.Invoke(row, new object[] { i, value });
+                Check(valid, method + " accepted " + row.GetName(i));
+            }
+            catch (System.Reflection.TargetInvocationException e)
+            {
+                if (valid || e.InnerException == null || e.InnerException.GetType() != typeof(ArgumentException)) throw;
+                Check(System.Collections.StructuralComparisons.StructuralEqualityComparer.Equals(previous, row.GetValue(i)),
+                    method + " changed " + row.GetName(i) + " after rejection.");
+            }
+        }
+    }
+
+    static void CheckSetters(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE SetterTypes (I int,S nvarchar(10),C nchar(1),M money,N numeric(8,2)," +
+            "B varbinary(8),L ntext,X image,A tinyint,H smallint,K bigint,Z bit,R real,F float,D datetime," +
+            "G uniqueidentifier,BB binary(8),RV rowversion)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO SetterTypes (I) VALUES(42)";
+        q.ExecuteNonQuery();
+        q.CommandText = "SELECT * FROM SetterTypes";
+        using (var rs = q.ExecuteResultSet(ResultSetOptions.Updatable | ResultSetOptions.Scrollable))
+        {
+            Check(rs.Read(), "Missing row for setters.");
+            var record = rs.CreateRecord();
+            for (int i = 0; i < record.FieldCount; i++) record.SetValue(i, DBNull.Value);
+            foreach (IDataRecord row in new IDataRecord[] { record, rs })
+            {
+                CheckSetter(row, "SetInt32", 1, 0);
+                CheckSetter(row, "SetString", "123", 1, 2, 6);
+                CheckSetter(row, "SetDecimal", 1.235m, 3, 4);
+                CheckSetter(row, "SetByte", (byte)1, 8);
+                CheckSetter(row, "SetInt16", (short)1, 9);
+                CheckSetter(row, "SetInt64", 1L, 10);
+                CheckSetter(row, "SetBoolean", true, 11);
+                CheckSetter(row, "SetFloat", 1f, 12);
+                CheckSetter(row, "SetDouble", 1d, 13);
+                CheckSetter(row, "SetDateTime", new DateTime(2020, 1, 1), 14);
+                CheckSetter(row, "SetGuid", Guid.Empty, 15);
+                CheckSetter(row, "SetSqlInt32", new SqlInt32(2), 0);
+                CheckSetter(row, "SetSqlString", new SqlString("456"), 1, 2, 6);
+                CheckSetter(row, "SetSqlMoney", new SqlMoney(2m), 3);
+                CheckSetter(row, "SetSqlDecimal", new SqlDecimal(1.245m), 4);
+                CheckSetter(row, "SetSqlBinary", new SqlBinary(new byte[] { 1, 2 }), 5, 7, 16);
+                CheckSetter(row, "SetSqlByte", new SqlByte(2), 8);
+                CheckSetter(row, "SetSqlInt16", new SqlInt16(2), 9);
+                CheckSetter(row, "SetSqlInt64", new SqlInt64(2), 10);
+                CheckSetter(row, "SetSqlBoolean", new SqlBoolean(false), 11);
+                CheckSetter(row, "SetSqlSingle", new SqlSingle(2), 12);
+                CheckSetter(row, "SetSqlDouble", new SqlDouble(2), 13);
+                CheckSetter(row, "SetSqlDateTime", new SqlDateTime(2021, 2, 3), 14);
+                CheckSetter(row, "SetSqlGuid", new SqlGuid(Guid.Empty), 15);
+                Check(row.GetDecimal(4) == 1.25m, "SQL decimal rounding.");
+            }
+            Check(record.GetSqlDecimal(4).Precision == 8, "SetSqlDecimal precision.");
+            record.SetDecimal(4, -1.245m);
+            Check(record.GetDecimal(4) == -1.25m && record.GetSqlDecimal(4).Precision == 3, "Decimal scale.");
+            Throws<SqlTruncateException>(() => { record.SetDecimal(4, 999999.995m); return 0; });
+            Check(record.GetDecimal(4) == -1.25m, "Overflow replaced field.");
+            record.SetValue(4, 1.245m);
+            Check(record.GetDecimal(4) == 1.245m, "SetValue rounded too early.");
+            record.SetDecimal(3, 1.234567m);
+            Throws<OverflowException>(() => { record.SetDecimal(3, decimal.MaxValue); return 0; });
+            Check(record.GetDecimal(3) == 1.234567m, "Money range check.");
+            record.SetDefault(0);
+            Throws<ArgumentException>(() => { record.SetSqlString(0, SqlString.Null); return 0; });
+            Check(record.IsSetAsDefault(0), "Rejected assignment cleared DEFAULT.");
+            record.SetValue(0, "22");
+            Check(record.GetInt32(0) == 22, "Boxed numeric conversion.");
+            Throws<ArgumentException>(() => { record.SetValue(0, new byte[1]); return 0; });
+            Throws<IndexOutOfRangeException>(() => record.SetValues(new object[19]));
+            Throws<IndexOutOfRangeException>(() => rs.SetValues(new object[19]));
+            Check(record.GetInt32(0) == 22 && rs.GetInt32(0) == 2, "Oversize array changed fields.");
+            Throws<FormatException>(() => record.SetValues(new object[] { 33, "abc", "x", "bad" }));
+            Check(record.GetInt32(0) == 33, "SetValues did not keep earlier assignments.");
+            record.SetValue(0, new SqlString("raw"));
+            Check((string)record.GetValue(0) == "raw", "Boxed SQL type was converted.");
+            record.SetValue(1, 1.25m);
+            Check(record.GetString(1) == 1.25m.ToString(System.Globalization.CultureInfo.CurrentCulture), "Boxed decimal culture.");
+#if NET8_0_OR_GREATER
+#pragma warning disable CS8625
+#endif
+            Throws<ArgumentNullException>(() => record.GetValues(null));
+            Throws<ArgumentNullException>(() => rs.GetValues(null));
+#if NET8_0_OR_GREATER
+#pragma warning restore CS8625
+#endif
+
+            var insert = rs.CreateRecord();
+            insert.SetInt32(0, 100);
+            insert.SetDecimal(4, 1.245m);
+            Throws<ArgumentException>(() => { insert.SetInt32(4, 7); return 0; });
+            rs.Insert(insert, DbInsertOptions.PositionOnInsertedRow);
+            Check(rs.GetDecimal(4) == 1.25m, "Inserted numeric value.");
+            rs.SetSqlDecimal(4, new SqlDecimal(-1.245m));
+            Throws<SqlTruncateException>(() => { rs.SetDecimal(4, 1000000m); return 0; });
+            rs.Update();
+        }
+        q.CommandText = "SELECT N FROM SetterTypes WHERE I=100";
+        using (var r = q.ExecuteReader())
+        {
+            Check(r.Read() && r.GetDecimal(0) == -1.25m && !r.Read(), "Updated numeric value.");
+        }
+    }
+
+    static void CheckInsertPosition(SqlCeCommand q)
+    {
+        q.CommandText = "CREATE TABLE Positions (Id int)";
+        q.ExecuteNonQuery();
+        q.CommandText = "INSERT INTO Positions VALUES (1)";
+        q.ExecuteNonQuery();
+        int id = 1;
+        foreach (bool direct in new[] { false, true })
+        foreach (bool scroll in new[] { false, true })
+        foreach (int flags in new[] { 0, 1, 2, 3, 4, 5, 6, 7, -1 })
+        {
+            id++;
+            q.CommandType = direct ? CommandType.TableDirect : CommandType.Text;
+            q.CommandText = direct ? "Positions" : "SELECT * FROM Positions";
+            bool conflicting = (flags & 3) == 3;
+            bool unsupported = flags == 2 && !direct && !scroll;
+            var options = ResultSetOptions.Updatable | (scroll ? ResultSetOptions.Scrollable : ResultSetOptions.None);
+            using (var rs = q.ExecuteResultSet(options))
+            {
+                Check(rs.Read(), "Position test missing first row.");
+                int original = rs.GetInt32(0);
+                var record = rs.CreateRecord();
+                record.SetInt32(0, id);
+                try
+                {
+                    rs.Insert(record, (DbInsertOptions)flags);
+                    Check(!conflicting && !unsupported, "Invalid insert position accepted.");
+                }
+                catch (ArgumentException) { if (!conflicting) throw; }
+                catch (SqlCeException e) { if (!unsupported || e.NativeError != 25593) throw; }
+                Check(rs.GetInt32(0) == (flags == 2 && !unsupported ? id : original), "Wrong insert position.");
+            }
+            q.CommandType = CommandType.Text;
+            q.CommandText = "SELECT COUNT(*) FROM Positions WHERE Id=" + id;
+            Check(Convert.ToInt32(q.ExecuteScalar()) == (conflicting || unsupported ? 0 : 1), "Unexpected inserted row count.");
+        }
+    }
+
     public static void Run()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".sdf");
@@ -252,6 +405,8 @@ public static class ReaderStateTests
                 CheckSchemaOnly(db);
                 CheckTypedAccess(q);
                 CheckNames(q);
+                CheckSetters(q);
+                CheckInsertPosition(q);
                 foreach (string text in new[] { "SELECT Id FROM Entries", "SELECT Id FROM Entries ORDER BY Id",
                     "SELECT Id FROM Entries WHERE Id<0", "Entries" })
                 {

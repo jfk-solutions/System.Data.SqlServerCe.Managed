@@ -21,7 +21,7 @@ public class SqlCeDataReader : DbDataReader
     SqlCeConnection? session;
 
     SqlCeCommand? command;
-    bool tableDirect;
+    private protected bool tableDirect;
     string? scanTable;
     int rowsUntilEscalation;
     internal bool ClosesConnection => close != null;
