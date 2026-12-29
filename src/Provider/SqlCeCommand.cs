@@ -1249,9 +1249,12 @@ internal sealed partial class Statement
                 {
                     updated = Update(hit.Values, hit.Record);
                     output?.Add(heap.Decode(updated), hit.Values);
-                    connection.ProtectParents(db, heap, updated, hit.Values);
                     bool changed = db.ChangedIndexes(heap, hit.Values, updated, connection.PointWriter, out var locks);
-                    if ((locks != null && connection.ReserveIndexes(tableName, locks)) || connection.ParentChanged)
+                    bool refresh = locks != null && connection.ProtectCascade(tableName, writeKey!.Value, heap, updated, locks);
+                    if (refresh) db = connection.Snapshot(command.EffectiveTransaction, true);
+                    connection.ProtectParents(db, heap, updated, hit.Values);
+                    if ((locks != null && connection.PointWriter && connection.ReserveIndexes(tableName, locks)) ||
+                        refresh || connection.ParentChanged)
                     {
                         // A prior owner may have committed while we waited.
                         // Validate uniqueness on its image using the evaluated row.

@@ -1498,6 +1498,8 @@ public static class ParallelUpdateTests
             AlternateOriginTests.Verify(db);
             MultiplePathTests.Verify(db);
             IndexedCascadeTests.Verify(db);
+            UnchangedKeyTests.Verify(db);
+            CascadeLeafTests.Verify(db);
             VerifyCompositeCascades(db);
             VerifyReferenceDefaults(db, false);
             VerifyReferenceDefaults(db, true);
@@ -1560,6 +1562,8 @@ public static class ParallelUpdateTests
             AlternateOriginTests.Run(cs);
             MultiplePathTests.Run(cs);
             IndexedCascadeTests.Run(cs);
+            UnchangedKeyTests.Run(cs);
+            CascadeLeafTests.Run(cs);
             CompositeCascades(cs);
             ReferenceDefaults(cs, false);
             ReferenceDefaults(cs, true);

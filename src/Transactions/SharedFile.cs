@@ -45,7 +45,7 @@ public sealed partial class SqlCeConnection
         internal readonly int Number;
         readonly string path;
         readonly bool writable;
-        internal bool Writing, PointWriter, CheckSecondary, MovingParent;
+        internal bool Writing, PointWriter, CheckSecondary, MovingParent, PendingCascade;
         internal List<Sdf.ParentLink>? ParentLinks;
         // An explicit transaction publishes on a separate session. Leave its
         // immutable snapshot for this connection's next normal refresh.
@@ -71,7 +71,7 @@ public sealed partial class SqlCeConnection
             if (!Writing && !endTransaction) return;
             Shared.Locks.Release(Number, endTransaction);
             ParentLinks = null;
-            Writing = PointWriter = CheckSecondary = MovingParent = false;
+            Writing = PointWriter = CheckSecondary = MovingParent = PendingCascade = false;
         }
 
         ~Session()

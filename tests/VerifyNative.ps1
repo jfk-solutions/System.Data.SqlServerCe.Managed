@@ -159,7 +159,8 @@ Add-Type -Path @(
     "$PSScriptRoot/ParallelUpdateTests.cs", "$PSScriptRoot/SharedForeignKeyTests.cs",
     "$PSScriptRoot/AlternateReferenceTests.cs", "$PSScriptRoot/PartialReferenceTests.cs",
     "$PSScriptRoot/AlternateOriginTests.cs", "$PSScriptRoot/MultiplePathTests.cs",
-    "$PSScriptRoot/IndexedCascadeTests.cs"
+    "$PSScriptRoot/IndexedCascadeTests.cs",
+    "$PSScriptRoot/UnchangedKeyTests.cs", "$PSScriptRoot/CascadeLeafTests.cs"
 ) -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParallelUpdateTests]::Run()

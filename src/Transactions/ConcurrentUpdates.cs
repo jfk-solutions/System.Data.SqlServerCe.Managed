@@ -60,6 +60,18 @@ internal sealed partial class Sdf
         }
     }
 
+    internal bool ChangedReference(string table, List<IndexLock> changes)
+    {
+        foreach (var fk in catalog)
+        {
+            if (Short(fk, 15) != 8 || Int(fk, 61) != 2 || !Same(Name(fk, 7), table)) continue;
+            string target = Name(fk, 6);
+            foreach (var change in changes)
+                if (Same(change.Name, target)) return true;
+        }
+        return false;
+    }
+
     internal bool CanMergeInsert(string table, out List<ParentLink>? links)
     {
         links = null;
@@ -275,6 +287,18 @@ public sealed partial class SqlCeConnection
         long? key = db.ParentKey(link, source, values, inserting);
         session.Shared.Locks.Read(session, link.Index.Table, IsolationLevel.RepeatableRead,
             settings.DefaultLockTimeout, false, false, key, true, reference: true);
+    }
+
+    internal bool ProtectCascade(string table, PointLock point, Heap heap, byte[] replacement, List<Sdf.IndexLock> changes)
+    {
+        var session = file!;
+        if (!session.PendingCascade) return false;
+        // An unrelated secondary index may change even if the referenced
+        // value is byte-identical after conversion to its storage type.
+        if (!point.MovesKey && !(pending ?? database!).ChangedReference(table, changes)) return false;
+        var version = database!.Version;
+        session.Shared.Locks.Write(this, table, false, false, point, replacement: heap.Decode(replacement));
+        return version != database.Version;
     }
 
     internal bool ReserveIndexes(string table, List<Sdf.IndexLock> indexes)
