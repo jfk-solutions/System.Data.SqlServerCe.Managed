@@ -5,8 +5,9 @@ internal sealed partial class Sdf
     // A null list reserves a whole child index. Narrow locks apply only to
     // unindexed references with an integer primary key and a known old value.
     internal Dictionary<string, List<long>?>? CascadeLocks(string table, Heap parent, long key,
-        IndexCursor? encoded, bool delete, int threshold)
+        IndexCursor? encoded, bool delete, int threshold, out List<ParentLink>? inherited)
     {
+        inherited = null;
         if (parent.IndexOwner == null || parent.RowVersionOrdinal >= 0 || parent.Columns.Any(c => c.Long) ||
             HasTable(TrackingTable) || HasTable(ObjectTable) || table.StartsWith("__", StringComparison.Ordinal))
             return null;
@@ -42,8 +43,9 @@ internal sealed partial class Sdf
                         : type != parent.Columns[cursor.Parts[i].Ordinal].Code) return null;
                 }
 
-                // Changing this reference must not also move a reference
-                // to another parent. Keep overlapping paths serialized.
+                // A cascade can also move a reference to a second parent.
+                // Only an actual change to a child needs a parent reservation.
+                bool shared = false;
                 foreach (var other in links)
                 {
                     if (other == fk || !Same(Name(other, 0), child)) continue;
@@ -53,7 +55,8 @@ internal sealed partial class Sdf
                     for (int i = first; i < other.Length; i += 20)
                     {
                         int column = Int(other, i) & 4095;
-                        if (column >= heap.Columns.Length || sources.Contains(column)) return null;
+                        if (column >= heap.Columns.Length) return null;
+                        if (sources.Contains(column)) shared = true;
                     }
                 }
 
@@ -70,8 +73,14 @@ internal sealed partial class Sdf
                     if (id < 0) return null;
                     pending.Enqueue((child, remove, id == sources[0] ? current.OldKey : null));
                 }
+                if (shared && (current.Delete || action != ReferenceAction.Cascade || !Same(current.Table, table)))
+                    return null;
                 if (remove || id < 0 || (current.OldKey == null && cursor == null) ||
-                    indexes.Any(r => ReadParts(r, heap.Columns).Any(p => sources.Contains(p.Ordinal)))) continue;
+                    indexes.Any(r => ReadParts(r, heap.Columns).Any(p => sources.Contains(p.Ordinal))))
+                {
+                    if (shared) return null;
+                    continue;
+                }
                 // Match every part using the parent index collation. The lock
                 // hash alone cannot identify rows affected by a cascade.
                 var index = cursor == null ? null : ReadIndex(target, parent.Columns);
@@ -94,9 +103,37 @@ internal sealed partial class Sdf
                     if (rows.Count >= threshold) break;
                 }
                 if (rows.Count < threshold) locks[child] = rows;
+                if (shared && rows.Count != 0 &&
+                    !MapCascadeReferences(table, ReadParts(target, parent.Columns), child, heap, sources, ref inherited))
+                    return null;
             }
         }
         return locks.Count == 0 ? null : locks;
+    }
+
+    // Every matching child receives the same tuple. Express the other FK in
+    // terms of the updated parent so ProtectParents locks the final values.
+    bool MapCascadeReferences(string table, IndexPart[] parts, string child, Heap heap,
+        int[] sources, ref List<ParentLink>? inherited)
+    {
+        var targets = new WriteTargets(heap.Columns[sources[0]].Name,
+            sources.Length == 1 ? null : sources.Skip(1).Select(i => heap.Columns[i].Name).ToList());
+        if (!CanMergeRows(child, heap, targets, false, out var references) || references == null)
+            return false;
+        foreach (var link in references)
+        {
+            if (Same(link.Index.Table, table)) continue;
+            if (!link.Index.Primary) return false;
+            var mapped = new int[link.Sources.Length];
+            for (int i = 0; i < mapped.Length; i++)
+            {
+                int position = Array.IndexOf(sources, link.Sources[i]);
+                if (position < 0) return false; // Remaining values vary per child.
+                mapped[i] = parts[position].Ordinal;
+            }
+            (inherited ??= []).Add(link with { Sources = mapped });
+        }
+        return true;
     }
 
     static bool HasNullPart(object[] values, int[] sources)
@@ -482,13 +519,14 @@ public sealed partial class SqlCeConnection
                     bool share = exclusiveWriter == 0 && !upgrading && !movesKey && (singleInsert
                         ? current.CanMergeInsert(table, out links)
                         : key != null && current.CanMergeRows(table, targetHeap!, point!.Value.Targets, delete, out links));
+                    List<Sdf.ParentLink>? inherited = null;
                     var cascade = !share && exclusiveWriter == 0 && (delete || movesKey) &&
                         key != null
-                        ? current.CascadeLocks(table, targetHeap!, key.Value, point?.Encoded?.Cursor, delete, session.Shared.LockEscalation) : null;
+                        ? current.CascadeLocks(table, targetHeap!, key.Value, point?.Encoded?.Cursor, delete, session.Shared.LockEscalation, out inherited) : null;
                     if (cascade != null)
                     {
                         share = true;
-                        links = null;
+                        links = inherited;
                     }
                     // A primary key move reserves both the old and new key.
                     if (movesKey || cascade != null) key = null;
