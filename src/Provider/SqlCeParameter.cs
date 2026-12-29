@@ -2,6 +2,7 @@ using System.Collections;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Data.SqlTypes;
+using System.Globalization;
 
 namespace System.Data.SqlServerCe;
 
@@ -273,14 +274,14 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
 
     int Find(string name)
     {
-        int i = IndexOf(name);
+        int i = FindName(name);
         return i >= 0 ? i : throw new IndexOutOfRangeException(name);
     }
     public new SqlCeParameter this[string parameterName] { get => this[Find(parameterName)]; set => this[Find(parameterName)] = value; }
 
     internal void CheckName(string name, SqlCeParameter? except)
     {
-        int index = IndexOf(name);
+        int index = FindName(name);
         if (index >= 0 && items[index] != except) throw new ArgumentException("Duplicate parameter name.");
     }
 
@@ -288,7 +289,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
     {
         ArgumentNullException.ThrowIfNull(parameter, "value");
         if (parameter.Owner != null) throw new ArgumentException("The parameter already belongs to a collection.");
-        if (parameter.ParameterName.Length == 0)
+        if (NamePart(parameter.ParameterName).IsEmpty)
         {
             int id = 1;
             while (Contains("Parameter" + id)) id++;
@@ -334,12 +335,12 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         ArgumentNullException.ThrowIfNull(value);
         return IndexOf(value) >= 0;
     }
-    public override bool Contains(string value) => IndexOf(value) >= 0;
+    public override bool Contains(string value) => FindName(value) >= 0;
     public override void CopyTo(Array array, int index) => ((ICollection)items).CopyTo(array, index);
     public override IEnumerator GetEnumerator() => items.GetEnumerator();
     public override int IndexOf(object value) => value == null ? -1 : items.IndexOf((SqlCeParameter)value);
     static ReadOnlySpan<char> NamePart(string name) => name.StartsWith('@') ? name.AsSpan(1) : name.AsSpan();
-    public override int IndexOf(string parameterName)
+    int FindName(string parameterName)
     {
         if (parameterName == null) return -1;
         var name = NamePart(parameterName);
@@ -347,6 +348,31 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
             if (NamePart(items[i].ParameterName).Equals(name, StringComparison.OrdinalIgnoreCase))
                 return i;
         return -1;
+    }
+
+    // IndexOf and RemoveAt use linguistic comparison. The string indexer,
+    // Contains and duplicate validation use the stricter name lookup above.
+    public override int IndexOf(string parameterName)
+    {
+        if (parameterName == null) return -1;
+        const CompareOptions options = CompareOptions.IgnoreCase | CompareOptions.IgnoreWidth | CompareOptions.IgnoreKanaType;
+        var name = ExpandName(NamePart(parameterName));
+        for (int i = 0; i < items.Count; i++)
+        {
+            var candidate = ExpandName(NamePart(items[i].ParameterName));
+            if (CultureInfo.InvariantCulture.CompareInfo.Compare(candidate, name, options) == 0) return i;
+        }
+        return -1;
+    }
+
+    // SQL CE 4 name comparison expands these letters even when the
+    // runtime's ICU collation assigns a distinct secondary weight.
+    static ReadOnlySpan<char> ExpandName(ReadOnlySpan<char> name)
+    {
+        if (name.IndexOfAny("ÆæßẞÞþŒœ") < 0) return name;
+        return name.ToString().Replace("Æ", "AE").Replace("æ", "ae")
+            .Replace("ß", "ss").Replace("ẞ", "SS").Replace("Þ", "TH").Replace("þ", "th")
+            .Replace("Œ", "OE").Replace("œ", "oe");
     }
     public override void Insert(int index, object value)
     {
@@ -368,7 +394,7 @@ public sealed class SqlCeParameterCollection : DbParameterCollection
         this[index].Owner = null;
         items.RemoveAt(index);
     }
-    public override void RemoveAt(string parameterName) => RemoveAt(Find(parameterName));
+    public override void RemoveAt(string parameterName) => RemoveAt(IndexOf(parameterName));
     protected override DbParameter GetParameter(int index) => this[index];
     protected override DbParameter GetParameter(string name) => this[name];
     protected override void SetParameter(int index, DbParameter value) => this[index] = (SqlCeParameter)value;

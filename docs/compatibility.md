@@ -116,6 +116,15 @@ For an int column, an explicitly declared Decimal parameter with value 1.4 does 
 
 The managed provider can use an integer index bound for an exactly representable parameter. Fractional values, values outside the column range and ambiguous floating-point keys can require a scan. These comparisons do not change the stored SDF keys.
 
+### Parameter name lookup
+
+The [collection tests](../tests/ParameterMetadataTests.cs) distinguish two lookup rules. Both ignore one leading `@`. An input name of `@` alone receives an automatically generated name.
+
+- `IndexOf(string)` and `RemoveAt(string)` select the first linguistic match. The tests cover differences in width, kana, Unicode composition and letter expansions such as ß and ss.
+- `Contains(string)`, the string indexer and duplicate detection use case-insensitive name matching without those expansions.
+
+For example, after adding `@Ａ` (fullwidth A) followed by `@a`, `IndexOf("a")` returns 0 while `Parameters["a"]` returns the second parameter. `RemoveAt("a")` removes the first one. Other linguistic comparisons can vary with platform globalization data.
+
 ### Reusing commands with decimal parameters
 
 The [two-parameter comparison](../tests/ParameterMetadataTests.cs) covers 48 combinations of SELECT and transactional INSERT, named and positional parameters, both SQL parameter orders and six changes to the decimal input. Each command also increases an NChar parameter from three to five characters.

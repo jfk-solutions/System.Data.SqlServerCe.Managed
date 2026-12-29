@@ -10,6 +10,7 @@ public static class ParameterMetadataTests
 
     public static void Run()
     {
+        ParameterNames();
         object[] values = { (sbyte)3, (ushort)3, 3U, 3UL, Code.Item, TypeCode.String };
         DbType[] types = { DbType.SByte, DbType.UInt16, DbType.UInt32, DbType.UInt64, DbType.UInt16, DbType.Int32 };
         SqlDbType[] sql = { SqlDbType.TinyInt, SqlDbType.SmallInt, SqlDbType.Int, SqlDbType.BigInt,
@@ -75,6 +76,45 @@ public static class ParameterMetadataTests
             }
         }
         finally { File.Delete(path); }
+    }
+
+    static void ParameterNames()
+    {
+        string[,] pairs = {
+            { "\uFF21", "a" }, { "\u304b", "\u30ab" }, { "\uff88", "\u30cd" },
+            { "\u00e9", "e\u0301" }, { "Stra\u00dfe", "STRASSE" },
+            { "\u00c6", "ae" }, { "\u0153", "oe" }, { "\u00de", "th" }
+        };
+        for (int i = 0; i < pairs.GetLength(0); i++)
+        using (var command = new SqlCeCommand())
+        {
+            var ps = command.Parameters;
+            string name = pairs[i, 1];
+            var first = ps.AddWithValue("@" + pairs[i, 0], 1);
+            if (ps.IndexOf(name) != 0 || ps.IndexOf("@" + name) != 0 || ps.Contains(name))
+                throw new Exception("Parameter lookup " + i);
+            try
+            {
+                var unexpected = ps[name];
+                throw new Exception("Unexpected parameter " + unexpected);
+            }
+            catch (IndexOutOfRangeException) { }
+            var second = ps.AddWithValue("@" + name, 2);
+            if (ps.IndexOf(name) != 0 || !ps.Contains(name) || ps[name] != second)
+                throw new Exception("Parameter precedence " + i);
+            ps.RemoveAt(name);
+            if (ps.Count != 1 || ps[0] != second || ps.Contains(first))
+                throw new Exception("Parameter removal " + i);
+        }
+        using (var command = new SqlCeCommand())
+        {
+            var ps = command.Parameters;
+            if (ps.AddWithValue("@", 1).ParameterName != "Parameter1")
+                throw new Exception("Unnamed parameter with a prefix.");
+            ps.AddWithValue("@a", 2);
+            if (ps.IndexOf("\u00e1") != -1 || ps.IndexOf("a ") != -1)
+                throw new Exception("Parameter accents or trailing spaces ignored.");
+        }
     }
 
     static void MultipleBindings(SqlCeConnection db)
