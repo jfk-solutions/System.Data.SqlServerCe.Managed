@@ -265,7 +265,7 @@ ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP
 
 When the type, width, precision and scale stay the same, omitting NULL or NOT NULL preserves the previous nullability. For example, `ALTER TABLE T ALTER COLUMN Id int` keeps an existing int primary key non-nullable. Explicit NULL on that key returns 25584. Changing the width of an ordinary non-key column without a nullability clause can make it nullable. Specify NOT NULL when widening a required column.
 
-The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,527 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 949 additional cases. Both providers returned 662 matching non-null values and 190 NULLs. They rejected 669 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
+The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,773 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 1,195 additional cases. Both providers returned 866 matching non-null values and 190 NULLs. They rejected 711 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
 
 The 101 additional date cases include month names next to digits (`1Jan2020`), omitted days (`Jan 2020` becomes January 1), time before date and rounding across midnight. A missing minute in `12:` returns 25939. A missing second in `12:30:` returns 25940.
 
@@ -277,6 +277,14 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - Schema changes have different conversion rules from scalar CAST. For example, CE rejects changing a datetime column to int or binary with error 25947. A short character target can take a prefix of the formatted date.
 - The integer day offset for 1753-01-01 is valid when the source column is bigint. An int source at the same offset returns 25933. Six-digit date strings use a 2049 cutoff for two-digit years.
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
+
+### Converting money to other types
+
+The [money column tests](../tests/MoneyColumnWriteTests.cs) compare 276 INSERT SELECT and UPDATE outcomes across six numeric and Boolean targets. An amount of 2.5 becomes 2 for tinyint, smallint and int, but 3 for bigint. Negative money fails with error 25953 for tinyint before rounding. A numeric target with fewer than four fractional digits truncates the extra digits, so 1.235 becomes 1.23 in numeric(12,2).
+
+The [floating-point comparisons](../tests/MoneyFloatingTests.cs) check 192 bit patterns across CAST, INSERT SELECT, UPDATE and declared money parameters. CE converts the stored integer to double before dividing by 10,000. For real it then narrows to single precision.
+
+A fixed-width nchar field right-aligns the formatted amount. A small negative amount such as -0.0001 formats as -0.00 with the default style. A scalar cast to a text field too short to hold the formatted amount returns an empty string. A column write fails instead. Converting money to datetime uses days relative to January 1, 1900. Out-of-range amounts raise 25926.
 
 ### Parameterized writes
 
@@ -550,7 +558,7 @@ Shared CE 4 tests cover DATEPART, DATENAME, DATEADD and DATEDIFF, including date
 
 The [text write test](../tests/TextConversionMatrix.cs) also checks 110 date strings across six operations, including ALTER COLUMN, INSERT, UPDATE and INSERT SELECT. All 384 returned dates and 276 errors matched. Its CAST cases overlap the following comparison.
 
-The [datetime test](../tests/DateConversionMatrix.cs) runs 1,390 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 768 values and rejected the same 622 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
+The [datetime test](../tests/DateConversionMatrix.cs) runs 1,409 CAST and CONVERT expressions against [SQL CE 4.0.8876.1 reference results](../tests/SqlCe4.dates). Both providers returned the same 784 values and rejected the same 625 inputs with matching native error numbers and HRESULTs. The test covers 40 style codes in both directions, including rejected formats. For example, style 1 reads `03/04/49` as March 4, 2049 and style 3 reads it as April 3, 2049. Two-digit years use the 1950–2049 window.
 
 The style argument also has a type. For example, numeric 103.9 selects style 103, while money 103.9 selects style 104. An invalid style string gives an empty string when the target is nvarchar and error 26306 when it is datetime. The managed TRY_CONVERT extension returns NULL for failed style conversions.
 
