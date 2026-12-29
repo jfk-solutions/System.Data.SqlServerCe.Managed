@@ -1032,7 +1032,7 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="Microsoft.Data.Sqlite"><span class="no">No</span></td>
 <td data-provider="System.Data.SQLite"><span class="no">No</span></td>
 </tr>
-<tr class="note"><td colspan="5">A separate SQL CE 4 comparison covers 1,517 ALTER COLUMN cases. Both providers returned the same 842 values (including NULL) and rejected the same 669 conversions with matching error codes. Managed rejects six more inputs to prevent unreadable numbers or a sign reversal. Each case checks rollback. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#alter-column-conversions">Inputs and conversion limits ↗</a></td></tr>
+<tr class="note"><td colspan="5">A separate SQL CE 4 comparison covers 1,527 ALTER COLUMN cases. Both providers returned the same 852 values (including NULL) and rejected the same 669 conversions with matching error codes. Managed rejects six more inputs to prevent unreadable numbers or a sign reversal. Each case checks rollback. <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#alter-column-conversions">Inputs and conversion limits ↗</a></td></tr>
 <tr data-probe="FilteredIndex"><th scope="row">Filtered index · WHERE Team = 1</th>
 <td data-provider="SQL CE Managed"><span class="yes">Yes</span></td>
 <td data-provider="Microsoft SQL CE 4"><span class="no">No</span></td>
@@ -1539,8 +1539,8 @@ WHERE Id &gt;= 500000 AND Id &lt; 501000</code></pre>
 <td data-provider="System.Data.SQLite">Not tested</td>
 </tr>
 <tr><th scope="row">Parameter write comparisons</th>
-<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameterized-writes">15,918 exact matches</a> · 2 runtime-dependent results</td>
-<td data-provider="Microsoft SQL CE 4">Reference for <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#explicit-parameter-types">5,808 typed writes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#date-and-guid-parameter-conversions">7,400 date and GUID outcomes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameter-widths">1,516 width checks</a> and 1,196 inferred writes</td>
+<td data-provider="SQL CE Managed"><a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameterized-writes">16,594 exact matches</a> · 2 runtime-dependent results</td>
+<td data-provider="Microsoft SQL CE 4">Reference for <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#explicit-parameter-types">5,808 typed writes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#date-and-guid-parameter-conversions">7,400 date and GUID outcomes</a>, <a href="https://github.com/jfk-solutions/System.Data.SqlServerCe.Managed/blob/main/docs/compatibility.md#parameter-widths">1,516 width checks</a>, 676 SqlDecimal writes and 1,196 inferred writes</td>
 <td data-provider="Microsoft.Data.Sqlite">Not tested</td>
 <td data-provider="System.Data.SQLite">Not tested</td>
 </tr>

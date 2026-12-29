@@ -265,7 +265,7 @@ ALTER COLUMN accepts a type with optional NULL or NOT NULL, SET DEFAULT and DROP
 
 When the type, width, precision and scale stay the same, omitting NULL or NOT NULL preserves the previous nullability. For example, `ALTER TABLE T ALTER COLUMN Id int` keeps an existing int primary key non-nullable. Explicit NULL on that key returns 25584. Changing the width of an ordinary non-key column without a nullability clause can make it nullable. Specify NOT NULL when widening a required column.
 
-The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,517 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 939 additional cases. Both providers returned 652 matching non-null values and 190 NULLs. They rejected 669 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
+The [conversion test](../tests/AlterConversionMatrix.cs) compares 1,527 ALTER statements against [Microsoft SQL CE 4.0.8876.1 results](../tests/SqlCe4.alter). It tries all pairs of 17 source and target declarations with a sample value and NULL, then exercises 949 additional cases. Both providers returned 662 matching non-null values and 190 NULLs. They rejected 669 conversions with matching native error numbers and HRESULTs. After each rollback the test checks the original value and CLR type. Windows CI runs the same test with the Microsoft provider.
 
 The 101 additional date cases include month names next to digits (`1Jan2020`), omitted days (`Jan 2020` becomes January 1), time before date and rounding across midnight. A missing minute in `12:` returns 25939. A missing second in `12:30:` returns 25940.
 
@@ -279,6 +279,10 @@ Six overflow cases intentionally differ. The managed provider rejects them with 
 - Declared width matters for text-to-money changes. A value of `'123'` in nvarchar(3) converts successfully. The same value in nvarchar(5) returns 25906. Test representative data before applying a migration.
 
 ### Parameterized writes
+
+The [SqlDecimal reference](../tests/SqlCe4.wide-writes) records 676 INSERT and UPDATE outcomes across 13 target types, 13 values and two binding modes. Declaring a decimal parameter with precision 38 preserves its SQL scale. For example, writing -0.99999 to money gives -1 with a declared decimal parameter and -0.9999 with AddWithValue. An inferred SqlDecimal with scale 30 can throw OverflowException where the declared parameter succeeds.
+
+The [column write tests](../tests/WideWriteTests.cs) compare 162 INSERT SELECT and UPDATE outcomes for money, int and bigint. Numeric-to-money conversion first reduces the magnitude to 96 bits and the scale to at most 28. When reduction is needed, CE discards up to nine fractional digits together, then individual digits until the value fits. The final rounding to four decimal places uses ties to even. For example, at scale 30, 0.000050000000000000001 becomes 0.0001 but 0.0000500000000000000001 becomes zero.
 
 The [AddWithValue test](../tests/ParameterWriteMatrix.cs) writes 46 values to 13 column types using both INSERT and UPDATE under en-US culture. Each operation runs in a separate transaction. It reads back successful writes and compares rejected writes by CLR exception type or by native error and HRESULT. The [Microsoft SQL CE 4.0.8876.1 reference](../tests/SqlCe4.parameter-writes) contains 598 pairs of outcomes.
 

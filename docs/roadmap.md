@@ -102,7 +102,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare 372 mixed numeric arithmetic and conversion expressions with CE 4, including result metadata and error numbers.
 - [x] Test exact sliding decimal sums and averages, peer groups, NULL, overflow and native reads of persisted window results.
 - [x] Compare indexed numeric(38,30) queries, parameter binding, aggregates, arithmetic, updates and writable cursors with CE 4.
-- [x] Compare [1,517 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, named months, time-first dates, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
+- [x] Compare [1,527 ALTER COLUMN cases](compatibility.md#alter-column-conversions) with CE 4, including every pair of 17 sample declarations, NULL, date boundaries, named months, time-first dates, text widths, numeric precision through 38 digits, money rounding, six overflow differences, native errors and rollback.
 - [x] Compare 110 datetime strings through six SQL operations. Test storage errors and successful writes against CE 4.
 - [x] Check row precision and scale separately from schema metadata in 372 mixed numeric expressions.
 - [x] Compare [1,516 parameter width outcomes](compatibility.md#parameter-widths), including padding, truncation and large-value destinations.
@@ -110,6 +110,7 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [ ] Compare limited-size NText and Image bindings where a reliable reference is available.
 - [x] Compare [7,400 date and GUID parameter outcomes](compatibility.md#date-and-guid-parameter-conversions), including boundary dates, binary conversions and unsupported type pairs.
 - [x] Compare [5,808 explicitly typed writes](compatibility.md#explicit-parameter-types) and exercise changes to parameter type and size on repeated inserts.
+- [x] Compare [676 SqlDecimal writes and 162 column assignments](compatibility.md#parameterized-writes) with CE 4, including numeric-to-money rounding at the 96-bit and scale 28 boundaries.
 - [x] Compare [1,196 parameterized writes](compatibility.md#parameterized-writes) across 13 column types and pin both floating-point differences.
 - [x] Compare [4,644 text-to-numeric conversions](compatibility.md#text-to-numeric) across six SQL operations. Verify precision, scale, values, native errors and early rejection of unreadable rounding results.
 - [x] Compare [4,032 real and float conversions](compatibility.md#text-to-floating-point) by bit pattern and error code. Verify signed zero and typed reader metadata.
