@@ -464,7 +464,11 @@ The [two-connection tests](../tests/ParallelUpdateTests.cs) also cover a primary
 
 A child table can have separate foreign keys to different parents. The two-connection test changes a team key with ON UPDATE CASCADE. Another session can reassign the site of an unaffected row while a site change on the cascading row times out with error 25090. A single UPDATE assigning both foreign keys protects both new parent rows and leaves the previous site writable. The test also covers ON DELETE SET NULL, both commit orders and rollback.
 
-The concurrent point writer requires equality predicates on every primary key column. Assignments with nested parentheses, overlapping foreign key columns, multiple paths from the same parent and schemas with tracking, computed columns, rowversion or large values can still require exclusive writes.
+The [shared foreign key tests](../tests/SharedForeignKeyTests.cs) cover two references that use the same child column. When ON UPDATE CASCADE moves a matching child, both providers protect the new key in the second parent table. The previous key remains writable. A missing second parent causes error 25026 and leaves the original rows intact. With no matching child the second parent stays writable. The tests also cover a shared pair of columns referenced in reverse order.
+
+The concurrent point writer requires equality predicates on every primary key column. Nested scalar assignments such as `SET Label=UPPER(SUBSTRING(Label,2,3)), V=(V+?)*2 WHERE Id=?` can run alongside changes to another row. Subqueries in assignments still use the general writer.
+
+Concurrent cascades across shared columns require a direct ON UPDATE CASCADE, an unindexed child reference and a second primary key fully determined by the changed tuple. Partial overlaps that need additional child values, multiple paths from the same parent and schemas with tracking, computed columns, rowversion or large values can still require exclusive writes.
 
 The provider uses one writer per file for other statements and for tables with large-value columns or rowversion. Change tracking also disables concurrent writes. These restrictions can block independent writers that Microsoft would allow.
 

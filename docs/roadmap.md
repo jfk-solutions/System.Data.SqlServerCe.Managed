@@ -141,7 +141,9 @@ Preserve the SQL CE file format throughout optimization. Keep existing page layo
 - [x] Compare concurrent cascades on children with independent foreign keys to different parents, including both commit orders and rollback.
 - [x] Compare cascades on composite parent keys with an unindexed child reference, including waiting inserts, retired keys, delete rollback and independent writes.
 - [x] Compare simultaneous assignments to both composite key parts and two independent foreign keys with a competing writer.
-- [ ] Extend overlapping writes to overlapping foreign key columns and nested assignment expressions.
+- [x] Compare point updates with nested scalar assignments, positional parameters, commit and rollback.
+- [x] Check direct update cascades across shared foreign key columns, including reversed composite references and missing targets.
+- [ ] Extend concurrent cascades to partially overlapping keys that depend on additional child values and to alternate unique targets.
 - [x] Compare concurrent SET NULL and SET DEFAULT for direct integer foreign keys during parent updates and deletes.
 - [x] Resolve alternate keys to composite parent keys during child inserts and reassignments.
 - [ ] Compare index page conflicts for duplicate keys across multiple leaves and page splits. Check identity allocation under other lock types and concurrent reseeding.
