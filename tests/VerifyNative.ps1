@@ -158,7 +158,8 @@ Add-Type -Path "$PSScriptRoot/LockHintTests.cs" -ReferencedAssemblies @(
 Add-Type -Path @(
     "$PSScriptRoot/ParallelUpdateTests.cs", "$PSScriptRoot/SharedForeignKeyTests.cs",
     "$PSScriptRoot/AlternateReferenceTests.cs", "$PSScriptRoot/PartialReferenceTests.cs",
-    "$PSScriptRoot/AlternateOriginTests.cs", "$PSScriptRoot/MultiplePathTests.cs"
+    "$PSScriptRoot/AlternateOriginTests.cs", "$PSScriptRoot/MultiplePathTests.cs",
+    "$PSScriptRoot/IndexedCascadeTests.cs"
 ) -ReferencedAssemblies @(
     'System.Data.dll', 'System.Xml.dll', (Resolve-Path $Provider).Path)
 [ParallelUpdateTests]::Run()
